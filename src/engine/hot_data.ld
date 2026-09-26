@@ -25,6 +25,9 @@
  *   0x0F20  projected shadows: state, then screen positions; indexed by
  *           vertex, only the first vertex_count entries are hot (the first
  *           128 vertices reach 0x171F)      (own NOLOAD section)
+ *   0x0F20  mesh vertex cache: the flags and records (1.5 KB, to 0x153F); the
+ *           shadow scratch's colours, but another phase (own NOLOAD
+ *           section; it sits in what was the pad before the particle pool)
  *   0x0300  particle pool, first in .bss (5.5 KB, to 0x18FF)
  * The floor and shadow colours follow the end of small data (~0x0700) and of
  * each other, so their pads stay small; a group that grows past the next
@@ -77,6 +80,12 @@
     .engine_hot_shadow (NOLOAD) : {
         __engine_hot_bss_shadow = .;
         *render/shadow.o(.bss.shadow_state .bss.shadow_scr)
+    }
+    /* mesh vertex cache (Phase 3 S3) */
+    . = . + ((0x0F20 - (. & 0x1FFF)) & 0x1FFF);
+    .engine_hot_vcache (NOLOAD) : {
+        __engine_hot_bss_vcache = .;
+        *render/mesh.o(.bss.mesh_vcache .bss.mesh_vflag)
     }
     /* particles: first in .bss */
     . = . + ((0x0300 - (. & 0x1FFF)) & 0x1FFF);

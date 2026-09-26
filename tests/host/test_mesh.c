@@ -200,8 +200,98 @@ static void test_mesh_placement(void) {
     mesh_defs_cleanup();
 }
 
+// Vertex ranges (Phase 3 S3): every group's triangles use exactly the
+// vertices [vertex_start, vertex_start + vertex_count), at most
+// MESH_GROUP_MAX_VERTS of them, which the vertex cache transforms once
+static bool group_tight(const Mesh *m, const MeshFaceGroup *g) {
+    if (g->vertex_count > MESH_GROUP_MAX_VERTS) return false;
+    bool used[MESH_GROUP_MAX_VERTS] = {false};
+    for (int i = g->index_start; i < g->index_start + g->index_count; i++) {
+        int v = m->indices[i] - g->vertex_start;
+        if (v < 0 || v >= g->vertex_count) return false;
+        used[v] = true;
+    }
+    for (int v = 0; v < g->vertex_count; v++) if (!used[v]) return false;
+    return true;
+}
+
+static bool mesh_tight(const Mesh *m) {
+    bool ok = true;
+    for (int g = 0; g < m->group_count; g++) ok &= group_tight(m, &m->groups[g]);
+    return ok;
+}
+
+// The positions of every triangle's corners, in index order
+static int corner_positions(const Mesh *m, float *out) {
+    for (int i = 0; i < m->index_count; i++) memcpy(&out[i * 3], m->vertices[m->indices[i]].position, 12);
+    return m->index_count;
+}
+
+static void test_mesh_group_ranges(void) {
+    // The built-in shapes already have tight ranges: finalize changes nothing
+    mesh_defs_init();
+    const Mesh *shapes[] = {mesh_defs_get_pillar(), mesh_defs_get_platform(),
+                            mesh_defs_get_pyramid(), mesh_defs_get_sphere()};
+    for (int i = 0; i < 4; i++) CHECK(mesh_tight(shapes[i]));
+    const Mesh *pillar = mesh_defs_get_pillar();
+    CHECK(pillar->vertex_count == 50 && pillar->group_count == 10);
+    CHECK(pillar->groups[0].vertex_start == 0 && pillar->groups[0].vertex_count == 4);
+    CHECK(pillar->groups[8].vertex_count == 9);                     // a cap: centre + 8 rim
+    const Mesh *sphere = mesh_defs_get_sphere();
+    CHECK(sphere->vertex_count == 72);
+    mesh_defs_cleanup();
+
+    // Two groups sharing corners of one quad: rebuilt, each group gets its
+    // own copies (a vertex used twice is duplicated), the triangles unchanged
+    Mesh m;
+    mesh_init(&m);
+    int mat = mesh_add_material(&m, (Material){.type = MATERIAL_FLAT_COLOR, .texture_slot = -1});
+    for (int i = 0; i < 4; i++) {
+        mesh_add_vertex(&m, (MeshVertex){.position = {(float)(i & 1), 0, (float)(i >> 1)},
+                                         .normal = {0, 1, 0}});
+    }
+    mesh_begin_group(&m, mat);
+    mesh_add_triangle(&m, 0, 2, 1);
+    mesh_begin_group(&m, mat);
+    mesh_add_triangle(&m, 0, 3, 2);                                 // range 0..3 without 1: not tight
+    float before[6 * 3], after[6 * 3];
+    corner_positions(&m, before);
+    CHECK(!mesh_tight(&m));
+    mesh_finalize(&m);
+    CHECK(mesh_tight(&m) && m.group_count == 2 && m.vertex_count == 6 && m.index_count == 6);
+    CHECK(m.groups[1].vertex_start == 3 && m.groups[1].vertex_count == 3);
+    corner_positions(&m, after);
+    CHECK(memcmp(before, after, sizeof(before)) == 0);
+    CHECK(m.groups[0].planar && m.groups[1].planar);                // analysis ran on the new groups
+    mesh_cleanup(&m);
+
+    // One group of 40 triangles around a centre (41 vertices): split at a
+    // triangle boundary into groups of at most 32 vertices, same material,
+    // every triangle kept in order
+    mesh_init(&m);
+    mat = mesh_add_material(&m, (Material){.type = MATERIAL_FLAT_COLOR, .texture_slot = -1});
+    mesh_begin_group(&m, mat);
+    mesh_add_vertex(&m, (MeshVertex){.position = {0, 0, 0}, .normal = {0, 1, 0}});
+    for (int i = 0; i < 40; i++) {
+        float a = i * (6.2831853f / 40);
+        mesh_add_vertex(&m, (MeshVertex){.position = {cosf(a), 0, sinf(a)}, .normal = {0, 1, 0}});
+    }
+    for (int i = 0; i < 40; i++) mesh_add_triangle(&m, 0, (uint16_t)(1 + (i + 1) % 40), (uint16_t)(1 + i));
+    static float fan_before[120 * 3], fan_after[120 * 3];
+    corner_positions(&m, fan_before);
+    mesh_finalize(&m);
+    CHECK(mesh_tight(&m) && m.group_count == 2 && m.index_count == 120);
+    CHECK(m.groups[0].vertex_count == MESH_GROUP_MAX_VERTS);        // filled, then the rest
+    CHECK(m.groups[0].index_count + m.groups[1].index_count == 120);
+    CHECK(m.groups[1].material_index == mat && m.groups[1].planar);
+    corner_positions(&m, fan_after);
+    CHECK(memcmp(fan_before, fan_after, sizeof(fan_before)) == 0);
+    mesh_cleanup(&m);
+}
+
 void run_mesh_tests(void) {
     RUN_TEST(test_mesh_finalize);
+    RUN_TEST(test_mesh_group_ranges);
     RUN_TEST(test_mesh_placement);
     RUN_TEST(test_mesh_winding);
     RUN_TEST(test_mesh_planar_groups);

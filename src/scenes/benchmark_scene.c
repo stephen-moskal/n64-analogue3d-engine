@@ -76,11 +76,14 @@ enum {
     MESHV_SPHERES_UNSUBMITTED,
     MESHV_MIX,                  // pillars, spheres and textured boxes in turn
     MESHV_MIX_FOG,              // ... with fog: the shade triangle formats
+    MESHV_PILLARS_NO_REUSE,     // pillars, every corner transformed (no vertex reuse; S3)
+    MESHV_SPHERES_NO_REUSE,
     MESHV_COUNT
 };
 static const char *mesh_desc[MESHV_COUNT] = {
     "%d pillars", "%d pillars, not submitted", "%d spheres", "%d spheres, not submitted",
     "%d pillars, spheres, textured boxes", "%d pillars, spheres, boxes, fog",
+    "%d pillars, no vertex reuse", "%d spheres, no vertex reuse",
 };
 
 // Bench = RSP variants (param / 1000; Phase 3 S2, D38), with the demo's
@@ -326,8 +329,10 @@ static void build_steps(BenchKind which) {
     if (which == BENCH_MESH) {
         // param = variant*1000 + objects, interleaved so drift hits every
         // variant alike. A variant minus its unsubmitted twin is the cost of
-        // submitting the triangles (mesh_debug_set_skip_submit); the two mixes
-        // run all four triangle formats (the golden RDP captures)
+        // submitting the triangles (mesh_debug_set_skip_submit); its
+        // no-reuse twin minus it is what the vertex cache saves
+        // (mesh_debug_set_no_reuse); the two mixes run all four triangle
+        // formats (the golden RDP captures)
         static const int n[] = {16, 32, 64};
         for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++)
             for (int v = 0; v < MESHV_COUNT; v++) add_step(BENCH_MESH, v * 1000 + n[i]);
@@ -436,6 +441,7 @@ static void setup_step(Scene *scene) {
     input_set_sync(INPUT_SYNC_AUTO);            // the defaults; LATENCY steps set their own
     engine_set_pacing(ENGINE_PACING_THROUGHPUT);
     mesh_debug_set_skip_submit(false);          // MESH variants 1 and 3 turn it on
+    mesh_debug_set_no_reuse(false);             // MESH variants 6 and 7 turn it on
     atmosphere_set_fog_enabled(false);          // MESH variant 5 turns it on
     snd_set_mix_mode(saved_mix);                // the engine's settings; RSP steps set their own
     engine_set_frame_queue(saved_queue);
@@ -485,6 +491,7 @@ static void setup_step(Scene *scene) {
         int v = st->param / 1000;
         layout_grid(st->param % 1000);
         mesh_debug_set_skip_submit(v == MESHV_PILLARS_UNSUBMITTED || v == MESHV_SPHERES_UNSUBMITTED);
+        mesh_debug_set_no_reuse(v == MESHV_PILLARS_NO_REUSE || v == MESHV_SPHERES_NO_REUSE);
         if (v == MESHV_MIX_FOG) {
             // Fixed fog, so every object is partly fogged whatever the demo
             // had set (restored on exit)
@@ -909,7 +916,8 @@ static ENGINE_HOT_LOOP void bench_draw_objects(const BenchStep *st, const Camera
     const vec3_t pillar_scale = {40.0f, 100.0f, 40.0f};
     const vec3_t box_scale    = {40.0f, 40.0f, 40.0f};
     const int mesh_v = st->kind == BENCH_MESH ? st->param / 1000 : -1;
-    const bool spheres = mesh_v == MESHV_SPHERES || mesh_v == MESHV_SPHERES_UNSUBMITTED;
+    const bool spheres = mesh_v == MESHV_SPHERES || mesh_v == MESHV_SPHERES_UNSUBMITTED ||
+                         mesh_v == MESHV_SPHERES_NO_REUSE;
     const bool mix = mesh_v == MESHV_MIX || mesh_v == MESHV_MIX_FOG;
     for (int i = 0; i < instance_count; i++) {
         mat4_t model;

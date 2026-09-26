@@ -14,6 +14,7 @@
 #define MESH_MAX_INDICES     1024   // Up to 341 triangles
 #define MESH_MAX_MATERIALS   8      // Unique material slots per mesh
 #define MESH_MAX_GROUPS      16     // Face groups per mesh
+#define MESH_GROUP_MAX_VERTS 32     // vertices per face group: the vertex cache's size (mesh_finalize splits)
 
 // --- Material ---
 
@@ -43,6 +44,9 @@ typedef struct {
     int material_index;         // Index into Mesh.materials[]
     int index_start;            // First index in Mesh.indices[]
     int index_count;            // Number of indices (must be multiple of 3)
+    int vertex_start;           // the vertices the group's triangles use: [vertex_start,
+    int vertex_count;           //   vertex_start + vertex_count), at most MESH_GROUP_MAX_VERTS
+                                //   (mesh_finalize arranges it; mesh_draw transforms them once)
 
     // Filled by mesh_compute_bounds() (mesh_analyze_group)
     float center[3];            // Average vertex position (local space)
@@ -96,10 +100,15 @@ void mesh_end_group(Mesh *mesh);
 void mesh_compute_bounds(Mesh *mesh);   // also analyses every face group
 void mesh_analyze_group(const Mesh *mesh, MeshFaceGroup *group);
 
-// Last build step: computes bounds and face-group data (mesh_compute_bounds)
-// and moves the geometry into one exact-size allocation, vertices then
-// indices, placed at a fixed D-cache colour (engine/hot.h, D26). Adding
-// vertices or triangles afterwards fails.
+// Last build step. Gives every face group a contiguous vertex range of at
+// most MESH_GROUP_MAX_VERTS (the vertex cache, Phase 3 S3): builders that add
+// a group's vertices after mesh_begin_group() already have one; otherwise the
+// groups are rebuilt, each group's vertices copied in the order its
+// triangles first use them and its indices rewritten, a group over the limit
+// split at a triangle boundary. Then computes bounds and face-group data
+// (mesh_compute_bounds) and moves the geometry into one exact-size
+// allocation, vertices then indices, placed at a fixed D-cache colour
+// (engine/hot.h, D26). Adding vertices or triangles afterwards fails.
 void mesh_finalize(Mesh *mesh);
 
 // Start packing geometry blocks from the window's first colour again. The
@@ -158,5 +167,9 @@ void mesh_draw(const Mesh *mesh, const mat4_t *model,
 // difference in mesh_tris is the submission's share. Debug builds only (a
 // no-op in release).
 void mesh_debug_set_skip_submit(bool skip);
+// Measurement (Phase 3 S3): the vertex cache refilled for every triangle, its
+// three corners transformed as the per-corner renderer before it did, so the
+// difference in mesh_tris is what vertex reuse saves. Debug builds only.
+void mesh_debug_set_no_reuse(bool no_reuse);
 
 #endif

@@ -154,7 +154,7 @@ The tests run with fog and sky off (restored afterwards) on the benchmark scene'
 | audio | 8 steps (10 with `SND_OPUS=1`) | floor + 16 pillars with the music at full volume; param = codec × 100 + poll point × 10 + effects (codec 0 none, 1 raw, 2 VADPCM, 3 Opus; poll point 0 after present, 1 before `display_get`, 2 after; effects 1 = a new sound every 4 frames). Opus runs first, so VADPCM later reuses its channel (D31). Steps whose track is not in the ROM are skipped; not in All ([AUDIO.md](AUDIO.md)) |
 | latency | 0, 100, 200, 4, 104, 204, 8, 108, 208 | floor + 16 pillars + a CPU burn; param = latency setting × 100 + burn ms (0 Classic, 1 Low, 2 Lowest): input lag per setting at three loads. Not in All ([INPUT.md](INPUT.md)) |
 | rsp | 32, 48, 64 × variants 0–2 | pillars with the demo's music; param = variant × 1000 + pillars: the audio mix waited for and no frame queue (0, the pre-S2 frame), the mix not waited for (1), and the frame queue with it (2, the S2 default). `BENCH_RSPSTATE` rows add the RSP and RDP state at each mix and the audio gaps. Not in All ([ENGINE.md](ENGINE.md), frame queue) |
-| mesh | 16, 32, 64 × variants 0–5 | `mesh_draw`'s costs (Phase 3 S1); param = variant × 1000 + objects: pillars (0), pillars not submitted (1), spheres (2), spheres not submitted (3), pillars, spheres and textured boxes in turn (4), the same with fog (5). A not-submitted variant transforms, culls and lights every triangle but skips `rdpq_triangle()` (`mesh_debug_set_skip_submit`, debug builds): the difference in `mesh_tris` is the cost of submitting. Variants 4 and 5 use all four triangle formats (golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). Not in All |
+| mesh | 16, 32, 64 × variants 0–7 | `mesh_draw`'s costs (Phase 3 S1, S3); param = variant × 1000 + objects: pillars (0), pillars not submitted (1), spheres (2), spheres not submitted (3), pillars, spheres and textured boxes in turn (4), the same with fog (5), pillars and spheres without vertex reuse (6, 7: `mesh_debug_set_no_reuse`, every corner transformed as before S3). A not-submitted variant transforms, culls and lights every triangle but skips `rdpq_triangle()` (`mesh_debug_set_skip_submit`, debug builds): the difference in `mesh_tris` is the cost of submitting. Variants 4 and 5 use all four triangle formats (golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). Not in All |
 
 ### Baseline (2026-09-23, debug build, Analogue 3D, `docs/benchmarks/2026-09-23-baseline-debug-a3d.csv`)
 
@@ -927,3 +927,38 @@ Adding the RDP Z clear to the queue changed nothing (±0.05 ms CPU, +0.5 ms RDP)
 Bench = Latency was no better (Classic and Low with 4–8 ms burns 2.9–3.0 vblanks either way, Lowest 1.0 / 2.0 / 2.0). The RSP cannot forward frame N+1 before the RDP has finished frame N, and the lag added in S2a is frames queuing ahead in the triple buffer once the CPU keeps up with the display, which Latency = Lowest already prevents. Segments were dropped.
 
 **Kept:** the queues come from a pool of four (lowest finished first) and are destroyed on scene switches. Final build (`...-p3-s2b-all-bootbench-...`, `...-p3-s2b-soak-...`): Bench = All within ±1.7 % of S2a in every step, 0 regressions; Reset Soak ×10 0 B; the demo's heap after two benchmark runs 1,025,744 B (S2a 1,172,112, S13 964,592: the demo's own frame queues are ~61 KB). The benchmark was entered and left three times and the dialog opened with no fault. In ares one demo tour in four froze with no crash output (the screen stopped ~10 emulated seconds before the log); the other three, all earlier builds and the A3D session ran clean, so it is taken for an emulator hiccup. This Bench = All is S3's comparison point.
+
+## Phase 3 · S3a vertex cache (P3.1) (2026-09-25, debug build, Analogue 3D)
+
+Runs (`make BENCH=1`, boot to Bench = All, 15 s settle):
+
+| File | ROM | What |
+|---|---|---|
+| `...-p3-s3-all-bootbench-debug-a3d.csv` | S3a | Bench = All: this stage's reference |
+| `...-p3-s3-mesh-debug-a3d.csv` | S3a, same boot | Bench = Mesh from the Debug tab, 24 steps: variants 6 and 7 are pillars and spheres without vertex reuse (every corner transformed, as before S3) |
+| `...-p3-s3-all-bootbench-pad448-debug-a3d.csv` | S3a + `LAYOUT_PAD=448` | every unpinned function and static variable 448 bytes further |
+| `...-p3-s3-mesh-rdplog-ares.csv` | S3a + `BENCH_RDPLOG=1`, ares | triangle hashes of the 24 Mesh steps |
+
+**Golden captures: identical.** The 18 steps S1 captured have the same triangle hashes (`rdp_log_to_hex.py --golden`), in all four triangle formats, and each no-reuse step hashes the same as its twin: the vertex cache hands libdragon the same triangles bit for bit.
+
+**Vertex reuse in one ROM (Bench = Mesh).** `mesh_tris` per drawn triangle, every corner transformed (variants 6, 7) → each visible group's vertices transformed once:
+
+| Shape | n | µs per drawn triangle | CPU ms | FPS |
+|---|---|---|---|---|
+| pillars | 16 | 14.42 → **10.87 (−24.6 %)** | 5.82 → 4.86 | 60 → 60 |
+| pillars | 32 | 14.43 → **10.84 (−24.9 %)** | 10.66 → 8.78 | 60 → 60 |
+| pillars | 64 | 14.42 → **10.76 (−25.4 %)** | 20.42 → 16.70 | 40.0 → 44.4 |
+| spheres | 16 | 32.41 → **22.05 (−32.0 %)** | 16.64 → 11.65 | 60 → 60 |
+| spheres | 32 | 32.17 → **22.14 (−31.2 %)** | 32.14 → 22.66 | 31.1 → 43.6 |
+| spheres | 64 | 32.10 → **22.08 (−31.2 %)** | 62.98 → 44.16 | 15.9 → 22.6 |
+
+- S3's targets (−12 % on pillars, −15 % on spheres) are exceeded, and so is S1's estimate (−13 to −21 %, −16 to −22 %): a saved transform is worth 2.5 µs on a pillar and 2.8 µs on a sphere (the estimate assumed 1.6–2.1).
+- **Against S1's split** (per drawn triangle, all / engine / submission): pillars 17.21 / 7.66 / 9.55 → 10.87 / 4.31 / 6.56, spheres 34.45 / 24.87 / 9.58 → 22.05 / 15.52 / 6.53. Submission fell with S2's frame queue (no 2 KB ring to switch and clear); the engine's share is S3's: −44 % on pillars, −38 % on spheres, whose 7.5 µs of per-triangle lighting stays until S5.
+- Mixed shapes (all four triangle formats): 27.6–28.5 → 18.3–18.8 µs per drawn triangle, with fog 32.6–33.7 → 21.5–21.9 (−34 % against S1).
+
+**Bench = All against S2b: 0 regressions.**
+- Objects 8–64 −12.7 to −18.0 % CPU (objects 32 10.60 → 8.83 ms, objects 64 40.0 → 43.1 FPS), lights −13.5 to −14.9 %, shadows −9.5 to −14.7 %. `mesh_tris` per drawn triangle 14.1–14.4 → 10.7–11.1 µs.
+- Textures +0.2 to +2.5 %: the boxes' `mesh_tris` −7 to −9 % (a face's two triangles share only two corners), but the time around the texture uploads, unpinned libdragon code (D25), +0.2 ms at 8 textures.
+- Particles +1.8 to +4.0 % (the renderer +5.9 %) and fill rate +0.02 ms. In the `LAYOUT_PAD=448` build the particle steps are within ±0.6 % of S2b, so this is layout (D37: all the particle phase's code and data are pinned).
+
+**`LAYOUT_PAD=448`: not within ±2 %.** Against the plain build, objects 32–64 +5.2 to +5.9 % and lights 4 +7.1 % (4 over the 5 % gate), the other mesh steps +3.7 to +4.8 %; `mesh_tris` per drawn triangle +2.0 to +3.7 % (textures 1 +5.2 %); particles −3.3 to −3.6 %. At 16 pillars `objects` is 3,987 → 4,207 µs: `mesh_light` +77 µs (+10 %), `mesh_tris` +59 (+2.1 %), the rest of the per-object work +88 (+22 %), about 14 µs per pillar. That is the D26 remainder, which the vertex cache did not remove: the pillar's `Mesh` struct (a static in `mesh_defs.c`, its ten face groups read once per group) covers colours 0x167C–0x185C in the plain build and 0x183C–0x1A1C with the pad, where the per-triangle stack frames are (`rdpq_triangle_rsp` 0x1940–0x1A30, `fill_records` 0x1998–0x1A60, `mesh_draw` 0x1A60–0x1C60, from `hot_data.py`'s stack model). Each group read evicts stack lines the next triangle needs. S3b places the face groups and materials with the geometry, at its fixed colour.

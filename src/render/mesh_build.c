@@ -221,10 +221,119 @@ static char *geometry_alloc(size_t bytes, void **raw) {
     return block ? block + colour : NULL;
 }
 
+// --- Vertex ranges (Phase 3 S3: the vertex cache) ---
+
+// True when a group's triangles use exactly the vertices [lo, lo + n) with
+// n <= MESH_GROUP_MAX_VERTS; *lo and *n get the range either way
+static bool group_range_tight(const Mesh *mesh, const MeshFaceGroup *g, int *lo, int *n) {
+    *lo = 0; *n = 0;
+    if (g->index_count == 0) return true;
+    const uint16_t *idx = &mesh->indices[g->index_start];
+    int min = idx[0], max = idx[0];
+    for (int i = 1; i < g->index_count; i++) {
+        if (idx[i] < min) min = idx[i];
+        if (idx[i] > max) max = idx[i];
+    }
+    *lo = min;
+    *n = max - min + 1;
+    if (*n > MESH_GROUP_MAX_VERTS) return false;
+    uint32_t used = 0;                  // one bit per vertex of the range
+    for (int i = 0; i < g->index_count; i++) used |= 1u << (idx[i] - min);
+    return used == (*n == 32 ? 0xFFFFFFFFu : (1u << *n) - 1);
+}
+
+// Rebuilds the groups so each uses a tight range: the group's vertices are
+// copied in the order its triangles first use them (a vertex several groups
+// share is duplicated), the indices rewritten, and a group that would use
+// more than MESH_GROUP_MAX_VERTS vertices continues in a new group with the
+// same material at a triangle boundary. Returns false, leaving the mesh
+// unchanged, when the result would exceed the mesh limits.
+static bool rebuild_groups(Mesh *mesh) {
+    MeshVertex *nv = malloc(sizeof(MeshVertex) * MESH_MAX_VERTICES);
+    uint16_t *ni = malloc(sizeof(uint16_t) * (size_t)(mesh->index_count ? mesh->index_count : 1));
+    MeshFaceGroup ng[MESH_MAX_GROUPS];
+    int nvc = 0, nic = 0, ngc = 0;
+    bool ok = nv && ni;
+
+    for (int g = 0; ok && g < mesh->group_count; g++) {
+        const MeshFaceGroup *src = &mesh->groups[g];
+        const uint16_t *idx = &mesh->indices[src->index_start];
+        int local_src[MESH_GROUP_MAX_VERTS];    // source vertex of each local vertex
+        int mapped = 0;
+        MeshFaceGroup *part = NULL;
+        for (int t = 0; ok && (t < src->index_count || !part); t += 3) {
+            // Distinct corners of this triangle the part does not hold yet
+            int need = 0;
+            for (int k = 0; k < 3 && t < src->index_count; k++) {
+                bool seen = false;
+                for (int j = 0; j < mapped && !seen; j++) seen = local_src[j] == idx[t + k];
+                for (int j = 0; j < k && !seen; j++) seen = idx[t + j] == idx[t + k];
+                if (!seen) need++;
+            }
+            if (!part || mapped + need > MESH_GROUP_MAX_VERTS) {
+                if (ngc >= MESH_MAX_GROUPS) { ok = false; break; }
+                part = &ng[ngc++];
+                memset(part, 0, sizeof(*part));
+                part->material_index = src->material_index;
+                part->index_start = nic;
+                part->vertex_start = nvc;
+                mapped = 0;
+            }
+            if (t >= src->index_count) break;               // an empty group keeps its place
+            for (int k = 0; k < 3; k++) {
+                int local = -1;
+                for (int j = 0; j < mapped && local < 0; j++) if (local_src[j] == idx[t + k]) local = j;
+                if (local < 0) {
+                    if (nvc >= MESH_MAX_VERTICES) { ok = false; break; }
+                    local = mapped;
+                    local_src[mapped++] = idx[t + k];
+                    nv[nvc++] = mesh->vertices[idx[t + k]];
+                }
+                ni[nic++] = (uint16_t)(part->vertex_start + local);
+            }
+            part->index_count += 3;
+            part->vertex_count = mapped;
+        }
+    }
+
+    if (ok) {
+        MeshVertex *verts = realloc(nv, sizeof(MeshVertex) * (size_t)(nvc ? nvc : 1));
+        if (verts) nv = verts;
+        free(mesh->vertices);
+        free(mesh->indices);
+        mesh->vertices = nv;
+        mesh->indices = ni;
+        mesh->vertex_count = mesh->vertex_capacity = nvc;
+        mesh->index_capacity = mesh->index_count;
+        memcpy(mesh->groups, ng, sizeof(MeshFaceGroup) * (size_t)ngc);
+        mesh->group_count = ngc;
+    } else {
+        free(nv);
+        free(ni);
+    }
+    return ok;
+}
+
+// Every group gets its vertex range; groups that are not tight are rebuilt.
+// A mesh that cannot be arranged within the limits is not drawn.
+static void arrange_groups(Mesh *mesh) {
+    bool tight = true;
+    for (int g = 0; g < mesh->group_count; g++) {
+        MeshFaceGroup *grp = &mesh->groups[g];
+        tight &= group_range_tight(mesh, grp, &grp->vertex_start, &grp->vertex_count);
+    }
+    if (tight) return;
+    bool ok = rebuild_groups(mesh);
+    assertf(ok, "mesh_finalize: more than %d face groups or %d vertices once groups are split "
+                "to %d vertices", MESH_MAX_GROUPS, MESH_MAX_VERTICES, MESH_GROUP_MAX_VERTS);
+    if (!ok) mesh->group_count = 0;
+}
+
 // --- Finalize ---
 
 void mesh_finalize(Mesh *mesh) {
     if (mesh->finalized) return;
+    arrange_groups(mesh);
     mesh_compute_bounds(mesh);
 
     // One allocation for both arrays, at a chosen D-cache colour (above) and

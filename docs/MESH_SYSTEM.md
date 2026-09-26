@@ -83,6 +83,8 @@ typedef struct {
     int material_index;     // Index into Mesh.materials[]
     int index_start;        // First index in Mesh.indices[]
     int index_count;        // Number of indices (must be multiple of 3)
+    int vertex_start;       // The vertices its triangles use: [vertex_start,
+    int vertex_count;       //   vertex_start + vertex_count), at most 32 (mesh_finalize)
 
     // Filled by mesh_compute_bounds() (mesh_analyze_group)
     float center[3];        // Average vertex position (local space)
@@ -92,6 +94,8 @@ typedef struct {
 ```
 
 Groups minimize RDP state changes. Within a group, the texture is uploaded at most once and all triangles are drawn with it. A **planar** group (every vertex shares one normal and lies on one plane: cube faces, pillar sides) is culled and lit once, so the primitive color is set once. A **curved** group (the sphere's latitude bands) is culled and lit per triangle. `mesh_compute_bounds()` decides which, so build each flat face as its own group if it should get the cheap path.
+
+**Vertex ranges (Phase 3 S3).** `mesh_draw()` transforms a visible group's vertices once, so each group must use one contiguous range of at most `MESH_GROUP_MAX_VERTS` (32) vertices, all of them referenced by its triangles. `mesh_finalize()` arranges it: a builder that adds each group's vertices after `mesh_begin_group()` already has such ranges (every built-in shape), and nothing changes. Otherwise it rebuilds the groups: each group's vertices are copied in the order its triangles first use them (a vertex shared by two groups is duplicated), the indices are rewritten, and a group that would use more than 32 vertices continues in a new group with the same material, at a triangle boundary. `mesh_analyze_group()` then runs on the new groups. A mesh that cannot be arranged within `MESH_MAX_GROUPS` / `MESH_MAX_VERTICES` asserts in debug builds and is not drawn in release builds.
 
 ### Mesh
 
@@ -211,9 +215,12 @@ Draws the entire mesh with the given model matrix. Handles:
    - **Curved groups** (sphere bands wrap around the mesh, so no single normal describes them): culled per triangle by the sign of the projected screen area (`mesh_screen_area2()`), and lit per triangle with the average of its vertex normals.
    - Normals reach world space through the cofactor matrix of the model matrix, so non-uniform scale keeps them perpendicular to their faces.
    - Before S2 every group was culled and lit with its first vertex's normal against the object-centre direction; spheres vanished when seen from their −Z side (D3, D24).
-5. **Per-triangle processing:**
-   - Vertex transform (MVP → perspective divide → NDC → screen coordinates); a triangle with a corner behind the near plane or outside the guard band is dropped
+5. **Vertex cache (Phase 3 S3):** the group's vertices are transformed once (MVP → perspective divide → NDC → screen coordinates, depth, fog, texture coordinates) into records laid out as libdragon's triangle formats read them: X Y Z (`TRIFMT_ZBUF`, 16 bytes), + S T 1/W (textured, 32), + R G B A (fogged, 32), or both (48). A vertex behind the near plane or outside the guard band is flagged. The 32 records (1.5 KB) are static data pinned at D-cache colour 0x0F20 (HARDWARE.md). The transform keeps the expressions and their order of the per-corner transform it replaced, so the RDP receives the same triangles bit for bit (the golden captures of S1, DEBUGGING.md).
+6. **Per-triangle processing:**
+   - A triangle with a flagged corner is dropped (counted by its first flagged corner, as before)
    - `rdpq_triangle()` with Z-buffer, in the format that matches the combiner: `TRIFMT_ZBUF_TEX` (textured) or `TRIFMT_ZBUF` (flat), and `TRIFMT_ZBUF_SHADE_TEX` / `TRIFMT_ZBUF_SHADE` when fog is on
+
+`mesh_debug_set_no_reuse(true)` (debug builds) refills the records for every triangle, transforming its three corners as the renderer did before S3: the difference in `mesh_tris` is what vertex reuse saves (Bench = Mesh variants 6 and 7).
 
 `mesh_debug_set_skip_submit(true)` (debug builds; a no-op in release) makes `mesh_draw()` do all of the above except the `rdpq_triangle()` call. The corners go to a function the compiler cannot see through, so their transform is not optimised away. Bench = Mesh uses it to measure what submitting costs (Phase 3 S1).
 
@@ -307,6 +314,7 @@ static void object_draw(SceneObject *obj, const Camera *cam, const LightConfig *
 | Max indices per mesh | 1024 | Up to 341 triangles per mesh. |
 | Max materials per mesh | 8 | One material = one RDP mode + one texture. |
 | Max groups per mesh | 16 | Grouping triangles by material minimizes RDP state changes. |
+| Max vertices per group | 32 | The vertex cache's size (Phase 3 S3); `mesh_finalize()` splits bigger groups. |
 | TMEM | 4 KB | Only one texture tile loaded at a time. Groups upload their texture once. |
 | Vertex memory | 32 B per vertex, 2 B per index | Exact size after `mesh_finalize()` (the pillar: 50 vertices + 96 indices = 1.8 KB), plus up to ~4 KB of alignment in front of it (below). The `Mesh` struct's own place in the 8 KB D-cache still matters: on the render stack's lines it costs up to ~8 % CPU (D26; measure with Bench = Layout). |
 

@@ -5,13 +5,18 @@
          * I-cache. Sections are selected by object file or function name:
          * renaming or splitting a render .c file means updating this list.
          *
-         * Order matters because the block is over 16 KB: its last ~8 KB wrap
-         * onto its first. The tail is lighting, fog, then mesh_draw and the
-         * per-object loops around it; the head is the shadow code first (it
-         * uses neither lighting nor fog), then particles and the floor, which
-         * never run together with mesh_draw. What every phase shares
-         * (triangle, mode and buffer-switch paths, camera math) sits in the
-         * middle, which nothing wraps onto.
+         * Order matters because the block is over 16 KB: its last ~8.9 KB
+         * wrap onto its first. The middle holds what several phases share:
+         * the triangle, mode and buffer-switch paths, then fog, camera math
+         * and lighting. After it, the tail: mesh_draw and the per-object loops
+         * around it. Before it, the head: particle, shadow and floor code,
+         * which never runs with mesh_draw, so the tail may wrap onto it. Each
+         * phase's code, from its first function to its last, must fit in
+         * 16 KB: the mesh phase from the middle to the end (~560 bytes spare
+         * at Phase 3 S3), and each head phase from its own code to the last
+         * shared function it uses, which sets the head's order: particles
+         * (up to mat4_mul_vec3; ~50 bytes spare), shadows (camera math), the
+         * floor (lighting).
          * tools/hot_text.py verifies every render phase after each build.
          *
          * Texture uploads (texture_upload -> libdragon's sprite upload, ~7 KB)
@@ -20,13 +25,17 @@
          * instead (a texture already in TMEM is not uploaded again). */
         . = ALIGN(32);
         __engine_hot_start = .;
-        /* per-object loops around the shadow code (ENGINE_HOT_HEAD, D35),
-         * then the shadow code itself: the tail's lighting and fog wrap onto
-         * these, and the shadow phase uses neither */
+        /* The head, which the tail wraps onto (none of it runs with
+         * mesh_draw), ordered by how far into the shared code each phase
+         * reaches: particles (fog and mat4_mul_vec3) first, then the per-object
+         * loops around the shadow code (ENGINE_HOT_HEAD, D35) and the shadow
+         * code (camera math), then the floor (lighting) with fog_blend_color
+         * (ENGINE_HOT_FLOOR) */
+        *render/particle_draw.o(.text.engine_hot)
         *(.text.engine_hot_head)
         *render/shadow.o(.text.engine_hot)
-        *render/particle_draw.o(.text.engine_hot)
         *render/floor.o(.text.engine_hot)
+        *(.text.engine_hot_floor)
         /* libdragon triangle path: every rdpq_triangle() runs through these */
         *(.text.rdpq_triangle_rsp)
         *(.text.rdpq_triangle)
@@ -52,9 +61,10 @@
         *(.text.__rspq_deferred_poll)
         *(.text.rspq_flush_internal)
         *libc.a:libc_a-memset.o(.text .text.*)
+        /* fog (mesh, particles and the floor) and camera math: shared */
+        *render/atmosphere.o(.text.engine_hot)
         *render/camera.o(.text.engine_hot)
         *render/lighting.o(.text.engine_hot)
-        *render/atmosphere.o(.text.engine_hot)
         *render/mesh.o(.text.engine_hot)
         /* anything else marked ENGINE_HOT, last: the per-object loops around
          * mesh_draw (ENGINE_HOT_LOOP) wrap onto the head's shadow code */

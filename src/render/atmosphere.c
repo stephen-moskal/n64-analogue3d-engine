@@ -284,7 +284,7 @@ ENGINE_HOT float fog_calculate_factor(float camera_depth) {
     return t;
 }
 
-ENGINE_HOT color_t fog_blend_color(color_t original, float camera_depth) {
+ENGINE_HOT_FLOOR color_t fog_blend_color(color_t original, float camera_depth) {
     if (!g_fog.enabled) return original;
 
     float fog_t = fog_calculate_factor(camera_depth);

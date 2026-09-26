@@ -81,7 +81,8 @@ GROUPS = [
      ["TRIFMT_ZBUF", "TRIFMT_ZBUF_TEX", "TRIFMT_ZBUF_SHADE", "TRIFMT_ZBUF_SHADE_TEX", "g_fog",
       "view_camera", "view_light"]),
     ("__engine_hot_bss_floor", "__engine_hot_bss_shadow", 0x0700, ["grid_valid", "grid_depth", "grid"]),
-    ("__engine_hot_bss_shadow", "__engine_hot_bss_particle", 0x0F20, ["shadow_state", "shadow_scr"]),
+    ("__engine_hot_bss_shadow", "__engine_hot_bss_vcache", 0x0F20, ["shadow_state", "shadow_scr"]),
+    ("__engine_hot_bss_vcache", "__engine_hot_bss_particle", 0x0F20, ["mesh_vcache", "mesh_vflag"]),
     ("__engine_hot_bss_particle", "__engine_hot_bss_end", 0x0300, ["particle_pool"]),
 ]
 MARKS = {g[0] for g in GROUPS} | {g[1] for g in GROUPS}
@@ -96,8 +97,9 @@ NO_DATA_SCAN = {"rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal
 # Mesh geometry (S9.1, D26): mesh_finalize() places vertex and index blocks
 # at colours in [LO, HI), or up to MAX for a block too big for that window
 # (src/engine/hot.h). The phases that read mesh geometry, and how far into the
-# window their blocks may reach there.
-GEOMETRY_PHASES = {"mesh": "MAX", "shadow": "HI"}
+# window their blocks may reach there: both keep clear of 0x0F20 and up, the
+# shadow scratch and (Phase 3 S3) the mesh vertex cache.
+GEOMETRY_PHASES = {"mesh": "HI", "shadow": "HI"}
 
 
 def geometry_window():

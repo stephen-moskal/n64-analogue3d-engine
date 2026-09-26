@@ -30,6 +30,11 @@
  * its tail wraps onto its head: tail code shares lines only with head code).
  * Both keep the function out of line and unrenamed (noipa), so it stays in
  * its section and tools/hot_text.py finds it by name.
+ *
+ * ENGINE_HOT_FLOOR pins a helper only the floor uses, defined in another
+ * file, next to the floor code in the head instead of with its own file's
+ * code in the tail (fog_blend_color: 580 bytes the mesh phase's tail would
+ * otherwise wrap onto rdpq_triangle_rsp with, Phase 3 S3).
  */
 
 /*
@@ -42,8 +47,9 @@
  * phase's stack lines and the pinned rdpq state (+13 % per triangle).
  * mesh_finalize() places each geometry block at a chosen colour instead:
  * packed inside [LO, HI), the window no drawing phase that reads meshes uses
- * (above the pinned render data, below the projected shadows' scratch); a
- * block too big for it starts at LO and may run to MAX, the render stack.
+ * (above the pinned render data, below the projected shadows' scratch and
+ * the mesh vertex cache at 0x0F20); a block too big for it starts at LO and
+ * may run to MAX, the render stack, over those colours.
  * tools/hot_data.py checks the window against the pinned groups and the
  * computed stack ranges.
  */
@@ -56,12 +62,14 @@
   #define ENGINE_HOT       __attribute__((section(".text.engine_hot")))
   #define ENGINE_HOT_LOOP  __attribute__((section(".text.engine_hot"), noipa))
   #define ENGINE_HOT_HEAD  __attribute__((section(".text.engine_hot_head"), noipa))
+  #define ENGINE_HOT_FLOOR __attribute__((section(".text.engine_hot_floor")))
   #define ENGINE_NOINIT    __attribute__((uninitialized))
 #else
   // Host unit tests (and Mach-O, which rejects ELF section names)
   #define ENGINE_HOT
   #define ENGINE_HOT_LOOP
   #define ENGINE_HOT_HEAD
+  #define ENGINE_HOT_FLOOR
   #define ENGINE_NOINIT
 #endif
 

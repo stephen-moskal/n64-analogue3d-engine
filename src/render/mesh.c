@@ -12,7 +12,9 @@
 
 #if ENGINE_DEBUG
 static bool skip_submit;
+static bool no_reuse;
 void mesh_debug_set_skip_submit(bool skip) { skip_submit = skip; }
+void mesh_debug_set_no_reuse(bool on) { no_reuse = on; }
 
 // Stands in for rdpq_triangle() when submission is skipped: noipa makes the
 // compiler assume it reads all three corners, so their transform stays
@@ -22,7 +24,69 @@ static ENGINE_HOT __attribute__((noipa)) void submit_sink(const float *a, const 
 }
 #else
 void mesh_debug_set_skip_submit(bool skip) { (void)skip; }
+void mesh_debug_set_no_reuse(bool on) { (void)on; }
 #endif
+
+// --- Vertex cache (Phase 3 S3, P3.1) ---
+// A visible group's vertices are transformed once into records laid out the
+// way libdragon's triangle formats read them, and the triangles are
+// submitted straight from the records: a vertex several triangles of the
+// group share is transformed once (a pillar's drawn triangles use 25
+// vertices for 48 corners, a sphere's 72 for 180). Record layouts, in floats:
+//   TRIFMT_ZBUF             X Y Z                     stride 4
+//   TRIFMT_ZBUF_TEX         X Y Z S T 1/W             stride 8
+//   TRIFMT_ZBUF_SHADE       X Y Z R G B A             stride 8
+//   TRIFMT_ZBUF_SHADE_TEX   X Y Z R G B A S T 1/W     stride 12
+// mesh_finalize() limits a group to MESH_GROUP_MAX_VERTS vertices. The
+// records and their flags are pinned at D-cache colour 0x0F20, the
+// projected-shadow scratch's colours (another phase; engine/hot_data.ld).
+#define VF_NEAR  1      // behind the near plane (w < 1)
+#define VF_GUARD 2      // outside the guard band
+static float   mesh_vcache[MESH_GROUP_MAX_VERTS * 12] __attribute__((aligned(16)));
+static uint8_t mesh_vflag[MESH_GROUP_MAX_VERTS];
+
+// Fills the records of n vertices: verts[0..n), or verts[idx[0..n)] when idx
+// is given (the no-reuse measurement). The expressions and their order are
+// those of the per-corner transform this replaced, so the RDP receives the
+// same triangles bit for bit. Fogged records get R G B from the triangle
+// loop. A rejected vertex is flagged and its record left incomplete.
+static ENGINE_HOT void fill_records(float *rec, const MeshVertex *verts, const uint16_t *idx,
+                                    int n, const mat4_t *mvp, int stride,
+                                    bool use_fog, bool textured) {
+    for (int k = 0; k < n; k++, rec += stride) {
+        const MeshVertex *mv = idx ? &verts[idx[k]] : &verts[k];
+        vec3_t pos = {mv->position[0], mv->position[1], mv->position[2]};
+        vec4_t clip;
+        mat4_mul_vec3(&clip, mvp, &pos);
+
+        if (clip.w < 1.0f) { mesh_vflag[k] = VF_NEAR; continue; }
+
+        float inv_w = 1.0f / clip.w;
+        float ndc_x = clip.x * inv_w;
+        float ndc_y = clip.y * inv_w;
+        float ndc_z = clip.z * inv_w;
+
+        rec[0] = (ndc_x * 0.5f + 0.5f) * (float)ENGINE_SCREEN_W;
+        rec[1] = (1.0f - (ndc_y * 0.5f + 0.5f)) * (float)ENGINE_SCREEN_H;
+        if (rec[0] < ENGINE_GUARD_X_MIN || rec[0] > ENGINE_GUARD_X_MAX ||
+            rec[1] < ENGINE_GUARD_Y_MIN || rec[1] > ENGINE_GUARD_Y_MAX) {
+            mesh_vflag[k] = VF_GUARD;
+            continue;
+        }
+
+        float depth = ndc_z * 0.5f + 0.5f;
+        if (depth < 0.0f) depth = 0.0f;
+        if (depth > 1.0f) depth = 1.0f;
+        rec[2] = depth;
+        if (use_fog) {
+            rec[6] = 1.0f - fog_calculate_factor(clip.w);   // 1.0 = visible, 0.0 = full fog
+            if (textured) { rec[7] = mv->uv[0]; rec[8] = mv->uv[1]; rec[9] = inv_w; }
+        } else if (textured) {
+            rec[3] = mv->uv[0]; rec[4] = mv->uv[1]; rec[5] = inv_w;
+        }
+        mesh_vflag[k] = 0;
+    }
+}
 
 // Local point -> world (model is column-major: m[col][row])
 static inline ENGINE_HOT void model_point(const mat4_t *m, const float p[3], float out[3]) {
@@ -102,6 +166,7 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
     const bool backface_cull = mesh->backface_cull;
 #if ENGINE_DEBUG
     const bool skip = skip_submit;
+    const bool refill = no_reuse;
 #endif
 
     int total_tris = 0;
@@ -212,61 +277,56 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
             trifmt = textured ? &TRIFMT_ZBUF_TEX : &TRIFMT_ZBUF;
         }
 
-        // Draw all triangles in this group
+        // Transform the group's vertices once (the vertex cache), then draw
+        // its triangles from the records
+        const int vstart = group->vertex_start;
+        const int stride = use_fog ? (textured ? 12 : 8) : (textured ? 8 : 4);
         PROF_BEGIN(PROF_MESH_TRIS);
+#if ENGINE_DEBUG
+        if (!refill)
+#endif
+        fill_records(mesh_vcache, verts + vstart, NULL, group->vertex_count, &mvp, stride,
+                     use_fog, textured);
         for (int i = first; i < end; i += 3) {
-            const MeshVertex *tri_verts[3] = {
-                &verts[indices[i]],
-                &verts[indices[i + 1]],
-                &verts[indices[i + 2]],
-            };
-            float screen[3][10] ENGINE_NOINIT;  // Max: {X,Y,Z,R,G,B,A,S,T,INV_W}
-            float inv_ws[3] ENGINE_NOINIT, fog_ts[3] ENGINE_NOINIT;
-            bool reject = false;
-
-            for (int v = 0; v < 3; v++) {
-                vec3_t pos = {tri_verts[v]->position[0],
-                              tri_verts[v]->position[1],
-                              tri_verts[v]->position[2]};
-                vec4_t clip;
-                mat4_mul_vec3(&clip, &mvp, &pos);
-
-                // Near-plane rejection
-                if (clip.w < 1.0f) { reject = true; STATS_INC(tris_rejected_near); break; }
-
-                float inv_w = 1.0f / clip.w;
-                float ndc_x = clip.x * inv_w;
-                float ndc_y = clip.y * inv_w;
-                float ndc_z = clip.z * inv_w;
-
-                screen[v][0] = (ndc_x * 0.5f + 0.5f) * (float)ENGINE_SCREEN_W;
-                screen[v][1] = (1.0f - (ndc_y * 0.5f + 0.5f)) * (float)ENGINE_SCREEN_H;
-
-                // Guard band check
-                if (screen[v][0] < ENGINE_GUARD_X_MIN || screen[v][0] > ENGINE_GUARD_X_MAX ||
-                    screen[v][1] < ENGINE_GUARD_Y_MIN || screen[v][1] > ENGINE_GUARD_Y_MAX) {
-                    reject = true; STATS_INC(tris_rejected_guard); break;
-                }
-
-                float depth = ndc_z * 0.5f + 0.5f;
-                if (depth < 0.0f) depth = 0.0f;
-                if (depth > 1.0f) depth = 1.0f;
-                screen[v][2] = depth;
-                inv_ws[v] = inv_w;
-                if (use_fog) fog_ts[v] = fog_calculate_factor(clip.w);
+            int a, b, c;
+#if ENGINE_DEBUG
+            if (refill) {
+                // No reuse (measurement): this triangle's corners only, as before S3
+                fill_records(mesh_vcache, verts, &indices[i], 3, &mvp, stride, use_fog, textured);
+                a = 0; b = 1; c = 2;
+            } else
+#endif
+            {
+                a = indices[i] - vstart;
+                b = indices[i + 1] - vstart;
+                c = indices[i + 2] - vstart;
             }
 
-            if (reject) continue;
+            // Rejected when a corner is behind the near plane or off the guard
+            // band; counted by the first such corner, as the per-corner
+            // transform did
+            int fa = mesh_vflag[a], fb = mesh_vflag[b], fc = mesh_vflag[c];
+            if (fa | fb | fc) {
+                int f = fa ? fa : (fb ? fb : fc);
+                if (f == VF_NEAR) STATS_INC(tris_rejected_near);
+                else              STATS_INC(tris_rejected_guard);
+                continue;
+            }
+            float *ra = &mesh_vcache[a * stride];
+            float *rb = &mesh_vcache[b * stride];
+            float *rc = &mesh_vcache[c * stride];
 
             if (!planar) {
                 // Exact per-triangle back-face test on the projected winding
-                if (backface_cull &&
-                    mesh_screen_area2(screen[0], screen[1], screen[2]) >= 0.0f) {
+                if (backface_cull && mesh_screen_area2(ra, rb, rc) >= 0.0f) {
                     STATS_INC(tris_culled_backface);
                     continue;
                 }
                 // Flat-shade this triangle with the average of its vertex normals
                 PROF_BEGIN(PROF_MESH_LIGHT);
+                const MeshVertex *tri_verts[3] = {
+                    &verts[indices[i]], &verts[indices[i + 1]], &verts[indices[i + 2]],
+                };
                 float n_obj[3] ENGINE_NOINIT, c_obj[3] ENGINE_NOINIT;
                 float nrm[3] ENGINE_NOINIT, world_pos[3] ENGINE_NOINIT;
                 for (int k = 0; k < 3; k++) {
@@ -281,32 +341,22 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
                 PROF_END(PROF_MESH_LIGHT);
             }
 
-            for (int v = 0; v < 3; v++) {
-                if (use_fog) {
-                    screen[v][3] = shade[0];
-                    screen[v][4] = shade[1];
-                    screen[v][5] = shade[2];
-                    screen[v][6] = 1.0f - fog_ts[v];  // 1.0=visible, 0.0=full fog
-                    if (textured) {
-                        screen[v][7] = tri_verts[v]->uv[0];
-                        screen[v][8] = tri_verts[v]->uv[1];
-                        screen[v][9] = inv_ws[v];
-                    }
-                } else {
-                    screen[v][3] = tri_verts[v]->uv[0];
-                    screen[v][4] = tri_verts[v]->uv[1];
-                    screen[v][5] = inv_ws[v];
-                }
+            if (use_fog) {
+                // The lit colour into the shade channels (per group, or this
+                // triangle's for curved groups); A is the corner's fog
+                ra[3] = rb[3] = rc[3] = shade[0];
+                ra[4] = rb[4] = rc[4] = shade[1];
+                ra[5] = rb[5] = rc[5] = shade[2];
             }
 
 #if ENGINE_DEBUG
             if (skip) {
-                submit_sink(screen[0], screen[1], screen[2]);
+                submit_sink(ra, rb, rc);
                 total_tris++;
                 continue;
             }
 #endif
-            rdpq_triangle(trifmt, screen[0], screen[1], screen[2]);
+            rdpq_triangle(trifmt, ra, rb, rc);
             total_tris++;
         }
         PROF_END(PROF_MESH_TRIS);
