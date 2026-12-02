@@ -1043,3 +1043,21 @@ The first stage built by a stage agent in a worktree, reviewed by a second agent
 - **Cost:** static RAM +3.9 KB (640.0 → 643.9 KB: two `Menu` structs with 24 choice slots per item, the step list); heap unchanged.
 
 The S12a Bench = All capture is the next stage's comparison point (as its anchor ROM: `build/a3d-s12a.z64` rebuilt from the commit).
+
+## Phase 3 · S12b hygiene: D40, the menu text cache freed while the menu is closed (2026-12-02, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Wave 1, first ROM of its sitting. A stage agent fixed D40 in the menu model (a tab with no enabled item has no cursor) and made the demo release the Start menu's text cache when the menu closes; a second agent reviewed it. The review also confirmed a soft lock that was already there (a reset or scene switch with the menu open left it open with no player driving it), fixed in the same stage: the demo's cleanup closes an open menu as Cancel.
+
+**The sitting:** the anchor (the S12a commit rebuilt with the playlist All + UI), then S12b with the same playlist, then S12b's plain debug ROM for the checks that need a controller. Files: `2026-12-02-p3-s12b-anchor-s12a-all-bootbench-...`, `...-anchor-s12a-ui-...`, `...-p3-s12b-all-bootbench-...`, `...-p3-s12b-ui-bootbench-...`, `...-p3-s12b-demo-checks-...` (the `MEM`, `SOAK`, `SWEEP`, `FT` and `FTP` rows of the controller run).
+
+- **Noise floor.** The anchor against the S12a run of that morning (same code, another build): 25 of 28 steps equal to the last digit printed, two +0.01 ms (+0.2 %), one fill-rate step −0.01 ms.
+- **Against the anchor: 0 regressions; every step of All and UI is 0.6 to 2.2 % faster** with identical RDP times, triangles and uploads (empty 0.96 → 0.94 ms; objects 16 4.47 → 4.40, 32 7.86 → 7.75, 64 14.72 → 14.48 ms; the UI steps 6.17–7.23 → 6.05–7.16 ms). The stage is hot-neutral (`hot_map.py`: identical pinned layout) and changes no code the benchmark runs, so this is layout: the benchmark HUD's text is 17–24 µs per frame cheaper (cold code that moved, the known effect) and the pinned object loop 3.3 µs per pillar cheaper (objects 64: `objects` −214 µs, of which `mesh_tris` −83 µs), with the same code at the same addresses. A D37 data point: about 1.5 % on mesh steps from a change that moved only unpinned code. The padded twin was built and not needed (decision rule, ROADMAP_v2 §7.7).
+- **Heap, demo, controller run.** Heap in use before the first menu open 926,000 B; peak while the menu is open 1,028,328 B; after five open/close cycles 930,088 B. Before this stage the 98,216 B of the cache (a 264×186 16-bit surface) stayed allocated after the first open for the rest of the session. The 4 KB that remain are not the cache (it is 98 KB and the peak shows it was freed); most likely the frame queues, which keep the size of their largest frame, and a frame that draws the menu is larger than a frame of the quiet scene. Not traced further.
+- **The opening frame.** Every open now renders the whole tab (ares: `menu_draw` 2.8–3.0 ms where a reopen on the same tab took 0.4 ms). On the console the menu appeared complete on its first frame in all three UI styles, and both frame dumps (256 presented frames each, the second right after the five opens) show 0 frames shown late.
+- **Menu Sweep:** `SWEEP,END,items=27,options=131`, no assert. **Reset Soak ×10:** `delta=0`.
+- **The soft lock:** a second Reset Soak with Start pressed during the resets ended with the menu closed and usable. Its row reads `heap_before=1032832,heap_after=934616,delta=-98216`: the menu was open when the soak took its first sample and the cleanup released the cache, so the figure is the cache, not a negative leak.
+- **Host tests:** 1,409 → 1,461 checks. The first 41 new ones were shown to fail on the old `menu.c` (19 failures).
+- **Found, not fixed (D42):** with the RDP validator on, Bench = UI step 50 (the dialog box's reveal) reports 9 "texel outside of the tile in COPY mode" errors, identically on the stage and on its base.
+- **Cost:** static RAM +0.6 KB of code; the hot-data pads moved by 7.7 KB (643.9 → 651.9 KB), which is where the linker happened to end, not a cost of the stage. ROM unchanged.
+
+The S12b Bench = All capture is the comparison point for S4, the next ROM of the same sitting.

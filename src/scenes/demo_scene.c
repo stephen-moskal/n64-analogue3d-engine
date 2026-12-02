@@ -225,8 +225,21 @@ static int ball_object = -1;    // object index, -1 until the first launch
 
 // External references (owned by main.c)
 extern Menu start_menu;
-static MenuView start_menu_view;        // cached text; kept across scene resets
-static bool     start_menu_view_ready;
+
+// The Start menu's view: its style and text slots are kept across scene
+// resets, its text cache (a ~98 KB surface) only while the menu is open. The
+// first draw after the menu opens creates the cache and renders the tab's
+// text; the first draw after it closes, or the scene's cleanup, releases it
+// (ROADMAP_v2 §6.3: the demo used to keep it for the whole session)
+static MenuView start_menu_view;
+static bool     start_menu_view_ready;  // menu_view_init done
+static bool     start_menu_view_drawn;  // drawn since its cache was last released
+
+static void start_menu_view_release(void) {
+    if (!start_menu_view_drawn) return;
+    menu_view_free(&start_menu_view);   // freed once the RDP is past this frame
+    start_menu_view_drawn = false;
+}
 
 // ============================================================
 // HUD: two panels of cached text (ui_hud.h) in the current UI style
@@ -1268,7 +1281,8 @@ static void demo_post_draw(Scene *scene) {
         PROF_END(PROF_DIALOG);
     }
 
-    // Menu overlay
+    // Menu overlay. Checked here rather than where the demo closes the menu,
+    // so every way of closing it (the player, the tour) releases the cache
     if (start_menu.is_open) {
         PROF_BEGIN(PROF_MENU);
         if (!start_menu_view_ready) {
@@ -1276,7 +1290,10 @@ static void demo_post_draw(Scene *scene) {
             start_menu_view_ready = true;
         }
         menu_draw(&start_menu, &start_menu_view);
+        start_menu_view_drawn = true;
         PROF_END(PROF_MENU);
+    } else {
+        start_menu_view_release();
     }
 }
 
@@ -1290,12 +1307,23 @@ static void demo_cleanup(Scene *scene) {
     dialog_stop(&dialog_runner);
     dialog_bank_free(dialog_bank);
     dialog_bank = NULL;
+    // A Start menu still open here (Start pressed during a Reset Soak or the
+    // fade-out of a scene switch) would stay open with nobody to drive it:
+    // menu_player is cleared below, and closing needs that player's input.
+    // Closed as Cancel: Apply would fire the Debug tab's unconfirmed one-shots
+    // (Crash Test, Scene, Reset Soak...) at the next debug_menu_update, and
+    // demo_init's settings_invalidate() re-applies the reverted options, so
+    // the scene and the menu agree. Silent: no close sound in a cleanup
+    if (start_menu.is_open) menu_close(&start_menu, false);
     for (int p = 0; p < ACTION_PLAYERS; p++) {
         action_pop_context(p, &demo_ctx[p]);
         action_pop_context(p, &action_ctx_ui);      // a menu or dialog still open
     }
     menu_player = -1;
     dialog_ui = false;
+    // The text cache when no draw with the menu closed came after the close:
+    // the menu closed in the frame of a reset or switch, or just above
+    start_menu_view_release();
     input_rumble_stop_all();
     snd_music_stop(0.0f);
     snd_stop_all_sfx();

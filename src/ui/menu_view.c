@@ -13,6 +13,13 @@ static int visible_rows(const MenuTab *tab) {
     return tab->item_count < MENU_VISIBLE_ITEMS ? tab->item_count : MENU_VISIBLE_ITEMS;
 }
 
+// The first visible item. The model keeps its scroll offset in range (D40);
+// clamped here too, so rows are never read outside the tab's items
+static int first_row(const MenuTab *tab, int rows) {
+    int s = tab->scroll_offset, max = tab->item_count - rows;
+    return s < 0 ? 0 : s > max ? max : s;
+}
+
 static int footer_y(const UiStyle *st, int rows) {
     return st->items_y + rows * st->row_h + st->footer_pad;
 }
@@ -77,12 +84,13 @@ void menu_view_free(MenuView *view) {
     view->valid = false;
 }
 
-// Fill the slots from the model (only changed slots re-render)
+// Fill the slots from the model (only changed slots re-render). A tab
+// without a cursor (no enabled item) shows no row lit
 static void refresh_text(const Menu *menu, MenuView *v, int rows) {
     const UiStyle *st = v->style;
     const MenuTab *tab = &menu->tabs[menu->active_tab];
     UiLayer *L = &v->layer;
-    int start = tab->scroll_offset;
+    int start = first_row(tab, rows);
 
     ui_layer_set(L, v->s_title, st->title, menu->title);
     if (menu->tab_count > 1)
@@ -119,20 +127,21 @@ static void refresh_text(const Menu *menu, MenuView *v, int rows) {
 // True if the model shows something other than what the text was built from
 static bool changed(const Menu *menu, MenuView *v, int rows) {
     const MenuTab *tab = &menu->tabs[menu->active_tab];
-    bool diff = !v->valid || v->tab != menu->active_tab || v->scroll != tab->scroll_offset ||
+    int start = first_row(tab, rows);
+    bool diff = !v->valid || v->tab != menu->active_tab || v->scroll != start ||
                 v->cursor != tab->cursor || v->count != tab->item_count;
     for (int r = 0; r < rows && !diff; r++) {
-        const MenuItem *it = &tab->items[tab->scroll_offset + r];
+        const MenuItem *it = &tab->items[start + r];
         diff = v->sel[r] != it->selected || v->dis[r] != it->disabled;
     }
     if (!diff) return false;
     v->valid = true;
     v->tab = (int16_t)menu->active_tab;
-    v->scroll = (int16_t)tab->scroll_offset;
+    v->scroll = (int16_t)start;
     v->cursor = (int16_t)tab->cursor;
     v->count = (int16_t)tab->item_count;
     for (int r = 0; r < rows; r++) {
-        const MenuItem *it = &tab->items[tab->scroll_offset + r];
+        const MenuItem *it = &tab->items[start + r];
         v->sel[r] = (int16_t)it->selected;
         v->dis[r] = it->disabled;
     }
@@ -144,6 +153,7 @@ void menu_draw(const Menu *menu, MenuView *v) {
     const UiStyle *st = v->style;
     const MenuTab *tab = &menu->tabs[menu->active_tab];
     int rows = visible_rows(tab);
+    int start = first_row(tab, rows);
 
     // The footer follows the last row: re-lay out when the row count changes
     if (rows != v->footer_rows) layout(v, rows);
@@ -156,8 +166,8 @@ void menu_draw(const Menu *menu, MenuView *v) {
     ui_vgradient(st->panel, st->panel2, st->menu_x0, y0, st->menu_x1, y1);
     ui_frame(st->border, st->border_w, st->menu_x0, y0, st->menu_x1, y1);
     ui_rect(st->separator, st->menu_x0 + st->pad, st->sep_y, st->menu_x1 - st->pad, st->sep_y + 1);
-    if (st->cursor_bar.a && tab->item_count > 0) {
-        int r = tab->cursor - tab->scroll_offset;
+    if (st->cursor_bar.a && tab->cursor >= 0) {     // MENU_NO_CURSOR: no bar
+        int r = tab->cursor - start;
         if (r >= 0 && r < rows) {
             int ty = st->items_y + r * st->row_h;
             ui_rect(st->cursor_bar, st->menu_x0 + st->pad / 2, ty - ASC,
@@ -173,7 +183,7 @@ void menu_draw(const Menu *menu, MenuView *v) {
         int span = ty1 - ty0;
         int th = span * rows / tab->item_count;
         if (th < 4) th = 4;
-        int t0 = ty0 + (span - th) * tab->scroll_offset / (tab->item_count - rows);
+        int t0 = ty0 + (span - th) * start / (tab->item_count - rows);
         ui_rect(st->scroll_track, sx0, ty0, sx1, ty1);
         ui_rect(st->scroll_thumb, sx0, t0, sx1, t0 + th);
     }

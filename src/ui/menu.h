@@ -13,6 +13,7 @@
 #define MENU_MAX_ITEMS      12
 #define MENU_MAX_OPTIONS    24
 #define MENU_VISIBLE_ITEMS   7
+#define MENU_NO_CURSOR      -1   // MenuTab.cursor of a tab without an enabled item
 
 typedef struct {
     const char *label;                       // Left column text
@@ -26,7 +27,8 @@ typedef struct {
     const char *label;                       // Tab header text (e.g., "Settings")
     MenuItem items[MENU_MAX_ITEMS];
     int item_count;
-    int cursor;                              // Highlighted row within this tab
+    int cursor;                              // Highlighted row within this tab; MENU_NO_CURSOR
+                                             // while no item is enabled (or there are none)
     int scroll_offset;                       // First visible item index
 } MenuTab;
 
@@ -55,7 +57,9 @@ void menu_close(Menu *menu, bool apply);
 // to the caller (the demo closes and applies).
 void menu_update(Menu *menu, const UiInput *in);
 
-// Model operations (what menu_update does; also for scripted input and tests)
+// Model operations (what menu_update does; also for scripted input and tests).
+// On a tab without an enabled item there is no cursor: moving it and changing
+// a value do nothing there (D40)
 void menu_move_cursor(Menu *menu, int dir);   // wraps, scrolls; disabled items can be visited
 void menu_change_value(Menu *menu, int dir);  // the cursor item, wraps
 void menu_switch_tab(Menu *menu, int dir);    // wraps
@@ -63,6 +67,8 @@ void menu_switch_tab(Menu *menu, int dir);    // wraps
 // Values
 int  menu_get_value(const Menu *menu, int tab, int item_index);
 void menu_set_value(Menu *menu, int tab, int item_index, int value);
+// Disabling a tab's last enabled item removes its cursor; enabling an item
+// on a tab without one puts the cursor on that item
 void menu_item_set_disabled(Menu *menu, int tab, int item, bool disabled);
 
 #endif

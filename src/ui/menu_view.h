@@ -32,6 +32,10 @@ typedef struct {
 // surface memory). Cached views allocate their surface on first draw.
 void menu_view_init(MenuView *view, const UiStyle *style, bool cached);
 void menu_view_set_style(MenuView *view, const UiStyle *style);
+
+// Release the text cache's surface (once the RDP is done with it: safe while
+// a frame records, and right before the menu opens again). The view stays
+// usable: the next menu_draw allocates a new surface and renders all text.
 void menu_view_free(MenuView *view);
 
 // Draw the menu if it is open. Call after the scene, framebuffer attached.

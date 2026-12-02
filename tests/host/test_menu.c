@@ -141,6 +141,210 @@ static void test_menu_limits(void) {
     CHECK(menu_get_value(&m, 1, 0) == MENU_MAX_OPTIONS - 1);
 }
 
+// --- D40: tabs without an enabled item ---
+
+// The cursor rule: no cursor exactly while no item is enabled, else on one of
+// the tab's items; the scroll window inside the list
+static bool tab_consistent(const MenuTab *t) {
+    bool any = false;
+    for (int i = 0; i < t->item_count; i++) any |= !t->items[i].disabled;
+    int max_scroll = t->item_count > MENU_VISIBLE_ITEMS ? t->item_count - MENU_VISIBLE_ITEMS : 0;
+    bool cursor_ok = any ? (t->cursor >= 0 && t->cursor < t->item_count)
+                         : t->cursor == MENU_NO_CURSOR;
+    return cursor_ok && t->scroll_offset >= 0 && t->scroll_offset <= max_scroll;
+}
+
+// Navigation and value changes on the shown tab, which must change nothing
+static void poke(Menu *m) {
+    menu_move_cursor(m, 1);
+    menu_move_cursor(m, -1);
+    menu_change_value(m, 1);
+    menu_change_value(m, -1);
+    UiInput in = { .up = true, .down = true, .left = true, .right = true };
+    menu_update(m, &in);
+}
+
+// Opened straight onto a long tab (it scrolls) whose items are all disabled
+static void test_menu_all_disabled_open(void) {
+    Menu m, before;
+    build(&m, 10);
+    for (int i = 0; i < 10; i++) menu_item_set_disabled(&m, 0, i, true);
+    menu_open(&m);
+    CHECK(m.active_tab == 0);
+    CHECK(m.tabs[0].cursor == MENU_NO_CURSOR);
+    CHECK(m.tabs[0].scroll_offset == 0);
+    CHECK(tab_consistent(&m.tabs[0]));
+
+    memcpy(&before, &m, sizeof(m));
+    poke(&m);
+    CHECK(memcmp(&before, &m, sizeof(m)) == 0);    // nothing moved, nothing changed
+
+    // Re-enabled: the cursor comes back on that item, and it works again
+    menu_item_set_disabled(&m, 0, 8, false);
+    CHECK(m.tabs[0].cursor == 8);
+    CHECK(m.tabs[0].scroll_offset == 8 - MENU_VISIBLE_ITEMS + 1);   // scrolled to show it
+    menu_change_value(&m, 1);
+    CHECK(menu_get_value(&m, 0, 8) == 1);
+    menu_move_cursor(&m, 1);
+    CHECK(m.tabs[0].cursor == 9);                  // disabled items are visited again
+
+    // Confirm closes and applies: a menu action, it needs no cursor
+    menu_item_set_disabled(&m, 0, 8, true);
+    CHECK(m.tabs[0].cursor == MENU_NO_CURSOR);
+    UiInput in = { .confirm = true };
+    menu_update(&m, &in);
+    CHECK(!m.is_open && menu_get_value(&m, 0, 8) == 1);
+}
+
+// Switched to with L/R; items enabled and disabled while it is shown
+static void test_menu_all_disabled_switch(void) {
+    Menu m, before;
+    build(&m, 3);
+    menu_add_item(&m, 1, "Second", opts3, 3, 1);
+    menu_item_set_disabled(&m, 1, 0, true);
+    menu_item_set_disabled(&m, 1, 1, true);
+    menu_open(&m);
+    CHECK(m.tabs[0].cursor == 0);
+    menu_switch_tab(&m, 1);
+    CHECK(m.active_tab == 1);
+    CHECK(m.tabs[1].cursor == MENU_NO_CURSOR);
+    CHECK(tab_consistent(&m.tabs[1]));
+
+    memcpy(&before, &m, sizeof(m));
+    poke(&m);
+    CHECK(memcmp(&before, &m, sizeof(m)) == 0);
+
+    menu_item_set_disabled(&m, 1, 1, false);       // the cursor comes back on it
+    CHECK(m.tabs[1].cursor == 1);
+    menu_change_value(&m, 1);
+    CHECK(menu_get_value(&m, 1, 1) == 2);
+    menu_move_cursor(&m, 1);
+    CHECK(m.tabs[1].cursor == 0);                  // wraps onto disabled item 0 (visited)
+    menu_switch_tab(&m, 1);
+    menu_switch_tab(&m, -1);
+    CHECK(m.tabs[1].cursor == 1);                  // back on the tab: on its enabled item
+
+    menu_item_set_disabled(&m, 1, 1, true);        // the last enabled one goes: no cursor
+    CHECK(m.tabs[1].cursor == MENU_NO_CURSOR);
+    memcpy(&before, &m, sizeof(m));
+    poke(&m);
+    CHECK(memcmp(&before, &m, sizeof(m)) == 0);
+    menu_switch_tab(&m, -1);                       // the other tab is unaffected
+    CHECK(m.active_tab == 0 && m.tabs[0].cursor == 0);
+    menu_switch_tab(&m, 1);
+    CHECK(m.tabs[1].cursor == MENU_NO_CURSOR);
+
+    menu_close(&m, false);                         // Cancel still reverts
+    CHECK(menu_get_value(&m, 1, 1) == 1);
+
+    // The same tab with an item re-enabled while the menu was closed
+    menu_item_set_disabled(&m, 1, 0, false);
+    menu_open(&m);
+    menu_switch_tab(&m, 1);
+    CHECK(m.tabs[1].cursor == 0);
+}
+
+// A scrolled tab whose items all go while the cursor is low in the list
+static void test_menu_all_disabled_scrolled(void) {
+    Menu m;
+    build(&m, 10);
+    menu_open(&m);
+    for (int i = 0; i < 9; i++) menu_move_cursor(&m, 1);
+    CHECK(m.tabs[0].cursor == 9 && m.tabs[0].scroll_offset == 3);
+    for (int i = 0; i < 10; i++) menu_item_set_disabled(&m, 0, i, true);
+    CHECK(m.tabs[0].cursor == MENU_NO_CURSOR);
+    CHECK(m.tabs[0].scroll_offset == 3);           // the list stays where it was
+    CHECK(tab_consistent(&m.tabs[0]));
+    menu_item_set_disabled(&m, 0, 1, false);
+    CHECK(m.tabs[0].cursor == 1 && m.tabs[0].scroll_offset == 1);
+
+    // An item enabled by writing the struct directly: the next move finds it
+    menu_item_set_disabled(&m, 0, 1, true);
+    m.tabs[0].items[4].disabled = false;
+    menu_move_cursor(&m, -1);
+    CHECK(m.tabs[0].cursor == 4);
+    CHECK(tab_consistent(&m.tabs[0]));
+}
+
+// A tab with no items at all
+static void test_menu_empty_tab(void) {
+    Menu m, before;
+    menu_init(&m, "Test");
+    menu_add_tab(&m, "Empty");
+    int full = menu_add_tab(&m, "Full");
+    menu_add_item(&m, full, "Item", opts3, 3, 0);
+    menu_open(&m);
+    CHECK(m.tabs[0].item_count == 0);
+    CHECK(m.tabs[0].cursor == MENU_NO_CURSOR);
+    CHECK(tab_consistent(&m.tabs[0]));
+
+    memcpy(&before, &m, sizeof(m));
+    poke(&m);
+    CHECK(memcmp(&before, &m, sizeof(m)) == 0);
+
+    menu_switch_tab(&m, 1);
+    CHECK(m.tabs[1].cursor == 0);
+    menu_switch_tab(&m, 1);
+    CHECK(m.active_tab == 0 && m.tabs[0].cursor == MENU_NO_CURSOR);
+    menu_add_item(&m, 0, "Late", opts3, 3, 0);     // an item added while shown gets the cursor
+    CHECK(m.tabs[0].cursor == 0);
+    CHECK(tab_consistent(&m.tabs[0]));
+}
+
+// The cursor's own item disabled while others stay enabled: the cursor stays
+// on it (a visited disabled item) and the list does not move
+static void test_menu_disable_cursor_item(void) {
+    Menu m;
+    build(&m, 3);
+    menu_open(&m);
+    menu_move_cursor(&m, 1);
+    menu_item_set_disabled(&m, 0, 1, true);
+    CHECK(m.tabs[0].cursor == 1 && m.tabs[0].scroll_offset == 0);
+    menu_change_value(&m, 1);
+    CHECK(menu_get_value(&m, 0, 1) == 0);          // ...and it cannot change
+
+    build(&m, 10);                                 // the same low in a scrolled list
+    menu_open(&m);
+    for (int i = 0; i < 8; i++) menu_move_cursor(&m, 1);
+    CHECK(m.tabs[0].cursor == 8 && m.tabs[0].scroll_offset == 2);
+    menu_item_set_disabled(&m, 0, 8, true);
+    CHECK(m.tabs[0].cursor == 8 && m.tabs[0].scroll_offset == 2);
+}
+
+// Items of a tab that is not shown, disabled while the menu is open (the demo
+// greys out Lighting items from an Environ preset): the shown tab keeps its
+// cursor and scroll, the other tab's cursor follows the rule
+static void test_menu_disable_other_tab(void) {
+    Menu m;
+    build(&m, 10);
+    menu_add_item(&m, 1, "Second", opts3, 3, 0);
+    menu_open(&m);
+    for (int i = 0; i < 8; i++) menu_move_cursor(&m, 1);
+    menu_item_set_disabled(&m, 1, 0, true);
+    menu_item_set_disabled(&m, 1, 1, true);
+    CHECK(m.active_tab == 0 && m.tabs[0].cursor == 8 && m.tabs[0].scroll_offset == 2);
+    CHECK(m.tabs[1].cursor == MENU_NO_CURSOR);
+    menu_item_set_disabled(&m, 1, 1, false);
+    CHECK(m.tabs[1].cursor == 1);
+    CHECK(m.active_tab == 0 && m.tabs[0].cursor == 8 && m.tabs[0].scroll_offset == 2);
+    menu_switch_tab(&m, 1);
+    CHECK(m.tabs[1].cursor == 1);
+}
+
+// Cancel from outside menu_update (the demo's cleanup closes an open menu
+// this way): every tab goes back to the snapshot, not just the shown one
+static void test_menu_cancel_all_tabs(void) {
+    Menu m;
+    build(&m, 3);
+    menu_open(&m);
+    menu_change_value(&m, 1);                      // tab 0 item 0: 0 -> 1
+    menu_switch_tab(&m, 1);
+    menu_change_value(&m, 1);                      // tab 1 item 0: 2 -> 0
+    menu_close(&m, false);
+    CHECK(!m.is_open);
+    CHECK(menu_get_value(&m, 0, 0) == 0 && menu_get_value(&m, 1, 0) == 2);
+}
+
 void run_menu_tests(void) {
     RUN_TEST(test_menu_cursor);
     RUN_TEST(test_menu_scroll);
@@ -148,4 +352,11 @@ void run_menu_tests(void) {
     RUN_TEST(test_menu_update);
     RUN_TEST(test_menu_revert);
     RUN_TEST(test_menu_limits);
+    RUN_TEST(test_menu_all_disabled_open);
+    RUN_TEST(test_menu_all_disabled_switch);
+    RUN_TEST(test_menu_all_disabled_scrolled);
+    RUN_TEST(test_menu_empty_tab);
+    RUN_TEST(test_menu_disable_cursor_item);
+    RUN_TEST(test_menu_disable_other_tab);
+    RUN_TEST(test_menu_cancel_all_tabs);
 }

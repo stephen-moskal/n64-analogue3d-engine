@@ -37,8 +37,10 @@ if (my_menu.is_open) {
 static MenuView my_view;
 menu_view_init(&my_view, &ui_style_debug, true);
 
-// In the draw, after the 3D scene (draws nothing while the menu is closed):
-menu_draw(&my_menu, &my_view);
+// In the draw, after the 3D scene (draws nothing while the menu is closed).
+// Optional: release the text cache while the menu is closed (the demo does)
+if (my_menu.is_open) menu_draw(&my_menu, &my_view);
+else                 menu_view_free(&my_view);   // once per close (keep a flag)
 
 // Read current values (tab index, item index):
 int diff = menu_get_value(&my_menu, tab_game, 0);
@@ -65,9 +67,11 @@ The -1 returns are silent: check them when adding to a nearly full menu.
 
 Greys an item out. Its value cannot be changed, but the cursor can move onto it (the label lights up, the value stays grey without arrows), so a long list scrolls to disabled items and shows them. `menu_open()` starts each tab's cursor on its first enabled item.
 
+A tab whose items are all disabled, or that has none, has **no cursor** (`cursor == MENU_NO_CURSOR`, -1; D40, Phase 3 S12b): moving the cursor and changing values do nothing there, the view lights no row and draws no cursor bar, and the list stays at its scroll position (a long tab shows its first rows and the scroll bar). The tab can still be switched away from, and Confirm, Cancel and Start still close the menu, since they act on the whole menu, not on an item. `menu_item_set_disabled()` keeps this live: disabling a tab's last enabled item removes its cursor, and enabling an item on a tab without one puts the cursor on that item (scrolled into view), even while the tab is shown. (Before S12b such a tab left the cursor at -1, and `menu_change_value()` / `menu_switch_tab()` read `items[-1]`.)
+
 ### `menu_open(Menu *menu)`
 
-Opens the menu. Takes a snapshot of every item's value (all tabs) for cancel/revert, resets each tab's cursor and scroll, and shows the first tab.
+Opens the menu. Takes a snapshot of every item's value (all tabs) for cancel/revert, puts each tab's cursor on its first enabled item (or none) with the list scrolled to the top, and shows the first tab.
 
 ### `menu_close(Menu *menu, bool apply)`
 
@@ -79,7 +83,7 @@ Applies one frame of UI input to the model; call once per frame while the menu i
 
 ### Model operations
 
-`menu_move_cursor(menu, dir)` (wraps, keeps the cursor in the visible window), `menu_change_value(menu, dir)` (the cursor item; wraps; ignored on disabled items), `menu_switch_tab(menu, dir)` (wraps). `menu_update()` uses them; scripted input (the UI benchmark), the Menu Sweep and tests can call them directly.
+`menu_move_cursor(menu, dir)` (wraps, keeps the cursor in the visible window), `menu_change_value(menu, dir)` (the cursor item; wraps; ignored on disabled items), `menu_switch_tab(menu, dir)` (wraps; the cursor of the new tab moves off a disabled item onto the next enabled one). All three do nothing to a tab without a cursor; `menu_move_cursor()` puts a cursor that lost its item (the struct written directly) back on the first enabled item. `menu_update()` uses them; scripted input (the UI benchmark), the Menu Sweep and tests can call them directly.
 
 ### `menu_set_value(Menu *menu, int tab, int item, int value)`
 
@@ -87,7 +91,7 @@ Sets an item's option index (out-of-range values are ignored); it only checks th
 
 ### `menu_draw(const Menu *menu, MenuView *view)`
 
-Renders the menu when it is open, in the view's style, re-rendering only the text that changed ([UI.md](UI.md)). Call after all 3D geometry and other UI, while the framebuffer is attached. `menu_view_init(view, style, cached)` once; `menu_view_set_style()` restyles; `menu_view_free()` releases the surface.
+Renders the menu when it is open, in the view's style, re-rendering only the text that changed ([UI.md](UI.md)). Call after all 3D geometry and other UI, while the framebuffer is attached. `menu_view_init(view, style, cached)` once; `menu_view_set_style()` restyles; `menu_view_free()` releases the text cache's surface (safe while a frame records, and right before the menu opens again). The view stays usable after `menu_view_free()`: the next `menu_draw()` allocates a new surface and renders all of the tab's text, as on the first open.
 
 ### `menu_get_value(const Menu *menu, int tab, int item_index)`
 
@@ -100,6 +104,7 @@ Returns the selected option index of an item (0 for an invalid tab or item). Saf
 #define MENU_MAX_ITEMS      12
 #define MENU_MAX_OPTIONS    24
 #define MENU_VISIBLE_ITEMS   7
+#define MENU_NO_CURSOR      -1               // cursor of a tab without an enabled item
 
 typedef struct {
     const char *label;                       // Left column text
@@ -113,7 +118,8 @@ typedef struct {
     const char *label;                       // Tab header text
     MenuItem items[MENU_MAX_ITEMS];
     int item_count;
-    int cursor;                              // Highlighted row within tab
+    int cursor;                              // Highlighted row within tab; MENU_NO_CURSOR
+                                             // while no item is enabled (or there are none)
     int scroll_offset;                       // First visible item index
 } MenuTab;
 
@@ -141,7 +147,7 @@ The engine's UI context (`action_ctx_ui`, [INPUT.md](INPUT.md)) maps them; a gam
 | A Button | Confirm — close menu, keep all changes (all tabs) |
 | B Button | Cancel — close menu, revert to values from when menu was opened (all tabs) |
 
-The stick counts as a direction past half deflection, one direction at a time (4-way). Before S9 the D-pad did not repeat and the stick changed values only.
+The stick counts as a direction past half deflection, one direction at a time (4-way). Before S9 the D-pad did not repeat and the stick changed values only. On a tab whose items are all disabled, Up/Down and Left/Right do nothing; L/R, A, B and Start work as everywhere.
 
 ## Visual Layout
 
@@ -177,7 +183,8 @@ The engine has one global menu, `Menu start_menu` in `src/main.c`, with six tabs
 Driving it is the scene's job, and only the demo scene does it (`demo_scene.c`):
 
 - `demo_update()` opens the menu when any player presses Start (the demo's `ACT_MENU` action) and pushes the engine's UI context on that player's stack, so only that player drives it. While it is open it calls `menu_update(&start_menu, &ui)` with that player's `action_ui()`, closes it on Start, and pops the context when it closes. It applies each group of options when one of them changes (`settings_take()`), live while the menu is open: Cancel reverts the menu and so the scene.
-- `demo_post_draw()` calls `menu_draw(&start_menu, &start_menu_view)` last, after the HUD. The view is created on first use and kept across scene resets.
+- `demo_post_draw()` calls `menu_draw(&start_menu, &start_menu_view)` last, after the HUD. The view (style and text slots) is created on first use and kept across scene resets; its text cache, a ~98 KB surface, exists only while the menu is open (Phase 3 S12b; ROADMAP_v2 §6.3). The first draw after the menu opens allocates it and renders the tab's text; the first draw after the menu closes, whoever closed it (the player or the tour; Menu Sweep waits while it is open), releases it with `menu_view_free()`, and so does `demo_cleanup()`, for the two cases no such draw follows: a reset or scene switch in the frame the menu closed, and a cleanup while the menu is still open (below). Before S12b the demo kept it for the rest of the session once the menu had been opened. See [UI.md](UI.md#menuview) for what the opening frame costs.
+- `demo_cleanup()` closes a menu that is still open, as Cancel and without a sound (S12b). Start pressed during a Reset Soak or during the fade-out of a scene switch used to leave the menu open after the reset with no player driving it, a soft lock. Cancel, not Apply, so that the Debug tab's unconfirmed one-shots (Crash Test, Scene, Reset Soak, ...) do not fire; `demo_init()`'s `settings_invalidate()` then re-applies the reverted options.
 - `debug_menu_update()`, called from the engine loop (`engine.c`), applies the Debug tab while the menu is closed. The debug overlay page is hidden while the menu is open.
 
 The benchmark scene has no menu (Start aborts the run). A new scene that wants the menu must open, update and draw it the same way.
