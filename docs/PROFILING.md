@@ -133,7 +133,8 @@ BENCH_RSPSTATE_HDR / BENCH_RSPSTATE,...  per step: the RSP and RDP state at each
 BENCH_INPUT_HDR / BENCH_INPUT,...        per step: input sync and pacing, fresh reads, read and wait times, timeouts, auto skips (input.h)
 BENCH_LAYOUT,...                         once per run: render stack, pillar geometry, its Mesh struct and draw header, one row per Layout copy (D26); RDRAM buffers: command queue, RDP buffers, Z-buffer, framebuffers (D37)
 BENCH_RDPLOG,<kind>,<index>,<param>      make BENCH_RDPLOG=1: a step's RDP capture follows (RDPLOG_BEGIN..END; DEBUGGING.md)
-BENCH,END / BENCH,ABORTED                end of a benchmark run
+BENCH,END / BENCH,ABORTED                end of a benchmark run (one kind)
+BENCH_PLAYLIST,END                       end of a boot-benchmark ROM, after its last kind: kinds started, planned, their names
 SOAK,... / SWEEP,...                     Reset Soak and Menu Sweep (testbed.c, DEBUGGING.md)
 BALL,rest,fps=...,t=...,bounces=...      the demo's ball: launch to rest, once per launch (demo_scene.c, PHYSICS.md)
 TOUR,<step>,<name>,<seconds>             make TOUR=1: each state of the screenshot tour as it begins (demo_tour.c, DEBUGGING.md)

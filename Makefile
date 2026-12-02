@@ -5,6 +5,7 @@
 #   make BENCH=1          debug build that boots straight into the full benchmark
 #                         -> engine-debug-bench.z64 (own build dir: build/debug-bench)
 #   make BENCH=1 BENCH_KIND=AUDIO   ... into one benchmark kind instead of All
+#   make BENCH=1 BENCH_KIND="ALL MESH"   ... into several, one after another (ALL,MESH works too)
 #   make BENCH=1 BENCH_VALIDATOR=1  ... with the RDP validator on (Debug > RDP Check)
 #   make BENCH=1 BENCH_RDPLOG=1     ... capturing one frame of RDP commands per step
 #   make LAYOUT_PAD=448   moves every function and static variable that is not pinned
@@ -22,12 +23,18 @@ $(error BUILD must be 'debug' or 'release' (got '$(BUILD)'))
 endif
 
 # BENCH=1 boots straight into a benchmark run (unattended capture): All, or
-# the kind named by BENCH_KIND (a BenchKind name without BENCH_, e.g. AUDIO).
-# It builds into its own directory and ROM, so the normal build is untouched.
+# the kinds named by BENCH_KIND (BenchKind names without BENCH_, e.g. AUDIO),
+# separated by spaces or commas: a playlist, run one after another after one
+# reset (src/main.c). It builds into its own directory and ROM, so the normal
+# build is untouched.
 BENCH_SUFFIX := $(if $(filter 1,$(BENCH)),-bench,)
 BENCH_KIND ?= ALL
 BENCH_VALIDATOR ?= 0
 BENCH_RDPLOG ?= 0
+comma := ,
+empty :=
+space := $(empty) $(empty)
+BENCH_KINDS := $(strip $(subst $(comma),$(space),$(BENCH_KIND)))
 
 # TOUR=1: the demo walks through a fixed list of states on a timer (options,
 # the Start menu, overlay pages, the dialog, a benchmark) for screenshots
@@ -78,12 +85,13 @@ CFLAGS += -DENGINE_HEAP_PAD=$(HEAP_PAD)
 
 # make does not track CFLAGS: the option values are kept in a stamp file,
 # rewritten only when they change, that every object and the DFS depend on
-BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) LAYOUT_PAD=$(LAYOUT_PAD) HEAP_PAD=$(HEAP_PAD)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KIND) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG))
+BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) LAYOUT_PAD=$(LAYOUT_PAD) HEAP_PAD=$(HEAP_PAD)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG))
 OPTIONS_STAMP := $(BUILD_DIR)/options.stamp
 $(shell mkdir -p $(BUILD_DIR) && (echo '$(BUILD_OPTIONS)' | cmp -s - $(OPTIONS_STAMP) || echo '$(BUILD_OPTIONS)' > $(OPTIONS_STAMP)))
 
 ifeq ($(BENCH),1)
-CFLAGS += -DENGINE_BOOT_BENCHMARK=1 -DENGINE_BOOT_BENCHMARK_KIND=BENCH_$(BENCH_KIND) -DENGINE_BOOT_VALIDATOR=$(BENCH_VALIDATOR)
+CFLAGS += -DENGINE_BOOT_BENCHMARK=1 -DENGINE_BOOT_VALIDATOR=$(BENCH_VALIDATOR)
+CFLAGS += -DENGINE_BOOT_BENCHMARK_KINDS=$(subst $(space),$(comma),$(addprefix BENCH_,$(BENCH_KINDS)))
 CFLAGS += -DENGINE_BENCH_RDPLOG=$(BENCH_RDPLOG)
 endif
 
@@ -97,6 +105,11 @@ assets_png  = $(wildcard assets/*.png)
 assets_conv = $(addprefix filesystem/,$(notdir $(assets_png:%.png=%.sprite)))
 
 MKSPRITE_FLAGS ?= --format RGBA16
+# Per-sprite flags: an optional sidecar assets/<name>.mksprite (one line of
+# mksprite flags) replaces MKSPRITE_FLAGS for that sprite, which is rebuilt
+# when the sidecar changes (docs/TEXTURES.md)
+assets_mksprite = $(wildcard assets/*.mksprite)
+sprite_flags    = $(if $(wildcard assets/$(1).mksprite),$(strip $(shell cat assets/$(1).mksprite)),$(MKSPRITE_FLAGS))
 
 # Asset conversion — audio
 assets_sfx_wav     = $(wildcard assets/audio/sfx/*.wav)
@@ -141,11 +154,15 @@ AUDIOCONV_MUSIC_FLAGS ?= --wav-compress 1
 all: $(ROM_NAME).z64
 .DEFAULT_GOAL := all
 
-# Sprite conversion rule: assets/*.png -> filesystem/*.sprite
+# Sprite conversion rule: assets/*.png -> filesystem/*.sprite, with the flags
+# of its sidecar if it has one (a sprite with a sidecar also depends on it)
 filesystem/%.sprite: assets/%.png
 	@mkdir -p $(dir $@)
 	@echo "    [SPRITE] $@"
-	@$(N64_MKSPRITE) $(MKSPRITE_FLAGS) -o filesystem "$<"
+	@$(N64_MKSPRITE) $(call sprite_flags,$*) -o filesystem "$<"
+ifneq ($(assets_mksprite),)
+$(assets_mksprite:assets/%.mksprite=filesystem/%.sprite): filesystem/%.sprite: assets/%.mksprite
+endif
 
 # Audio conversion rules
 filesystem/audio/sfx/%.wav64: assets/audio/sfx/%.wav

@@ -12,7 +12,9 @@ static const char *const off_on_options[]  = {"Off", "On"};
 static const char *const dump_options[]    = {"---", "Dump!"};
 static const char *const reset_options[]   = {"---", "Reset!"};
 static const char *const scene_options[]   = {"Demo", "Benchmark"};
-static const char *const bench_options[]   = {"All", "Objects", "Particles", "Lights", "Textures", "Shadows", "Fillrate", "Overload", "Layout", "Audio", "UI", "Latency", "Mesh", "RSP"};
+#define BENCH_LABEL(id, name, label, ops, desc) label,
+static const char *const bench_options[]   = { BENCH_KINDS(BENCH_LABEL) };   // benchmark_scene.h
+#undef BENCH_LABEL
 static const char *const run_options[]     = {"---", "Run!"};
 static const char *const capture_options[] = {"---", "Capture!"};
 static const char *const crash_options[]   = {"---", "Assert!"};

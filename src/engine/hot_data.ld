@@ -25,6 +25,12 @@
  *   0x0F20  projected shadows: state, then screen positions; indexed by
  *           vertex, only the first vertex_count entries are hot (the first
  *           128 vertices reach 0x171F)      (own NOLOAD section)
+ *   0x0920  the benchmark scene's instance table (2 KB, to 0x111F; one
+ *           32-byte entry per object, read once per object by the pinned
+ *           object and shadow loops). It lies in the mesh geometry's colours
+ *           on purpose: there it evicts two clean geometry lines per object.
+ *           It fills what was the pad between the shadow scratch and the
+ *           vertex cache, so it costs no RAM   (own NOLOAD section)
  *   0x1120  mesh vertex cache: records, then flags (1.5 KB, to 0x173F),
  *           above the colours a mesh geometry block may reach
  *           (ENGINE_GEOMETRY_COLOUR_MAX, engine/hot.h); the shadow scratch's
@@ -82,6 +88,12 @@
     .engine_hot_shadow (NOLOAD) : {
         __engine_hot_bss_shadow = .;
         *render/shadow.o(.bss.shadow_state .bss.shadow_scr)
+    }
+    /* the benchmark scene's instance table (Phase 3 S12a) */
+    . = . + ((0x0920 - (. & 0x1FFF)) & 0x1FFF);
+    .engine_hot_bench (NOLOAD) : {
+        __engine_hot_bss_bench = .;
+        *scenes/benchmark_scene.o(.bss.bench_instances)
     }
     /* mesh vertex cache (Phase 3 S3): records, then flags (one pattern per
      * line, so the order is the script's, not the object file's) */

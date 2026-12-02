@@ -22,27 +22,47 @@
 #include <stdbool.h>
 #include "../scene/scene.h"
 
+/*
+ * The benchmark kinds, one line each: X(id, CSV name, Debug tab label, ops,
+ * description). The BenchKind enum (BENCH_<id>, in this order: the Debug
+ * tab's Bench option is cast straight to it), the CSV `kind` column, the
+ * Bench labels and the HUD's description (one %d for the step parameter) are
+ * all generated from it. A kind in its own file names its ops object here,
+ * OPS(bench_<kind>_ops) (src/scenes/bench_kind.h); NO_OPS kinds are built
+ * into benchmark_scene.c. Adding a kind: one line above the end marker plus
+ * its bench_<kind>.c (docs/EXTENDING.md, "Add a benchmark kind").
+ *
+ * Not in All: Overload (D18), Layout (D26), Audio, UI, Latency (S9), Mesh
+ * (Phase 3 S1, S3) and RSP (Phase 3 S2, D38).
+ */
+#define BENCH_KINDS(X)                                                                                  \
+    X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
+    X(OBJECTS,   "objects",   "Objects",   NO_OPS,              "%d flat pillars, 32 tris each")        \
+    X(PARTICLES, "particles", "Particles", NO_OPS,              "%d: blend*1000+particles (0 additive, 1 alpha, 2 both)") \
+    X(LIGHTS,    "lights",    "Lights",    NO_OPS,              "16 pillars lit by %d point lights")    \
+    X(TEXTURES,  "textures",  "Textures",  NO_OPS,              "16 boxes, %d distinct textures")       \
+    X(SHADOWS,   "shadows",   "Shadows",   NO_OPS,              "16 pillars, shadow mode %d:off/blob/proj") \
+    X(FILLRATE,  "fillrate",  "Fillrate",  NO_OPS,              "%d full-screen blended layers")        \
+    X(OVERLOAD,  "overload",  "Overload",  NO_OPS,              "+%d ms CPU burn, floor + 16 pillars")  \
+    X(LAYOUT,    "layout",    "Layout",    NO_OPS,              "%d: variant*1000+pillars (0 shared, 1-4 at 0/2/4/6 KB, 5 reversed)") \
+    X(AUDIO,     "audio",     "Audio",     NO_OPS,              "%d: codec*100+poll*10+sfx (0 none 1 raw 2 vadpcm 3 opus)") \
+    X(UI,        "ui",        "UI",        NO_OPS,              "%d: menu 0x-1x, style 2x-3x, HUD 4x, dlg 5x") \
+    X(LATENCY,   "latency",   "Latency",   NO_OPS,              "%d: latency*100+burn ms (0 classic, 1 low, 2 lowest)") \
+    X(MESH,      "mesh",      "Mesh",      OPS(bench_mesh_ops), "%d: variant*1000+objects")             \
+    X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
+    /* new kinds go above this line */
+
 typedef enum {
-    BENCH_ALL,
-    BENCH_OBJECTS,
-    BENCH_PARTICLES,
-    BENCH_LIGHTS,
-    BENCH_TEXTURES,
-    BENCH_SHADOWS,
-    BENCH_FILLRATE,
-    BENCH_OVERLOAD,     // deliberate CPU overrun (not part of "All"); reproduces D18
-    BENCH_LAYOUT,       // data-placement sensitivity (not part of "All"); roadmap D26
-    BENCH_AUDIO,        // mixer cost per music encoding and poll point (not part of "All")
-    BENCH_UI,           // Start menu drawn immediate vs cached, with scripted input (not part of "All")
-    BENCH_LATENCY,      // input lag per latency setting and CPU load (not part of "All"); S9
-    BENCH_MESH,         // mesh_draw's transform vs submission, all triangle formats (not part of "All"); Phase 3 S1
-    BENCH_RSP,          // the audio mix's RSP wait: Z clear and mix modes (not part of "All"); Phase 3 S2
+#define BENCH_KIND_ENUM(id, name, label, ops, desc) BENCH_##id,
+    BENCH_KINDS(BENCH_KIND_ENUM)
+#undef BENCH_KIND_ENUM
     BENCH_KIND_COUNT
 } BenchKind;
 
 Scene *benchmark_scene_get(void);
 void   benchmark_scene_configure(BenchKind kind);   // before switching to the scene
 bool   benchmark_scene_finished(void);              // true once done or aborted
+bool   benchmark_scene_aborted(void);               // the last run was aborted (Start)
 const char *benchmark_kind_name(BenchKind kind);
 
 #endif

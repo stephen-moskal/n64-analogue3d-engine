@@ -3,8 +3,10 @@
 // frame loop.
 
 #include <libdragon.h>
+#include <stdio.h>
 
 #include "engine/engine.h"
+#include "engine/frame_queue.h"
 #include "input/action.h"
 #include "ui/menu.h"
 #include "ui/settings.h"
@@ -15,12 +17,57 @@
 #include "scenes/benchmark_scene.h"
 #include "debug/debug_menu.h"
 #include "debug/testbed.h"
+#include "engine/util.h"
 
 // Global menu (accessible by scenes via extern): the game's options
 // (ui/settings.c) and the Debug tab
 Menu start_menu;
 
 static SceneManager scene_mgr;
+
+#if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
+// Unattended benchmark run: make BENCH=1 [BENCH_KIND="<kind> ..."] ->
+// engine-debug-bench.z64 (the debug build: release compiles debugf out and
+// prints no CSV). The kinds run one after another after one reset, each with
+// its own BENCH_META ... BENCH,END block; a BENCH_PLAYLIST,END row (kinds
+// started, kinds planned, their names) ends the run, then the demo comes
+// back. Fewer started than planned: the run was aborted (Start) or the Debug
+// tab took over; an aborted kind's own BENCH,ABORTED row follows the fade.
+#ifndef ENGINE_BOOT_BENCHMARK_KINDS
+#define ENGINE_BOOT_BENCHMARK_KINDS BENCH_ALL
+#endif
+static const BenchKind boot_kinds[] = { ENGINE_BOOT_BENCHMARK_KINDS };
+static int boot_kind = -1;                // index of the kind running; -1: no playlist
+
+static void boot_playlist_end(void) {
+    char names[160] = "";
+    for (int i = 0, len = 0; i <= boot_kind && len < (int)sizeof(names); i++)
+        len += snprintf(names + len, sizeof(names) - len, "%s%s", i ? " " : "",
+                        benchmark_kind_name(boot_kinds[i]));
+    debugf("BENCH_PLAYLIST,END,%d,%d,%s\n", boot_kind + 1, (int)ARRAY_LEN(boot_kinds), names);
+    (void)names;                          // debugf is compiled out in release
+    boot_kind = -1;
+}
+
+// The boot playlist after one of its kinds: the next kind, straight away
+// (TRANSITION_CUT, as the first one started), unless that was the last or
+// it was aborted. True when the next kind started.
+static bool boot_playlist_next(void) {
+    if (boot_kind < 0) return false;
+    if (benchmark_scene_aborted() || boot_kind + 1 >= (int)ARRAY_LEN(boot_kinds)) {
+        boot_playlist_end();
+        return false;
+    }
+    benchmark_scene_configure(boot_kinds[++boot_kind]);
+    // The last kind's frame-queue memory goes first, and with it the wait for
+    // the RDP, before the switch frees the scene's meshes and textures (a
+    // switch between different scenes releases the queues itself; this one is
+    // the benchmark to itself)
+    engine_frame_queue_release();
+    scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_CUT, 0);
+    return true;
+}
+#endif
 
 // Game logic that runs once per frame after the scene update: scene switches
 // requested from the Debug tab, and back to the demo when a benchmark ends
@@ -31,6 +78,9 @@ static void app_frame(float dt) {
 #endif
     int req_scene, req_bench;
     if (debug_consume_scene_request(&req_scene, &req_bench)) {
+#if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
+        if (boot_kind >= 0) boot_playlist_end();     // the Debug tab took over
+#endif
         if (req_scene == 1) {
             benchmark_scene_configure((BenchKind)req_bench);
             scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
@@ -40,6 +90,9 @@ static void app_frame(float dt) {
     }
     if (scene_manager_current(&scene_mgr) == benchmark_scene_get() &&
         benchmark_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
+#if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
+        if (boot_playlist_next()) return;
+#endif
         debug_menu_set_active_scene(0);
         scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
     }
@@ -64,13 +117,10 @@ int main(void) {
     scene_manager_init(&scene_mgr);
     testbed_init(&scene_mgr, &start_menu);
 #if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
-    // Unattended benchmark run: make BENCH=1 [BENCH_KIND=<kind>] ->
-    // engine-debug-bench.z64 (the debug build: release compiles debugf out
-    // and prints no CSV)
-#ifndef ENGINE_BOOT_BENCHMARK_KIND
-#define ENGINE_BOOT_BENCHMARK_KIND BENCH_ALL
-#endif
-    benchmark_scene_configure(ENGINE_BOOT_BENCHMARK_KIND);
+    // The boot playlist's first kind (its D32 settle covers the whole run:
+    // the next kinds start well after it)
+    boot_kind = 0;
+    benchmark_scene_configure(boot_kinds[0]);
 #if defined(ENGINE_BOOT_VALIDATOR) && ENGINE_BOOT_VALIDATOR
     // make BENCH=1 BENCH_VALIDATOR=1: Debug > RDP Check on; the Debug tab starts
     // the validator at the first frame boundary, as when toggled by hand

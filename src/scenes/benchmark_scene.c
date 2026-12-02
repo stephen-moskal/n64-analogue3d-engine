@@ -1,4 +1,5 @@
 #include "benchmark_scene.h"
+#include "bench_kind.h"
 #include <libdragon.h>
 #include <string.h>
 #include <malloc.h>
@@ -34,10 +35,10 @@
 
 #define WARMUP_FRAMES    60
 #define MEASURE_FRAMES  240
-#define MAX_STEPS        32
+#define MAX_STEPS        48
 #define MAX_INSTANCES    64
 #define GRID_SPACING    110.0f
-#define NUM_TEX_BOXES     8        // one single-texture box mesh per texture slot 0..7
+#define NUM_TEX_BOXES   BENCH_TEX_BOXES   // one single-texture box mesh per texture slot 0..7
 #define CAMERA_SPIN     0.2f       // radians per second of *measured* time (frame-locked)
 
 typedef struct {
@@ -45,46 +46,22 @@ typedef struct {
     int       param;
 } BenchStep;
 
-static const char *kind_names[BENCH_KIND_COUNT] = {
-    "all", "objects", "particles", "lights", "textures", "shadows", "fillrate", "overload", "layout", "audio", "ui",
-    "latency", "mesh", "rsp",
-};
-
-// One-line description shown under the status line (param is substituted)
-static const char *kind_desc[BENCH_KIND_COUNT] = {
-    "Empty scene: engine baseline",
-    "%d flat pillars, 32 tris each",
-    "%d: blend*1000+particles (0 additive, 1 alpha, 2 both)",
-    "16 pillars lit by %d point lights",
-    "16 boxes, %d distinct textures",
-    "16 pillars, shadow mode %d:off/blob/proj",
-    "%d full-screen blended layers",
-    "+%d ms CPU burn, floor + 16 pillars",
-    "%d: variant*1000+pillars (0 shared, 1-4 at 0/2/4/6 KB, 5 reversed)",
-    "%d: codec*100+poll*10+sfx (0 none 1 raw 2 vadpcm 3 opus)",
-    "%d: menu 0x-1x, style 2x-3x, HUD 4x, dlg 5x",
-    "%d: latency*100+burn ms (0 classic, 1 low, 2 lowest)",
-    "%d: variant*1000+objects",      // the HUD shows mesh_desc instead
-    "%d: variant*1000+pillars",      // the HUD shows rsp_desc instead
-};
-
-// Bench = Mesh variants (param / 1000; ROADMAP_v2 Phase 3 S1)
-enum {
-    MESHV_PILLARS,              // flat pillars
-    MESHV_PILLARS_UNSUBMITTED,  // ... transformed, culled and lit but not submitted
-    MESHV_SPHERES,              // spheres: curved groups, lit per triangle
-    MESHV_SPHERES_UNSUBMITTED,
-    MESHV_MIX,                  // pillars, spheres and textured boxes in turn
-    MESHV_MIX_FOG,              // ... with fog: the shade triangle formats
-    MESHV_PILLARS_NO_REUSE,     // pillars, every corner transformed (no vertex reuse; S3)
-    MESHV_SPHERES_NO_REUSE,
-    MESHV_COUNT
-};
-static const char *mesh_desc[MESHV_COUNT] = {
-    "%d pillars", "%d pillars, not submitted", "%d spheres", "%d spheres, not submitted",
-    "%d pillars, spheres, textured boxes", "%d pillars, spheres, boxes, fog",
-    "%d pillars, no vertex reuse", "%d spheres, no vertex reuse",
-};
+// The CSV names, the one-line descriptions shown under the status line
+// (param is substituted) and the kinds in their own files (bench_kind.h),
+// from the list in benchmark_scene.h
+#define KIND_NAME(id, name, label, ops, desc) [BENCH_##id] = name,
+#define KIND_DESC(id, name, label, ops, desc) [BENCH_##id] = desc,
+#define KIND_OPS(id, name, label, ops, desc)  [BENCH_##id] = ops,
+static const char *const kind_names[BENCH_KIND_COUNT] = { BENCH_KINDS(KIND_NAME) };
+static const char *const kind_desc[BENCH_KIND_COUNT]  = { BENCH_KINDS(KIND_DESC) };
+#define NO_OPS   NULL
+#define OPS(sym) &sym
+static const BenchKindOps *const kind_ops[BENCH_KIND_COUNT] = { BENCH_KINDS(KIND_OPS) };
+#undef OPS
+#undef NO_OPS
+#undef KIND_NAME
+#undef KIND_DESC
+#undef KIND_OPS
 
 // Bench = RSP variants (param / 1000; Phase 3 S2, D38), with the demo's
 // music playing: the pre-S2 frame (the CPU waits for each audio mix and
@@ -101,6 +78,7 @@ static BenchStep  steps[MAX_STEPS];
 static int        step_count;
 static int        step_index;
 static int        step_frame;          // frames since the step started
+static int        setup_kind = -1;     // kind of the step set up last (its teardown is due when the run leaves it)
 static bool       finished;
 static bool       aborted;
 
@@ -115,10 +93,22 @@ static uint64_t   run_start_ticks;
 static uint64_t   acc_tris, acc_uploads;
 static uint32_t   acc_frames;
 
-// Scene content
+// Scene content. The instance table is what bench_draw_objects draws, filled
+// by each step's setup (bench_layout_grid, bench_set_instance). One entry is
+// two D-cache lines, read once per object, and the table is pinned at a fixed
+// colour (engine/hot_data.ld: 0x0920, in the mesh geometry's colours, where
+// it evicts two clean geometry lines per object and nothing the triangle
+// loop writes). Left to the linker, its arrays landed on the mesh phase's
+// stack lines and on the pinned rdpq state (S12a review).
+typedef struct {
+    vec3_t      pos;
+    vec3_t      scale;
+    const Mesh *mesh;
+} __attribute__((aligned(16))) BenchInstance;
+_Static_assert(sizeof(BenchInstance) == 32, "BenchInstance is two D-cache lines (hot_data.ld sizes the group)");
 static Mesh       tex_boxes[NUM_TEX_BOXES];
 static int        instance_count;
-static vec3_t     instance_pos[MAX_INSTANCES];
+static BenchInstance bench_instances[MAX_INSTANCES];
 static int        emitters[4] = {-1, -1, -1, -1};
 static int        fill_layers;
 static FogConfig  saved_fog;
@@ -148,7 +138,6 @@ static const int  layout_offset[LAYOUT_COPIES]  = {0x0000, 0x0800, 0x1000, 0x180
 static const bool layout_reverse[LAYOUT_COPIES] = {false, false, false, false, true};
 static Mesh       layout_copy[LAYOUT_COPIES];
 static void      *layout_pool;         // 16 KB, 8 KB aligned
-static int        layout_variant;
 
 // AUDIO: music encoding × poll point × sound-effect load, over a demo-like
 // render load (floor + 16 pillars) so the mixer competes with rdpq for the RSP
@@ -247,50 +236,56 @@ bool benchmark_scene_finished(void) {
     return finished;
 }
 
-static void add_step(BenchKind kind, int param) {
+bool benchmark_scene_aborted(void) {
+    return aborted;
+}
+
+void bench_add_step(BenchKind kind, int param) {
+    assertf(step_count < MAX_STEPS, "benchmark: more than %d steps (MAX_STEPS) adding %s %d",
+            MAX_STEPS, benchmark_kind_name(kind), param);
     if (step_count < MAX_STEPS) steps[step_count++] = (BenchStep){kind, param};
 }
 
 static void build_steps(BenchKind which) {
     step_count = 0;
     bool all = (which == BENCH_ALL);
-    if (all) add_step(BENCH_ALL, 0);                 // empty scene reference
+    if (all) bench_add_step(BENCH_ALL, 0);           // empty scene reference
     if (all || which == BENCH_OBJECTS) {
         static const int n[] = {8, 16, 24, 32, 48, 64};
-        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_OBJECTS, n[i]);
+        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) bench_add_step(BENCH_OBJECTS, n[i]);
     }
     if (all || which == BENCH_PARTICLES) {
         // param = blend * 1000 + particles: additive, then 128 alpha-blended,
         // then 64 of each (two batches, one blender change: D13)
         static const int n[] = {32, 64, 96, 128, 1128, 2128};
-        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_PARTICLES, n[i]);
+        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) bench_add_step(BENCH_PARTICLES, n[i]);
     }
     if (all || which == BENCH_LIGHTS) {
         static const int n[] = {0, 1, 2, 4};
-        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_LIGHTS, n[i]);
+        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) bench_add_step(BENCH_LIGHTS, n[i]);
     }
     if (all || which == BENCH_TEXTURES) {
         static const int n[] = {1, 2, 4, 8};
-        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_TEXTURES, n[i]);
+        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) bench_add_step(BENCH_TEXTURES, n[i]);
     }
     if (all || which == BENCH_SHADOWS) {
-        for (int m = 0; m <= 2; m++) add_step(BENCH_SHADOWS, m);   // off / blob / projected
+        for (int m = 0; m <= 2; m++) bench_add_step(BENCH_SHADOWS, m);   // off / blob / projected
     }
     if (all || which == BENCH_FILLRATE) {
         static const int n[] = {1, 2, 4, 8};
-        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_FILLRATE, n[i]);
+        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) bench_add_step(BENCH_FILLRATE, n[i]);
     }
     if (which == BENCH_OVERLOAD) {
         // Deliberate overruns: the demo-like load is ~8 ms, so +10 stays under
         // 16.7 ms, +14/+17 straddle it, +20/+25 always overrun.
         static const int n[] = {0, 10, 14, 17, 20, 25};
-        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_OVERLOAD, n[i]);
+        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) bench_add_step(BENCH_OVERLOAD, n[i]);
     }
     if (which == BENCH_LAYOUT) {
         // Interleaved so drift (heat, background load) hits every variant alike
         static const int n[] = {32, 64};
         for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++)
-            for (int v = 0; v <= LAYOUT_COPIES; v++) add_step(BENCH_LAYOUT, v * 1000 + n[i]);
+            for (int v = 0; v <= LAYOUT_COPIES; v++) bench_add_step(BENCH_LAYOUT, v * 1000 + n[i]);
     }
     if (which == BENCH_AUDIO) {
         // param = codec*100 + poll point*10 + sfx. Codec: 0 no music, 1 raw,
@@ -312,51 +307,66 @@ static void build_steps(BenchKind which) {
 #endif
             // The other encodings are packed into debug ROMs only
             if (codec != 0 && !snd_available(audio_track[codec])) continue;
-            add_step(BENCH_AUDIO, p[i]);
+            bench_add_step(BENCH_AUDIO, p[i]);
         }
     }
     if (which == BENCH_UI) {
         static const int p[] = {0, 10, 1, 11, 2, 12, 3, 13, 4, 14, 20, 30, 40, 41, 50, 51};
-        for (unsigned i = 0; i < sizeof(p) / sizeof(p[0]); i++) add_step(BENCH_UI, p[i]);
+        for (unsigned i = 0; i < sizeof(p) / sizeof(p[0]); i++) bench_add_step(BENCH_UI, p[i]);
     }
     if (which == BENCH_RSP) {
         // param = variant*1000 + pillars, interleaved: 32 pillars sit at the
         // 60 FPS edge, 48 and 64 are over it (where D38's wait appears)
         static const int n[] = {32, 48, 64};
         for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++)
-            for (int v = 0; v < RSPV_COUNT; v++) add_step(BENCH_RSP, v * 1000 + n[i]);
-    }
-    if (which == BENCH_MESH) {
-        // param = variant*1000 + objects, interleaved so drift hits every
-        // variant alike. A variant minus its unsubmitted twin is the cost of
-        // submitting the triangles (mesh_debug_set_skip_submit); its
-        // no-reuse twin minus it is what the vertex cache saves
-        // (mesh_debug_set_no_reuse); the two mixes run all four triangle
-        // formats (the golden RDP captures)
-        static const int n[] = {16, 32, 64};
-        for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++)
-            for (int v = 0; v < MESHV_COUNT; v++) add_step(BENCH_MESH, v * 1000 + n[i]);
+            for (int v = 0; v < RSPV_COUNT; v++) bench_add_step(BENCH_RSP, v * 1000 + n[i]);
     }
     if (which == BENCH_LATENCY) {
         // param = latency setting*100 + CPU burn (ms) over the demo-like load
         // (floor + 16 pillars, ~8 ms): each setting light, loaded, near the budget
         static const int burn[] = {0, 4, 8};
         for (unsigned i = 0; i < sizeof(burn) / sizeof(burn[0]); i++)
-            for (int l = 0; l <= 2; l++) add_step(BENCH_LATENCY, l * 100 + burn[i]);
+            for (int l = 0; l <= 2; l++) bench_add_step(BENCH_LATENCY, l * 100 + burn[i]);
+    }
+    // The kinds in their own files (bench_kind.h)
+    for (int k = 0; k < BENCH_KIND_COUNT; k++) {
+        const BenchKindOps *ops = kind_ops[k];
+        if (ops && (which == (BenchKind)k || (all && ops->in_all))) ops->build_steps();
     }
 }
 
-// Lay out n instances on a square grid centred on the origin
-static void layout_grid(int n) {
+// Lay out n instances on a square grid centred on the origin, each the
+// pillar at its usual scale (the step's setup may change any of them)
+int bench_layout_grid(int n) {
     if (n > MAX_INSTANCES) n = MAX_INSTANCES;
     int side = 1;
     while (side * side < n) side++;
     float half = (side - 1) * GRID_SPACING * 0.5f;
+    const Mesh *pillar = mesh_defs_get_pillar();
     for (int i = 0; i < n; i++) {
         int gx = i % side, gz = i / side;
-        instance_pos[i] = (vec3_t){gx * GRID_SPACING - half, 0.0f, gz * GRID_SPACING - half};
+        bench_instances[i] = (BenchInstance){
+            .pos = {gx * GRID_SPACING - half, 0.0f, gz * GRID_SPACING - half},
+            .scale = BENCH_PILLAR_SCALE, .mesh = pillar,
+        };
     }
     instance_count = n;
+    return n;
+}
+
+void bench_set_instance(int i, const Mesh *mesh, vec3_t scale) {
+    assertf(i >= 0 && i < instance_count, "bench_set_instance(%d): %d instances", i, instance_count);
+    bench_instances[i].mesh = mesh;
+    bench_instances[i].scale = scale;
+}
+
+const Mesh *bench_tex_box(int slot) {
+    assertf(slot >= 0 && slot < NUM_TEX_BOXES, "bench_tex_box(%d)", slot);
+    return &tex_boxes[slot];
+}
+
+void bench_set_floor(bool on) {
+    draw_floor = on;
 }
 
 // Box mesh with all six faces using one texture slot
@@ -421,11 +431,19 @@ static void destroy_emitters(void) {
     }
 }
 
+// The run leaves the kind of the step set up last: its teardown (bench_kind.h)
+static void leave_kind(void) {
+    const BenchKindOps *ops = setup_kind >= 0 ? kind_ops[setup_kind] : NULL;
+    if (ops && ops->teardown) ops->teardown();
+    setup_kind = -1;
+}
+
 // Configure the scene for the current step
 static void setup_step(Scene *scene) {
     const BenchStep *st = &steps[step_index];
     LightConfig *L = &scene->lighting;
 
+    if ((int)st->kind != setup_kind) leave_kind();
     destroy_emitters();
     fill_layers = 0;
     instance_count = 0;
@@ -440,15 +458,12 @@ static void setup_step(Scene *scene) {
     L->shadow.mode = SHADOW_OFF;
     input_set_sync(INPUT_SYNC_AUTO);            // the defaults; LATENCY steps set their own
     engine_set_pacing(ENGINE_PACING_THROUGHPUT);
-    mesh_debug_set_skip_submit(false);          // MESH variants 1 and 3 turn it on
-    mesh_debug_set_no_reuse(false);             // MESH variants 6 and 7 turn it on
-    atmosphere_set_fog_enabled(false);          // MESH variant 5 turns it on
     snd_set_mix_mode(saved_mix);                // the engine's settings; RSP steps set their own
     engine_set_frame_queue(saved_queue);
 
     switch (st->kind) {
     case BENCH_OBJECTS:
-        layout_grid(st->param);
+        bench_layout_grid(st->param);
         break;
     case BENCH_PARTICLES: {
         // Four continuous emitters; alive count settles near rate * lifetime.
@@ -469,7 +484,7 @@ static void setup_step(Scene *scene) {
         break;
     }
     case BENCH_LIGHTS: {
-        layout_grid(16);
+        bench_layout_grid(16);
         static const vec3_t lp[4] = {{-200,120,-200},{200,120,-200},{-200,120,200},{200,120,200}};
         static const float lc[4][3] = {{1.0f,0.2f,0.1f},{0.1f,1.0f,0.2f},{0.2f,0.3f,1.0f},{1.0f,1.0f,0.2f}};
         for (int i = 0; i < st->param && i < MAX_POINT_LIGHTS; i++) {
@@ -484,50 +499,41 @@ static void setup_step(Scene *scene) {
         L->point_light_count = st->param;
         break;
     }
-    case BENCH_TEXTURES:
-        layout_grid(16);
-        break;
-    case BENCH_MESH: {
-        int v = st->param / 1000;
-        layout_grid(st->param % 1000);
-        mesh_debug_set_skip_submit(v == MESHV_PILLARS_UNSUBMITTED || v == MESHV_SPHERES_UNSUBMITTED);
-        mesh_debug_set_no_reuse(v == MESHV_PILLARS_NO_REUSE || v == MESHV_SPHERES_NO_REUSE);
-        if (v == MESHV_MIX_FOG) {
-            // Fixed fog, so every object is partly fogged whatever the demo
-            // had set (restored on exit)
-            atmosphere_set_fog_color(RGBA32(0x60, 0x70, 0x80, 0xFF));
-            atmosphere_set_fog_near(600.0f);
-            atmosphere_set_fog_far(2000.0f);
-            atmosphere_set_fog_enabled(true);
-        }
+    case BENCH_TEXTURES: {
+        // Cycle through `param` distinct textures across the grid
+        int n = bench_layout_grid(16);
+        for (int i = 0; i < n; i++) bench_set_instance(i, &tex_boxes[i % st->param], BENCH_BOX_SCALE);
         break;
     }
     case BENCH_RSP: {
         int v = st->param / 1000;
-        layout_grid(st->param % 1000);
+        bench_layout_grid(st->param % 1000);
         snd_set_mix_mode(v == RSPV_SYNC ? SND_MIX_SYNC : SND_MIX_ASYNC);
         engine_set_frame_queue(v == RSPV_QUEUE);
         snd_music_play(audio_track[2], 0.0f);   // VADPCM, the demo's codec
         break;
     }
     case BENCH_SHADOWS:
-        layout_grid(16);
+        bench_layout_grid(16);
         L->shadow.mode = (ShadowMode)st->param;
         break;
     case BENCH_FILLRATE:
         fill_layers = st->param;
         break;
     case BENCH_OVERLOAD:
-        layout_grid(16);
+        bench_layout_grid(16);
         draw_floor = true;
         burn_ms = st->param;
         break;
-    case BENCH_LAYOUT:
-        layout_grid(st->param % 1000);
-        layout_variant = (layout_pool != NULL) ? st->param / 1000 : 0;
+    case BENCH_LAYOUT: {
+        int n = bench_layout_grid(st->param % 1000);
+        int v = (layout_pool != NULL) ? st->param / 1000 : 0;   // no pool: the shared pillar
+        for (int i = 0; v > 0 && i < n; i++)
+            bench_set_instance(i, &layout_copy[v - 1], BENCH_PILLAR_SCALE);
         break;
+    }
     case BENCH_AUDIO: {
-        layout_grid(16);
+        bench_layout_grid(16);
         draw_floor = true;
         int codec = st->param / 100;
         snd_set_poll_point((SndPollPoint)((st->param / 10) % 10));
@@ -539,7 +545,7 @@ static void setup_step(Scene *scene) {
     case BENCH_LATENCY: {
         // The demo's Latency choices (settings.h, LatencyChoice)
         int l = st->param / 100;
-        layout_grid(16);
+        bench_layout_grid(16);
         draw_floor = true;
         burn_ms = st->param % 100;
         input_set_sync(l == 0 ? INPUT_SYNC_LATEST : l == 1 ? INPUT_SYNC_AUTO : INPUT_SYNC_FRESH);
@@ -547,7 +553,7 @@ static void setup_step(Scene *scene) {
         break;
     }
     case BENCH_UI:
-        layout_grid(16);
+        bench_layout_grid(16);
         draw_floor = true;
         ui_dlg_active = st->param >= 50;
         ui_dlg_skip = st->param == 51;
@@ -563,8 +569,12 @@ static void setup_step(Scene *scene) {
         if (ui_mode >= 2) menu_view_set_style(&ui_style_view, ui_mode == 2 ? &ui_style_classic : &ui_style_minimal);
         break;
     default:
-        break;   // BENCH_ALL step 0: empty reference scene
+        // A kind in its own file (bench_kind.h); BENCH_ALL step 0 has none:
+        // the empty reference scene
+        if (kind_ops[st->kind]) kind_ops[st->kind]->setup_step(scene, st->param);
+        break;
     }
+    setup_kind = st->kind;
 
     step_frame = 0;
     acc_tris = acc_uploads = 0;
@@ -634,7 +644,6 @@ static void free_layout_copies(void) {
     free(layout_pool);
     layout_pool = NULL;
     memset(layout_copy, 0, sizeof(layout_copy));
-    layout_variant = 0;
 }
 
 static void finish_step(void) {
@@ -700,6 +709,9 @@ static void finish_step(void) {
            engine_pacing() == ENGINE_PACING_LOW_LATENCY ? "low_latency" : "throughput",
            fresh_pct, read_us, wait_us, it->wait_max_us, (unsigned long)it->timeouts,
            (unsigned long)it->auto_skips);
+
+    const BenchKindOps *ops = kind_ops[st->kind];
+    if (ops && ops->finish_step) ops->finish_step(step_index, st->param);
 }
 
 // ------------------------------------------------------------------------
@@ -721,6 +733,7 @@ static void bench_init(Scene *scene) {
     draw_fb_count = 0;
     for (int i = 0; i < 3; i++) draw_fb[i] = NULL;
     layout_logged = false;
+    setup_kind = -1;
     build_steps(configured_kind);
     step_index = 0;
 
@@ -909,9 +922,9 @@ static ENGINE_HOT_HEAD void bench_draw_shadows(const Camera *cam, const LightCon
     const vec3_t pillar_scale = {40.0f, 100.0f, 40.0f};
     for (int i = 0; i < instance_count; i++) {
         mat4_t model;
-        mat4_from_srt(&model, &pillar_scale, 0, 0, 0, &instance_pos[i]);
+        mat4_from_srt(&model, &pillar_scale, 0, 0, 0, &bench_instances[i].pos);
         ShadowCaster c = {
-            .mesh = pillar, .model = &model, .position = instance_pos[i],
+            .mesh = pillar, .model = &model, .position = bench_instances[i].pos,
             .bound_radius = pillar->bound_radius * 100.0f,
         };
         if (L->shadow.mode == SHADOW_BLOB) shadow_draw_blob(cam, L, &c);
@@ -919,35 +932,14 @@ static ENGINE_HOT_HEAD void bench_draw_shadows(const Camera *cam, const LightCon
     }
 }
 
-static ENGINE_HOT_LOOP void bench_draw_objects(const BenchStep *st, const Camera *cam,
-                                               const LightConfig *L) {
-    const Mesh *pillar = mesh_defs_get_pillar();
-    const Mesh *sphere = mesh_defs_get_sphere();
-    const vec3_t pillar_scale = {40.0f, 100.0f, 40.0f};
-    const vec3_t box_scale    = {40.0f, 40.0f, 40.0f};
-    const int mesh_v = st->kind == BENCH_MESH ? st->param / 1000 : -1;
-    const bool spheres = mesh_v == MESHV_SPHERES || mesh_v == MESHV_SPHERES_UNSUBMITTED ||
-                         mesh_v == MESHV_SPHERES_NO_REUSE;
-    const bool mix = mesh_v == MESHV_MIX || mesh_v == MESHV_MIX_FOG;
+// The instance table, as the step's setup filled it: every kind's objects go
+// through this one loop, so a new kind adds no pinned code
+static ENGINE_HOT_LOOP void bench_draw_objects(const Camera *cam, const LightConfig *L) {
     for (int i = 0; i < instance_count; i++) {
+        const BenchInstance *inst = &bench_instances[i];
         mat4_t model;
-        const Mesh *m = pillar;
-        const vec3_t *scale = &pillar_scale;
-        if (st->kind == BENCH_TEXTURES) {
-            // Cycle through `param` distinct textures across the grid
-            m = &tex_boxes[i % st->param];
-            scale = &box_scale;
-        } else if (spheres || (mix && i % 3 == 1)) {
-            m = sphere;
-            scale = &box_scale;
-        } else if (mix && i % 3 == 2) {
-            m = &tex_boxes[i % NUM_TEX_BOXES];
-            scale = &box_scale;
-        } else if (st->kind == BENCH_LAYOUT && layout_variant > 0) {
-            m = &layout_copy[layout_variant - 1];
-        }
-        mat4_from_srt(&model, scale, 0, 0, 0, &instance_pos[i]);
-        mesh_draw(m, &model, cam, L);
+        mat4_from_srt(&model, &inst->scale, 0, 0, 0, &inst->pos);
+        mesh_draw(inst->mesh, &model, cam, L);
     }
 }
 
@@ -961,7 +953,6 @@ static void bench_draw(Scene *scene) {
         for (int i = 0; i < draw_fb_count; i++) seen |= draw_fb[i] == fb->buffer;
         if (!seen) draw_fb[draw_fb_count++] = fb->buffer;
     }
-    const BenchStep *st = &steps[step_index < step_count ? step_index : step_count - 1];
     const Camera *cam = scene_view_camera();
     const LightConfig *L = scene_view_light();
 
@@ -981,8 +972,23 @@ static void bench_draw(Scene *scene) {
     }
 
     PROF_BEGIN(PROF_OBJECTS);
-    bench_draw_objects(st, cam, L);
+    bench_draw_objects(cam, L);
     PROF_END(PROF_OBJECTS);
+}
+
+// The status line's second row: the step described by its kind. Out of line,
+// so bench_post_draw's frame (the stack particle_draw runs on) stays as it was
+static __attribute__((noinline)) void draw_step_desc(const TextBoxConfig *cfg, const BenchStep *st) {
+    const BenchKindOps *ops = kind_ops[st->kind];
+    const char *desc = kind_desc[st->kind];
+    int value = st->param;
+    if (ops && ops->describe) {
+        desc = ops->describe(st->param, &value);
+    } else if (st->kind == BENCH_RSP) {
+        desc = rsp_desc[st->param / 1000];
+        value = st->param % 1000;
+    }
+    text_draw_fmt(cfg, desc, value);
 }
 
 static void bench_post_draw(Scene *scene) {
@@ -1046,18 +1052,14 @@ static void bench_post_draw(Scene *scene) {
                       kind_names[st->kind], step_index + 1, step_count, st->param);
         cfg.y = sy + 12;
         cfg.color = RGBA32(0xC0, 0xC0, 0xC0, 0xFF);
-        if (st->kind == BENCH_MESH)
-            text_draw_fmt(&cfg, mesh_desc[st->param / 1000], st->param % 1000);
-        else if (st->kind == BENCH_RSP)
-            text_draw_fmt(&cfg, rsp_desc[st->param / 1000], st->param % 1000);
-        else
-            text_draw_fmt(&cfg, kind_desc[st->kind], st->param);
+        draw_step_desc(&cfg, st);
     }
     PROF_END(PROF_HUD);
 }
 
 static void bench_cleanup(Scene *scene) {
     (void)scene;
+    leave_kind();
     destroy_emitters();
     particle_cleanup();
     for (int i = 0; i < NUM_TEX_BOXES; i++) mesh_cleanup(&tex_boxes[i]);

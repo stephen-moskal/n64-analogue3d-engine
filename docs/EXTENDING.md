@@ -228,7 +228,7 @@ Gotchas:
 |---|---|---|
 | `MENU_MAX_TABS` | 6 | 6: Settings, Sound, Lighting, Environ, Controls, Debug |
 | `MENU_MAX_ITEMS` (per tab) | 12 | 9, 3, 10, 6, 11, 12 |
-| `MENU_MAX_OPTIONS` (per item) | 16 | a longer choice list doesn't compile (`CHOICE_TABLE`) |
+| `MENU_MAX_OPTIONS` (per item) | 24 | a longer choice list doesn't compile (`CHOICE_TABLE`) |
 | `MENU_VISIBLE_ITEMS` | 7 | longer tabs scroll |
 
 1. In `settings.h`, add `SETTING_<NAME>` to `SettingId` in its tab's block, where it should appear: the menu shows the options in enum order. Note its value type in the comment.
@@ -246,7 +246,7 @@ Gotchas:
    [SETTING_GAME_SPEED] = { G, "Game Speed", CHOICES(speed_names), 1, VALUES(SETTING_TYPE_FLOAT, speed_values) },
    ```
 
-   Toggles reuse `off_on` / `on_off` with their bool tables; an action ("---" / "Go!") is `.type = SETTING_TYPE_ACTION` with no values. A full tab, a choice list longer than 16 or two tables of different lengths stop the build; `tests/host/test_settings.c` checks the rest of the table.
+   Toggles reuse `off_on` / `on_off` with their bool tables; an action ("---" / "Go!") is `.type = SETTING_TYPE_ACTION` with no values. A full tab, a choice list longer than 24 or two tables of different lengths stop the build; `tests/host/test_settings.c` checks the rest of the table.
 3. Apply it where the game uses it, when it changes:
 
    ```c
@@ -310,7 +310,7 @@ Gotchas:
 
 - Menu Sweep skips the Debug tab: test a new item by hand, in both variants.
 - Shortcuts are actions of the engine's debug context (`action_ctx_debug`, priority -100): a new one is an `ACTION_DEBUG_*` id below `ACTION_GAME_FIRST` plus a binding in `debug_defaults` (`action.c`). Game contexts above it and a modal menu or dialog take the button first.
-- Option lists that mirror an enum must stay in step with it: Bench with `BenchKind`, Overlay with `OverlayPage`. Both counts are checked by a `_Static_assert` in `debug_menu.c`, the order is not.
+- Option lists that mirror an enum must stay in step with it. Overlay mirrors `OverlayPage`: its count is checked by a `_Static_assert` in `debug_menu.c`, the order is not. Bench is generated from the `BENCH_KINDS` list together with `BenchKind`, so it cannot drift.
 
 ---
 
@@ -359,25 +359,58 @@ Gotchas:
 
 ## Add a benchmark kind
 
-**Files:** `src/scenes/benchmark_scene.h`, `src/scenes/benchmark_scene.c`, `src/debug/debug_menu.c`. Background: [BENCHMARKS.md](BENCHMARKS.md).
+**Files:** `src/scenes/benchmark_scene.h` (one line), a new `src/scenes/bench_<kind>.c`. Background: [BENCHMARKS.md](BENCHMARKS.md). The interface is `src/scenes/bench_kind.h`; `src/scenes/bench_mesh.c` (Bench = Mesh) is a complete example.
 
-1. Add `BENCH_<NAME>` to `BenchKind` before `BENCH_KIND_COUNT`. The Debug tab's Bench option index is cast straight to `BenchKind`, so the enum order is the menu order.
-2. In `benchmark_scene.c`:
-   - `kind_names[]`: the CSV `kind` column, and half of the key `bench_compare.py` matches steps by.
-   - `kind_desc[]`: the on-screen description, with one `%d` for the step parameter.
-   - `build_steps()`: add the steps, inside `if (all || which == BENCH_<NAME>)`, or `if (which == BENCH_<NAME>)` to keep them out of All as Overload does. `MAX_STEPS` is 32 and All uses 28; `add_step()` drops extra steps silently.
+The benchmark scene runs the steps (60 warm-up and 240 measured frames each, on a frame-locked camera path) and prints the CSV rows. It owns the floor, the HUD and an *instance table* that its object loop draws every frame, one `mesh_draw()` per instance. That loop is pinned in the hot text and its table at a fixed D-cache colour ([HARDWARE.md](HARDWARE.md)); neither changes for a new kind. A kind supplies its steps and sets each one up.
 
-     ```c
-     if (all || which == BENCH_LIGHTS) {
-         static const int n[] = {0, 1, 2, 4};
-         for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_LIGHTS, n[i]);
-     }
-     ```
-   - `setup_step()`: a `case` that sets the scene up for one step. Its preamble resets, before every step, the emitters, fill layers, instances, the CPU burn, the floor, the UI loads, the lighting, the input sync and the pacing, the mesh debug switches (`mesh_debug_set_skip_submit`, `mesh_debug_set_no_reuse`), fog (off), and the audio mix mode and frame queue (back to the engine's settings, saved in `bench_init()`); reset any state you add there too.
-   - `bench_update()`, `bench_draw()`, `bench_post_draw()`: the load itself. Keep it deterministic: the camera path is frame-locked and particles update with a fixed 1/60 s step. The status line under the step shows `kind_desc[]`; a kind with variants can show a text per variant, as Mesh (`mesh_desc[]`) and RSP (`rsp_desc[]`) do in `bench_post_draw()`.
-   - `bench_cleanup()`: free what the kind allocated, and restore any engine setting it changed.
-3. In `debug_menu.c`, add the name to `bench_options[]` at the same index. Static asserts check its count against `BENCH_KIND_COUNT` and against `MENU_MAX_OPTIONS` (16; 14 are in use).
-4. Run it: Start → Debug → Bench = the new kind, Scene = Benchmark, A. Every step runs 60 warm-up and 240 measured frames, and the scene fades back to the demo at the end. `libdragon make BENCH=1 BENCH_KIND=<NAME>` builds a ROM that boots straight into it.
+1. In `benchmark_scene.h`, add one line to `BENCH_KINDS`, directly above `/* new kinds go above this line */`, ending in `\`:
+
+   ```c
+       X(PYRAMIDS,  "pyramids",  "Pyramids",  OPS(bench_pyramids_ops), "%d pyramids")   \
+   ```
+
+   The columns: the enum suffix (`BENCH_PYRAMIDS`); the CSV `kind` name, lower case (with the param it is the key `bench_compare.py` matches steps by); the Debug tab's Bench label (the list order is the menu order; at most `MENU_MAX_OPTIONS` = 24 kinds, checked by a static assert); `OPS(<your ops object>)`; the HUD description, with one `%d` for the step parameter. The enum, the names, the labels and the declaration of the ops object are generated from this line: nothing else in the scene or the Debug tab needs editing.
+2. Write `src/scenes/bench_pyramids.c` (the Makefile compiles it automatically):
+
+   ```c
+   // Bench = Pyramids: n pyramids on the grid (param = objects)
+   #include "bench_kind.h"
+   #include "../render/mesh_defs.h"
+
+   static void pyramids_build_steps(void) {
+       static const int n[] = {16, 32, 64};
+       for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) bench_add_step(BENCH_PYRAMIDS, n[i]);
+   }
+
+   static void pyramids_setup_step(Scene *scene, int param) {
+       (void)scene;
+       int n = bench_layout_grid(param);            // n pillars on the grid...
+       for (int i = 0; i < n; i++)                  // ...made pyramids
+           bench_set_instance(i, mesh_defs_get_pyramid(), BENCH_BOX_SCALE);
+   }
+
+   const BenchKindOps bench_pyramids_ops = {
+       .build_steps = pyramids_build_steps,
+       .setup_step  = pyramids_setup_step,
+   };
+   ```
+
+   - `build_steps` adds the steps in run order. Params must be unique within the kind; encode variants as `variant * 1000 + objects`, as Mesh does. A run holds at most 48 steps (`MAX_STEPS`), and `bench_add_step()` asserts past that.
+   - `setup_step` runs before each step, after the scene's own reset (below).
+   - `bench_layout_grid(n)` lays out n instances (at most 64) on the grid, each the flat pillar at `BENCH_PILLAR_SCALE`, and returns n. `bench_set_instance(i, mesh, scale)` changes one instance.
+   - `bench_tex_box(slot)` gives the eight single-texture boxes, `mesh_defs_get_*()` the built-in shapes, `bench_set_floor(true)` the floor grid.
+   - Meshes the kind builds or loads itself must stay valid until its teardown.
+3. Optional hooks in `BenchKindOps`:
+   - `teardown()`: runs when the run leaves the kind (the next kind of All or of a playlist, the end, an abort). Restore everything you changed outside the scene's reset: fog, `mesh_debug_*` switches, music; free meshes you built.
+   - `describe(param, &value)`: returns a HUD format with one `%d` and sets `*value` (Mesh names its variant). Without it the HUD shows the list's description with the param.
+   - `finish_step(step, param)`: prints extra CSV rows after the step's own rows. Use a new row type, never extra `BENCH` columns.
+   - `in_all = true`: Bench = All also runs the kind's steps, after the built-in kinds (All uses 28 of the 48 steps).
+4. What the scene resets before every step, so a kind needn't: no instances, floor off, default lighting with no point lights and no shadows, no emitters or fill layers, no CPU burn, and the engine's input sync, pacing, audio mix mode and frame queue. Anything else a kind touches, it sets in every step and undoes in `teardown`.
+5. Run it: Start → Debug → Bench = Pyramids, Scene = Benchmark, A. Every step runs 60 warm-up and 240 measured frames, and the scene fades back to the demo at the end (Start aborts). Or build a ROM that boots into it, `libdragon make BENCH=1 BENCH_KIND=PYRAMIDS`, or into several kinds one after another, `BENCH_KIND="ALL PYRAMIDS"`. In ares: `tools\ares_run.ps1 -Rom engine-debug-bench.z64 -Seconds 600 -Until "^BENCH_PLAYLIST,END" -OutDir build\ares`.
+
+Limits of the interface: it covers kinds whose load is meshes in the instance table, plus what the scene's reset list above already drives. A kind with its own per-frame update or drawing needs a new hook in `BenchKindOps`, called from `bench_update()` / `bench_draw()`, never inside `bench_draw_objects()`. The scene's shadow loop casts a pillar's shadow for every instance, whatever its mesh. The kinds that predate the list (Objects … RSP, `NO_OPS`) are still built into `benchmark_scene.c`; new kinds go in their own file.
+
+A kind file has no `ENGINE_HOT*` code, so it leaves the hot map as it is (`tools/hot_map.py`), which keeps a stage that only adds a kind *hot-neutral* ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
 The rows a run prints (`bench_init()`, `finish_step()`, `log_layout()`):
 
@@ -388,6 +421,7 @@ The rows a run prints (`bench_init()`, `finish_step()`, `log_layout()`):
 | `BENCH_HDR`, `BENCH_PRESENT_HDR`, `BENCH_PROF_HDR`, `BENCH_RSPSTATE_HDR`, `BENCH_INPUT_HDR` | at the start | column names of the per-step rows |
 | `BENCH_RDPLOG,<kind>,<index>,<param>` | every step, 30 frames into its warm-up, in `make BENCH_RDPLOG=1` builds only | followed by that frame's RDP capture (`RDPLOG_BEGIN` … `RDPLOG_END`; golden captures, [DEBUGGING.md](DEBUGGING.md)) |
 | `BENCH_LAYOUT` | once per run, before the first step's `BENCH` row | row 1: `bench_draw()`'s stack frame, the pillar's vertex and index data (addresses and sizes), its `Mesh` struct and its draw header (D26); row 2: the RDRAM buffers: libdragon's command-queue write pointer, the RDP's two command buffers, the Z-buffer and the framebuffers (D37); Bench = Layout adds one row per copy (`variant`, vertices, indices, `Mesh`, `reversed`) |
+| `BENCH_PLAYLIST,END` | once, after the last kind of a `make BENCH=1` ROM (also when it has one kind) | kinds started, kinds planned, their CSV names. Fewer started than planned: Start aborted the run or the Debug tab took over |
 | `BENCH` | every step | kind, step, param, frames, fps, avg and p99 ms, 1 % low, CPU avg and max, RDP busy ms and %, tris, uploads, heap KB |
 | `BENCH_PRESENT` | every step | presented frames: how many, vblanks each was shown (1, 2, 3, 4+), late, average vblanks, torn, the worst torn half-line; input lag in vblanks (avg, min, max) |
 | `BENCH_PROF` | every step, profiler on | average µs of `update`, `draw`, `objects`, `mesh_cull`, `mesh_light`, `mesh_tris`, `audio`, `menu`, `hud`, `dialog`, `input`, `wait_input`, `particle_draw`, `rsp_wait` (the CPU waiting for the RSP) and `audio_wait` (the part of it inside the audio update) |
@@ -465,7 +499,7 @@ Gotchas:
    - **Middle:** what every phase shares: libdragon's triangle path, its per-group mode helpers and its command-buffer switch, then fog (`atmosphere.o`), the camera math (`camera.o`) and lighting (`lighting.o`).
    - **Tail:** `mesh.o`, then the catch-all: the per-object loops around `mesh_draw` (`ENGINE_HOT_LOOP`) and any other `ENGINE_HOT` code.
 
-   Each phase's code, from its first function to its last, must fit in 16 KB. The mesh phase runs from the middle to the end of the block (~350 bytes spare at S3b), so new tail code is paid from that margin. Each head phase runs from its own code to the last shared function it calls, which sets the head's order: particles (fog and `mat4_mul_vec3`, the first camera function; ~300 bytes spare), then shadows (the camera math), then the floor (lighting). Code only one head phase uses goes with that phase, which is what `ENGINE_HOT_FLOOR` is for. Renaming or splitting a render file means editing this list; the particle renderer's move to `particle_draw.c` did. How this order was found: [HARDWARE.md](HARDWARE.md), "Layout rules".
+   Each phase's code, from its first function to its last, must fit in 16 KB. The mesh phase runs from the middle to the end of the block (~900 bytes spare at S12a), so new tail code is paid from that margin. Each head phase runs from its own code to the last shared function it calls, which sets the head's order: particles (fog and `mat4_mul_vec3`, the first camera function; ~300 bytes spare), then shadows (the camera math), then the floor (lighting). Code only one head phase uses goes with that phase, which is what `ENGINE_HOT_FLOOR` is for. Renaming or splitting a render file means editing this list; the particle renderer's move to `particle_draw.c` did. How this order was found: [HARDWARE.md](HARDWARE.md), "Layout rules".
 4. A new drawing loop is a new phase: add its root function(s) to `PHASES` in `tools/hot_text.py`, for example `"decal": ["decal_draw"]`. Each phase is the roots plus the triangle path (`rdpq_triangle`, `rdpq_triangle_rsp`, `floorf`, `floor`), the per-group rdpq helpers and libdragon's command-buffer switch (`rspq_next_buffer` and what it calls: it runs whenever a command buffer fills, every ~20–30 triangles in libdragon's 2 KB ring, less often in the frame queue's chunks, which grow to 32 KB), extended transitively by every callee that lies inside the block (calls through function pointers are declared in `INDIRECT`). The tool fails if one of those functions lies outside the block or two of them need different lines at the same cache index. Callees outside the block are printed as notes, except those in `COLD_OK`: rare paths (block recording, a busy-RSP wait, asserts, logging) and `texture_upload`, whose libdragon path is too large to fit in the mesh phase.
 5. **The loop that calls your drawing function once per object** runs between every two calls, so it belongs to the phase too (D35: the benchmark's object loop once shared 36 of the mesh phase's lines, +22 µs per object). Put it in a small function of its own marked `ENGINE_HOT_LOOP` (pinned in the tail, with `mesh_draw`) or `ENGINE_HOT_HEAD` (in the head, for loops around shadow or floor code): both keep it out of line and unrenamed. Add it to the phase's roots in `PHASES`, and pin what it calls per object (`mat4_from_srt` is `ENGINE_HOT`).
 6. Verify with `libdragon exec bash tools/ci_build.sh`, which checks both ELFs, or directly:

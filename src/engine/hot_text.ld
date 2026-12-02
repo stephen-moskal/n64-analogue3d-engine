@@ -12,8 +12,8 @@
          * around it. Before it, the head: particle, shadow and floor code,
          * which never runs with mesh_draw, so the tail may wrap onto it. Each
          * phase's code, from its first function to its last, must fit in
-         * 16 KB: the mesh phase from the middle to the end (~350 bytes spare
-         * at Phase 3 S3b), and each head phase from its own code to the last
+         * 16 KB: the mesh phase from the middle to the end (~900 bytes spare
+         * at Phase 3 S12a), and each head phase from its own code to the last
          * shared function it uses, which sets the head's order: particles
          * (up to mat4_mul_vec3, the first of the camera math; ~300 bytes
          * spare), shadows (camera math), the floor (lighting).

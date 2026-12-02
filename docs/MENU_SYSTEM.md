@@ -57,7 +57,7 @@ Add a tab. Returns the tab index (0-based), or -1 when `MENU_MAX_TABS` (6) tabs 
 
 ### `menu_add_item(Menu *menu, int tab, const char *label, const char *const *options, int count, int default_idx)`
 
-Add an item to a tab. Returns the item index (0-based within the tab), or -1 if the tab is invalid or already holds `MENU_MAX_ITEMS` (12) items. `count` is clamped to `MENU_MAX_OPTIONS` (16); the option string pointers are copied, not the strings. Tabs with more than `MENU_VISIBLE_ITEMS` (7) items scroll.
+Add an item to a tab. Returns the item index (0-based within the tab), or -1 if the tab is invalid or already holds `MENU_MAX_ITEMS` (12) items. `count` is clamped to `MENU_MAX_OPTIONS` (24; 16 before Phase 3 S12a, raised for the Debug tab's Bench list, which grows by one option per benchmark kind); the option string pointers are copied, not the strings. Tabs with more than `MENU_VISIBLE_ITEMS` (7) items scroll.
 
 The -1 returns are silent: check them when adding to a nearly full menu.
 
@@ -98,7 +98,7 @@ Returns the selected option index of an item (0 for an invalid tab or item). Saf
 ```c
 #define MENU_MAX_TABS        6
 #define MENU_MAX_ITEMS      12
-#define MENU_MAX_OPTIONS    16
+#define MENU_MAX_OPTIONS    24
 #define MENU_VISIBLE_ITEMS   7
 
 typedef struct {

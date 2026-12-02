@@ -6,7 +6,7 @@ The texture system loads sprite assets from the ROM filesystem into a table of n
 
 ```
 PNG assets (assets/*.png)
-       ↓  [build time: mksprite --format RGBA16]
+       ↓  [build time: mksprite --format RGBA16, or the flags in assets/<name>.mksprite]
 Sprite files (filesystem/*.sprite)
        ↓  [ROM: bundled into the .dfs]
 texture_load_slot() → sprite_t* in one of 16 slots
@@ -32,8 +32,17 @@ Every PNG in `assets/` is converted to libdragon's `.sprite` format during the b
 MKSPRITE_FLAGS ?= --format RGBA16
 
 filesystem/%.sprite: assets/%.png
-    $(N64_MKSPRITE) $(MKSPRITE_FLAGS) -o filesystem "$<"
+    $(N64_MKSPRITE) $(call sprite_flags,$*) -o filesystem "$<"
 ```
+
+`sprite_flags` is `MKSPRITE_FLAGS` unless the PNG has a **sidecar**: a file `assets/<name>.mksprite` next to `assets/<name>.png`, holding one line of `mksprite` flags that replace `MKSPRITE_FLAGS` for that sprite alone (whole flags, not added to the defaults). The sprite depends on its sidecar, so editing the sidecar rebuilds it; deleting one does not (touch the PNG, or `libdragon make clean`). For example, a 4-bit paletted texture (CI4: 512 bytes plus a 16-colour palette instead of 2 KB):
+
+```
+assets/stone.png
+assets/stone.mksprite      --format CI4
+```
+
+No sidecar exists yet: every sprite is RGBA16. A new format is untested in the engine until a stage measures it: `texture_load_slot()` asserts that the sprite fits TMEM, and a CI format also uploads its palette, a path no benchmark has run.
 
 The `.sprite` files are bundled into a DFS filesystem archive (`.dfs`) which is appended to the ROM. They are generated, not committed; `libdragon make clean` deletes them.
 
@@ -120,7 +129,7 @@ Drop the PNG in `assets/` (it is converted on the next build), pick a free slot,
 | 32x32 | RGBA16 | 2048B | Yes |
 | 64x64 | RGBA16 | 8192B | No (exceeds 4KB) |
 | 64x32 | RGBA16 | 4096B | Yes (exactly) |
-| 32x32 | CI4 | 512B + palette | Yes (not used yet: the Makefile converts every PNG to RGBA16) |
+| 32x32 | CI4 | 512B + palette | Yes (not used yet: every PNG is RGBA16 unless a sidecar says otherwise, see Asset Pipeline) |
 
 For larger textures, consider CI4/CI8 (indexed color) or split into tiles.
 

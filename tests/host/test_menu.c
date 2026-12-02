@@ -122,6 +122,23 @@ static void test_menu_limits(void) {
     for (int i = 0; i < MENU_MAX_ITEMS; i++) CHECK(menu_add_item(&m, 0, "I", opts3, 3, 0) == i);
     CHECK(menu_add_item(&m, 0, "I", opts3, 3, 0) == -1);
     CHECK(menu_add_item(&m, 9, "I", opts3, 3, 0) == -1);
+
+    // Options: MENU_MAX_OPTIONS (24 since S12a, for the Debug tab's Bench
+    // kinds) are kept, and the value wraps over all of them; extra ones are cut
+    static const char *many[MENU_MAX_OPTIONS + 1];
+    for (int i = 0; i <= MENU_MAX_OPTIONS; i++) many[i] = opts3[i % 3];
+    CHECK(menu_add_item(&m, 1, "Full", many, MENU_MAX_OPTIONS, MENU_MAX_OPTIONS - 1) == 0);
+    CHECK(menu_add_item(&m, 1, "Over", many, MENU_MAX_OPTIONS + 1, 0) == 1);
+    CHECK(m.tabs[1].items[0].option_count == MENU_MAX_OPTIONS);
+    CHECK(m.tabs[1].items[1].option_count == MENU_MAX_OPTIONS);
+    menu_set_value(&m, 1, 1, MENU_MAX_OPTIONS);              // past the last option: ignored
+    CHECK(menu_get_value(&m, 1, 1) == 0);
+    menu_open(&m);
+    menu_switch_tab(&m, 1);
+    menu_change_value(&m, 1);                                // the last option wraps to the first
+    CHECK(menu_get_value(&m, 1, 0) == 0);
+    menu_change_value(&m, -1);
+    CHECK(menu_get_value(&m, 1, 0) == MENU_MAX_OPTIONS - 1);
 }
 
 void run_menu_tests(void) {

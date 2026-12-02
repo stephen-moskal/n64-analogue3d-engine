@@ -81,7 +81,8 @@ GROUPS = [
      ["TRIFMT_ZBUF", "TRIFMT_ZBUF_TEX", "TRIFMT_ZBUF_SHADE", "TRIFMT_ZBUF_SHADE_TEX", "g_fog",
       "view_camera", "view_light"]),
     ("__engine_hot_bss_floor", "__engine_hot_bss_shadow", 0x0700, ["grid_valid", "grid_depth", "grid"]),
-    ("__engine_hot_bss_shadow", "__engine_hot_bss_vcache", 0x0F20, ["shadow_state", "shadow_scr"]),
+    ("__engine_hot_bss_shadow", "__engine_hot_bss_bench", 0x0F20, ["shadow_state", "shadow_scr"]),
+    ("__engine_hot_bss_bench", "__engine_hot_bss_vcache", 0x0920, ["bench_instances"]),
     ("__engine_hot_bss_vcache", "__engine_hot_bss_particle", 0x1120, ["mesh_vcache", "mesh_vflag"]),
     ("__engine_hot_bss_particle", "__engine_hot_bss_end", 0x0300, ["particle_pool"]),
 ]
@@ -119,7 +120,15 @@ def geometry_window():
 # Arrays of which only a prefix is hot: the shadow scratch is indexed by vertex,
 # so a caster touches its first vertex_count entries (the demo's largest caster,
 # the 6x6 sphere, has fewer than 64; 128 leaves room)
-HOT_PREFIX = {"shadow_scr": 128 * 12, "shadow_state": 128}
+# The benchmark's instance table has 64 entries of 32 bytes; its shadow loop
+# casts at most 16 shadows (Bench = Shadows), and 48 entries end where the
+# shadow scratch starts.
+HOT_PREFIX = {"shadow_scr": 128 * 12, "shadow_state": 128, "bench_instances": 48 * 32}
+
+# Pinned per-object tables placed inside the mesh geometry window on purpose
+# (Phase 3 S12a): read once per object, they evict clean geometry lines there
+# instead of stack lines or the rdpq state the triangle loop writes.
+IN_GEOMETRY_WINDOW = {"bench_instances"}
 
 DATA_TYPES = set("bBdDrRsSgGvV")
 INSN_RE = re.compile(r"^\s*([0-9a-f]+):\s+(\S+)\s*(.*)$")
@@ -360,7 +369,7 @@ def main():
             if window & stack_sets:
                 errors.append(f"{phase}: the mesh geometry window {lo:#06x}..{hi:#06x} shares "
                               f"{len(window & stack_sets)} D-cache lines with the stack")
-            for name in sorted(n for n in touched if n in pinned_where):
+            for name in sorted(n for n in touched if n in pinned_where and n not in IN_GEOMETRY_WINDOW):
                 a, size, _ = touched[name]
                 size = min(size, HOT_PREFIX.get(name, size))
                 shared = sets_of(a, a + max(size, 1)) & window

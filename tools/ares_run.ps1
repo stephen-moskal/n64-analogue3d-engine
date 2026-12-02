@@ -2,7 +2,7 @@
 # and, optionally, pictures of the ares window are saved at given times.
 #
 #   tools\ares_run.ps1 -Rom engine-debug.z64 -Seconds 20 -OutDir build\ares -Shots "8:boot,15:menu"
-#   tools\ares_run.ps1 -Rom engine-debug-bench.z64 -Seconds 1800 -Until "^BENCH,END" -OutDir build\ares
+#   tools\ares_run.ps1 -Rom engine-debug-bench.z64 -Seconds 1800 -Until "^BENCH_PLAYLIST,END" -OutDir build\ares
 #
 #   -Rom      the ROM to run
 #   -Seconds  stop ares after this long (default 30)
@@ -21,7 +21,14 @@
 #     wait (several agents may call this script).
 #   * ares prints the ROM's ISViewer output on stdout: BENCH rows, asserts and
 #     exceptions land in the log. Timings in ares are only indicative.
-# ares opens a window on the desktop while it runs.
+#   * ares keeps running when its window is not in front. Its "Input > When
+#     focus is lost" setting may be Pause (then a run stalls as soon as another
+#     window is used, with no error: a "frozen" benchmark); this script
+#     overrides it for the run with --setting Input/Defocus=Block and leaves the
+#     saved settings alone.
+# ares opens a window on the desktop while it runs. A picture can come out
+# black when the Vulkan output is not composed into the window's bitmap; the
+# log is the evidence that counts.
 param(
     [Parameter(Mandatory = $true)][string]$Rom,
     [int]$Seconds = 30,
@@ -103,7 +110,7 @@ try {
     if (-not $held) { throw "another ares run held the lock for $LockWaitMinutes minutes" }
 
     $ares = Find-Ares
-    $p = Start-Process -FilePath $ares -ArgumentList "`"$Rom`"" -WorkingDirectory (Split-Path $ares) `
+    $p = Start-Process -FilePath $ares -ArgumentList "--setting Input/Defocus=Block `"$Rom`"" -WorkingDirectory (Split-Path $ares) `
                        -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $why = "after $Seconds s"
