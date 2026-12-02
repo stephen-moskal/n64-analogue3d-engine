@@ -20,6 +20,7 @@ static const char *const talk_options[]    = {"---", "Talk!"};
 
 _Static_assert(ARRAY_LEN(overlay_options) == OVERLAY_PAGE_COUNT, "overlay_options must match OverlayPage");
 _Static_assert(ARRAY_LEN(bench_options) == BENCH_KIND_COUNT, "bench_options must match BenchKind");
+_Static_assert(BENCH_KIND_COUNT <= MENU_MAX_OPTIONS, "the Bench item shows every BenchKind (menu_add_item cuts extra options)");
 _Static_assert(DBG_ITEM_COUNT <= MENU_MAX_ITEMS, "the Debug tab holds every DebugMenuItem");
 
 #define DUMP_SETTLE_FRAMES 120   // ~2 s: under 2 % of the menu frames left in the averages

@@ -17,7 +17,7 @@ sc64deployer upload .\engine-debug.z64
 # then power on / reset the console — the cart is set to boot the ROM directly
 ```
 
-`libdragon make clean` removes `build/`, the ROM and the generated `filesystem/*.sprite` / `filesystem/audio/**` outputs; the next `make` regenerates them from `assets/`. Do this whenever the libdragon submodule changes (asset formats are version-specific).
+`libdragon make clean` removes `build/`, the ROM and the generated outputs under `filesystem/` (`*.sprite`, `audio/`, `fonts/`, `dialog/`); the next `make` regenerates them from `assets/`. Do this whenever the libdragon submodule changes (asset formats are version-specific).
 
 ### VS Code tasks
 
@@ -37,7 +37,7 @@ sc64deployer upload .\engine-debug.z64
 
 ### Log channels
 
-`src/main.c` enables both channels at startup:
+`engine_init()` (`src/engine/engine.c`) enables both channels at startup:
 
 ```c
 debug_init_isviewer();   // emulator: ares shows it (Homebrew Mode on)
@@ -65,6 +65,8 @@ Moved to [DEBUGGING.md](DEBUGGING.md): the Debug tab, RDP Check (validator) caut
 
 ares (Homebrew Mode on): Tools → Tracer (CPU trace), Tools → Memory. Remember that ares is lenient: an RDP misuse that works there can hang the console, so test on hardware before calling a feature done.
 
+Unattended runs on Windows: `tools\ares_run.ps1 -Rom <rom> -Seconds 30 -OutDir build\ares -Shots "10:boot"` runs a ROM, writes its `debugf` output to a log (ares prints ISViewer output on stdout) and saves pictures of the ares window. `-Until "^BENCH,END"` stops when a benchmark ROM has finished. It captures the window itself, never the desktop, and lets one ares run at a time. Pair it with ROMs that drive themselves: `make BENCH=1 [BENCH_KIND=<kind>]` and `make TOUR=1`.
+
 ### Common patterns
 
 - **Crash on startup** — asset format mismatch (see above), a `sprite_load`/`wav64_open` path typo (paths are `rom:/...`), or a DMA buffer that is not uncached/8-byte aligned.
@@ -76,23 +78,24 @@ ares (Homebrew Mode on): Tools → Tracer (CPU trace), Tools → Memory. Remembe
 
 The in-engine tools (all in `src/debug/`, toggled from the Start menu's **Debug** tab) are described in [PROFILING.md](PROFILING.md):
 
-- HUD `FPS … CPU x.x ms`; **D-Up** cycles overlay pages (Stats, Profiler, Memory, Frame, RSP); **D-Down** dumps CSV rows to the debug log (about 2 s later, once the averages have settled).
-- **Benchmark scene** (Debug → Scene = Benchmark, or `libdragon make BENCH=1` for `engine-debug-bench.z64`, which boots straight into it): 26 deterministic steps for All, one CSV row each ([BENCHMARKS.md](BENCHMARKS.md)). Capture and compare against the committed baseline:
+- HUD `FPS … CPU x.x ms`; **D-Up** cycles overlay pages (Stats, Profiler, Memory, Frame, RSP, Input); **D-Down** dumps CSV rows to the debug log (about 2 s later, once the averages have settled).
+- **Benchmark scene** (Debug → Scene = Benchmark, or `libdragon make BENCH=1` for `engine-debug-bench.z64`, which boots straight into it): 28 deterministic steps for All, one CSV row each ([BENCHMARKS.md](BENCHMARKS.md)). Capture and compare against the previous stage's committed CSV:
 
 ```powershell
-sc64deployer debug | Tee-Object capture.log          # then run the benchmark on the console
-py tools/bench_compare.py docs/benchmarks/2026-09-23-baseline-debug-a3d.csv capture.log
+tools\usb_capture.ps1 start build\capture.log        # then reset the console and run the benchmark
+tools\usb_capture.ps1 stop                           # once it has finished
+libdragon exec python3 tools/bench_compare.py docs/benchmarks/<previous stage>.csv build/capture.log
 ```
 
-`bench_compare.py` ignores non-benchmark lines and reads the UTF-16 file Windows PowerShell 5.1 writes. Host Python is optional: every tool also runs in the container, e.g. `libdragon exec python3 tools/bench_compare.py <baseline> <new>` (files must be inside the repo).
+`bench_compare.py` ignores non-benchmark lines and reads UTF-8 or the UTF-16 files Windows PowerShell 5.1 writes; `--prof <slots>` adds profiler slots per step, and `tools/bench_slots.py` lists every slot's difference. The Python tools run in the container (`libdragon exec python3 tools/<tool>.py ...`; files must be inside the repo), so the host needs no Python.
 
-Rule of thumb from the baseline (BENCHMARKS.md): the engine is CPU-bound; ~24–28 flat 32-triangle objects fit in a 60 FPS frame on the current CPU path.
+Rule of thumb (BENCHMARKS.md, Phase 3 S3): the engine is CPU-bound; 48 flat 32-triangle pillars fit in a 60 FPS frame on the CPU path (a drawn triangle costs about 11 µs).
 
 ## Tests and CI
 
 ```powershell
 libdragon exec make -C tests/host run      # host unit tests (modules without rendering dependencies)
-libdragon exec bash tools/ci_build.sh      # what CI runs: both ROMs, tests, ROM/RAM budgets, hot-text layout
+libdragon exec bash tools/ci_build.sh      # what CI runs: both ROMs, tests, ROM/RAM budgets, hot-text and hot-data layout
 ```
 
 GitHub Actions (`.github/workflows/build.yml`) runs the same on every push and pull request and uploads the ROMs, `.sym` and `.map` files as artifacts. Hardware checks stay manual (see ROADMAP_v2 §11). The engine and the host tests compile with `-Wall -Werror`: a warning fails the build.
@@ -108,6 +111,7 @@ Sources live in `assets/`; `make` converts them with the container's tools into 
 | `assets/audio/music/*.wav` | `audioconv64 $(AUDIOCONV_MUSIC_FLAGS)` (VADPCM) | `filesystem/audio/music/*.wav64` | `snd_music_play()` (looped, crossfaded) |
 | `assets/audio/music/demo.wav` (debug builds) | `audioconv64 --wav-compress 0` / `3` | `build/<variant>/fs-debug/audio/bench/*.wav64` | the audio benchmark's other encodings; debug ROMs only (AUDIO.md) |
 | `assets/fonts/*.ttf` | `mkfont --monochrome --range 20-7F` | `filesystem/fonts/*.font64` | UI fonts for cached text (docs/UI.md) |
+| `assets/dialog/*.json` | `tools/dialog_build.py` | `filesystem/dialog/*.dlg` | `dialog_bank_load("rom:/dialog/name.dlg")` (docs/DIALOG.md) |
 | `assets/audio/music/*.xm` | `audioconv64` | `filesystem/audio/music/*.xm64` | converted, but not playable yet: the audio module has no XM player |
 
 Generated outputs are ignored by git. Placeholder WAVs can be regenerated with `py tools/gen_placeholder_audio.py` (or `python3` on macOS). Models (`*.t3dm` via Tiny3D) arrive in ROADMAP_v2 Phase 4.
@@ -130,12 +134,55 @@ git commit -am "Feature: thing"
 
 Before a change is committed it passes the stage gate: `tools/ci_build.sh` clean, an ares smoke test, the Analogue 3D checklist for the areas touched, a benchmark comparison with `bench_compare.py`, and a BENCHMARKS.md row for anything that changes performance. The full procedure is in [EXTENDING.md](EXTENDING.md) and ROADMAP_v2 §6.4.
 
+## Parallel Work in Worktrees
+
+Several roadmap stages can be developed at the same time, each in its own git worktree, and are then integrated and tested on the console one after another. The stage plan and its rules are in [ROADMAP_v2.md §7.7](ROADMAP_v2.md#77-parallel-development); this section is the mechanics.
+
+### One container, many checkouts
+
+A build needs only the libdragon that is installed inside the container (`$N64_INST`: `n64.mk`, `n64.ld`, the libraries and asset tools). It never reads the `libdragon/` submodule's sources, so a worktree builds with that folder empty. The container mounts the main checkout, so worktrees live inside it:
+
+```bash
+git worktree add .claude/worktrees/s4a -b stage/s4a <base sha>    # .claude/worktrees/ is git-ignored
+bash tools/wt.sh s4a seed            # copy the main checkout's generated assets (saves most of a cold build)
+bash tools/wt.sh s4a make            # or: make BUILD=release, make BENCH=1 BENCH_KIND=MESH, make TOUR=1
+bash tools/wt.sh s4a host            # host unit tests
+bash tools/wt.sh s4a ci              # everything CI runs; log in build/wt/s4a-ci.log
+bash tools/wt.sh s4a hotmap main     # hot-layout difference against the main checkout's debug build
+git worktree remove .claude/worktrees/s4a && git branch -D stage/s4a    # when the stage is integrated
+```
+
+**Never run the `libdragon` CLI with a worktree as the working directory.** It finds its project by the nearest `.libdragon/config.json`, which a worktree has, and its container by `<root>/.git/libdragon-docker-container`, which a worktree lacks (its `.git` is a file). It then creates a second container and fails on the empty submodule. `tools/wt.sh` always runs the CLI from the main root against the worktree's path, takes a lock so one heavy build runs at a time, and refuses to run from a worktree's own copy. Likewise `libdragon install` and anything that changes the submodule change the one toolchain every checkout shares: do them on `main`, between waves.
+
+Build outputs (`build/`, `filesystem/`, `*.z64`, `tests/host/build/`) are per checkout. Shared between checkouts, and therefore serial: the container's toolchain, the emulator (`tools/ares_run.ps1` lets one ares run at a time), Blender's MCP connection, the SummerCart64's COM port and the console.
+
+### Hot-neutral or hot-changing
+
+The render path's code and data sit at fixed cache positions with a few hundred bytes to spare ([HARDWARE.md](HARDWARE.md)). `tools/hot_map.py` prints that layout without absolute addresses: every function in the hot-text block (offset, size) and every symbol of the pinned data groups. A stage whose map equals its base's is **hot-neutral**: it can move unpinned code and data (which `LAYOUT_PAD=448` exists to test) but not the render path. Any difference makes it **hot-changing**: it needs the golden RDP check ([DEBUGGING.md](DEBUGGING.md)) and both a plain and a `LAYOUT_PAD=448` run on the console. Any new `ENGINE_HOT*` function counts, whatever file it is in: it lands in the tail of the mesh phase. A wave holds at most one hot-changing stage, integrated last, and only the integrator edits `hot_text.ld`, `hot_data.ld`, `hot_text.py` and `hot_data.py`, because the spare bytes are shared by all stages.
+
+### Integrating a wave
+
+1. Stage branches all start from the same commit of `main`. Integration happens on a local branch `wave/<n>` in its own worktree (`.claude/worktrees/int`); `main` does not move until a stage has passed on the console.
+2. Per stage, hot-neutral ones first: review, then rebase the stage onto `wave/<n>`, rerun CI, and `git merge --squash` it as one commit. A later fix is a fixup commit, never a second squash of the same branch.
+3. Build one boot-to-benchmark ROM per stage commit (ROM k holds stages 1..k), each with a `LAYOUT_PAD=448` twin, plus an **anchor** ROM of the last committed stage so every comparison has a baseline from the same sitting. Boot each ROM in ares first.
+4. Run the sitting (below), then commit each stage that passed to `main` in order, with its BENCHMARKS section, CSVs and roadmap status.
+
+### A console sitting
+
+For each ROM: `sc64deployer upload <rom>`, `tools\usb_capture.ps1 start <log>`, then the tester resets the console, waits for the benchmark to finish and reports. Only then is the log checked for `BENCH,END` and the capture stopped; a capture is never stopped while a test may still be running. `make BENCH=1 BENCH_KIND="ALL MESH"` builds a ROM that runs several kinds after one reset.
+
+Each ROM is compared with the one before it in the same sitting:
+
+- A crash, a missing `BENCH,END`, a visual fault, or new torn-frame or audio-gap counts: the stage is rejected. Stages before it are committed; later ROMs contain it and are run again without it.
+- A step slower by more than 5 % and 0.15 ms (`bench_compare.py`), or a step the stage does not touch that moves by more than 3 %: run the stage's `LAYOUT_PAD=448` twin. A hot-neutral stage is accepted when either build is inside the gate (the difference is layout, D37) and rejected when both are outside.
+- A hot-changing stage also needs plain and `LAYOUT_PAD=448` within ±2 % of each other on the mesh steps, and its same-ROM A/B where it has one.
+
 ## Real Hardware Testing
 
 1. Build: `libdragon make`
 2. Connect the cart (USB); the console may be off during upload.
 3. Upload: `sc64deployer upload engine-debug.z64` (sets boot mode to "Bootloader → ROM").
-4. Start `sc64deployer debug` in another terminal, then power on / reset the console.
+4. Start `sc64deployer debug` in another terminal (or `tools\usb_capture.ps1 start <log>` for a detached capture to a file), then power on / reset the console.
 5. Check the HUD FPS and exercise the feature; note anything that differs from ares.
 
 | Aspect | ares | Analogue 3D (FPGA N64) |

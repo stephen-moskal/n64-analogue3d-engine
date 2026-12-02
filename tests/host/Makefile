@@ -5,38 +5,52 @@
 #
 # Modules are compiled against tests/host/shim/libdragon.h instead of the real
 # libdragon, so only code without rendering/RSP dependencies belongs here.
+#
+# A new test file needs no entry here: every test_<name>.c is compiled, and
+# its entry point run_<name>_tests() is called through the generated suite
+# list (build/suites.inc, see test_main.c). The engine module it tests gets
+# one line in ENGINE_SRCS, kept in alphabetical order so that two branches
+# adding modules rarely touch the same line.
 
 CC      ?= gcc
 SRC     := ../../src
 BUILD   := build
-CFLAGS  := -std=gnu17 -Wall -Werror -O1 -g -I shim -I $(SRC) -I . -DENGINE_STATS=1
+CFLAGS  := -std=gnu17 -Wall -Werror -O1 -g -I shim -I $(SRC) -I . -I $(BUILD) -DENGINE_STATS=1
 LDLIBS  := -lm
 
 ENGINE_SRCS := \
+	$(SRC)/audio/snd_mix.c \
 	$(SRC)/collision/collision.c \
-	$(SRC)/physics/physics.c \
-	$(SRC)/scene/scene_objects.c \
+	$(SRC)/debug/frametime.c \
+	$(SRC)/debug/stats.c \
+	$(SRC)/dialog/dialog.c \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
-	$(SRC)/scenes/demo_controls.c \
+	$(SRC)/physics/physics.c \
 	$(SRC)/render/camera.c \
 	$(SRC)/render/mesh_build.c \
 	$(SRC)/render/mesh_defs.c \
 	$(SRC)/render/particle.c \
-	$(SRC)/audio/snd_mix.c \
+	$(SRC)/scene/scene_objects.c \
+	$(SRC)/scenes/demo_controls.c \
 	$(SRC)/ui/menu.c \
-	$(SRC)/ui/settings.c \
-	$(SRC)/dialog/dialog.c \
-	$(SRC)/debug/frametime.c \
-	$(SRC)/debug/stats.c
+	$(SRC)/ui/settings.c
 
-TEST_SRCS := test_main.c test_vec3.c test_collision.c test_physics.c \
-             test_action.c test_camera.c test_frametime.c test_mesh.c test_particle.c test_audio.c test_menu.c test_dialog.c test_scene.c test_settings.c shim/shim.c
+# test_main.c and every suite test_<name>.c
+TEST_SRCS := $(sort $(wildcard test_*.c)) shim/shim.c
+SUITES    := $(filter-out main,$(patsubst test_%.c,%,$(sort $(wildcard test_*.c))))
 
 OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(TEST_SRCS) $(ENGINE_SRCS)))
 vpath %.c . shim $(sort $(dir $(ENGINE_SRCS)))
 
 all: $(BUILD)/run_tests
+
+# One SUITE(<name>) line per test file; rewritten only when the list changes
+SUITES_INC := $(BUILD)/suites.inc
+$(SUITES_INC): FORCE | $(BUILD)
+	@printf 'SUITE(%s)\n' $(SUITES) > $@.tmp
+	@cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@
+$(BUILD)/test_main.o: $(SUITES_INC)
 
 # -MMD: each object also lists the headers it included, so a header change
 # (a struct layout) rebuilds every test object that uses it
@@ -62,4 +76,5 @@ run: $(BUILD)/run_tests $(DIALOG_BANK)
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all run clean
+FORCE:
+.PHONY: all run clean FORCE

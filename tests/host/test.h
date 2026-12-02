@@ -30,19 +30,7 @@ extern const char *g_current_test;
 
 #define RUN_TEST(fn) do { g_current_test = #fn; fn(); } while (0)
 
-// Each test file provides one entry point
-void run_vec3_tests(void);
-void run_collision_tests(void);
-void run_physics_tests(void);
-void run_action_tests(void);
-void run_camera_tests(void);
-void run_frametime_tests(void);
-void run_mesh_tests(void);
-void run_particle_tests(void);
-void run_audio_tests(void);
-void run_menu_tests(void);
-void run_dialog_tests(void);
-void run_scene_tests(void);
-void run_settings_tests(void);
+// Each test_<name>.c provides one entry point, void run_<name>_tests(void);
+// test_main.c declares and calls them all through the generated suite list
 
 #endif

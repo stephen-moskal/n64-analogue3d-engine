@@ -35,3 +35,6 @@ Thumbs.db
 *.pak
 *.log
 __pycache__/
+
+# Worktrees of parallel stage work (tools/wt.sh, docs/WORKFLOW.md)
+.claude/worktrees/
