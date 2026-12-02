@@ -65,7 +65,7 @@ Moved to [DEBUGGING.md](DEBUGGING.md): the Debug tab, RDP Check (validator) caut
 
 ares (Homebrew Mode on): Tools → Tracer (CPU trace), Tools → Memory. Remember that ares is lenient: an RDP misuse that works there can hang the console, so test on hardware before calling a feature done.
 
-Unattended runs on Windows: `tools\ares_run.ps1 -Rom <rom> -Seconds 30 -OutDir build\ares -Shots "10:boot"` runs a ROM, writes its `debugf` output to a log (ares prints ISViewer output on stdout) and saves pictures of the ares window. `-Until "^BENCH,END"` stops when a benchmark ROM has finished. It captures the window itself, never the desktop, and lets one ares run at a time. Pair it with ROMs that drive themselves: `make BENCH=1 [BENCH_KIND=<kind>]` and `make TOUR=1`.
+Unattended runs on Windows: `tools\ares_run.ps1 -Rom <rom> -Seconds 30 -OutDir build\ares -Shots "10:boot"` runs a ROM, writes its `debugf` output to a log (ares prints ISViewer output on stdout) and saves pictures of the ares window. `-Until "^BENCH,END"` stops when a benchmark ROM has finished. It captures the window itself, never the desktop, and lets one ares run at a time. (From a shell other than PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/ares_run.ps1 ...`; Windows blocks unsigned scripts started with a bare `-File`.) Pair it with ROMs that drive themselves: `make BENCH=1 [BENCH_KIND=<kind>]` and `make TOUR=1`.
 
 ### Common patterns
 

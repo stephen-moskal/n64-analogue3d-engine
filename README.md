@@ -8,7 +8,7 @@ A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/Dra
 
 ## In Pictures
 
-All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGING.md](docs/DEBUGGING.md#screenshot-tour)). Timings on screen are ares's, about 2.5× the Analogue 3D's: on the console the demo scene takes 5–7 ms of CPU per frame.
+All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGING.md](docs/DEBUGGING.md#screenshot-tour)). Timings on screen are ares's, about 2.5× the Analogue 3D's: on the console the demo's default view takes 4.1–4.7 ms of CPU per frame.
 
 | | |
 |---|---|
@@ -17,7 +17,7 @@ All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGIN
 | ![Sunset atmosphere preset: purple-to-orange sky gradient, fog and projected shadows](docs/images/atmosphere-sunset.png) | ![Night preset with point lights: torch flames on the pillars light the pillars and floor tiles](docs/images/atmosphere-night-point-lights.png) |
 | **Atmosphere**: 7 presets with sky gradients, fog and linked lighting | **Point lights**: torch particles and per-tile floor lighting at night |
 | ![Dialog text box with a speaker name plate and typewriter text](docs/images/dialog-box.png) | ![Benchmark scene drawing 48 flat-shaded pillars](docs/images/benchmark-objects.png) |
-| **Dialog**: conversations written in JSON, typewriter reveal, pages and choices | **Benchmark scene**: 12 kinds of stress steps, CSV rows over USB |
+| **Dialog**: conversations written in JSON, typewriter reveal, pages and choices | **Benchmark scene**: 13 kinds of stress steps plus All, CSV rows over USB |
 | ![Profiler overlay page: CPU time per engine stage with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
 | **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, including input lag |
 | ![Input overlay page: four controller ports with live button squares and sticks, each player's context stack](docs/images/overlay-input.png) | |
@@ -27,9 +27,9 @@ All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGIN
 
 | Subsystem | Description | Docs |
 |-----------|-------------|------|
-| **Engine core** | Hardware bring-up and the frame loop; frame pacing (throughput or low latency), 30/60 FPS cap, presented-frame and input-lag tracking | [ENGINE.md](docs/ENGINE.md) |
-| **Rendering** | Software 3D transforms + hardware RDP rasterization, Z-buffer; render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
-| **Mesh System** | Generic mesh builder, shape library (cube, pillar, platform, pyramid, sphere) | [MESH_SYSTEM.md](docs/MESH_SYSTEM.md) |
+| **Engine core** | Hardware bring-up and the frame loop; each frame recorded into a queue and handed to the RSP whole; frame pacing (throughput or low latency), 30/60 FPS cap, presented-frame and input-lag tracking | [ENGINE.md](docs/ENGINE.md) |
+| **Rendering** | Software 3D transforms (a vertex cache: each visible face group's vertices transformed once) + hardware RDP rasterization, Z-buffer; render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
+| **Mesh System** | Generic mesh builder, shape library (cube, pillar, platform, pyramid, sphere), geometry placed at fixed D-cache colours | [MESH_SYSTEM.md](docs/MESH_SYSTEM.md) |
 | **Camera** | Orbital/fixed/follow camera, perspective projection, collision, frustum culling | [CAMERA.md](docs/CAMERA.md) |
 | **Textures** | Sprite slots, per-scene loading, TMEM upload | [TEXTURES.md](docs/TEXTURES.md) |
 | **Lighting** | Blinn-Phong with configurable sun, point lights, and shadow casting | [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
@@ -60,7 +60,7 @@ A multi-object scene with lighting, atmosphere, shadows, and full camera control
 - Object selection and move/rotate/scale by hand; a physics ball (B) that bounces on the platform
 - Up to 4 players: every controller can open the Start menu (whoever opens it drives it) and launch the ball; the ball's bounces rumble on the launcher's Rumble Pak
 - Tabbed Start menu: Settings, Sound, Lighting, Environ, Controls (remappable buttons) and Debug; three UI styles
-- Input latency setting: Classic, Low (default) or Lowest, 3 / 2 / 1 vblanks from controller read to screen
+- Input latency setting: Classic, Low (default) or Lowest, 3 / 2 / 1 vblanks from controller read to screen in a light scene
 - A dialog conversation with choices (Debug → Dialog)
 - Background music and sound effects (muted at boot: Start → Sound → Master)
 - Scene reset without a console restart
@@ -127,8 +127,9 @@ In menus and the dialog box: D-pad or stick to move (repeats while held), L/R to
 n64-analogue3d-engine/
 ├── src/
 │   ├── main.c                 # The demo game: Start menu, scene manager, scene switches
-│   ├── engine/                # engine.c/h (init, frame loop, pacing), engine_config.h, util.h,
-│   │                          # hot.h + hot_text.ld / hot_data.ld (cache placement of the render path)
+│   ├── engine/                # engine.c/h (init, frame loop, frame queue, pacing), frame_queue.h,
+│   │                          # engine_config.h, util.h, hot.h + hot_text.ld / hot_data.ld
+│   │                          # (cache placement of the render path), layout_pad.c
 │   ├── math/vec3.h            # 3D vector math
 │   ├── render/                # camera, mesh (builder + mesh_draw), mesh_defs, cube, floor, billboard,
 │   │                          # lighting, shadow, particle (+ particle_draw), atmosphere, texture
@@ -151,8 +152,9 @@ n64-analogue3d-engine/
 │   └── debug/                 # Debug tab, profiler, stats, memory, frame time, overlay pages,
 │                              # RDP capture, Reset Soak / Menu Sweep
 ├── tests/host/                # Host unit tests + libdragon shim (make -C tests/host run)
-├── tools/                     # bench_compare.py, ci_build.sh, hot_text.py, hot_data.py, rom_budget.py,
-│                              # dialog_build.py, disasm.sh, rdp_log_to_hex.py, rspq_profile.ps1, ...
+├── tools/                     # ci_build.sh, bench_compare.py, bench_slots.py, hot_text.py, hot_data.py,
+│                              # hot_map.py, rom_budget.py, rdp_log_to_hex.py, dialog_build.py, disasm.sh,
+│                              # usb_capture.ps1, ares_run.ps1, wt.sh (worktrees), ...
 ├── assets/                    # Source PNGs, WAVs, fonts, dialog JSON (converted at build time)
 ├── filesystem/                # Generated outputs (git-ignored), bundled into the ROM
 ├── libdragon/                 # libdragon submodule (preview branch, pinned)
@@ -173,7 +175,9 @@ n64-analogue3d-engine/
 
 ```
 CPU: Input → Scene Update → Camera → Model Matrix → Frustum Cull
-     → Backface Cull + Lighting (per face group) → MVP Transform → Viewport Map
+     → Backface Cull + Lighting (per face group)
+     → Vertex Cache: MVP Transform + Viewport Map, once per vertex of each visible group
+     → Triangles recorded into the frame queue, handed to the RSP at the end of the frame
 RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 ```
 
@@ -183,8 +187,8 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 - **Textures**: 32x32 RGBA16 sprites, bilinear filtered, perspective-correct
 - **Lighting**: CPU-side flat-shaded Blinn-Phong (per face group; per triangle on curved surfaces) with configurable sun, point lights, and shadow casting
 - **Atmosphere**: Hybrid fog (hardware RDP + CPU), sky gradients, 7 presets with linked lighting hints
-- **Input**: controllers read at every vblank; the frame acts on the read of the vblank it starts at, 2 vblanks from read to screen by default (1 with low-latency pacing), measured for every frame ([ENGINE.md](docs/ENGINE.md#input-and-latency-s9))
-- **Performance**: CPU-bound; 24 flat 32-triangle objects (~380 triangles drawn) run at 60 FPS on the Analogue 3D with 7 ms to spare, 32 (~500) at 58–60 FPS; the demo's default view needs ~4.5 ms of CPU per frame ([BENCHMARKS.md](docs/BENCHMARKS.md))
+- **Input**: controllers read at every vblank; the frame acts on the read of the vblank it starts at, 2 vblanks from read to screen by default in a light scene (1 with low-latency pacing), measured for every frame ([ENGINE.md](docs/ENGINE.md#input-and-latency-s9))
+- **Performance**: CPU-bound; 64 flat 32-triangle pillars (~1,000 triangles drawn) hold 60 FPS on the Analogue 3D with 14.7 ms of CPU per frame, 32 need 7.8 ms, and the triangle loop takes about 9 µs per drawn triangle (3Dos 1.7.0 with the Unleashed+ overclock, the project's benchmark reference since 2026-12; in the console's earlier mode 48 pillars held 60 FPS at about 11 µs per triangle) ([BENCHMARKS.md](docs/BENCHMARKS.md))
 - **Footprint** (end of Phase 2): ROM 688,128 bytes (debug) / 475,136 bytes (release); CI fails a release ROM over 4 MB or over 1 MB of static code and data (`tools/rom_budget.py`)
 
 ### Critical Hardware Rule
@@ -211,12 +215,12 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 - [Menu System](docs/MENU_SYSTEM.md) — API reference, data model, the settings table
 - [UI](docs/UI.md) — Styles, cached text layers, HUD, menu view
 - [Dialog](docs/DIALOG.md) — JSON conversations, the runner, the text box
-- [Debugging](docs/DEBUGGING.md) — Debug tab (incl. Reset Soak and Menu Sweep), log channels, RDP validator and capture, crash inspector, unit tests, screenshot tour
+- [Debugging](docs/DEBUGGING.md) — Debug tab (incl. Reset Soak and Menu Sweep), log channels, RDP validator and capture, golden RDP captures, crash inspector, unit tests, screenshot tour
 - [Profiling](docs/PROFILING.md) — CPU profiler, stats, memory, frame time, RDP counters, CSV rows
 - [Benchmarks](docs/BENCHMARKS.md) — Measured performance on the Analogue 3D, stage by stage
 - [Hardware Notes](docs/HARDWARE.md) — Analogue 3D + SummerCart64 facts, RDP rules, CPU caches and code/data placement
 - [Environment Setup](docs/SETUP.md) — Windows 11 and macOS: Docker, libdragon CLI, ares, SummerCart64 + driver
-- [Development Workflow](docs/WORKFLOW.md) — Build cycle, debugging, asset pipeline, hardware testing
+- [Development Workflow](docs/WORKFLOW.md) — Build cycle, debugging, asset pipeline, parallel work in worktrees, hardware testing
 - [Extending the Engine](docs/EXTENDING.md) — Recipes (scene, mesh, texture, controls, menu item, Debug item, profiler slot, stats counter, benchmark kind, host test, hot-path code, sound, dialog) and the contribution stage gate
 
 ## Roadmap at a Glance
@@ -228,8 +232,8 @@ See [ROADMAP_v2.md](docs/ROADMAP_v2.md) for the full plan with per-feature test 
 | 0 — Environment & baseline | Windows 11 workflow reproducible, ROM verified on ares + Analogue 3D (done 2026-09-12) |
 | 1 — Tooling & benchmarking | Per-phase profiler, unified stats, memory/frame-time overlays, RDP validator + capture, benchmark scene + CSV, CI (done 2026-09-23) |
 | 2 — Engine hardening | Leaks, renderer correctness, hot paths, mesh memory, UI core and dialog, engine core and frame pacing, cache-pinned render path, scene-owned physics, settings table, input, particle blending, physics on hardware (done 2026-09-25: every benchmark step 7–55 % less CPU, no leaks, input lag 3 → 2 vblanks) |
-| 3 — Graphics features (CPU path), next | Vertex cache, Gouraud lighting, sprite animation, CI4/TMEM residency, fonts, VI options, decals, skybox, sorted transparency |
-| 4 — Milestone 1: Tiny3D | libdragon upgrade, RSP rendering, Blender/Fast64 → GLTF → ROM pipeline, 64+ objects at 60 FPS |
+| 3 — Graphics features (CPU path), in progress | Performance stages S0–S3 done (measurement; the frame queue; the vertex cache and mesh draw header: 64 pillars 34 → 60 FPS since the phase began); next Blender runtime mesh assets and a mesh viewer, then the graphics features (Gouraud lighting, sprite animation, CI4/TMEM residency, fonts, VI options, decals, skybox, sorted transparency), developed in parallel waves |
+| 4 — Milestone 1: Tiny3D | Tiny3D RSP rendering, Blender/Fast64 → GLTF → ROM pipeline, 64+ objects at 60 FPS |
 | 5 — Milestone 2: Animation | Skeletal animation, character controller, state machine, entity pattern, FFT grid track |
 | 6 — Milestone 3: Game framework | Souls-like arena, turn-based battle system, save/load, AI |
 

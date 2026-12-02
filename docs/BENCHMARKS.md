@@ -5,16 +5,16 @@ Measured performance of the engine on real hardware and in ares. Every feature t
 ## How to capture
 
 1. Build and upload the debug ROM: `libdragon make`, `sc64deployer upload engine-debug.z64`.
-2. In a second terminal: `sc64deployer debug | Tee-Object capture.log` (PowerShell; Windows PowerShell 5.1 writes the file as UTF-16, which the Python tools in `tools/` read).
+2. Start the capture: `tools\usb_capture.ps1 start build\capture.log` (Windows; it runs `sc64deployer debug` detached, `tools\usb_capture.ps1 stop` ends it), or `sc64deployer debug | Tee-Object capture.log` in a second terminal (Windows PowerShell 5.1 writes that file as UTF-16, which the Python tools in `tools/` read).
 3. Reset the console, set up the view, then press **D-Down** (or Start → Debug → Dump CSV). The dump is written 120 frames (~2 s) later, once the ~32-frame averages have settled without the menu; keep the view steady until it appears.
-4. Each dump writes one `STATS` row and `PROF_AVG` / `PROF_PEAK` rows (microseconds). Column names are in the `STATS_HDR` / `PROF_HDR` lines printed with the first dump.
+4. Each dump writes one `STATS` row, `PROF_AVG` / `PROF_PEAK` rows (microseconds), and `RDP`, `RSP`, `FT`, `FTP` and `MEM` rows ([PROFILING.md](PROFILING.md)). Column names are in the `*_HDR` lines printed with the first dump.
 
 Definitions:
 - **frame** = wall time per loop iteration (16.7 ms at 60 FPS).
 - **wait_display** = time blocked in `display_get()` for a free framebuffer: idle headroom.
-- **CPU** = frame − wait_display − limiter: CPU work per frame (the HUD's `CPU:` value).
+- **CPU** = frame − wait_display − pace − wait_input: CPU work per frame (the HUD's `CPU:` value; `pace` and `wait_input` are the other two idle waits).
 - **avg** = exponential moving average over ~32 frames; **peak** = maximum since boot or Reset Peaks.
-- Slot hierarchy: `update` ⊃ input, physics, particle_upd, scene_sys; `draw` ⊃ sky, floor, shadows, objects, particle_draw, hud, menu; `objects` ⊃ mesh_cull, mesh_light, mesh_tris.
+- Slot hierarchy: `frame` ⊃ wait_display, pace, wait_input, input, update, draw, overlay, audio, rsp_wait; `update` ⊃ physics, particle_upd, scene_sys; `draw` ⊃ sky, floor, shadows, objects, particle_draw, hud, menu, dialog; `objects` ⊃ mesh_cull, mesh_light, mesh_tris; `rsp_wait` ⊃ audio_wait. `rsp_wait` is libdragon's count of CPU time spent waiting for the RSP, already included in the slots where the waits happen; `dialog` also counts the text box's update (PROFILING.md).
 
 ## Environment
 
@@ -22,7 +22,7 @@ Definitions:
 |---|---|
 | Hardware | Analogue 3D (HDMI, 60 Hz 4K TV) via SummerCart64 fw v2.20.2 |
 | Emulator | ares v148 (Homebrew Mode) |
-| Toolchain | libdragon `10f3bd43e` (preview, 2026-02-27), GCC 16.2.0 |
+| Toolchain | libdragon `10f3bd43e` (preview, 2026-02-27) at P1; `39d0d6096` (2026-09-15) since Phase 2 S4b; GCC 16.2.0 |
 | Debug ROM | 360,448 bytes (2026-09-23, P1.1) |
 | Release ROM | 327,680 bytes |
 
@@ -121,23 +121,24 @@ Findings:
 ### Running it
 
 1. Build and upload the **debug** ROM (`engine-debug.z64`). Release builds compile `debugf` out, so they print no CSV. Both variants are `-O2`; the debug build adds asserts and profiler scopes, measured at ~0.1 ms, so its numbers stand for release.
-2. Start the capture: `sc64deployer debug | Tee-Object docs/benchmarks/<date>-<label>.log` (the SC64 must not be busy with another `debug` session).
+2. Start the capture: `tools\usb_capture.ps1 start build\capture.log`, or `sc64deployer debug | Tee-Object build\capture.log` (the SC64 must not be busy with another `debug` session). Stop it only once the run has printed `BENCH,END`.
 3. Reset the console, then Start → **Debug** → **Bench** (All or one test) → **Scene = Benchmark** → A. The scene fades in, runs every step (60 warm-up + 240 measured frames each, fixed camera path), and fades back to the demo. Start aborts.
 4. For unattended runs, `libdragon make BENCH=1` builds a ROM that boots straight into "All" (or into one kind with `BENCH_KIND=<kind>`, e.g. `AUDIO`): `engine-debug-bench.z64`, built in its own directory (`build/debug-bench/`), so the normal build and ROM are untouched and no clean is needed. Upload that ROM instead. On the A3D every reset is followed by ~7.5 s of slower CPU, RSP and RDP (D32), so such a run first holds its first step's scene, unmeasured, until 15 s after reset ("settling", `BENCH_SETTLE` rows).
-5. Compare the capture with the baseline. `bench_compare.py` reads the `BENCH` step rows (and `BENCH_META` as a label) and ignores every other line, so a raw capture works; it reads UTF-8 and UTF-16 files. To keep just the benchmark rows: `Select-String '^BENCH' capture.log | % Line > new.csv`.
+5. Compare the capture with the previous stage's CSV (Phase 3 stages commit theirs as `docs/benchmarks/<date>-p3-s<N>-<kind>-debug-a3d.csv`; the Phase 3 reference is `docs/benchmarks/2026-09-25-p2-s13-all-bootbench-debug-a3d.csv`). `bench_compare.py` reads the `BENCH` step rows, `BENCH_META` as a label and, with `--prof`, the `BENCH_PROF` rows, and ignores every other line, so a raw capture works; it reads UTF-8 and UTF-16 files. To keep just the benchmark rows: `Select-String '^BENCH' build\capture.log | % Line > new.csv`.
 
 ```powershell
-py tools/bench_compare.py docs/benchmarks/2026-09-23-baseline-debug-a3d.csv new.csv
+py tools/bench_compare.py docs/benchmarks/2026-09-25-p3-s3-all-bootbench-debug-a3d.csv new.csv
 # or without host Python: libdragon exec python3 tools/bench_compare.py <baseline> <new>
 # exit 0 = OK, 1 = regression (CPU +5 % and +0.15 ms, or a step that held 60 FPS no longer does), 2 = no BENCH rows / bad file
 # --prof mesh_tris,particle adds the named BENCH_PROF slots per step, with µs per drawn triangle (not gated)
+# tools/bench_slots.py <baseline> <new> [kind:param ...] lists every BENCH_PROF slot's difference per step
 ```
 
-Timings depend on code and data layout (D25, D26): compare runs of the same day where possible, and compare renderer changes inside one ROM when a result is close to the limit.
+Timings depend on code and data layout (D25, D26, D37): compare runs of the same day where possible, and compare renderer changes inside one ROM when a result is close to the limit.
 
-With the profiler on (the debug default), each step also prints a `BENCH_PROF` row: the moving-average µs of `update`, `draw`, `objects`, `mesh_cull`, `mesh_light`, `mesh_tris`, `audio`, `menu`, `hud`, `dialog`, `input`, `wait_input`, `particle_draw` and `rsp_wait`, to pin a CPU regression to a stage of `mesh_draw` (or to the mixer, or to waiting for the RSP). Once per run a `BENCH_LAYOUT` row logs the addresses of `bench_draw`'s stack frame and of the pillar mesh's vertex and index arrays, to relate timing changes to D-cache aliasing (D26). `bench_compare.py` ignores both row types.
+With the profiler on (the debug default), each step also prints a `BENCH_PROF` row: the moving-average µs of `update`, `draw`, `objects`, `mesh_cull`, `mesh_light`, `mesh_tris`, `audio`, `menu`, `hud`, `dialog`, `input`, `wait_input`, `particle_draw`, `rsp_wait` and `audio_wait`, to pin a CPU regression to a stage of `mesh_draw` (or to the mixer, or to waiting for the RSP). Every step also prints `BENCH_PRESENT` (presented frames and input lag), `BENCH_RSPSTATE` (the RSP and RDP state at each sound poll, and the audio gaps) and `BENCH_INPUT` (controller-read timing). Once per run, `BENCH_LAYOUT` rows log the addresses of `bench_draw`'s stack frame, of the pillar's vertex and index arrays, its `Mesh` struct and its draw header, then where the RDRAM buffers landed (command queue, RDP command buffers, Z-buffer, framebuffers), and with Bench = Layout one row per copy, to relate timing changes to D-cache aliasing (D26) and RDRAM placement (D37). Row formats: [EXTENDING.md](EXTENDING.md#add-a-benchmark-kind).
 
-The tests run with fog and sky off (restored afterwards) on the benchmark scene's dark background; only Overload draws the floor. "All" runs the empty scene and the objects, particles, lights, textures, shadows and fill-rate steps, 28 in total; the other kinds run on their own:
+The tests run with fog and sky off (restored afterwards; Mesh variant 5 sets a fog of its own) on the benchmark scene's dark background; Overload, Audio, UI and Latency draw the floor. "All" runs the empty scene and the objects, particles, lights, textures, shadows and fill-rate steps, 28 in total; the other kinds run on their own:
 
 | Bench | Steps | Load |
 |---|---|---|
@@ -153,7 +154,7 @@ The tests run with fog and sky off (restored afterwards) on the benchmark scene'
 | ui | 0, 10, 1, 11, 2, 12, 3, 13, 4, 14, 20, 30, 40, 41, 50, 51 | floor + 16 pillars with UI on top. 0–14: the Start menu (a copy), param = mode × 10 + input (mode 0 direct, 1 cached; input 0 none, 1 cursor every 8 frames, 2 value every 2, 3 tab every 30, 4 closed 30 of every 100 frames). 20 / 30: the cached menu in the Classic / Minimal style. 40 / 41: a demo-like HUD (title + six readouts changing every frame) drawn direct every frame / cached at ~6 Hz. 50 / 51: the demo conversation in the text box at reading pace / skipping. Not in All ([UI.md](UI.md)) |
 | audio | 8 steps (10 with `SND_OPUS=1`) | floor + 16 pillars with the music at full volume; param = codec × 100 + poll point × 10 + effects (codec 0 none, 1 raw, 2 VADPCM, 3 Opus; poll point 0 after present, 1 before `display_get`, 2 after; effects 1 = a new sound every 4 frames). Opus runs first, so VADPCM later reuses its channel (D31). Steps whose track is not in the ROM are skipped; not in All ([AUDIO.md](AUDIO.md)) |
 | latency | 0, 100, 200, 4, 104, 204, 8, 108, 208 | floor + 16 pillars + a CPU burn; param = latency setting × 100 + burn ms (0 Classic, 1 Low, 2 Lowest): input lag per setting at three loads. Not in All ([INPUT.md](INPUT.md)) |
-| rsp | 32, 48, 64 × variants 0–2 | pillars with the demo's music; param = variant × 1000 + pillars: the audio mix waited for and no frame queue (0, the pre-S2 frame), the mix not waited for (1), and the frame queue with it (2, the S2 default). `BENCH_RSPSTATE` rows add the RSP and RDP state at each mix and the audio gaps. Not in All ([ENGINE.md](ENGINE.md), frame queue) |
+| rsp | 32, 48, 64 × variants 0–2 | pillars with the demo's music; param = variant × 1000 + pillars: the audio mix waited for and no frame queue (0, the pre-S2 frame), the mix not waited for (1), and the frame queue with it (2, the S2 default). The `BENCH_RSPSTATE` rows (every kind prints them) give the RSP and RDP state at each sound poll and the audio gaps. Not in All ([ENGINE.md](ENGINE.md), frame queue) |
 | mesh | 16, 32, 64 × variants 0–7 | `mesh_draw`'s costs (Phase 3 S1, S3); param = variant × 1000 + objects: pillars (0), pillars not submitted (1), spheres (2), spheres not submitted (3), pillars, spheres and textured boxes in turn (4), the same with fog (5), pillars and spheres without vertex reuse (6, 7: `mesh_debug_set_no_reuse`, every corner transformed as before S3). A not-submitted variant transforms, culls and lights every triangle but skips `rdpq_triangle()` (`mesh_debug_set_skip_submit`, debug builds): the difference in `mesh_tris` is the cost of submitting. Variants 4 and 5 use all four triangle formats (golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). Not in All |
 
 ### Baseline (2026-09-23, debug build, Analogue 3D, `docs/benchmarks/2026-09-23-baseline-debug-a3d.csv`)

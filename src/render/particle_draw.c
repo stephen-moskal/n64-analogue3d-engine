@@ -26,7 +26,7 @@ ENGINE_HOT void particle_draw(const Camera *cam) {
     const float py = cam->proj.m[1][1] * (0.5f * ENGINE_SCREEN_H);
 
     // The loop reads the matrix for every particle: a copy on the stack, as
-    // the camera (scene_view_camera(), pinned at 0x0290) shares D-cache
+    // the camera (scene_view_camera(), pinned at 0x0368) shares D-cache
     // colours with the particle pool (src/engine/hot_data.ld, D35)
     const mat4_t vp = cam->vp;
     const float near_plane = cam->near_plane;

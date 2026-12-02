@@ -7,9 +7,9 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - The Makefile compiles every `src/*.c` and `src/*/*.c` by itself, so a new file needs no Makefile edit. A file two directories deep (`src/a/b/x.c`) is not built.
 - The ROM (libdragon's `n64.mk`) and the host tests both build with `-Wall -Werror`. `debugf`, `assertf` and `ENGINE_LOG` compile out of release builds, so a variable used only in a log line needs `(void)var;` or the release build fails.
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
-- Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, host tests, budgets, hot-text check). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`.
+- Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [texture](#add-a-texture) · [Start menu item](#add-a-start-menu-item) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [contributing a change](#contributing-a-change)
+**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [texture](#add-a-texture) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -21,7 +21,7 @@ A scene is a static `Scene` (`src/scene/scene.h`) whose callbacks the scene mana
 
 | Member | Used by | When |
 |---|---|---|
-| `on_init` | `scene_init()` | after `scene_objects_init()` (no objects, empty collision and physics worlds), `lighting_init()` and the declared textures are loaded |
+| `on_init` | `scene_init()` | after `scene_objects_init()` (no objects, empty collision and physics worlds), `mesh_placement_reset()` (the scene's meshes are placed from the geometry window's start), `lighting_init()` and the declared textures are loaded |
 | `on_update` | `scene_update()` | every frame, after each active object's `on_update`, before the physics step, the body and collider sync, `camera_update()` and `collision_test_all()` |
 | `on_draw` | `scene_draw()` | after the background (the sky, or a clear to `bg_color`) and the Z clear, before each visible object's `on_draw` |
 | `on_post_draw` | `scene_draw()` | after all object draws: particles, HUD, menu |
@@ -113,6 +113,7 @@ Gotchas:
   ```
 - **Soft reset:** `scene->reset_requested = true` makes the next `scene_manager_update()` run `scene_cleanup()` and `scene_init()` and skip that frame's update. The menu keeps its values across the reset (the demo's Settings → Reset Scene uses this).
 - **Camera dirty flag:** `camera_update()` rebuilds the matrices only when `camera.dirty` is set (every `camera_*` setter sets it) or in follow mode with a target. Code that writes `Camera` fields directly (`azimuth`, `fixed_position`, `follow_offset`) must set `scene->camera.dirty = true`, as `demo_update()` and `bench_update()` do.
+- **Drawing is recorded, not sent.** The draw callbacks run as usual, but the engine records their RDP commands into a frame queue and hands it to the RSP whole at the end of the frame ([ENGINE.md](ENGINE.md), "Frame queue"). While `on_draw`, the objects' draws and `on_post_draw` run, don't call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); free a surface the RDP may still read with `engine_call_after_rdp(fn, arg)`. Waits belong in `on_update`.
 - **Global state outlives the scene:** fog and sky (`atmosphere_*`), the particle system, the 16 texture slots, the BGM, the players' context stacks and ports, the input sync, the frame pacing and rate, and running rumble. Restore what you change: the benchmark saves fog and sky in `bench_init()` and restores them in `bench_cleanup()`. `texture_cleanup()` frees every slot, not only yours.
 - `scene_add_object()` copies the `SceneObject` and returns -1 once the scene holds 32; the copy starts without a collider or body. Attach them with `scene_object_set_collider()` / `scene_object_set_body()`: the scene then moves the object with its body and the collider with the object, and removes both with the object ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)). `SceneObject.data` must outlive the object: the demo keeps static pools (`object_data[]`, `billboard_data[]`). `world_offset` is stored but not read by the engine.
 - **Flags, not index ranges.** Mark shadow casters and selectable objects with `SCENE_OBJ_CASTS_SHADOW` / `SCENE_OBJ_SELECTABLE` and loop over the flags (`scene_find_object()` cycles a selection): objects added later then take part too (D20).
@@ -155,8 +156,8 @@ Steps:
 1. Model around the origin at unit size. The object's transform places it: `mat4_from_srt(&model, &scale, rx, ry, rz, &pos)` (rotation Ry·Rx·Rz), then `mesh_draw(mesh, &model, cam, light)`, as `object_draw()` in `demo_scene.c` does.
 2. Wind every triangle counter-clockwise seen from outside, that is, from the side its normals point to.
 3. Give each flat face its own group with one shared normal (the pillar has 10 groups: 8 sides and 2 caps).
-4. Call `mesh_finalize()` after the last group (bounds, group analysis, and one exact-size geometry block; nothing can be added afterwards), and `mesh_cleanup()` in `on_cleanup`.
-5. For a built-in shape: a static `Mesh` and a `build_<shape>()` in `mesh_defs.c`, called from `mesh_defs_init()` and freed in `mesh_defs_cleanup()`, a getter in `mesh_defs.h`, and host checks in `tests/host/test_mesh.c`: `CHECK(count_bad_winding(mesh_defs_get_<shape>()) == 0);` in `test_mesh_winding()`, plus the expected planar-group count in `test_mesh_planar_groups()`.
+4. Call `mesh_finalize()` after the last group, and `mesh_cleanup()` in `on_cleanup`. It gives each group a contiguous range of at most 32 vertices (`MESH_GROUP_MAX_VERTS`, the vertex cache's size), computes the bounds and analyses the groups, and moves everything drawing reads into one exact-size geometry block that starts with a draw header (`mesh->draw`). No material, vertex or triangle can be added afterwards.
+5. For a built-in shape: a static `Mesh` and a `build_<shape>()` in `mesh_defs.c`, called from `mesh_defs_init()` and freed in `mesh_defs_cleanup()`, a getter in `mesh_defs.h`, and host checks in `tests/host/test_mesh.c`: `CHECK(count_bad_winding(mesh_defs_get_<shape>()) == 0);` in `test_mesh_winding()`, the expected planar-group count in `test_mesh_planar_groups()`, and the shape in the `shapes[]` lists (and their loop counts) of `test_mesh_finalize()`, `test_mesh_placement()`, `test_mesh_draw_header()` and `test_mesh_group_ranges()`.
 
 `mesh_finalize()` (through `mesh_compute_bounds()`) runs `mesh_analyze_group()` on every group, and `mesh_draw()` treats the two kinds differently:
 
@@ -168,15 +169,16 @@ Steps:
 
 Shading is flat either way (Gouraud is planned as P3.2): vertex normals only decide the face or triangle normal.
 
-`backface_cull` is `true` after `mesh_init()`. Set it to `false` for double-sided surfaces (the billboard quad does): both sides are drawn, both are lit with the front normal, and projected shadows use every face.
+`backface_cull` is `true` after `mesh_init()`. Set it to `false` for double-sided surfaces (the billboard quad does): both sides are drawn, both are lit with the front normal, and projected shadows use every face. Set it before `mesh_finalize()`, which copies it into the draw header; a later change has no effect.
 
 Gotchas:
 
 - **Winding errors hide on planar groups**, which `mesh_draw()` and projected shadows both test with the group normal. On curved groups both use the screen winding, so a wrong winding shows up there as missing triangles and holes in the shadow. `count_bad_winding()` in `test_mesh.c` catches it on the host either way.
-- **Limits fail quietly** (512 vertices, 1024 indices, 8 materials, 16 groups): `mesh_add_vertex`, `mesh_add_material` and `mesh_begin_group` return -1, `mesh_add_triangle` drops the triangle, and after a failed `mesh_begin_group` triangles land in the previous group.
-- Forgetting `mesh_finalize()` doesn't crash: the radius stays 0, so the mesh vanishes as soon as its centre leaves the view, every group takes the slower curved path, and the build arrays keep their spare capacity.
-- Build arrays start at 16 vertices / 48 indices and double while building; `mesh_finalize()` trims them into one block. Adding vertices or triangles after it fails (assert in debug builds).
-- Placement matters: a mesh whose geometry or `Mesh` struct shares D-cache sets with the render stack draws up to ~8 % slower (D26). `mesh_finalize()` places the geometry at a fixed colour (S9.1, [MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26)); keep `Mesh` structs off the stack's colours (`hot_data.py --verbose` lists them) and build a scene's meshes in `on_init`, after `scene_init()` has reset the placement. Bench = Layout measures it.
+- **Limits.** 512 vertices, 1024 indices, 8 materials and 16 groups fail quietly while building: `mesh_add_vertex`, `mesh_add_material` and `mesh_begin_group` return -1, `mesh_add_triangle` drops the triangle, and after a failed `mesh_begin_group` triangles land in the previous group. The 32 vertices per group are enforced by `mesh_finalize()`: a group whose triangles use more is split, at a triangle boundary, into groups with the same material, and the vertices that several groups share are duplicated. A split that would need more than 16 groups or 512 vertices asserts in debug builds; in release the mesh draws nothing. When every group already uses a contiguous range of at most 32 vertices of its own (a builder that adds each group's vertices after its `mesh_begin_group()`, as `build_platform()` does), nothing is moved.
+- **Forgetting `mesh_finalize()`** leaves `mesh->draw` NULL: `mesh_draw()` asserts in debug builds (`mesh_draw() before mesh_finalize()`) and draws nothing in release.
+- **After `mesh_finalize()`**, `mesh_add_material`, `mesh_add_vertex` and `mesh_add_triangle` fail (assert in debug builds). Drawing reads only `mesh->draw`, so writing `mesh->materials[i]` has no visible effect: change a material with `mesh_set_material(mesh, i, mat)`, which updates the header's copy too (the billboards do it per draw). A `Mesh` copied by value draws through the original's header; a copy with geometry of its own needs its own header (Bench = Layout's copies, `build_layout_copies()`).
+- Build arrays start at 16 vertices / 48 indices and double while building; `mesh_finalize()` replaces them with the one exact-size block.
+- **Placement:** mesh data that shares D-cache sets with the render stack draws up to ~8 % slower (D26). `mesh_finalize()` places each block (draw header, face groups, materials, vertices, indices) at a fixed colour, packed from the start of a window clear of the stack and the pinned data ([MESH_SYSTEM.md](MESH_SYSTEM.md), "Geometry placement"). Since drawing reads nothing else from the `Mesh`, where the struct itself lives does not matter. Build a scene's meshes in `on_init`, after `scene_init()` has reset the placement, so they take the same colours after every boot and reset. Bench = Layout measures it.
 - UVs are in texels (0–32 for a 32×32 sprite), and the slot of a `MATERIAL_TEXTURED` material must be loaded before the first draw (`texture_upload()` asserts in debug builds).
 
 ---
@@ -225,7 +227,7 @@ Gotchas:
 | Limit (`menu.h`) | Value | In use today |
 |---|---|---|
 | `MENU_MAX_TABS` | 6 | 6: Settings, Sound, Lighting, Environ, Controls, Debug |
-| `MENU_MAX_ITEMS` (per tab) | 12 | 7, 3, 10, 6, 11, 12 |
+| `MENU_MAX_ITEMS` (per tab) | 12 | 9, 3, 10, 6, 11, 12 |
 | `MENU_MAX_OPTIONS` (per item) | 16 | a longer choice list doesn't compile (`CHOICE_TABLE`) |
 | `MENU_VISIBLE_ITEMS` | 7 | longer tabs scroll |
 
@@ -290,7 +292,7 @@ Gotchas:
 **Files:** `src/debug/debug_menu.h`, `src/debug/debug_menu.c`, and `src/engine/engine.c` (tooling) or `src/main.c` (game logic, `app_frame()`) if the loop acts on the item. Background: [DEBUGGING.md](DEBUGGING.md).
 
 1. Add `DBG_ITEM_<NAME>` to `DebugMenuItem` in `debug_menu.h`, at the end, before `DBG_ITEM_COUNT`.
-2. At the end of `debug_menu_init()`, add a static options array and the `menu_add_item()` call. The order of the calls must match the enum: items are read by enum index and nothing checks it. The tab is full (12 of 12, `MENU_MAX_ITEMS`): a new item needs a slot freed or a second debug tab.
+2. At the end of `debug_menu_init()`, add a static options array and the `menu_add_item()` call. The order of the calls must match the enum: items are read by enum index and nothing checks it. The tab is full (12 of 12, `MENU_MAX_ITEMS`; a static assert on `DBG_ITEM_COUNT` stops the build past it): a new item needs a slot freed or a second debug tab.
 3. Handle the item in `debug_menu_update()`. The engine loop calls it every frame after the scene update, and it returns early while the menu is open, so values take effect when the menu closes with A (B reverts). Actions use the self-resetting `--- / Run!` pattern:
 
    ```c
@@ -308,7 +310,7 @@ Gotchas:
 
 - Menu Sweep skips the Debug tab: test a new item by hand, in both variants.
 - Shortcuts are actions of the engine's debug context (`action_ctx_debug`, priority -100): a new one is an `ACTION_DEBUG_*` id below `ACTION_GAME_FIRST` plus a binding in `debug_defaults` (`action.c`). Game contexts above it and a modal menu or dialog take the button first.
-- Option lists that mirror an enum must stay in step with it: Bench with `BenchKind`, Overlay with `OverlayPage` (the only one guarded by a `_Static_assert`).
+- Option lists that mirror an enum must stay in step with it: Bench with `BenchKind`, Overlay with `OverlayPage`. Both counts are checked by a `_Static_assert` in `debug_menu.c`, the order is not.
 
 ---
 
@@ -317,7 +319,7 @@ Gotchas:
 **Files:** `src/debug/profiler.h`, `src/debug/profiler.c`, the code you time, and `src/debug/overlay.c` to show it. Background: [PROFILING.md](PROFILING.md).
 
 1. Add `PROF_<NAME>` to `ProfSlot` in `profiler.h`, before `PROF_SLOT_COUNT`, next to its parent.
-2. Add its name and depth to `slot_info[]` in `profiler.c`. Depth 1 sits directly under `frame` (like `update`, `draw`), 2 inside `update` or `draw`, 3 inside `objects`. A missing entry leaves the name NULL.
+2. Add its name and depth to `slot_info[]` in `profiler.c`. Depth 1 sits directly under `frame` (like `update`, `draw`), 2 inside `update`, `draw` or `rsp_wait`, 3 inside `objects`. A missing entry leaves the name NULL.
 3. Wrap the code (from `demo_post_draw()`):
 
    ```c
@@ -327,8 +329,8 @@ Gotchas:
    ```
 
    `PROF_BEGIN` declares a local variable, so a slot can be opened once per C scope; add braces to time the same slot twice in one function. Time and calls add up when a slot runs several times per frame, and a parent includes its children.
-4. To see it on the overlay's Profiler page, add it to the `rows[]` list in `page_profiler()` in `overlay.c`. The page shows 16 slots, and its panel already ends at y = 222, over the demo HUD's bottom band; every row adds 10 px (so `dialog` is in the CSV rows only).
-5. CSV: `PROF_HDR`, `PROF_AVG` and `PROF_PEAK` list every slot in enum order without further work, so a slot inserted mid-enum shifts the columns after it; read captures by header name. `BENCH_PROF` reports a fixed list of slots (`finish_step()` in `benchmark_scene.c`); append the new slot there and to `BENCH_PROF_HDR` together if the benchmark should report it (S5.3 appended `dialog_us`).
+4. To see it on the overlay's Profiler page, add it to the `all_rows[]` list in `page_profiler()` in `overlay.c`. The list holds 15 slots; the idle waits `pace` and `wait_input` get a row only while they average 5 µs or more. With every row shown the panel ends at y = 212, over the demo HUD's bottom band (y = 186), and every row adds 10 px, so the other slots (`sky`, `physics`, `particle_upd`, `mesh_cull`, `mesh_light`, `menu`, `dialog`, `rsp_wait`, `audio_wait`) are in the CSV rows only.
+5. CSV: `PROF_HDR`, `PROF_AVG` and `PROF_PEAK` list every slot in enum order without further work, so a slot inserted mid-enum shifts the columns after it; read captures by header name. `BENCH_PROF` reports a fixed list of slots (`finish_step()` in `benchmark_scene.c`); if the benchmark should report the new one, append it to the `BENCH_PROF` `debugf()` (one more `%.0f`) and to `BENCH_PROF_HDR` in `bench_init()` together (S5.3 appended `dialog_us`, Phase 3 S2 `audio_wait_us`). `bench_compare.py --prof` and `bench_slots.py` read the columns by header name.
 6. Add the slot to the tree in PROFILING.md.
 
 Gotchas:
@@ -344,8 +346,8 @@ Gotchas:
 
 1. Add a `uint32_t` field to `EngineStats` in `stats.h`.
 2. Count where the work happens: `STATS_INC(field)` or `STATS_ADD(field, n)` for per-frame totals, `STATS_SET(field, v)` for levels such as `colliders` or `particles_alive`. `stats_frame_begin()` zeroes the counters at the top of every loop iteration, and `stats_get()` returns the last complete frame.
-3. CSV: append the column name at the **end** of the `STATS_HDR` string and the value at the end of the `STATS` `debugf()` in `stats_dump_csv()`, so older captures keep their column positions (`tris_backface` was appended last in S2). `-Wall -Werror` checks the `STATS` format against its arguments; nothing checks the header.
-4. Overlay: `page_stats()` prints nine lines of at most 26 characters (`TEXT_COLS`). Fit the value into a line, or add a line and raise `rows`.
+3. CSV: append the column name at the **end** of the `STATS_HDR` string and the value at the end of the `STATS` `debugf()` in `stats_dump_csv()`, so older captures keep their column positions (`snd_starved` was appended last, in Phase 3 S2). `-Wall -Werror` checks the `STATS` format against its arguments; nothing checks the header.
+4. Overlay: `page_stats()` prints eleven lines (`rows = 11`) of at most 26 characters (`TEXT_COLS`). Fit the value into a line, or add a line and raise `rows`.
 5. Add the counter to the glossary in PROFILING.md.
 
 Gotchas:
@@ -371,26 +373,33 @@ Gotchas:
          for (unsigned i = 0; i < sizeof(n) / sizeof(n[0]); i++) add_step(BENCH_LIGHTS, n[i]);
      }
      ```
-   - `setup_step()`: a `case` that sets the scene up for one step. Its preamble resets emitters, fill layers, instances, the CPU burn, the floor, the lighting, the input sync and the pacing before every step; reset any state you add there too.
-   - `bench_update()`, `bench_draw()`, `bench_post_draw()`: the load itself. Keep it deterministic: the camera path is frame-locked and particles update with a fixed 1/60 s step.
-   - `bench_cleanup()`: free what the kind allocated.
-3. In `debug_menu.c`, add the name to `bench_options[]` at the same index (a static assert checks the count against `BENCH_KIND_COUNT`).
+   - `setup_step()`: a `case` that sets the scene up for one step. Its preamble resets, before every step, the emitters, fill layers, instances, the CPU burn, the floor, the UI loads, the lighting, the input sync and the pacing, the mesh debug switches (`mesh_debug_set_skip_submit`, `mesh_debug_set_no_reuse`), fog (off), and the audio mix mode and frame queue (back to the engine's settings, saved in `bench_init()`); reset any state you add there too.
+   - `bench_update()`, `bench_draw()`, `bench_post_draw()`: the load itself. Keep it deterministic: the camera path is frame-locked and particles update with a fixed 1/60 s step. The status line under the step shows `kind_desc[]`; a kind with variants can show a text per variant, as Mesh (`mesh_desc[]`) and RSP (`rsp_desc[]`) do in `bench_post_draw()`.
+   - `bench_cleanup()`: free what the kind allocated, and restore any engine setting it changed.
+3. In `debug_menu.c`, add the name to `bench_options[]` at the same index. Static asserts check its count against `BENCH_KIND_COUNT` and against `MENU_MAX_OPTIONS` (16; 14 are in use).
 4. Run it: Start → Debug → Bench = the new kind, Scene = Benchmark, A. Every step runs 60 warm-up and 240 measured frames, and the scene fades back to the demo at the end. `libdragon make BENCH=1 BENCH_KIND=<NAME>` builds a ROM that boots straight into it.
+
+The rows a run prints (`bench_init()`, `finish_step()`, `log_layout()`):
 
 | Row | Printed | Contents |
 |---|---|---|
-| `BENCH_META`, `BENCH_HDR`, `BENCH_PRESENT_HDR`, `BENCH_PROF_HDR`, `BENCH_INPUT_HDR` | at the start | build, date, RDRAM size, kind, step count, `heap_pad` and `layout_pad`; column names |
+| `BENCH_SETTLE,start` / `BENCH_SETTLE,done` | before the first step, when the run starts less than 15 s after reset (boot-to-benchmark ROMs) | the first step's scene is held, unmeasured, until 15 s after reset (D32) |
+| `BENCH_META` | at the start | build, date, RDRAM size, kind, step count, warm-up and measured frames, `heap_pad` and `layout_pad` |
+| `BENCH_HDR`, `BENCH_PRESENT_HDR`, `BENCH_PROF_HDR`, `BENCH_RSPSTATE_HDR`, `BENCH_INPUT_HDR` | at the start | column names of the per-step rows |
+| `BENCH_RDPLOG,<kind>,<index>,<param>` | every step, 30 frames into its warm-up, in `make BENCH_RDPLOG=1` builds only | followed by that frame's RDP capture (`RDPLOG_BEGIN` … `RDPLOG_END`; golden captures, [DEBUGGING.md](DEBUGGING.md)) |
+| `BENCH_LAYOUT` | once per run, before the first step's `BENCH` row | row 1: `bench_draw()`'s stack frame, the pillar's vertex and index data (addresses and sizes), its `Mesh` struct and its draw header (D26); row 2: the RDRAM buffers: libdragon's command-queue write pointer, the RDP's two command buffers, the Z-buffer and the framebuffers (D37); Bench = Layout adds one row per copy (`variant`, vertices, indices, `Mesh`, `reversed`) |
 | `BENCH` | every step | kind, step, param, frames, fps, avg and p99 ms, 1 % low, CPU avg and max, RDP busy ms and %, tris, uploads, heap KB |
-| `BENCH_PRESENT` | every step | presented frames: vblanks each was shown (1, 2, 3, 4+), late, torn; input lag in vblanks (avg, min, max) |
-| `BENCH_PROF` | every step, profiler on | average µs of `update`, `draw`, `objects`, `mesh_cull`, `mesh_light`, `mesh_tris`, `audio`, `menu`, `hud`, `dialog`, `input`, `wait_input`, `particle_draw` and `rsp_wait` (the CPU waiting for the RSP) |
+| `BENCH_PRESENT` | every step | presented frames: how many, vblanks each was shown (1, 2, 3, 4+), late, average vblanks, torn, the worst torn half-line; input lag in vblanks (avg, min, max) |
+| `BENCH_PROF` | every step, profiler on | average µs of `update`, `draw`, `objects`, `mesh_cull`, `mesh_light`, `mesh_tris`, `audio`, `menu`, `hud`, `dialog`, `input`, `wait_input`, `particle_draw`, `rsp_wait` (the CPU waiting for the RSP) and `audio_wait` (the part of it inside the audio update) |
+| `BENCH_RSPSTATE` | every step | over the measured frames, the RSP and RDP state at each sound poll: polls, RSP running, RDP busy, RDP commands pending (`profiler_rsp_probe()`, D38); and the step's audio gaps (`snd_stats()->starved`) |
 | `BENCH_INPUT` | every step | input sync and pacing; % of frames on the latest vblank's read, its mean arrival after the vblank, the mean and worst wait, timeouts, frames `INPUT_SYNC_AUTO` did not wait (`auto_skips`) |
-| `BENCH_LAYOUT` | once per run | addresses of `bench_draw()`'s stack frame and of the pillar's vertex and index data (D26); a second row places the RDRAM buffers: libdragon's command-queue write pointer, the RDP's two command buffers, the Z-buffer and the three framebuffers (D37) |
 | `BENCH,END` / `BENCH,ABORTED` | at the end / on Start | step count and seconds / step index |
 
 Gotchas:
 
-- **`bench_compare.py` matches steps by (kind, param)**, so params must be unique within a kind. The S2 Mesh A/B encoded its variant in the param (16, 1016 and 2016 for three variants at 16 pillars).
-- **The `BENCH` row is fixed.** `bench_compare.py` reads only `BENCH` rows with exactly 15 fields and skips any others. Put new data in a new row type, as `BENCH_PROF` and `BENCH_LAYOUT` did.
+- **`bench_compare.py` matches steps by (kind, param)**, so params must be unique within a kind. Kinds with variants encode them in the param: Layout, Mesh and RSP use variant × 1000 + objects (Mesh: 16, 1016 … 7016 at 16 objects).
+- **The `BENCH` row is fixed.** `bench_compare.py` reads only `BENCH` rows with exactly 15 fields and skips any others (plus `BENCH_META` as a label and, with `--prof`, `BENCH_PROF` by column name). Put new data in a new row type, as `BENCH_PROF`, `BENCH_RSPSTATE` and `BENCH_LAYOUT` did.
+- **The object loops are pinned.** `bench_draw_objects()` (`ENGINE_HOT_LOOP`) and `bench_draw_shadows()` (`ENGINE_HOT_HEAD`) sit in the hot-text block: changing them changes the render path's layout ([Add per-triangle render code](#add-per-triangle-render-code)). Keep a new kind's setup out of them.
 - `debugf` is compiled out of release builds: `(void)` the values you only log (see `finish_step()`) and capture with the debug ROM.
 - A per-step `ParticleEmitterDef` needs static storage. The benchmark copies `bench_particles` into the static `step_particles`; a stack copy produced no particles at all.
 
@@ -398,9 +407,9 @@ Gotchas:
 
 ## Add a host unit test
 
-**Files:** `tests/host/test_<name>.c` (new), `tests/host/test.h`, `tests/host/test_main.c`, `tests/host/Makefile`. Background: [DEBUGGING.md](DEBUGGING.md).
+**Files:** `tests/host/test_<name>.c` (new), and `tests/host/Makefile` when the test needs an engine source the harness does not build yet. Background: [DEBUGGING.md](DEBUGGING.md).
 
-1. Write the test file, including engine headers by their path under `src/`. From `test_particle.c`:
+1. Write the test file, including engine headers by their path under `src/`. It ends with its suite's entry point, `void run_<name>_tests(void)`, named after the file. From `test_particle.c`:
 
    ```c
    #include "test.h"
@@ -421,17 +430,18 @@ Gotchas:
    }
    ```
 
-   `CHECK(cond)` and `CHECK_NEAR(a, b, eps)` print `FAIL <test> (<file>:<line>)` and let the run continue.
-2. Declare `void run_<name>_tests(void);` in `test.h` and call it from `main()` in `test_main.c`.
-3. In `tests/host/Makefile`, add the test file to `TEST_SRCS` and the engine source under test to `ENGINE_SRCS` (`$(SRC)/<dir>/<file>.c`).
-4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (1280 checks at Phase 2 S9) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
+   `CHECK(cond)` and `CHECK_NEAR(a, b, eps)` print `FAIL <test> (<file>:<line>): <expression>` and let the run continue.
+2. There is nothing to register. The Makefile compiles every `tests/host/test_*.c` and writes the suite list `build/suites.inc`, one `SUITE(<name>)` line per file; `test_main.c` declares and calls every `run_<name>_tests()` from it, in file-name order. `test_main.c` and `test.h` need no edit.
+3. If the code under test is not built for the host yet, add its source to `ENGINE_SRCS` in `tests/host/Makefile`: one line, `$(SRC)/<dir>/<file>.c \`, in alphabetical order (so two branches that add modules rarely touch the same line).
+4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (1,402 checks at Phase 3 S3b) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
 
-The shim (`tests/host/shim/libdragon.h` and `shim.c`) stands in for `<libdragon.h>`: `color_t` and `RGBA32`, `debugf` (a no-op), `assertf` (plain `assert`) and `TICKS_READ()` (always 0). There is no joypad: the action layer takes `PadState` snapshots, which a test fills in directly (`test_action.c`). Rendering, display, RSP/RDP, audio and filesystem calls are deliberately missing: code that needs them isn't host-testable. Move the pure logic into its own file instead, as `mesh_build.c` was split from `mesh.c` and `particle.c` from `particle_draw.c`. `ENGINE_HOT` and `ENGINE_NOINIT` expand to nothing on the host.
+The shim (`tests/host/shim/libdragon.h` and `shim.c`) stands in for `<libdragon.h>`: `color_t` and `RGBA32`, `debugf` (a no-op), `assertf` (plain `assert`) and `TICKS_READ()` (always 0). There is no joypad: the action layer takes `PadState` snapshots, which a test fills in directly (`test_action.c`). Rendering, display, RSP/RDP, audio and filesystem calls are deliberately missing: code that needs them isn't host-testable. Move the pure logic into its own file instead, as `mesh_build.c` was split from `mesh.c` and `particle.c` from `particle_draw.c`, and as the sound module keeps its voice and gain logic in `snd_mix.c`. The `ENGINE_HOT*` macros and `ENGINE_NOINIT` expand to nothing on the host.
 
 Gotchas:
 
 - Compiled with `-std=gnu17 -Wall -Werror`: a warning fails the run.
-- Objects go into one flat `tests/host/build/` directory named after the source file, so a new file can't share a basename with any other file in `TEST_SRCS` or `ENGINE_SRCS`.
+- Every `test_<name>.c` must define `run_<name>_tests()`, or the link fails. A helper shared by several tests goes in a header (like `test.h`); a shared `.c` file must not be named `test_*.c` (the Makefile would take it for a suite) and must be added to `TEST_SRCS`, or it is not compiled.
+- Objects go into one flat `tests/host/build/` directory named after the source file, so a new file can't share a basename with any other test file or any file in `ENGINE_SRCS`.
 - `TICKS_READ()` returns 0, so `particle_init()` seeds `rand()` the same way on every run. Still prefer inputs that don't depend on random values (equal min and max).
 - Module state is global: initialise it at the start of each test (`particle_init()`, `collision_world_init()`, `action_init()`).
 
@@ -444,27 +454,34 @@ Gotchas:
 **Files:** your render `.c` file, `src/engine/hot_text.ld`, `tools/hot_text.py`, and for its static data `src/engine/hot_data.ld`, `tools/hot_data.py`.
 
 1. Include `../engine/hot.h` and mark the loop, and every function it calls per triangle or per group, `ENGINE_HOT`.
-2. Mark local scratch arrays that are fully written before they're read `ENGINE_NOINIT`. libdragon compiles with `-ftrivial-auto-var-init=pattern`, which otherwise fills them on every iteration:
+2. Mark local scratch arrays that are fully written before they're read `ENGINE_NOINIT`. libdragon compiles with `-ftrivial-auto-var-init=pattern`, which otherwise fills them on every iteration. From the curved-group triangle loop in `mesh_draw()`:
 
    ```c
-   float screen[4][3] ENGINE_NOINIT;
+   float n_obj[3] ENGINE_NOINIT, c_obj[3] ENGINE_NOINIT;
+   float nrm[3] ENGINE_NOINIT, world_pos[3] ENGINE_NOINIT;
    ```
-3. Add the object file to `src/engine/hot_text.ld`, which selects code **by object file name** (`*render/<file>.o(.text.engine_hot)`) or, for libdragon, by function section. Unlisted `ENGINE_HOT` code lands in the catch-all at the end. **Order matters: the block is larger than 16 KB, so its last ~8 KB wrap onto its first.** The tail is lighting, fog, `mesh_draw` and the per-object loops around it; the head is the shadow code first (which uses neither lighting nor fog), then the particle and floor loops, which never run at the same time as `mesh_draw`. Code every phase shares (the triangle, mode and command-buffer-switch paths, the camera math) sits in the middle, where nothing wraps. Renaming or splitting a render file means editing this list; the S3 particle split replaced `particle.o` with `particle_draw.o`.
-4. A new drawing loop is a new phase: add its root function(s) to `PHASES` in `tools/hot_text.py`, for example `"decal": ["decal_draw"]`. Each phase is the roots plus the triangle path (`rdpq_triangle`, `rdpq_triangle_rsp`, `floorf`, `floor`), the per-group rdpq helpers and libdragon's command-buffer switch (`rspq_next_buffer` and what it calls: the buffers are 2 KB, so it runs every ~20–30 triangles), extended transitively by every callee that lies inside the block (calls through function pointers are declared in `INDIRECT`). The tool fails if one of those functions lies outside the block or two of them need different lines at the same cache index. Callees outside the block are printed as notes, except those in `COLD_OK`: rare paths (block recording, a busy-RSP wait, asserts, logging) and `texture_upload`, whose libdragon path is too large to fit in the mesh phase.
-5. **The loop that calls your drawing function once per object** runs between every two calls, so it belongs to the phase too (D35: the benchmark's object loop once shared 36 of the mesh phase's lines, +22 µs per object). Put it in a small function of its own marked `ENGINE_HOT_LOOP` (pinned at the tail, with `mesh_draw`) or `ENGINE_HOT_HEAD` (at the head, for loops around shadow or floor code): both keep it out of line and unrenamed. Add it to the phase's roots in `PHASES`, and pin what it calls per object (`mat4_from_srt` is `ENGINE_HOT`).
+3. Add the object file to `src/engine/hot_text.ld`, which selects code **by object file name** (`*render/<file>.o(.text.engine_hot)`) or, for libdragon, by function section; `ENGINE_HOT` code of an unlisted file lands in the catch-all at the end. **Order matters: the block (24.9 KB at Phase 3 S3b) is larger than the 16 KB cache, so its last ~8.9 KB wrap onto its first.** It has three parts:
+   - **Head:** the particle code, the per-object loops around the shadow code (`ENGINE_HOT_HEAD`), the shadow code, the floor code, then the floor's helpers from other files (`ENGINE_HOT_FLOOR`, such as `fog_blend_color` in `atmosphere.c`). None of it runs while `mesh_draw` does, so the tail may wrap onto it.
+   - **Middle:** what every phase shares: libdragon's triangle path, its per-group mode helpers and its command-buffer switch, then fog (`atmosphere.o`), the camera math (`camera.o`) and lighting (`lighting.o`).
+   - **Tail:** `mesh.o`, then the catch-all: the per-object loops around `mesh_draw` (`ENGINE_HOT_LOOP`) and any other `ENGINE_HOT` code.
+
+   Each phase's code, from its first function to its last, must fit in 16 KB. The mesh phase runs from the middle to the end of the block (~350 bytes spare at S3b), so new tail code is paid from that margin. Each head phase runs from its own code to the last shared function it calls, which sets the head's order: particles (fog and `mat4_mul_vec3`, the first camera function; ~300 bytes spare), then shadows (the camera math), then the floor (lighting). Code only one head phase uses goes with that phase, which is what `ENGINE_HOT_FLOOR` is for. Renaming or splitting a render file means editing this list; the particle renderer's move to `particle_draw.c` did. How this order was found: [HARDWARE.md](HARDWARE.md), "Layout rules".
+4. A new drawing loop is a new phase: add its root function(s) to `PHASES` in `tools/hot_text.py`, for example `"decal": ["decal_draw"]`. Each phase is the roots plus the triangle path (`rdpq_triangle`, `rdpq_triangle_rsp`, `floorf`, `floor`), the per-group rdpq helpers and libdragon's command-buffer switch (`rspq_next_buffer` and what it calls: it runs whenever a command buffer fills, every ~20–30 triangles in libdragon's 2 KB ring, less often in the frame queue's chunks, which grow to 32 KB), extended transitively by every callee that lies inside the block (calls through function pointers are declared in `INDIRECT`). The tool fails if one of those functions lies outside the block or two of them need different lines at the same cache index. Callees outside the block are printed as notes, except those in `COLD_OK`: rare paths (block recording, a busy-RSP wait, asserts, logging) and `texture_upload`, whose libdragon path is too large to fit in the mesh phase.
+5. **The loop that calls your drawing function once per object** runs between every two calls, so it belongs to the phase too (D35: the benchmark's object loop once shared 36 of the mesh phase's lines, +22 µs per object). Put it in a small function of its own marked `ENGINE_HOT_LOOP` (pinned in the tail, with `mesh_draw`) or `ENGINE_HOT_HEAD` (in the head, for loops around shadow or floor code): both keep it out of line and unrenamed. Add it to the phase's roots in `PHASES`, and pin what it calls per object (`mat4_from_srt` is `ENGINE_HOT`).
 6. Verify with `libdragon exec bash tools/ci_build.sh`, which checks both ELFs, or directly:
 
    ```powershell
    libdragon exec python3 tools/hot_text.py build/debug/engine-debug.elf --verbose
    ```
 
-   The first output line gives the block size and a status per phase.
-7. Static data the loop touches (arrays, counters, lookup tables): run `libdragon exec python3 tools/hot_data.py build/debug/engine-debug.elf --verbose`. A note "unpinned data on the stack's lines" means a variable shares D-cache lines with the loop's own stack frames (D34). Pin it: add its input section (`.bss.<name>`, `.sbss.<name>`, `.rodata.<name>`, qualified by object file) to the matching group of `src/engine/hot_data.ld` and its name to that group in `GROUPS` in `tools/hot_data.py`; a large per-loop array gets its own group at a colour clear of the stack range the tool prints. A new phase also needs its call chain in `CHAINS` (the scene callbacks are function pointers). Data the loop reaches **through a pointer** (a struct passed in, a scene field) is invisible to the disassembly scan: declare it in `REACHED`, and prefer a pinned copy made once per frame, as `scene_draw()` does for the camera and lighting (D35). To check that placement no longer depends on layout, build with `make LAYOUT_PAD=448`, which moves every unpinned function and static variable by 448 bytes: the tools' output must not change, and on the A3D the benchmark should move by no more than the known heap effect (D26).
-8. Benchmark the change; near the 5 % limit, use a same-ROM A/B (see [Contributing a change](#contributing-a-change)).
+   The first output line gives the block size and a status per phase. `tools/hot_map.py <elf>` prints the block's functions and the pinned data with offsets instead of addresses, and `--diff <base.elf>` only what differs from another build: a change whose map differs from its base's is "hot-changing" and needs the extra checks of [WORKFLOW.md](WORKFLOW.md#hot-neutral-or-hot-changing).
+7. Static data the loop touches (arrays, counters, lookup tables): run `libdragon exec python3 tools/hot_data.py build/debug/engine-debug.elf --verbose`. A note "unpinned data on the stack's lines" means a variable shares D-cache lines with the loop's own stack frames (D34). Pin it: add its input section (`.bss.<name>`, `.sbss.<name>`, `.rodata.<name>`, qualified by object file) to the matching group of `src/engine/hot_data.ld` and its name to that group in `GROUPS` in `tools/hot_data.py`; a large per-loop array gets its own group at a colour clear of the stack range the tool prints (`tools/stack_map.py <elf> <call path>` lists the phase's stack frames and their colours). A new phase also needs its call chain in `CHAINS` (the scene callbacks are function pointers). Data the loop reaches **through a pointer** (a struct passed in, a scene field) is invisible to the disassembly scan: declare it in `REACHED`, and prefer a pinned copy made once per frame, as `scene_draw()` does for the camera and lighting (D35), or a copy at a fixed colour, as `mesh_finalize()` makes of a mesh's face groups and materials. To check that placement no longer depends on layout, build with `make LAYOUT_PAD=448`, which moves every unpinned function and static variable by 448 bytes: the tools' output must not change, and on the A3D the plain and padded builds should agree within ±2 % on the mesh steps (WORKFLOW.md).
+8. Benchmark the change; near the 5 % limit, use a same-ROM A/B (see [Contributing a change](#contributing-a-change)), and check the golden RDP captures if the triangles must stay the same ([DEBUGGING.md](DEBUGGING.md)).
 
 Gotchas:
 
 - `ENGINE_NOINIT` on an array that is read before it's written reads garbage.
+- Drawing code runs while the frame queue records: no `rspq_wait()` and no libdragon deferred calls in it ([Add a scene](#add-a-scene), gotchas).
 - To see what the compiler made of a loop: `libdragon exec bash tools/disasm.sh build/debug/engine-debug.elf <function>`. A loop that writes one float array while reading another may reload its inputs after every store; `restrict` or local copies fix that, and the disassembly shows whether it happened (HARDWARE.md, "Pointer aliasing").
 - Keep setup, logging and rare paths out of `ENGINE_HOT`: every byte moves the wrap point. Texture uploads stay outside the block on purpose: their ~7 KB of libdragon code would push the mesh phase to about 17 KB and onto `rdpq_triangle_rsp`'s lines, so `mesh_draw()` avoids repeat uploads instead.
 - The Makefile inserts `hot_text.ld` into libdragon's `n64.ld` after the boot code (as `build/<variant>/engine.ld`) and stops if that anchor is missing, which a libdragon upgrade could cause.
@@ -521,19 +538,22 @@ Gotchas:
 
 Every change passes the stage gate of [ROADMAP_v2.md §6.4](ROADMAP_v2.md#64-hardening-test-plan) before it is committed, one stage per commit:
 
-1. **CI script.** `libdragon exec bash tools/ci_build.sh` builds both ROMs, runs the host tests, checks the budgets (`rom_budget.py`: release ROM ≤ 4096 KB, text + data + bss ≤ 1024 KB) and checks the hot-text layout. GitHub Actions runs the same script on every push.
+1. **CI script.** `libdragon exec bash tools/ci_build.sh` builds both ROMs (failing on any compiler warning), runs the host tests, checks the budgets (`rom_budget.py`: release ROM ≤ 4096 KB, text + data + bss ≤ 1024 KB) and checks the hot-text and hot-data layout (`hot_text.py`, `hot_data.py`, on both ELFs). GitHub Actions runs the same script on every push.
 2. **ares smoke test.** The ROM boots, the menu works, and the change is visible where it should be.
-3. **A3D checklist.** The items of ROADMAP_v2 §11.2 for the areas touched, run on the console (`sc64deployer upload`, reset, `sc64deployer debug` for the log). ares is lenient; the Analogue 3D decides.
+3. **A3D checklist.** The items of ROADMAP_v2 §11.2 for the areas touched, run on the console (`sc64deployer upload`, reset, the USB log). ares is lenient; the Analogue 3D decides.
 4. **Benchmark.** Run the affected kinds (or All) with the debug ROM on the A3D and compare the capture with the previous stage's CSV:
 
    ```powershell
-   sc64deployer debug | Tee-Object capture.log      # then run the benchmark on the console
-   libdragon exec python3 tools/bench_compare.py docs/benchmarks/2026-09-23-p2-s2-objects-debug-a3d.csv capture.log
+   tools\usb_capture.ps1 start build\capture.log    # then reset the console and run the benchmark
+   tools\usb_capture.ps1 stop                       # once BENCH,END is in the log
+   libdragon exec python3 tools/bench_compare.py docs/benchmarks/2026-09-25-p3-s3-all-bootbench-debug-a3d.csv build/capture.log
    ```
 
-   `bench_compare.py` reads UTF-8 or UTF-16 files (Windows PowerShell 5.1's `Tee-Object` and `>` write UTF-16) and ignores everything but `BENCH` rows, so the raw log works. A step regresses when its CPU average grows by more than 5 % **and** more than 0.15 ms (`--threshold`, `--noise-ms`), or when it held 60 FPS (≥ 59.5) and no longer does. Exit status 0 = clean, 1 = regression, 2 = bad input. No regression above 5 % unless the stage intends it; paste the output into the commit message.
-5. **Record it.** Add a BENCHMARKS.md row with the stage's proof and commit the `BENCH` lines as `docs/benchmarks/<date>-p2-s<N>-debug-a3d.csv`, for example `Select-String '^BENCH' capture.log | % Line | Set-Content -Encoding utf8 <file>`. Each stage's CSV is the next stage's comparison point (a moving baseline); the 2026-09-23 baseline stays the reference for the Phase 2 exit.
+   `usb_capture.ps1` runs `sc64deployer debug` detached, so the capture survives the terminal that started it; stop it before the next `sc64deployer upload`, which needs the COM port. `bench_compare.py` reads UTF-8 or UTF-16 files (Windows PowerShell 5.1's `Tee-Object` and `>` write UTF-16) and takes the `BENCH` rows (and `BENCH_META` as a label) from a raw log. A step regresses when its CPU average grows by more than 5 % **and** more than 0.15 ms (`--threshold`, `--noise-ms`), or when it held 60 FPS (≥ 59.5) and no longer does. Exit status 0 = clean, 1 = regression, 2 = bad input. `--prof mesh_tris,particle` adds those `BENCH_PROF` slots per step, with µs per drawn triangle (not gated), and `tools/bench_slots.py <base> <new>` lists every slot's difference. No regression above 5 % unless the stage intends it; paste the output into the commit message.
+5. **Record it.** Add a BENCHMARKS.md section with the stage's proof and commit the `BENCH` lines as `docs/benchmarks/<date>-p3-s<N>-<kind>-debug-a3d.csv` (`-bootbench` after the kind for a `BENCH=1` ROM), for example `Select-String '^BENCH' build\capture.log | % Line | Set-Content -Encoding utf8 <file>`. Each stage's CSV is the next stage's comparison point (a moving baseline); the Phase 3 exit compares against the Phase 2 exit, `docs/benchmarks/2026-09-25-p2-s13-all-bootbench-debug-a3d.csv`.
 
-**Unattended runs.** `libdragon make BENCH=1` builds `engine-debug-bench.z64` in `build/debug-bench` (a separate directory, because make doesn't track `CFLAGS`); it boots straight into All, or into one kind with `BENCH_KIND=<kind>` (the `BenchKind` name without `BENCH_`, e.g. `AUDIO`), and returns to the demo afterwards. On the A3D the first step right after boot can be slow (D32). `libdragon make BUILD=release BENCH=1` gives `engine-bench.z64` in `build/release-bench`, but release builds print no CSV, so capture with the debug variant.
+Several stages can be developed at once, each in its own git worktree, and integrated and run on the console one after another: [WORKFLOW.md, "Parallel Work in Worktrees"](WORKFLOW.md#parallel-work-in-worktrees).
 
-**When to use a same-ROM A/B.** Timings depend on code and data layout, not only on the code you changed. Separate builds moved by about 6 % from unrelated edits (I-cache placement, D25), and identical code running on two copies of the same mesh data differed by up to 9 % (D-cache aliasing, D26). When a render change lands near the 5 % limit, build the old and the new code into **one** ROM, run them interleaved as extra benchmark steps with distinct params, decide, then remove the scaffolding. The S2 Mesh A/B did this: commit 44203e6 is the measured build, 95e2d40 removed it, and the method and results are in BENCHMARKS.md (Phase 2 · S2) and HARDWARE.md.
+**Unattended runs.** `libdragon make BENCH=1` builds `engine-debug-bench.z64` in `build/debug-bench` (its own directory and ROM, so the normal build is untouched); it boots straight into All, or into one kind with `BENCH_KIND=<kind>` (the `BenchKind` name without `BENCH_`, e.g. `AUDIO`), and returns to the demo afterwards. Its first step's scene is held, unmeasured, until 15 s after reset, because the A3D runs slower for several seconds after every reset (D32, `BENCH_SETTLE` rows). `BENCH_VALIDATOR=1` starts it with RDP Check on, `BENCH_RDPLOG=1` captures one frame per step (golden captures, [DEBUGGING.md](DEBUGGING.md)). `libdragon make BUILD=release BENCH=1` gives `engine-bench.z64` in `build/release-bench`, but release builds print no CSV, so capture with the debug variant.
+
+**When to use a same-ROM A/B.** Timings depend on code and data layout, not only on the code you changed. Separate builds moved by about 6 % from unrelated edits (I-cache placement, D25), and identical code running on two copies of the same mesh data differed by up to 9 % (D-cache aliasing, D26). When a render change lands near the 5 % limit, build the old and the new code into **one** ROM, run them interleaved as extra benchmark steps with distinct params, decide, then remove the scaffolding. The S2 Mesh A/B did this: commit 44203e6 is the measured build, 95e2d40 removed it, and the method and results are in BENCHMARKS.md (Phase 2 · S2) and HARDWARE.md. Bench = Mesh keeps such pairs for good, behind debug switches: each shape with and without submission (`mesh_debug_set_skip_submit`) and with and without vertex reuse (`mesh_debug_set_no_reuse`).

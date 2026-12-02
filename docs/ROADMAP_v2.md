@@ -23,28 +23,34 @@ Long-term vision (unchanged from v1): an action-RPG engine supporting souls-like
 6. **Measure before and after.** *(new)* No feature merges without a row in `docs/BENCHMARKS.md` showing what it cost or saved.
 7. **Debug builds are strict, release builds are lean.** *(new)* Validators, asserts and the profiler are on in `BUILD=debug` and compiled out in `BUILD=release`; both variants build in CI.
 
-## 2. Current state (2026-09-25)
+## 2. Current state (2026-12-02)
 
 **Delivered (v1 Features 1–7, 9, 10):** mesh system + shape library, multi-object scenes with selection/manipulation, audio (music + SFX; rewritten in Phase 2 S4b.2), billboards, configurable sun + 4 point lights + blob/projected shadows, 128-particle system with direct RDP batching, fog/atmosphere with 7 presets and sky gradient, semi-fixed-timestep physics, remappable action mapping with a Controls tab, tabbed menu, text. Details in [ROADMAP.md](ROADMAP.md).
 
 **Delivered in v2:** Phase 0 (Windows 11 environment, 2026-09-12), Phase 1 (developer tooling, 2026-09-23) and Phase 2 (engine hardening, 2026-09-25; §6). Phase 1 brought debug/release builds, a Debug menu tab, unified stats, CPU profiler, memory stats, frame-time history, overlay pages, RDP hardware-counter load, benchmark scene with a committed A3D baseline, host unit tests, CI, crash test and RDP frame capture. See §5.14–§5.15 and [BENCHMARKS.md](BENCHMARKS.md).
 
-**Size:** 48 `.c` modules, ~13,100 lines under `src/` (of which `src/debug/` ~1,790), plus ~1,840 lines of host tests in `tests/host/` (2026-09-25).
+**Size:** 48 `.c` modules and 51 headers under `src/`: ~12,400 lines of `.c`, ~15,800 with the headers (of which `src/debug/` ~2,080), plus ~2,200 lines of host tests in `tests/host/` (2026-12-02).
 
 **Not started from v1:** Feature 8 (sprite animation), Milestone 1 (Tiny3D + GLTF), Milestones 2–3.
 
-**Phase 2, engine hardening (§6), complete 2026-09-25.** Against its start: every Bench = All step 7–55 % less CPU, the demo's quiet view 8.0 → 4.1–4.7 ms, 0 B leaked over 10 resets, input lag 3 → 2 vblanks (1 with low-latency pacing), physics verified on the A3D; the total heap is 47 KB lower rather than 90 (§6.3). **In progress: Phase 3 (§7), S0–S3a 2026-09-25:** performance first (measurement, the audio mix's RSP wait, the vertex cache), then Blender runtime assets with a mesh viewer, then the graphics features. Stage history: S0–S4b verified on the A3D 2026-09-23 (S4b: libdragon upgrade for the RSP race D28, sound module rework), S5.1 (UI core, cached menu) and S5.2 (HUD, overlay, UI styles) 2026-09-24; S5.3 (dialog system and text box) verified 2026-09-24; S6 (engine core, frame pacing, hot data pinned, D18 root-caused) verified 2026-09-24; S7 (the scene owns physics and colliders, D11 and D20), S7.1 (the per-object draw path pinned, D35) and S8 (settings module, D10 and D27) verified 2026-09-24; S9 (input unification, D12), S9.1 (mesh geometry by D-cache colour, D26; input sync AUTO), S10 (particle blend modes, D13; smoke), S11 (physics on hardware, D16; resting contact, D39) verified 2026-09-25, S12 (hygiene and docs, D22) done, and S13 (exit) verified 2026-09-25 ([BENCHMARKS.md](BENCHMARKS.md), "Phase 2 exit").
+**Phase 2, engine hardening (§6), complete 2026-09-25.** Against its start: every Bench = All step 7–55 % less CPU, the demo's quiet view 8.0 → 4.1–4.7 ms, 0 B leaked over 10 resets, input lag 3 → 2 vblanks (1 with low-latency pacing), physics verified on the A3D; the total heap is 47 KB lower rather than 90 (§6.3). Stage history: S0–S4b verified on the A3D 2026-09-23 (S4b: libdragon upgrade for the RSP race D28, sound module rework), S5.1 (UI core, cached menu) and S5.2 (HUD, overlay, UI styles) 2026-09-24; S5.3 (dialog system and text box) verified 2026-09-24; S6 (engine core, frame pacing, hot data pinned, D18 root-caused) verified 2026-09-24; S7 (the scene owns physics and colliders, D11 and D20), S7.1 (the per-object draw path pinned, D35) and S8 (settings module, D10 and D27) verified 2026-09-24; S9 (input unification, D12), S9.1 (mesh geometry by D-cache colour, D26; input sync AUTO), S10 (particle blend modes, D13; smoke), S11 (physics on hardware, D16; resting contact, D39) verified 2026-09-25, S12 (hygiene and docs, D22) done, and S13 (exit) verified 2026-09-25 ([BENCHMARKS.md](BENCHMARKS.md), "Phase 2 exit").
 
-**Phase 0 environment numbers** (performance numbers are in [BENCHMARKS.md](BENCHMARKS.md)):
+**In progress: Phase 3 (§7).** Performance came first: S0 (kickoff), S1 (measurement), S2 (the frame queue and the asynchronous audio mix: D38 fixed, 48 pillars 40.6 → 60 FPS) and S3a (the vertex cache: 25–31 % less CPU per drawn triangle) were verified on the A3D on 2026-09-25. S3b (the mesh draw header: face groups and materials placed with the geometry; D26 fixed) was verified on 2026-12-02. That sitting also showed that the console's timing had changed since September: under 3Dos 1.7.0 with the Unleashed+ overclock the same ROM needs 6–12 % less CPU and the RDP is much faster (D41), so the September CSVs were retired as comparison points, the baselines were measured again, and **Unleashed+ on 3Dos 1.7.0 is the benchmark reference** ([BENCHMARKS.md](BENCHMARKS.md), "Re-baseline"). Since 2026-12-02 the remaining stages run in **parallel waves** (§7.3, §7.7): stage branches developed side by side in git worktrees, integrated one at a time, each measured on the console before its commit. Next: S12a (refactors that make stages mergeable), then Wave 1 (Blender runtime mesh assets and the mesh viewer, S4; hygiene, S12b), then the graphics features.
+
+**Environment numbers** (measured at Phase 0 unless dated; performance numbers are in [BENCHMARKS.md](BENCHMARKS.md)):
 
 | Measurement | Value |
 |---|---|
-| Toolchain | libdragon submodule `10f3bd43e` (preview, 2026-02-27) compiled by GCC 16.2.0 in `ghcr.io/dragonminded/libdragon:latest` |
+| Toolchain (Phase 0) | libdragon submodule `10f3bd43e` (preview, 2026-02-27) compiled by GCC 16.2.0 in `ghcr.io/dragonminded/libdragon:latest` |
+| Toolchain (since Phase 2 S4b) | libdragon submodule `39d0d6096` (preview, 2026-09-15; still the head of `preview` on 2026-12-02), GCC 16.2, binutils 2.45, image `ghcr.io/dragonminded/libdragon:preview` |
 | `libdragon init` (build libdragon into the container) | ~50 s (16 cores) |
 | `libdragon make` | ~5 s warm |
 | ROM (2026-09-23) | `engine-debug.z64` 360 KB, `engine.z64` 352 KB (was `hello_cube.z64` 344,064 B at Phase 0) |
+| ROM (2026-12-02, Phase 3 S3b) | `engine-debug.z64` 688 KB, `engine.z64` 464 KB |
+| Full CI in a seeded worktree (2026-12-02) | 21 s (`tools/wt.sh <id> ci`, both ROMs, host tests, budgets, layout checks) |
 | Upload (sc64deployer 2.20.2, SC64 firmware v2.20.2) | 0.2 s |
 | Emulator | ares v148 (Homebrew Mode) |
+| Console (since 2026-12-02) | Analogue 3D on 3Dos 1.7.0 with the **Unleashed+** overclock: the benchmark reference. September's runs used an earlier firmware and mode that were not recorded (D41) |
 
 **Known-defect register** (2026-09 assessment plus Phase 1 findings). Status: `open`, `fixed <commit>`, or the Phase 2 stage that owns it (§6).
 
@@ -75,10 +81,10 @@ Long-term vision (unchanged from v1): an action-RPG engine supporting souls-like
 | D23 | The demo re-applies point lights, control bindings, background colour and Environ item states every frame instead of on change | `src/scenes/demo_scene.c:1047-1135` | fixed S3 (point lights, torches, bindings, Environ disabled states on change; the background colour is still a per-frame 4-byte assignment by design) |
 | D24 | Spheres vanish when seen from their −Z side, which in the demo is usually a view with the pillars or cube in front, so it looks like a Z-buffer fault. Cause is D3: every latitude-band group of the UV sphere starts at longitude 0 (+Z), so the group back-face test culls almost the whole sphere. Reported on the A3D 2026-09-23 | `src/render/mesh.c:243-265`, `src/render/mesh_defs.c:279-365` | fixed S2 (A3D 2026-09-23) |
 | D25 | Render-loop speed depends on code placement. The VR4300 I-cache is 16 KB and direct-mapped: the first S2 triangle loop shared all 46 cache lines of `rdpq_triangle_rsp`, costing ~1,100 cycles per triangle (+38 % CPU in a same-ROM A/B), and unrelated edits moved benchmark CPU by ~6 % between builds. libdragon's `-ftrivial-auto-var-init=pattern` also memset the triangle scratch arrays on every triangle | `Makefile`, `src/engine/hot_text.ld`, `src/render/*.c` | fixed S2 (hot-text block, `tools/hot_text.py` in CI, `ENGINE_NOINIT`); S3: texture uploads run ~7 KB of libdragon code between face groups and cannot be pinned (the mesh phase would need ~17 KB), so `mesh_draw` skips repeat uploads (Textures bench −22 %) and the checker follows callees transitively; S7.1 (D35): the per-object loops around the drawing functions and libdragon's command-buffer switch (every ~20–30 triangles, not a rare path) are pinned and checked too |
-| D26 | Data layout moves render timings by up to ~9 %: identical `mesh_draw` code on two copies of the same pillar data differed by 9 % in one ROM (Mesh A/B), most likely 8 KB direct-mapped D-cache aliasing between vertex data and stack scratch | `src/render/mesh.c`, mesh heap allocations | characterised S4 (Bench = Layout): geometry or `Mesh` structs on the render stack's D-cache sets (≈0x1880–0x1CF0) cost 4–8.5 %; S7.1: `mesh_draw` no longer reads the `Mesh` struct per triangle, and with everything else pinned the heap's vertex data is the main layout effect left (~2 % on mesh steps between a plain and a `LAYOUT_PAD=448` build: the pillar's vertices on the pinned camera copy's lines); mitigation → P3.1 (vertex cache: the triangle loop reads one static vertex buffer at a known colour). S9 (2026-09-25): +4 KB of static data moved the heap by 38 KB and the pillar's vertices onto the mesh phase's stack lines and the pinned rspq/rdpq state (colour 0x1BB0–0x21F0): `mesh_tris` +13 %, Bench = All 20 steps +8–11 %, objects 32 60 → 56 FPS → S9.1 places mesh geometry blocks by D-cache colour. **Geometry fixed S9.1 (verified-hw 2026-09-25):** `mesh_finalize()` puts each block at a fixed colour in a window (0x0520–0x0F1F) clear of the render stack and the pinned data, and `hot_data.py` checks the window in CI; mesh steps back to +2.3–3.1 % of S8 (S9: +8–11 %). A `LAYOUT_PAD=448` build still differs by 1–2.5 % on mesh steps and ~6 % on textures: `Mesh` structs (face groups and materials, read per group) and per-object data are placed by their owners → Phase 3 S3 (vertex cache: the triangle loop no longer reads mesh data per corner) and S12. **Phase 3 S3a (verified-hw 2026-09-25):** the vertex cache took the vertex data off the triangle loop, but a `LAYOUT_PAD=448` build still costs ~14 µs more per pillar (objects 32–64 +5–6 %): the pillar's `Mesh` struct and its face groups, read once per group, moved from 0x167C–0x185C onto the per-triangle stack frames (0x1940–0x1C60) → S3b places the face groups and materials with the geometry |
+| D26 | Data layout moves render timings by up to ~9 %: identical `mesh_draw` code on two copies of the same pillar data differed by 9 % in one ROM (Mesh A/B), most likely 8 KB direct-mapped D-cache aliasing between vertex data and stack scratch | `src/render/mesh.c`, mesh heap allocations | characterised S4 (Bench = Layout): geometry or `Mesh` structs on the render stack's D-cache sets (≈0x1880–0x1CF0) cost 4–8.5 %; S7.1: `mesh_draw` no longer reads the `Mesh` struct per triangle, and with everything else pinned the heap's vertex data is the main layout effect left (~2 % on mesh steps between a plain and a `LAYOUT_PAD=448` build: the pillar's vertices on the pinned camera copy's lines); mitigation → P3.1 (vertex cache: the triangle loop reads one static vertex buffer at a known colour). S9 (2026-09-25): +4 KB of static data moved the heap by 38 KB and the pillar's vertices onto the mesh phase's stack lines and the pinned rspq/rdpq state (colour 0x1BB0–0x21F0): `mesh_tris` +13 %, Bench = All 20 steps +8–11 %, objects 32 60 → 56 FPS → S9.1 places mesh geometry blocks by D-cache colour. **Geometry fixed S9.1 (verified-hw 2026-09-25):** `mesh_finalize()` puts each block at a fixed colour in a window (0x0520–0x0F1F) clear of the render stack and the pinned data, and `hot_data.py` checks the window in CI; mesh steps back to +2.3–3.1 % of S8 (S9: +8–11 %). A `LAYOUT_PAD=448` build still differs by 1–2.5 % on mesh steps and ~6 % on textures: `Mesh` structs (face groups and materials, read per group) and per-object data are placed by their owners → Phase 3 S3 (vertex cache: the triangle loop no longer reads mesh data per corner) and S12. **Phase 3 S3a (verified-hw 2026-09-25):** the vertex cache took the vertex data off the triangle loop, but a `LAYOUT_PAD=448` build still costs ~14 µs more per pillar (objects 32–64 +5–6 %): the pillar's `Mesh` struct and its face groups, read once per group, moved from 0x167C–0x185C onto the per-triangle stack frames (0x1940–0x1C60) → S3b places the face groups and materials with the geometry. **Fixed S3b (verified-hw 2026-12-02):** `mesh_finalize()` writes a draw header, the face groups and the materials at the start of the geometry block, and drawing reads only `mesh->draw`. `LAYOUT_PAD=448` against plain, same sitting: S3a +4.0 to +7.0 % on objects (+8.0 % lights 4), S3b +0.5 to +0.8 % (+0.4 %). What remains is per-object data placed by its owner (the benchmark's instance tables, a scene's `ObjectData`), below 1 % → S12c |
 | D27 | At boot the scene keeps `lighting_init()`'s ambient (0.15) while the Lighting tab shows Ambient 20 % (0.20): the demo applies menu values only on change and its lighting caches start at the menu defaults, so the menu and the scene disagree until a Lighting item changes | `src/scenes/demo_scene.c` (`last_*` lighting caches, `demo_init`) | **fixed S8 (verified-hw 2026-09-24):** `settings_invalidate()` in `demo_init()` makes the next update apply every option, so the scene matches the menu after boot and after every reset; an atmosphere preset owns sun colour, brightness and ambient (greyed out on the Lighting tab) instead of whichever changed last |
 | D28 | Intermittent RSP crash: `rspq_highpri_sync` wait loop times out (status 0x3403) — the RSP sleeps at its idle `break` with HIGHPRI_RUNNING still set. A race between the audio mixer's high-priority work and a low-priority buffer switch in the pinned libdragon; seen twice (P1 validator toggle; S4 after Reset Soak + menu). Fixed upstream in `7c57c409d` (2026-08-23), which needs the rspq rework `cd9d88c64` | `libdragon/src/rspq/rspq.c` (`rspq_next_buffer`) | fixed in S4b.1 (libdragon `39d0d6096` includes `7c57c409d`); verified on the S4b.2 build: no RSP crash in ~40 minutes across several boots (Reset Soak ×4, Menu Sweep, Bench = All, Bench = Audio ×3) |
-| D29 | Audio mixing waited behind the frame's RSP work. `snd_update()` ran after `rdpq_detach_show()`, and each mixed buffer is a high-priority RSP job the CPU waits for; there the RSP is still busy with the frame just queued. With music the demo's `audio` slot averaged 2.7 ms (10.2 ms peak) after the libdragon upgrade, which also doubled the buffer rate (25 → 50 per second); Bench = Audio: 2.07 ms per frame, p99 21.5 ms, 1 % low 46 FPS | `src/main.c` frame loop, `src/audio/audio.c` | fixed S4b.2 (mixing right after `display_get()`: 0.48 ms per frame with music, 1 % low 57 FPS; the poll point stays selectable for Bench = Audio) |
+| D29 | Audio mixing waited behind the frame's RSP work. `snd_update()` ran after `rdpq_detach_show()`, and each mixed buffer is a high-priority RSP job the CPU waits for; there the RSP is still busy with the frame just queued. With music the demo's `audio` slot averaged 2.7 ms (10.2 ms peak) after the libdragon upgrade, which also raised the buffer rate (25 → about 43 per second: seven 512-sample buffers at 22,050 Hz; "50" in the S4b notes was libdragon's nominal rate); Bench = Audio: 2.07 ms per frame, p99 21.5 ms, 1 % low 46 FPS | `src/main.c` frame loop, `src/audio/audio.c` | fixed S4b.2 (mixing right after `display_get()`: 0.48 ms per frame with music, 1 % low 57 FPS; the poll point stays selectable for Bench = Audio) |
 | D30 | A sound faster than the mixer's output rate asserted `frequency … exceeds configured limit` when it started. Each channel is limited to the output rate (22,050 Hz) unless raised, and release builds don't check. Opus is always 48 kHz, so the first Opus benchmark stopped at its first Opus step. A 44.1 kHz WAV would have failed the same way, and the old module had the same gap | `src/audio/audio.c` (`snd_init`) | fixed S4b.2 (`snd_init()` reads every sound's rate at boot and raises each channel group's limit to its fastest sound) |
 | D31 | libdragon: a channel whose sample ring last served Opus or ULC asserts `samplebuffer too small` when it starts a waveform with another sample unit, such as VADPCM. `mixer_ch_play` resizes the reused ring with the old codec's append margin: `samplebuffer_set_unit_bytes` runs before `samplebuffer_set_waveform` updates `append_units`. Found in ares when the demo's VADPCM track followed the Opus benchmark step on one channel | `libdragon/src/audio/mixer.c` (`mixer_ch_play`) | worked around S4b.2 (a music slot gets a fresh ring whenever a different track starts; effects share one encoding); not yet reported upstream |
 | D32 | In a boot-to-benchmark run (`BENCH=1`) on the A3D, step 0 ran ~40 % slower on both CPU and RDP, with the mixer at 4.1 ms instead of 0.09. That step is the first ~5 s after reset; every later step was normal. Cause unknown | boot sequence, `src/main.c` | root-caused and mitigated S6.2 (2026-09-24): measured with constant content (boot-to-benchmark holding the empty scene, `BOOT` rows per second), for ~7.5 s after **every** reset the same work costs ~35 % more CPU, ~47 % more RDP time and ~25 % more audio mixing, then drops to normal within one second. The demo boot shows the same window (s 1–7). Code and content are constant across the step, and ares shows nothing: the A3D or the cart after reset, not the engine. The 4.1 ms mixer spike is gone. Mitigation: boot-to-benchmark runs settle 15 s before step 0 (`BENCH_SETTLE` rows); take no A3D measurement in the first 10 s after reset |
@@ -89,7 +95,8 @@ Long-term vision (unchanged from v1): an action-RPG engine supporting souls-like
 | D37 | Since S9 the particle renderer costs 23.6 µs per particle instead of 20.8–21.5 (S6.3–S8), +13 %; 21.8 µs in a `LAYOUT_PAD=448` build. Every function and variable of the particle phase is pinned, and `hot_text.py` / `hot_data.py` report the same placement as in S8, so the cost follows something the tools don't track. Candidates: interrupt handlers (S9's input core added vblank and SI work), the cold wait path of libdragon's buffer switch (`acct_switch`, `__rsp_check_assert`), and RDRAM placement of the heap (command buffers, framebuffers). Bench = All particles 64–128 +7–9 % vs S8 | `src/render/particle_draw.c`, `mesh_draw`, interrupt handlers, heap | found S9.1 (2026-09-25). S10: libdragon accounts no interrupt time on hardware, but its RSP-wait time (`rsp_wait`) is a constant ~0.3 ms per frame in the particle steps, so the per-particle cost is CPU work. S10 also moved the mesh steps +3–5 % (`mesh_tris` +7 %, ~116 cycles per triangle) while the mesh phase's code shifted uniformly by 160 bytes and its data, geometry and stack colours stayed put. Left: RDRAM placement of the heap (libdragon's command buffers, written uncached for every primitive; framebuffers and Z-buffer) and the interrupt entry code. S12 (Phase 2) logs those addresses in `BENCH_LAYOUT` → Phase 3 S1 (`HEAP_PAD` probe). **S1: not RDRAM placement.** Moving the whole heap 1 MB with identical code left every step within ±0.2 % CPU and every per-primitive slot within ±0.5 % (the noise of the same build booted twice). Against S13, S1 moved `mesh_tris` −6 % with the heap at the same addresses and `mesh_draw` compiled to the same code plus a debug branch. Left: code placement the cache tools don't model, first the interrupt handlers that run while a phase draws → Phase 3 S12 |
 | D38 | Near and over the frame budget the audio mix waits for the RSP. At 32 pillars the `audio` slot is 0.1–0.6 ms or 2.2–3.2 ms depending on the build (the step sits at the 60 FPS edge: S7, S9 and S9.1 run at 56–59.7 FPS), 6 ms at 48 pillars and 10 ms at 64 in every build since S6 (25–30 % of the frame), and 2.3–4.2 ms in Bench = Latency's +4 and +8 ms steps. `mixer_poll()` waits for a high-priority RSP job, and the RSP switches to the high-priority queue only between two commands (`RSPQ_Loop`), not while it spins in rdpq's wait for an idle RDP (every frame's `rdpq_clear_z()` runs on the RSP behind an `rdpq_fence()`) or for RDP buffer space | `src/audio/audio.c`, `src/scene/scene.c` (`rdpq_clear_z`), libdragon `rspq` / `rdpq` | found S9.1 (2026-09-25). S10 measured the CPU's RSP waits: 4.0 ms per frame at 32 pillars and 7.2 at 48, of which 3.1 and 6.4 ms in the audio mix and ~0.9 ms at full command buffers (lighter steps: ~60 µs). Next: SP/DP status when the mix starts. Candidates: clear Z with an RDP fill (no fence), mix where the RSP is idle, fewer and larger audio buffers → Phase 3 S2, which also tries libdragon's non-blocking `mixer_try_play()` (the wait tracks the previous frame's RDP time, not only the fence). **Fixed in Phase 3 S2a (2026-09-25).** Cause: after each frame's `SYNC_FULL` libdragon's RSP sends nothing until the RDP has finished that frame (an RDP hardware-bug workaround), and the CPU can run only 2 KB ahead of the RSP, so the first RSP-bound call of the next frame waited for the RDP: the mix, or with an asynchronous mix the triangle submission. Fix: the frame queue (the frame recorded into rspq queues, submitted whole) and the asynchronous mix. `rsp_wait` 0 in every Bench = All step; 48 pillars 40.6 → 60 FPS |
 | D39 | A body resting on the ground flipped `grounded` every physics step. Each step's gravity (~16 units/s) came back as a 0.7 × 16 = 11.2 units/s bounce, above the 10 units/s rest threshold. At 60 FPS `physics_body_is_grounded()` was false on every other frame; at 30 FPS (two steps per frame) it was false on every frame the game saw, so a jump gated on it (PHYSICS.md's own example) would miss inputs. Invisible in the demo: the ball stays on the surface, and bounce sounds need 60 units/s | `src/physics/physics.c` (`physics_step`) | found and **fixed S11 (verified-hw 2026-09-25):** an impact slower than two steps of gravity is a resting contact (the normal velocity stops, `grounded` set); host tests check the flag stays set at 60 and 30 FPS and at the NTSC frame times |
-| D40 | A menu tab whose items are all disabled would leave the cursor at -1: `find_next_enabled()` returns its start (-1) when no item is enabled, and `menu_change_value()` / `menu_switch_tab()` then read `items[-1]`. No tab reaches it today | `src/ui/menu.c` | found S12 (doc audit) → Phase 3 S12, with a host test |
+| D40 | A menu tab whose items are all disabled would leave the cursor at -1: `find_next_enabled()` returns its start (-1) when no item is enabled, and `menu_change_value()` / `menu_switch_tab()` then read `items[-1]`. No tab reaches it today | `src/ui/menu.c` | found S12 (doc audit) → Phase 3 S12b, with a host test |
+| D41 | Benchmark results depend on the console's firmware and timing mode, and neither was recorded: on 2026-12-02 the ROM measured on 2026-09-26 needed 6–12 % less CPU on every step with geometry (libdragon's triangle submission 6.56 → 5.13 µs per triangle), and the RDP was 4–40 % faster (empty frame 0.70 → 0.42 ms), under 3Dos 1.7.0 with the Unleashed+ overclock. Work inside the CPU caches is unchanged; layout penalties (D26) are the same in microseconds | the Analogue 3D's settings; every `docs/benchmarks/2026-09-*.csv` | found Phase 3 S3b. **Mitigated:** Unleashed+ on 3Dos 1.7.0 is the reference; every BENCHMARKS section names firmware and mode; a result is compared only with a run of the same sitting (the anchor ROM, §7.7); the Phase 3 start reference was measured again (`2026-12-02-p3-start-p2s13-...`). Open: one run in the console's original-timing mode at the phase exit, to keep a figure for stock hardware |
 
 ## 3. Phase overview
 
@@ -98,12 +105,12 @@ Long-term vision (unchanged from v1): an action-RPG engine supporting souls-like
 | 0 | Environment re-establishment & baseline (Windows 11) | ✔ **complete** 2026-09-12 (d0d5bc0) | ROM builds via Docker on Windows, boots in ares and on the Analogue 3D, `debugf` visible on both channels, baseline recorded, `docs/SETUP.md` reproducible from a clean machine |
 | 1 | Developer tooling & benchmarking foundation | ✔ **complete** 2026-09-23 (642135c..b6fba17); CI green on GitHub Actions from the first push | Overlay pages (stats, profiler, memory, frame time, RSP), benchmark scene + CSV + baseline table, debug/release variants, CI green, DEBUGGING / PROFILING / BENCHMARKS / HARDWARE docs |
 | 2 | Engine hardening | ✔ **complete** 2026-09-25 (4077c46..S13): every benchmark step 7–55 % less CPU, quiet view −41..−49 %, 0 B per reset, one input path, physics verified-hw; total heap −47 KB of the −90 KB target (UI text caches, §6.3) | Defect register closed (except items explicitly deferred), 0 B heap growth over 10 resets, heap −90 KB, demo CPU −15 %, menu frames within budget, one input path, `demo_scene.c` no longer owns menu semantics, physics verified-hw (§6.3) |
-| 3 | Graphics features independent of Tiny3D | **in progress** — §7 (stages S0–S14; S0–S3a 2026-09-25) | Vertex cache, Gouraud, sprite animation, CI4/TMEM residency, fonts, VI options, decals, skybox, sorted transparency — each with a BENCHMARKS row |
-| 4 | Milestone 1: libdragon upgrade + Tiny3D + GLTF (F11–16) | planned | Blender → ROM pipeline; ≥ 64 pillars at 60 FPS on hardware; both render paths measured by the Phase 1 tools |
+| 3 | Graphics features independent of Tiny3D | **in progress** — §7 (stages S0–S14 in parallel waves, §7.3; S0–S3 verified, S3b on 2026-12-02) | §7.6: the 32- and 48-pillar targets, the audio wait, the Blender → engine workflow verified on the A3D, every stage verified-hw with its metric, no step more than 5 % slower than the Phase 3 start, heap inside its declared budget |
+| 4 | Milestone 1: Tiny3D + GLTF (F11–16) | planned | Blender → ROM pipeline; ≥ 64 pillars at 60 FPS on hardware; both render paths measured by the Phase 1 tools |
 | 5 | Milestone 2: animation & characters (F17–21) | planned | Stick-controlled animated character, entity pattern, FFT grid track |
 | 6 | Milestone 3: game framework | planned | Souls-like 1v1 arena, FFT battle loop, save/load, AI |
 
-**Why this order.** Phase 0 isolates environment faults by building with the unchanged Makefile. Phase 1 comes before engine or graphics work because every later phase is judged by numbers (Tiny3D's value is "objects per frame at 60 FPS", hardening's value is "ms saved and KB freed") and because the RDP validator in debug builds turns "works in ares, hangs on hardware" from a mystery into a log line. Phase 2 removes debt before it is copied into a second render path. Phase 3 takes the features that are valuable on the layers that stay CPU-rendered under Tiny3D (floor, particles, billboards, shadows, HUD) and that raise the demo's visual bar now. Phase 4 adds P4.0 (submodule upgrade, Tiny3D vendored and built in the container and in CI, fresh baseline) before the v1 Features 11–16. Phases 5–6 carry Milestones 2–3 with the template applied lightly.
+**Why this order.** Phase 0 isolates environment faults by building with the unchanged Makefile. Phase 1 comes before engine or graphics work because every later phase is judged by numbers (Tiny3D's value is "objects per frame at 60 FPS", hardening's value is "ms saved and KB freed") and because the RDP validator in debug builds turns "works in ares, hangs on hardware" from a mystery into a log line. Phase 2 removes debt before it is copied into a second render path. Phase 3 takes the features that are valuable on the layers that stay CPU-rendered under Tiny3D (floor, particles, billboards, shadows, HUD) and that raise the demo's visual bar now. Phase 4 starts with P4.0 (Tiny3D vendored and built in the container and in CI, a fresh baseline; the libdragon upgrade it once included was done in Phase 2 S4b) before the v1 Features 11–16. Phases 5–6 carry Milestones 2–3 with the template applied lightly.
 
 ---
 
@@ -516,12 +523,12 @@ S0 first so every later claim can be measured, and so D18 is reproduced without 
 | Objects ceiling reported | ✔ 60 FPS through 24 pillars (9.6 ms, ~380 triangles drawn); 32 at 58.6 FPS (D38), 48 at 39.4, 64 at 29.7 |
 | No menu tables in `demo_scene.c`; one input path; CI green; docs updated | ✔ S8, S9; CI green; S12 audit |
 
-Carried into Phase 3: D26's remaining placement effect (`Mesh` structs, per-object data: the vertex cache P3.1 removes the triangle loop's mesh reads), D37 (per-primitive costs that move with the build; the `BENCH_LAYOUT` RDRAM row is there to compare builds), D38 (the audio mix waiting for the RSP near the budget), D40 (menu cursor with every item disabled), and the heap items above.
+Carried into Phase 3: D26's remaining placement effect (`Mesh` structs, per-object data: the vertex cache P3.1 removes the triangle loop's mesh reads), D37 (per-primitive costs that move with the build; the `BENCH_LAYOUT` RDRAM row is there to compare builds), D38 (the audio mix waiting for the RSP near the budget; fixed in Phase 3 S2a), D40 (menu cursor with every item disabled), and the heap items above.
 
 ### 6.4 Hardening test plan
 
 **Stage gate** (every stage, before its commit):
-1. `libdragon exec bash tools/ci_build.sh` passes: both ROMs, host tests, ROM/RAM budgets, hot-text layout (`tools/hot_text.py`, D25).
+1. `libdragon exec bash tools/ci_build.sh` passes: both ROMs with no compiler warning, host tests, ROM/RAM budgets, hot-text layout (`tools/hot_text.py`, D25) and hot-data layout (`tools/hot_data.py`, D34).
 2. ares smoke test: boots, menu works, the change is visible where applicable.
 3. A3D checklist (§11.2) for the areas touched; the user runs it on the console and reports.
 4. Benchmark compare: run the affected bench kinds (or All) and `python tools/bench_compare.py <previous>.csv <new>.csv`. No regression above 5 % unless the stage intends it; the compare output goes into the commit message. Timings move with code and data layout (D25, D26): when a render change lands near the limit, compare old and new code inside one ROM (the S2 Mesh A/B, commit 44203e6) before drawing conclusions.
@@ -548,7 +555,7 @@ Carried into Phase 3: D26's remaining placement effect (`Mesh` structs, per-obje
 | S12 | link check; CI | — | — |
 | S13 | full CI | benchmark All + demo dumps | full demo walk-through |
 
-**Regression guard:** each stage commits its benchmark CSV under `docs/benchmarks/` (`<date>-p2-s<N>-debug-a3d.csv`), and that file becomes the comparison point for the next stage (a moving baseline). The 2026-09-23 baseline stays the reference for the S13 exit comparison. Phase 3 starts from `docs/benchmarks/2026-09-25-p2-s13-all-bootbench-debug-a3d.csv`.
+**Regression guard:** each stage commits its benchmark CSV under `docs/benchmarks/` (`<date>-p2-s<N>-debug-a3d.csv`), and that file becomes the comparison point for the next stage (a moving baseline). The 2026-09-23 baseline stays the reference for the S13 exit comparison. Phase 3 started from `docs/benchmarks/2026-09-25-p2-s13-all-bootbench-debug-a3d.csv`; since the console's timing mode changed (D41) its reference is that build measured again, `docs/benchmarks/2026-12-02-p3-start-p2s13-all-bootbench-debug-a3d.csv`.
 
 ### 6.5 Phase 2 stage log
 
@@ -572,7 +579,7 @@ How Phase 2 ran, stage by stage. Each stage was built in both variants and passe
 | S10 · Particle blend modes | e5b07c9 | alpha and additive batches, demo smoke, `rsp_wait` slot | smoke translucent; alpha costs what additive costs | D13 fixed |
 | S11 · Physics on hardware | 3fc4f20 | frame-rate host tests, resting contact, `BALL` rows | the ball rests in 2.22–2.23 s at 60 and 30 FPS | D16 fixed; D39 found and fixed |
 | S12 · Hygiene and docs | 045e8f0 | unused texture removed, docs audited against the code, RDRAM placement row | — | D22 fixed; D40 found |
-| S13 · Exit | this commit | benchmark and demo measurements against the start reference | all 26 steps faster (−7 to −55 %), quiet view −41 to −49 %, 0 B over 10 resets | — |
+| S13 · Exit | 9fe0905 | benchmark and demo measurements against the start reference | all 26 steps faster (−7 to −55 %), quiet view −41 to −49 %, 0 B over 10 resets | — |
 
 ---
 
@@ -582,9 +589,9 @@ Phase 3 starts from what Phase 2 measured. The CPU triangle path, the audio mix'
 - **Performance first.**
 - **Blender content arrives as runtime assets:** JSON exported through the Blender MCP server, built into ROM files the engine loads, previewed in a mesh viewer scene. Level layout export comes later.
 
-Start reference: `docs/benchmarks/2026-09-25-p2-s13-all-bootbench-debug-a3d.csv` (Phase 2 exit).
+Start reference: the Phase 2 exit build (`9fe0905`), measured on 2026-09-25 (`docs/benchmarks/2026-09-25-p2-s13-all-bootbench-debug-a3d.csv`) and again on 2026-12-02 in the console's current timing mode (`docs/benchmarks/2026-12-02-p3-start-p2s13-all-bootbench-debug-a3d.csv`, 3Dos 1.7.0 Unleashed+; D41). The second file is the one the exit compares against.
 
-### 7.1 Candidate list with honest feasibility (written before Phase 2; current status in §7.2)
+### 7.1 Candidate list with honest feasibility (written before Phase 2; current status in §7.2 and §7.3)
 
 Ratings: **High** = known technique, fits TMEM/RAM/RDP with today's data; **Medium** = feasible with a measurable cost or constraint; **Experimental** = needs a spike before committing. "CPU path" = the current `mesh_draw()` layers, which stay CPU-rendered under Tiny3D for floor, particles, billboards, shadows, HUD.
 
@@ -614,18 +621,18 @@ Ratings: **High** = known technique, fits TMEM/RAM/RDP with today's data; **Medi
 | Instancing | T3D-only | Yes | after T3D | matrix stack + shared vertex buffers |
 | Profile-guided optimisation (GCC `-fprofile-generate` / `-fprofile-use`) | Experimental | No | P3.14 spike (S13) | the GCC 16 toolchain ships `libgcov` with `__gcov_info_to_gcda` and `-fprofile-info-section`, the embedded path (no file system: counters streamed over ISViewer/USB); profiles can be gathered in ares, since branch counts do not depend on timing. Costs a two-pass build and profiles that go stale with every change; libdragon needs the same treatment for the rdpq path; `n64.ld` does not group `.text.hot` / `.text.unlikely`. Expected gain: a few % in branchy CPU code (update, UI, collision), little in the FP transform |
 
-### 7.2 Where Phase 3 starts (2026-09-25)
+### 7.2 Where Phase 3 started (2026-09-25)
 
-What Phase 2's exit run and a code audit showed:
-- **The CPU triangle path.** At 16 pillars, `mesh_tris` (transform and submission in `mesh_draw`) is 4.66 of 6.43 ms: about 18 µs, ~1,700 cycles, per drawn triangle. libdragon's `rdpq_triangle_rsp` converts every corner itself and writes ~26 uncached words per triangle (`rdpq_tri.c`), so a vertex cache removes only the engine's transform share.
+What Phase 2's exit run and a code audit showed at the kickoff (each point with what became of it; the table's status column is current, 2026-12-02):
+- **The CPU triangle path.** At 16 pillars, `mesh_tris` (transform and submission in `mesh_draw`) is 4.66 of 6.43 ms: about 18 µs, ~1,700 cycles, per drawn triangle. libdragon's `rdpq_triangle_rsp` converts every corner itself and writes ~26 uncached words per triangle (`rdpq_tri.c`), so a vertex cache removes only the engine's transform share. *Since:* 10.8 µs per drawn triangle after S2 (no command-buffer switches) and S3 (the vertex cache).
 - **Vertex reuse.** Meshes share vertices only within a face group (flat normals duplicate vertices per face): a pillar's visible groups need ~25 vertices for ~47 corners, a sphere band 14 for 36. That gives the estimate in §7.1.
-- **D38.** From 32 pillars up, the audio mix waits 3–10 ms per frame for the RSP. The wait tracks the previous frame's RDP time rather than the Z-clear fence, because the mix is queued before the fence. libdragon's RSP spins on the RDP inside several commands and takes high-priority work only between them. `mixer_try_play()` mixes without waiting while audio is queued, and `AUDIO_BUFFERS 4` is really a latency: 8 buffers, ~160 ms.
-- **Layout.** The mesh phase uses 14.5 of the 16 KB I-cache. The shadow scratch's D-cache colours (0x0F20–0x151F) are free while meshes draw. Per-primitive costs still move 5–13 % between builds (D37).
+- **D38.** From 32 pillars up, the audio mix waits 3–10 ms per frame for the RSP. The wait tracks the previous frame's RDP time rather than the Z-clear fence, because the mix is queued before the fence. libdragon's RSP spins on the RDP inside several commands and takes high-priority work only between them. `mixer_try_play()` mixes without waiting while audio is queued, and `AUDIO_BUFFERS 4` is really a latency: ~160 ms, which the mixer cuts into 7 buffers of 512 samples. *Since:* fixed in S2a; the cause was libdragon's SYNC_FULL hold, the fix the frame queue.
+- **Layout.** The mesh phase uses 14.5 of the 16 KB I-cache. The shadow scratch's D-cache colours (0x0F20–0x151F) are free while meshes draw. Per-primitive costs still move 5–13 % between builds (D37). *Since:* the mesh phase is 15.1 KB (~350 bytes spare), and the vertex cache took the colours 0x1120–0x173F.
 - **Blender MCP** tools load only in Claude Code sessions started after the server is registered. Blender-assisted work runs in a session with Blender open ([BLENDER_MCP.md](BLENDER_MCP.md)).
 
 | Item | Status | Builds on |
 |---|---|---|
-| P3.1 vertex cache | not started | per-corner transform in `mesh_draw`; the projected shadows' pinned once-per-vertex scratch |
+| P3.1 vertex cache | **done (S3a, S3b)** | per-corner transform in `mesh_draw`; the projected shadows' pinned once-per-vertex scratch |
 | P3.2 Gouraud | not started | the fog path already uses `TRIFMT_ZBUF_SHADE(_TEX)`, with one colour per triangle; the sphere already has smooth normals |
 | P3.3 TMEM + CI4 | partial | repeat uploads skipped within one draw only (Phase 2 S3); RGBA16 only |
 | P3.4 decals | not started | shadows use a +0.01 Y offset; the floor a `Z_BIAS` |
@@ -636,29 +643,33 @@ What Phase 2's exit run and a code audit showed:
 | P3.11 post-fx | partial | the scene transition fade |
 | P3.9, P3.10, P3.12, P3.13, F8, P3.14 | not started | — |
 
-Bench = All uses 28 of the benchmark's 32 step slots, so Phase 3's measurement kinds run on their own.
+Bench = All uses 28 of the benchmark's 32 step slots, so Phase 3's measurement kinds run on their own (S12a raises the limit to 48 and lets one boot run several kinds).
 
 ### 7.3 Stages
 
-Each stage is one commit (a/b sub-stages allowed) and passes the stage gate of §6.4. Moving baseline: each stage's Bench = All CSV is the next one's comparison point; the exit compares against the start reference.
+Each stage is one commit (a/b sub-stages allowed) and passes the stage gate of §6.4. Since 2026-12-02 the stages are grouped into **waves** (the Wave column): the stages of a wave are developed in parallel in git worktrees, integrated one at a time and measured in one console sitting, one ROM per stage (§7.7). A wave holds at most one **hot-changing** stage (one that changes the pinned render path's layout), integrated last. Against the plan of 2026-09-25: S7 is split and moved behind S6 (its upload target needs S6's TMEM owner), S10 moved up beside S5, S11 and S12 are split, and S12a is new. Moving baseline: each stage's Bench = All CSV is the next one's comparison point; the exit compares against the start reference.
 
-| Stage | Work | Blender use | Status | Acceptance (A3D unless noted) |
-|---|---|---|---|---|
-| S0 · Kickoff | Commit the Blender MCP doc and exporter; this rewrite; stale doc numbers | — | ✔ done 2026-09-25 (docs) | link check |
-| S1 · Measurement | `BENCH_MESH` kind (pillars and spheres, each also not submitted; mixed shapes with and without fog), `make HEAP_PAD=N` (D37 probe), golden RDP captures (§7.4) | — | ✔ verified-hw 2026-09-25. Submission is 9.1–9.6 µs per triangle: 55 % of a pillar's `mesh_tris`, 27 % of a sphere's. D37 is not RDRAM placement. 18 golden captures cover all four triangle formats. S3's sphere target revised to −15 %. Bench = All vs S13: 0 regressions (BENCHMARKS.md) | transform vs submit split and the D37 verdict recorded; S3's target set |
-| S2 · Audio/RSP wait (D38) | split `rsp_wait`, snapshot SP/DP state at the mix; `BENCH_RSP` A/B: Z clear by RDP fill, async mix (`mixer_try_play`), both; `snd_starved` counter. As built: the frame queue (§7.4) | — | S2a ✔ verified-hw 2026-09-25: frame queue + async mix are the defaults, the RDP Z clear was dropped (no gain). Bench = All vs S1: 0 regressions, −11 to −38 % CPU, objects 48 40.6 → 60 FPS, objects 64 30.6 → 40 FPS, `rsp_wait` 0; 0 audio gaps and 0 torn frames in All, Audio, Latency, Overload, UI; soak 0 B. Not met: lag unchanged (up to +1 vblank where the RDP's share is large) → S2b. The exit targets for 32 and 48 pillars are met. S2b ✔ verified-hw 2026-09-25: segmented submission measured and dropped (+3 % CPU, no less lag: the added lag is frames queuing ahead in the triple buffer once the CPU keeps up; Latency = Lowest is unchanged); the queues come from a pool and are released on scene switches (demo heap after the benchmarks 1,172 → 1,026 KB); Bench = All = S2a ±1.7 %; soak 0 B | objects 32/48/64 `audio_us` ≤ 0.3 ms, `rsp_wait` ≤ 1.0 ms; 32 pillars at 60 FPS with CPU ≤ 13.5 ms; no starvation in Audio, Latency, Overload; FILLRATE, lag and torn counts unchanged |
-| S3 · Vertex cache (P3.1, D26) | per-group vertex ranges; each visible group's vertices transformed once into a pinned scratch that libdragon's triangle formats read directly (§7.4) | stress meshes once S4 exists | S3a ✔ verified-hw 2026-09-25: golden captures identical; in one ROM `mesh_tris` per drawn triangle −25 % on pillars (14.4 → 10.8 µs), −31 % on spheres (32.2 → 22.1 µs); Bench = All vs S2b 0 regressions, objects −13 to −18 %, objects 64 40 → 43.1 FPS. Not met: `LAYOUT_PAD=448` +2.0 to +3.7 % `mesh_tris`, +5–6 % CPU at 32–64 pillars (D26: the `Mesh` struct's face groups on the render stack's colours) → S3b: face groups and materials placed with the geometry | golden RDP captures identical (`rdp_log_to_hex.py --golden`); `mesh_tris` per drawn triangle −12 % on pillars, −15 % on spheres, measured in one ROM against the current path; no step worse than +5 %; `LAYOUT_PAD=448` within ±2 % |
-| S4 · Blender runtime assets + viewer | JSON sources → `tools/mesh_build.py` → `rom:/meshes/*.mesh`; `mesh_load()`; exporter JSON mode with smooth normals; mesh viewer scene; `BENCH_ASSETS` (§7.4) | template `.blend`; test meshes authored and exported through MCP | planned | a Blender-made mesh shows in the viewer in ares and on the A3D; loaded pillar within ±2 % of the C pillar in the same ROM; CI builds meshes without Blender |
-| S5 · Gouraud (P3.2) | `Material.shading`; per-vertex diffuse into the vertex records, specular per group, point lights culled per object; shaded formats also without fog | smooth test meshes; a Blender render with the same light as a reference | planned | flat path within ±2 % (same ROM); smooth sphere ≤ 1.3× the flat sphere's CPU; demo p99 ≤ 16.8 ms |
-| S6 · TMEM + CI4 (P3.3) | per-asset format rule; TLUT in upper TMEM; one TMEM owner across draws; texture-sorted draw list; billboard atlas | palette-limited textures | planned | Textures 4 (CI4) steady at 0 uploads, Textures 8 ≤ 4; demo 0 uploads |
-| S7 · Sprite animation (F8) | `anim_sprite.c/h`; frames by sub-surface upload; billboards and particles | rendered sprite sheets | planned | uploads per frame ≤ distinct sheets on screen; host `test_anim.c` |
-| S8 · Transparency + decals (P3.8, P3.4) | translucent objects back-to-front with Z-write off, sharing S6's draw list; `ZMODE_DECAL` for shadows | overlapping glass panes | planned | correct from all angles; sort ≤ 0.1 ms at 32 objects; no Z-fighting at grazing angles |
-| S9 · Skybox + post-fx (P3.7, P3.11) | yaw-scrolled panorama (gradient kept); colour grade; bloom spike with a go/no-go | rendered panorama strip | planned | sky CPU ≤ 0.3 ms, RDP ≤ 1.5 ms; fade ≤ 1 ms RDP |
-| S10 · LOD + animated lights (P3.12, P3.13) | `MeshLOD` distance switching; flickering and moving point lights | LOD chains by Decimate, exported as meshes | planned | Objects 64 at ≥ 45 FPS or drawn triangles −40 %; lighting within ±5 % |
-| S11 · Display & material effects (P3.5, P3.9, P3.10) | VI modes through `display_change` (keeps D36's vblank-handler order); UV scroll by tile offset; 2-cycle detail texture; floor mipmaps | water and detail textures | planned | each mode stable for 60 s; cost table; no floor shimmer |
-| S12 · Hygiene | the menu's text cache freed while closed and geometry blocks pooled (§6.3 heap items); D40; a Start-menu driver shared by the demo and the viewer; D37 follow-up (the interrupt handlers in `hot_text.py`'s model of each phase); docs audit | — | planned | heap ≤ the start + declared feature costs |
-| S13 · PGO spike (P3.14, optional) | as in §7.1 | — | planned | go/no-go recorded |
-| S14 · Phase 3 exit | full benchmark and demo measurements against the start reference; stage log; README images including Blender assets | refreshed images | planned | §7.6 |
+| Stage | Wave | Work | Blender use | Status | Acceptance (A3D unless noted) |
+|---|---|---|---|---|---|
+| S0 · Kickoff | — | Commit the Blender MCP doc and exporter; this rewrite; stale doc numbers | — | ✔ done 2026-09-25 (docs) | link check |
+| S1 · Measurement | — | `BENCH_MESH` kind (pillars and spheres, each also not submitted; mixed shapes with and without fog), `make HEAP_PAD=N` (D37 probe), golden RDP captures (§7.4) | — | ✔ verified-hw 2026-09-25. Submission is 9.1–9.6 µs per triangle: 55 % of a pillar's `mesh_tris`, 27 % of a sphere's. D37 is not RDRAM placement. 18 golden captures cover all four triangle formats. S3's sphere target revised to −15 %. Bench = All vs S13: 0 regressions (BENCHMARKS.md) | transform vs submit split and the D37 verdict recorded; S3's target set |
+| S2 · Audio/RSP wait (D38) | — | split `rsp_wait`, snapshot SP/DP state at the mix; `BENCH_RSP` A/B: Z clear by RDP fill, async mix (`mixer_try_play`), both; `snd_starved` counter. As built: the frame queue (§7.4) | — | S2a ✔ verified-hw 2026-09-25: frame queue + async mix are the defaults, the RDP Z clear was dropped (no gain). Bench = All vs S1: 0 regressions, −11 to −38 % CPU, objects 48 40.6 → 60 FPS, objects 64 30.6 → 40 FPS, `rsp_wait` 0; 0 audio gaps and 0 torn frames in All, Audio, Latency, Overload, UI; soak 0 B. Not met: lag unchanged (up to +1 vblank where the RDP's share is large) → S2b. The exit targets for 32 and 48 pillars are met. S2b ✔ verified-hw 2026-09-25: segmented submission measured and dropped (+3 % CPU, no less lag: the added lag is frames queuing ahead in the triple buffer once the CPU keeps up; Latency = Lowest is unchanged); the queues come from a pool and are released on scene switches (demo heap after the benchmarks 1,172 → 1,026 KB); Bench = All = S2a ±1.7 %; soak 0 B | objects 32/48/64 `audio_us` ≤ 0.3 ms, `rsp_wait` ≤ 1.0 ms; 32 pillars at 60 FPS with CPU ≤ 13.5 ms; no starvation in Audio, Latency, Overload; FILLRATE, lag and torn counts unchanged |
+| S3 · Vertex cache (P3.1, D26) | — (S3b: 0) | per-group vertex ranges; each visible group's vertices transformed once into a pinned scratch that libdragon's triangle formats read directly (§7.4) | — | S3a ✔ verified-hw 2026-09-25: golden captures identical; in one ROM `mesh_tris` per drawn triangle −25 % on pillars (14.4 → 10.8 µs), −31 % on spheres (32.2 → 22.1 µs); Bench = All vs S2b 0 regressions, objects −13 to −18 %, objects 64 40 → 43.1 FPS. Not met: `LAYOUT_PAD=448` +2.0 to +3.7 % `mesh_tris`, +5–6 % CPU at 32–64 pillars (D26: the `Mesh` struct's face groups on the render stack's colours) → S3b. **S3b ✔ verified-hw 2026-12-02** (3Dos 1.7.0 Unleashed+): `LAYOUT_PAD=448` within +0.5 to +0.8 % on objects, +0.2 to +0.7 % on lights, ≤ +1.6 % on shadows (S3a in the same sitting: +4.0 to +8.0 %); vs S3a 0 regressions; golden captures identical; Bench = Mesh: reuse saves 27 % (pillars) and 32 % (spheres) per drawn triangle. Phase 3 start → S3b in the new reference: objects 16 6.13 → 4.44 ms, objects 64 34.4 → 60 FPS | golden RDP captures identical (`rdp_log_to_hex.py --golden`); `mesh_tris` per drawn triangle −12 % on pillars, −15 % on spheres, measured in one ROM against the current path; no step worse than +5 %; `LAYOUT_PAD=448` within ±2 % |
+| S12a · Merge refactors | 0 | one `BENCH_KINDS` list generating the enum, names, descriptions and menu labels; new benchmark kinds in their own `bench_<kind>.c` behind an ops struct; `bench_draw_objects` table-driven, so new mesh variants cost no hot bytes; `MAX_STEPS` 48 and `MENU_MAX_OPTIONS` 24, overflow asserts; boot-bench playlist (`BENCH_KIND="ALL MESH"`); per-asset `mksprite` flags | — | planned (hot-changing) | golden RDP captures identical; Bench = All vs S3b inside the gate; `LAYOUT_PAD=448` within ±2 % on mesh steps; sprites byte-identical |
+| S4 · Blender runtime assets + viewer | 1 | JSON sources → `tools/mesh_build.py` → `rom:/meshes/*.mesh`; `mesh_load()`; exporter JSON mode with smooth normals; mesh viewer scene; `BENCH_ASSETS` (§7.4). Built as S4a (pipeline and loader) and S4b (viewer and `BENCH_ASSETS`) against a fixed loader contract, integrated as one ROM | template `.blend`; test meshes authored and exported through MCP, one of them over 3 KB of geometry | planned | a Blender-made mesh shows in the viewer in ares and on the A3D; loaded pillar within ±2 % of the C pillar in the same ROM; CI builds meshes without Blender; a large mesh measured against the pillar (a block over ~3 KB reaches the vertex cache's colours) |
+| S12b · Hygiene | 1 | D40 with a host test; the menu's text cache freed while the menu is closed (§6.3 heap item); the tools' self-tests in CI | — | planned | heap with the menu closed ~98 KB lower; the menu-opening frame inside the budget in the demo; Bench = UI 0 regressions; Reset Soak ×10 0 B |
+| S5 · Gouraud (P3.2) | 2 | `Material.shading`; per-vertex diffuse into the vertex records, specular per group, point lights culled per object; shaded formats also without fog | smooth test meshes; a Blender render with the same light as a reference | planned (hot-changing; the highest layout risk: the mesh phase has ~350 B of I-cache spare, so a byte budget and a hot-text re-order come first) | flat path within ±2 % (same ROM); smooth sphere ≤ 1.3× the flat sphere's CPU; demo p99 ≤ 16.8 ms |
+| S9 · Skybox + post-fx (P3.7, P3.11) | 2 | yaw-scrolled panorama (gradient kept); colour grade; bloom spike with a go/no-go; the sky blit counts its own uploads and is a TMEM client S6 must know | rendered panorama strip | planned | sky CPU ≤ 0.3 ms, RDP ≤ 1.5 ms; fade ≤ 1 ms RDP |
+| S10 · LOD + animated lights (P3.12, P3.13) | 2 | `MeshLOD` distance switching, chosen in update (not in the pinned draw loops); flickering and moving point lights in a new `light_anim.c` | LOD chains by Decimate, exported as meshes | planned | Objects 64 at ≥ 45 FPS or drawn triangles −40 %; lighting within ±5 % |
+| S6 · TMEM + CI4 (P3.3) | 3 | per-asset format rule; TLUT in upper TMEM; one TMEM owner across draws; texture-sorted draw list; billboard atlas | palette-limited textures | planned (hot-changing) | Textures 4 (CI4) steady at 0 uploads, Textures 8 ≤ 4; demo 0 uploads |
+| S11a · Display options (P3.5) | 3 | VI filter, gamma and dither options through `display_change` (keeps D36's vblank-handler order). The resolution stays 320×240: `fill_records` uses the screen size as constants | — | planned | each mode stable for 60 s; cost table |
+| S7a · Sprite animation: logic (F8) | 3 | `anim_sprite.c/h` (frames, timing, events); sheet build rule; host `test_anim.c` | rendered sprite sheets | planned | host `test_anim.c`; sheets build in CI |
+| S8 · Transparency + decals (P3.8, P3.4) | 4 | translucent objects back-to-front with Z-write off, sharing S6's draw list; `ZMODE_DECAL` for shadows | overlapping glass panes | planned (hot-changing) | correct from all angles; sort ≤ 0.1 ms at 32 objects; no Z-fighting at grazing angles |
+| S12c · Hygiene | 4 | geometry blocks pooled and large blocks placed (§6.3 heap item; D26's per-object remainder); a Start-menu driver shared by the demo and the viewer; D37 follow-up (the interrupt handlers in `hot_text.py`'s model of each phase); docs audit | — | planned | heap inside the declared budget (§7.6) |
+| S7b · Sprite animation: renderer (F8) | 4, own sitting | animated billboards and particles on S6's TMEM owner and CI4 atlas (frames by sub-surface upload where a sheet is not resident) | sprite sheets | planned (hot-changing: the particle phase has ~300 B spare) | uploads per frame ≤ distinct sheets on screen; the particle steps inside the gate |
+| S11b · Material effects (P3.9, P3.10) | 5 | UV scroll by tile offset; 2-cycle detail texture; floor mipmaps | water and detail textures | planned (hot-changing) | cost table; no floor shimmer |
+| S13 · PGO spike (P3.14, optional) | 5 | as in §7.1 | — | planned | go/no-go recorded |
+| S14 · Phase 3 exit | 5 | full benchmark and demo measurements against the start reference; stage log; README images including Blender assets | refreshed images | planned | §7.6 |
 
 ### 7.4 Stage details: S1–S4
 
@@ -668,7 +679,7 @@ Each stage is one commit (a/b sub-stages allowed) and passes the stage gate of �
   - A not-submitted variant runs `mesh_draw()` in full but hands the corners to a `noipa` sink instead of `rdpq_triangle()` (`mesh_debug_set_skip_submit`, debug builds; the flag is read once per draw).
   - Compare `mesh_tris_us` (`bench_compare.py --prof mesh_tris` gives µs per drawn triangle); CPU averages include the D38 wait.
 - **`make HEAP_PAD=N`** allocates N bytes first thing in `engine_init()`. N is a variable in `.data`, so builds that differ only in N have identical code and symbols; an empty `asm` keeps the `malloc()`, which GCC deletes when its result is unused.
-- **`make BENCH=1 BENCH_KIND=MESH BENCH_RDPLOG=1`** captures one frame of every step in its warm-up (ares). `rdp_log_to_hex.py --tagged` writes the frames and a manifest of triangle counts and a SHA-256 of the triangle commands per step. `--golden` compares a new run with the committed manifest (`docs/benchmarks/2026-09-25-p3-s1-mesh-rdplog-ares.csv`).
+- **`make BENCH=1 BENCH_KIND=MESH BENCH_RDPLOG=1`** captures one frame of every step in its warm-up (ares). `rdp_log_to_hex.py --tagged` writes the frames and a manifest of triangle counts and a SHA-256 of the triangle commands per step. `--golden` compares a new run with the committed manifest (`docs/benchmarks/2026-09-25-p3-s1-mesh-rdplog-ares.csv`, 18 steps; since S3a `...-p3-s3-mesh-rdplog-ares.csv` with all 24).
 - The capture's final `rspq_wait()` timed out in ares, because libdragon prints the log inside its RSP interrupt. `rdp_debug_frame_end()` now waits for the RSP without a time limit first (DEBUGGING.md).
 - Results: BENCHMARKS.md, "Phase 3 · S1".
 
@@ -694,26 +705,41 @@ Each stage is one commit (a/b sub-stages allowed) and passes the stage gate of �
   - textured with fog: 48 B.
 - **Rejection.** A per-vertex flag marks the near plane and the guard band. A triangle is rejected when any of its corners is flagged, which is exactly today's rule.
 - **Curved groups** keep the winding cull and per-triangle lighting.
-- **Scratch placement.** The scratch is 1.5 KB at D-cache colour 0x0F20 (the shadow scratch's, a different phase). The mesh phase stays ≤ 15.3 KB of I-cache so S5 fits.
+- **Scratch placement.** The scratch is 1.5 KB of static data in the shadow scratch's D-cache colours (a different phase): at 0x0F20 in S3a, at 0x1120–0x173F since S3b. The plan was to keep the mesh phase ≤ 15.3 KB of I-cache so S5 fits; it is 15.1 KB at S3b (~350 bytes spare), so S5 starts with a byte budget and a re-order of the hot text.
 - **Measurement.** Builds move `mesh_tris` by up to 6 % on their own (S1, D37), so the current per-corner path stays selectable in debug builds, and Bench = Mesh compares both paths in one ROM. The expected gain from S1's split is −13 to −21 % on pillars and −16 to −22 % on spheres.
 - **As built (S3a):**
   - A group whose triangles do not use one tight range is rebuilt: its vertices are copied in the order its triangles first use them (a vertex two groups share is duplicated), the indices rewritten, and the group split at a triangle boundary past 32 vertices. Every built-in shape is already tight.
   - The per-corner path is the same fill code called for each triangle's three corners (`mesh_debug_set_no_reuse`, Bench = Mesh variants 6 and 7), so the A/B isolates vertex reuse.
   - The mesh phase is 14.9 KB. Its 132 new bytes made the hot text's tail wrap onto `rdpq_triangle_rsp`, so the head was reordered (particles, the shadow loops and code, the floor with `fog_blend_color`, pinned by the new `ENGINE_HOT_FLOOR`) and the middle now holds fog, camera math and lighting (HARDWARE.md). About 560 bytes are left for the mesh phase and 50 for the particle phase.
   - Results: BENCHMARKS.md, "Phase 3 · S3a".
-- **S3b (the D26 remainder).** `mesh_finalize()` copies the face groups and materials after the indices in the geometry block, so `mesh_draw()` and the projected shadows read them at the block's fixed colour instead of wherever the `Mesh` lives. Materials change after finalizing through `mesh_set_material()` (billboards). Acceptance: a `LAYOUT_PAD=448` build within ±2 % on the mesh steps.
+- **S3b (the D26 remainder; as built).**
+  - `mesh_finalize()` writes a `MeshDraw` header (vertex and index pointers, group and material pointers, counts, back-face flag, bounds), then the face groups and the materials, at the start of the geometry block; the vertices and indices follow. `mesh_draw()` and the projected shadows read only `mesh->draw` from the `Mesh`, so everything they read sits at the block's fixed colour instead of wherever the `Mesh` lives.
+  - Materials change after finalizing through `mesh_set_material()` (billboards, per draw); `mesh_add_material()` fails after `mesh_finalize()`. A `Mesh` copied by value needs its own header (Bench = Layout's copies).
+  - The vertex cache moved from colour 0x0F20 to 0x1120 and `ENGINE_GEOMETRY_COLOUR_MAX` from 0x1700 to 0x1120: a block too big for the 2.5 KB window (the 6×6 sphere: 2.9 KB) runs on into 1 KB of colours nothing else in the mesh phase uses; a block over ~3 KB reaches the vertex cache, which S4 measures with a large Blender mesh.
+  - The shadow code grew by 64 bytes, which put `mat4_mul_vec3`'s last line on `particle_draw`'s first; `mat4_mul_vec3` now comes before `mat4_mul` in `camera.c`. Mesh phase 15.1 KB, particle span ~300 bytes spare.
+  - Acceptance (a `LAYOUT_PAD=448` build within ±2 % on the mesh steps): met; results in BENCHMARKS.md, "Phase 3 · S3b".
 
 **S4 · Blender runtime assets and the viewer.**
 - **Sources.** `assets/meshes/<name>.json` holds format and version, a source record, `materials` and `groups`:
   - materials: type flat or textured, texture sprite name and size, sRGB base colour, shading flat or smooth, alpha cutout, back-face cull;
   - groups: material, vertices as position, normal and texels, triangles as local indices.
 - **Build.** `tools/mesh_build.py` (standard library only, `--selftest`) reads the limits from `mesh.h` and validates finite values, unit normals, degenerate triangles, winding against normals, and texture existence and size. It splits groups to S3's cap and writes `filesystem/meshes/<name>.mesh`.
-  - `MSH1` is big-endian: header with CRC32, materials, groups, `MeshVertex` records, 16-bit indices, strings.
+  - `MSH1` is big-endian: header with CRC32, materials, groups, `MeshVertex` records, 16-bit indices, strings. The material record carries shading, back-face cull and reserved flag bytes from the start, so S5, S8 and S11b extend `Material` without a new format version.
   - The Makefile rule follows the dialog one.
-- **Load.** `src/render/mesh_load.c` has two entry points:
-  - `mesh_parse()` validates, then builds through the builder API. It is compiled into the host tests.
+- **Load.** `src/render/mesh_load.c/h`. The header is fixed before S4a and S4b start, with a stub that returns the C pillar, so the viewer does not wait for the loader:
+
+  ```c
+  typedef enum { MESH_LOAD_OK, MESH_LOAD_IO, MESH_LOAD_FORMAT, MESH_LOAD_VERSION,
+                 MESH_LOAD_CRC, MESH_LOAD_LIMIT, MESH_LOAD_TEXTURE, MESH_LOAD_NOMEM } MeshLoadStatus;
+  typedef int (*MeshTextureResolver)(const char *name, int w, int h, void *ctx);   // slot, < 0 = none
+  MeshLoadStatus mesh_parse(Mesh *out, const void *data, size_t size, MeshTextureResolver r, void *ctx);
+  MeshLoadStatus mesh_load(Mesh *out, const char *rom_path, MeshTextureResolver r, void *ctx);
+  const char *mesh_load_status_name(MeshLoadStatus s);    // a loaded mesh is freed with mesh_cleanup()
+  ```
+
+  - `mesh_parse()` validates everything, then builds through the builder API, so `mesh_finalize()` produces the group ranges and the draw header as for a C mesh. It is compiled into the host tests.
   - `mesh_load()` reads a `rom:/` file.
-  - A resolver maps texture names to slots: the scene's texture table, or on-demand sprites in slots 8–15 in the viewer.
+  - The resolver maps texture names to slots: the scene's texture table, or on-demand sprites in slots 8–15 in the viewer. An unresolved texture falls back to a flat material with a warning.
 - **Exporter.** JSON mode: smooth faces use Blender's corner normals, UVs are scaled by the image's own size, and cutout and culling come from the material. The C output stays.
 - **Viewer scene.** Debug → Scene: Viewer lists `rom:/meshes/`.
   - Controls: the stick orbits, C buttons zoom, the D-pad changes the mesh, L/R and Z cycle light and atmosphere presets, and Start returns to the demo.
@@ -731,18 +757,29 @@ Each stage is one commit (a/b sub-stages allowed) and passes the stage gate of �
   3. `libdragon make`.
   4. The viewer in ares (window-only capture), compared with Blender's own render.
   5. The A3D run.
-- **Per-stage test content from Blender:** stress meshes (S3), smooth meshes with reference renders (S5), palette-limited textures (S6), sprite sheets (S7), glass panes (S8), a panorama (S9), LOD chains (S10), water and detail textures (S11).
+- **Per-stage test content from Blender:** test and stress meshes (S4), smooth meshes with reference renders (S5), palette-limited textures (S6), sprite sheets (S7), glass panes (S8), a panorama (S9), LOD chains (S10), water and detail textures (S11).
 - Level layout export is not in Phase 3; the same asset format can carry it later.
 
 ### 7.6 Exit criteria and test plan
 
-**Exit criteria:**
-- 32 pillars at 60 FPS with ≥ 4 ms spare; 48 pillars at ≥ 55 FPS.
-- Heavy-step audio wait ≤ 0.3 ms.
-- The Blender → engine runtime workflow documented and verified on the A3D.
-- Every feature stage verified-hw with its metric.
-- No benchmark step more than 5 % slower than the start reference (layout checked with `LAYOUT_PAD`).
-- Heap within the declared budget; docs updated; CI green.
+**Exit criteria** (state on 2026-12-02; all are measured again at S14):
+- 32 pillars at 60 FPS with ≥ 4 ms spare; 48 pillars at ≥ 55 FPS. *Met since S2a/S3a (September's mode: 32 pillars 8.8 ms, 48 at 60 FPS). In the reference mode at S3b: 32 pillars 7.8 ms, 48 pillars 11.3 ms, 64 pillars 14.7 ms, all at 60 FPS.*
+- Heavy-step audio wait ≤ 0.3 ms. *Met since S2a: `audio` 0.07–0.09 ms, no wait for the RSP.*
+- The Blender → engine runtime workflow documented and verified on the A3D. *Open: S4.*
+- Every feature stage verified-hw with its metric. *S1–S3 so far.*
+- No benchmark step more than 5 % slower than the start reference (layout checked with `LAYOUT_PAD`). *At S3b, both measured on 2026-12-02: every step is 5–50 % faster.*
+- Heap within the declared budget; docs updated; CI green. *The budget is the ledger below.*
+
+Targets written in September (the two pillar counts above, and stage acceptances stated in FPS such as S10's "Objects 64 at ≥ 45 FPS") were set in the console's earlier timing mode and are already met in the reference mode. Each such acceptance is restated in CPU time or drawn triangles when its wave starts.
+
+**Heap budget.** Start: ~866 KB after demo init at the Phase 2 exit (964,592 B once the menu has been opened). Every stage that changes the heap adds a line with its measured delta, and at the exit the heap after demo init must equal the start plus the ledger within 8 KB and stay under 1,000 KB.
+
+| Stage | Heap after demo init | Why |
+|---|---|---|
+| S2 | +61 KB | the demo's two frame queues (they keep the size of their largest frame; released on scene switches) |
+| S3b | +3 KB | draw header, face groups and materials in each of the six meshes' geometry blocks (the pillar: 544 B) |
+| S12b (planned) | −98 KB while the menu is closed | the menu's text cache freed on close |
+| S12c (planned) | to be measured | geometry blocks pooled (S9.1 spent ~22 KB on alignment) |
 
 **Test plan:** the stage gate of §6.4 for every stage. Same-ROM A/B variants decide S1–S3, and S3's triangle commands must match S1's golden RDP captures bit for bit (`rdp_log_to_hex.py --golden`). From S4, the host tests cover the mesh format and loader, and CI runs the tools' self-tests.
 
@@ -750,42 +787,89 @@ Each stage is one commit (a/b sub-stages allowed) and passes the stage gate of �
 |---|---|---|---|
 | S1 | — | `BENCH_MESH`, `HEAP_PAD` runs, RDP captures | — |
 | S2 | — | `BENCH_RSP`; Bench = Audio, Latency, Overload | audio clean at 30 and 60 FPS |
-| S3 | `test_mesh.c` group ranges and splits; `hot_data.py` scratch | `BENCH_MESH`, Bench = All, `LAYOUT_PAD=448` | screenshot pair |
+| S3 | `test_mesh.c` group ranges, splits and the draw header; `hot_data.py` scratch | `BENCH_MESH`, Bench = All, `LAYOUT_PAD=448` | ares tour pictures before and after |
+| S12a | host tests; golden RDP captures; sprites byte-identical | Bench = All and Mesh from one boot (playlist), `LAYOUT_PAD=448` | benchmark HUD unchanged |
 | S4 | `test_mesh_load.c`; tool self-tests | `BENCH_ASSETS`; viewer | viewer vs Blender render |
+| S12b | `test_menu.c` (D40) | Bench = UI; Reset Soak; Menu Sweep; Memory page | menu opens and closes cleanly |
 | S5 | `test_lighting.c` | Objects, spheres (same ROM) | smooth shading vs reference |
-| S6–S11 | per stage (`test_anim.c`, sort order, LOD selection) | the stage's bench kind | per stage |
+| S6–S11 | per stage (`test_anim.c`, sort order, LOD selection) | the stage's bench kind; hot-changing stages also the golden captures and `LAYOUT_PAD=448` | per stage |
+| S12c | `test_mesh.c` (pooled placement) | Bench = All, Layout; Memory page | — |
+| S13 | — | Bench = All with and without the profile | — |
 | S14 | full CI | Bench = All, UI, Latency; demo measurements | full walk-through |
+
+### 7.7 Parallel development
+
+From 2026-12-02 the remaining stages are built in waves by several agents at once and tested on the one console in sequence. The mechanics (worktrees, the build wrapper, the hot map, a console sitting step by step) are in [WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees); this section is the model and its rules.
+
+**Roles.**
+- **Orchestrator** (the session the developer talks to): writes the stage briefs, creates the worktrees, integrates, does all cache-layout work, drives Blender, runs every console test with the developer, and writes BENCHMARKS.md, this roadmap and the commits on `main`.
+- **Stage developer** (`.claude/agents/n64-stage-dev.md`, Opus): one stage in its own worktree and branch `stage/<id>`: code, host tests, the subsystem's doc. It passes CI in its worktree and shows the change in ares. It commits on its branch only.
+- **Stage reviewer** (`.claude/agents/n64-stage-review.md`, Opus, read-only, fresh context): checks the branch against its brief and the hardware rules before integration; its findings go back to the developer agent.
+- A wave uses up to three developers at once and one reviewer per stage.
+
+**What stays serial, and why.**
+- **The console.** One Analogue 3D, one cart, one COM port: stages are measured one after another, one ROM per stage, in one sitting per wave. ROM k holds the wave's stages 1..k, so every stage is compared with the ROM before it and keeps its own result and commit.
+- **The pinned render path.** Timings on this hardware depend on where code and data sit (D25, D26, D34, D35, D37). A stage is *hot-neutral* when its hot map (`tools/hot_map.py`) equals its base's, and *hot-changing* otherwise; any new `ENGINE_HOT*` function makes it hot-changing, whatever file it is in. A wave has at most one hot-changing stage, integrated last, and only the orchestrator edits `hot_text.ld`, `hot_data.ld`, `hot_text.py` and `hot_data.py`: the few hundred spare bytes of each phase are shared by every stage.
+- **Blender.** One instance behind one MCP connection: the orchestrator authors and exports; agents receive JSON and PNG files.
+- **The toolchain.** One container: `libdragon install` and submodule changes happen on `main` between waves.
+
+**A stage brief contains:** the goal and the acceptance metric from §7.3; the base commit, worktree and branch; the files the stage owns (new files preferred) and the exact insertions it may make in shared files (one line in the `BENCH_KINDS` list, one call per scene callback, the menu rows it was given); its budgets (hot bytes, 0 unless granted; heap; menu rows; benchmark steps); and what the hand-off report must show (CI tail and host check count, the hot-map difference, the diff against the ownership list, line endings, ares log and pictures, init/cleanup pairs, what to test on the console).
+
+**Commits.** Agents commit work in progress on their local `stage/<id>` branches; nothing is pushed. Integration happens on a local `wave/<n>` branch, one squashed commit per stage. `main` receives each stage's commit only after its console result, with its BENCHMARKS section, CSVs and status here.
+
+**Decision rule at a sitting** (ROM k against ROM k−1 of the same sitting; an *anchor* ROM of the last committed stage runs first as the day's baseline):
+- Crash, a benchmark that does not finish, a visual fault, new torn frames or audio gaps: stage k is rejected; the stages before it are committed; later ROMs are run again without it.
+- A step slower by more than 5 % and 0.15 ms, or a step the stage does not touch moving by more than 3 %: the stage's `LAYOUT_PAD=448` twin is run. A hot-neutral stage is accepted when either build is inside the gate (recorded as a D37 data point) and rejected when both are outside.
+- A hot-changing stage must also keep plain and `LAYOUT_PAD=448` within ±2 % of each other on the mesh steps, pass the golden RDP captures, and show its gain in a same-ROM A/B where it has one.
+
+**Wave log.**
+
+| Wave | Stages | Sitting | Result |
+|---|---|---|---|
+| 0 | S3b; then S12a (first stage through the agent flow); the 2026-12-02 docs audit fixed by three docs agents | 2026-12-02 | S3b ✔ (D26 fixed). The same ROM ran 6–12 % faster than in September: 3Dos 1.7.0 Unleashed+ (D41), now the reference; baselines measured again. Docs audit merged (≈110 fixes by three agents; the reviewer checked ≈380 claims: 1 must-fix and 6 should-fix, applied). S12a: in progress |
+| 1 | S12b ∥ S4a ∥ S4b; Blender: template, test meshes, exporter JSON mode | | |
+| 2 | S9 ∥ S10 ∥ S5 (hot) | | |
+| 3 | S11a ∥ S7a ∥ S6 (hot) | | |
+| 4 | S12c ∥ S8 (hot); then S7b (hot) | | |
+| 5 | S11b (hot); S13 (optional); S14 exit | | |
+
+**Side track, no console time: Phase 4 scouting.** When an agent slot is free from Wave 2 on, one agent builds Tiny3D in the container against the pinned libdragon in a throwaway worktree and draws one quad through the frame queue in ares. It reports whether Tiny3D builds at `39d0d6096`, whether its commands record into an `rspq_queue`, and what must outlive the queue's run. Nothing is merged; the answers shape S6's draw list and S8's sort and rewrite §8 from facts.
 
 ---
 
-## 8. Phase 4 — Milestone 1: libdragon upgrade, Tiny3D, GLTF pipeline
+## 8. Phase 4 — Milestone 1: Tiny3D and the GLTF pipeline
 
-The v1 rationale stands: the CPU transform path tops out around 20–30 objects; [Tiny3D](https://github.com/HailToDodongo/tiny3d) moves transform and lighting to the RSP, loads GLTF exported from Blender with Fast64, and brings skeletal animation. The Phase 1 tools exist precisely so that this transition is measured rather than assumed. The **parallel-path** architecture from v1 is kept: Tiny3D objects get their own `T3DObjectData` and draw callback through `SceneObject.on_draw`; the CPU pipeline (`mesh_draw()`, floor, particles, billboards, shadows, HUD) stays untouched; bridge functions sync `LightConfig` and `FogConfig` to Tiny3D.
+The v1 rationale stands, with new numbers: the CPU transform path ran 20–30 pillars at 60 FPS when this was written and runs 48 since Phase 3 S2–S3 (64 at 43 FPS; about 11 µs per drawn triangle, more than half of it libdragon's CPU-side triangle submission); [Tiny3D](https://github.com/HailToDodongo/tiny3d) moves transform and lighting to the RSP, loads GLTF exported from Blender with Fast64, and brings skeletal animation. The Phase 1 tools exist precisely so that this transition is measured rather than assumed. The **parallel-path** architecture from v1 is kept: Tiny3D objects get their own `T3DObjectData` and draw callback through `SceneObject.on_draw`; the CPU pipeline (`mesh_draw()`, floor, particles, billboards, shadows, HUD) stays untouched; bridge functions sync `LightConfig` and `FogConfig` to Tiny3D.
 
-### P4.0 libdragon upgrade + Tiny3D integration (Docker / Windows / CI) — status: planned (the libdragon upgrade itself moved to Phase 2 S4b)
+**What Phase 3 built that Phase 4 must respect** (a scouting build of Tiny3D against the pinned libdragon, §7.3, turns these into facts before P4.0 starts):
+- **The frame queue** ([ENGINE.md](ENGINE.md)). Every frame's commands are recorded into an `rspq_queue` (a libdragon preview API) and run at the end of the frame. Tiny3D's commands are recorded too, so every matrix and vertex buffer the RSP reads must stay valid until the queue has run (a pool of four queues, usually two frames in flight), `rspq_wait()` asserts while a frame records, and the libdragon commit Tiny3D targets must still have `rspq_queue_*`.
+- **One TMEM owner and one sorted draw list** (S6, S8) are designed with a slot for Tiny3D draws.
+- **Runtime mesh assets, the viewer and LOD** (S4, S10) overlap F12, F15 and F16: the viewer scene and the Blender MCP workflow are reused, and `.t3dm` models become a second asset kind beside `.mesh`.
+- **Input lag.** Where the CPU keeps up with 60 FPS, frames queue ahead in the triple buffer (about one vblank); F19's latency target is measured with Latency = Lowest.
 
-**Problem.** The submodule is ~460 commits behind `origin/preview`; Tiny3D requires `preview`; Tiny3D must be built inside the container and reproducibly in CI; `.libdragon/config.json` (`:latest`) and `.devcontainer` (`:preview`) disagree.
+### P4.0 Tiny3D integration (Docker / Windows / CI) — status: planned
+
+**Problem.** Tiny3D must be built inside the container and reproducibly in CI, against a libdragon commit that still has the frame queue's API. (Done already, in Phase 2 S4b: the submodule is on `preview` at `39d0d6096`, and `.libdragon/config.json` and `.devcontainer` both use the `:preview` image.)
 
 **Solution.**
-1. `git -C libdragon fetch && git -C libdragon checkout <preview SHA that Tiny3D targets>`; `libdragon install`; fix API drift in project code (expected: `rdpq_font`/`rdpq_text` parameters, `display_init`/`vi.h`, joypad, `mksprite`/`audioconv64` flags, sprite accessors, `rspq_profile` struct); `libdragon make clean` (asset formats change); full benchmark run → "post-upgrade" rows = the fresh CPU baseline.
+1. Only if Tiny3D needs a newer libdragon than `39d0d6096`: move the submodule to the `preview` commit Tiny3D targets, `libdragon install`, fix API drift (the frame queue first), `libdragon make clean` (asset formats change), and a full benchmark run as the fresh CPU baseline. Otherwise the Phase 3 exit run is the baseline.
 2. One-day bake-off: libdragon's own `model64`/OpenGL RSP path vs Tiny3D on the same crate model — RSP overlay time (P1.7) and CPU time — decision recorded in `docs/T3D_INTEGRATION.md`.
 3. Vendor Tiny3D as `external/tiny3d` (submodule); build with `libdragon exec bash -c "cd external/tiny3d && ./build.sh"`; Makefile `include external/tiny3d/t3d.mk`; GLTF rule `filesystem/models/%.t3dm: assets/models/%.glb` using `$(T3D_GLTF_TO_3D)`; CI caches the Tiny3D build by submodule SHA.
-4. Align `.libdragon/config.json` and `.devcontainer` on `ghcr.io/dragonminded/libdragon:preview`.
 
-**Test.** Both ROM variants build in CI; the demo is unchanged on hardware; `rspq_profile` shows the Tiny3D overlay once Feature 11 lands.
-**Metric.** The upgrade must not regress the demo's `PROF_FRAME` by more than 5 % (investigate before proceeding).
+**Test.** Both ROM variants build in CI; the demo is unchanged on hardware; the Tiny3D overlay's RSP time is measured once Feature 11 lands (libdragon's `rspq_profile` is still blocked at `39d0d6096`, §5.14 P1.7; the engine's own RSP probe and `rsp_wait` slot work).
+**Metric.** Linking Tiny3D (and any libdragon move) must not regress any Bench = All step by more than 5 % (investigate before proceeding).
 **Docs.** SETUP.md (Tiny3D section), WORKFLOW.md, T3D_INTEGRATION.md (new), CLAUDE.md.
 
 ### Features 11–16 (v1 text applies, with these deltas)
 
 | Feature | v1 scope | Delta in v2 |
 |---|---|---|
-| F11 Tiny3D bootstrap | RSP proof of life: one quad drawn by Tiny3D beside the CPU scene | `PROF_T3D_SUBMIT` slot; RSP page shows the Tiny3D overlay; metric = RSP + CPU time for a 1-quad frame |
+| F11 Tiny3D bootstrap | RSP proof of life: one quad drawn by Tiny3D beside the CPU scene | drawn through the frame queue; `PROF_T3D_SUBMIT` slot; RSP page shows the Tiny3D overlay; metric = RSP + CPU time for a 1-quad frame |
 | F12 GLTF model loading | first Blender model on screen; `docs/BLENDER_SETUP.md` | metric = DFS load time and heap delta per model (memstats) |
 | F13 Textured materials & fog bridge | Fast64 textures; `FogConfig` → Tiny3D fog; `docs/FAST64_MATERIALS.md` | tested in all 7 atmosphere presets; validator clean |
-| F14 Dual-path scene | pillar/platform/pyramid as Blender models; `t3d_demo_scene`; `docs/ASSET_PIPELINE.md` | `BENCH_OBJECTS_T3D` variant; acceptance ≥ 64 pillars at 60 FPS on hardware vs the CPU-path ceiling from Phase 1 |
-| F15 Developer tooling | model viewer scene, Tiny3D debug overlay, Blender template; `docs/T3D_INTEGRATION.md` | the viewer reuses the overlay pages; Tiny3D stats feed `stats.c` |
-| F16 Pipeline polish | LOD workflow, collision from model bounds; `docs/LOD_WORKFLOW.md` | collision-from-bounds gets host tests; v1's triangle budget table stays |
+| F14 Dual-path scene | pillar/platform/pyramid as Blender models; `t3d_demo_scene`; `docs/ASSET_PIPELINE.md` | `BENCH_OBJECTS_T3D` variant; acceptance ≥ 64 pillars at 60 FPS on hardware, against the CPU path at the Phase 3 exit (48 at 60 FPS, 64 at 43 FPS at S3) |
+| F15 Developer tooling | model viewer scene, Tiny3D debug overlay, Blender template; `docs/T3D_INTEGRATION.md` | Phase 3 S4's viewer scene and Blender template gain `.t3dm` models; Tiny3D stats feed `stats.c` |
+| F16 Pipeline polish | LOD workflow, collision from model bounds; `docs/LOD_WORKFLOW.md` | builds on Phase 3 S10's `MeshLOD`; collision-from-bounds gets host tests; v1's triangle budget table stays |
 
 N64 triangle budgets (design-time LOD, from v1): environment prop 20–50, architectural 30–80, humanoid character 150–300, boss/hero 300–500, vehicle/large prop 100–200.
 
@@ -798,7 +882,7 @@ v1 Features 17–21 as written, each with a test plan (ares + hardware checklist
 | Feature | Metric |
 |---|---|
 | F17 Skeletal animation (rigged character, idle + walk, `AnimController`) | CPU skeleton update ≤ 1 ms per character; bones vs RSP time recorded |
-| F18 Animation blending & state queries (crossfade, speed, double-buffered skeletons) | blend cost per character recorded; no RSP DMA tearing on hardware |
+| F18 Animation blending & state queries (crossfade, speed, skeleton buffers that outlive the frame queue: up to four frames can be in flight) | blend cost per character recorded; no RSP DMA tearing on hardware |
 | F19 Character controller (stick movement, facing lerp, physics grounding) | input → animation state latency ≤ 1 frame |
 | F20 Animation state machine (named states, transition rules, keyframe events) | host tests for transitions and events |
 | F21 Entity/actor pattern (Transform / Renderable / Collidable / Animated / Controller / Combat / GameData capability pointers; 1 player + 1 enemy attack/dodge loop) | per-entity update cost recorded; 60 FPS with 2 animated characters + particles + shadows |
@@ -826,24 +910,22 @@ v1 text applies: game state machine (Title → World Map → Battle Setup → Ba
 3. FPS overlay at target (60, or 30 in 30-FPS mode) in the demo's five canonical views.
 4. Reset Scene ×10 → Memory page heap delta 0 B.
 5. Every menu item the feature touches: Apply and Cancel both behave.
-6. Visual parity vs ares screenshots (allowing VI filter differences); the pair archived under `docs/images/verification/<feature-id>/`.
-7. Benchmark run captured to `docs/benchmarks/<date>-<commit>-hw.csv` (debug and release).
+6. Visual parity vs ares pictures of the same view (allowing VI filter differences; ares pictures come from `tools/ares_run.ps1`, the console is judged by eye).
+7. Benchmark run captured to `docs/benchmarks/<date>-p<phase>-s<stage>-<kind>-debug-a3d.csv` (the debug ROM: release builds print no rows).
 8. Feature-specific checks (audio underruns, save round-trip, 30-FPS timing, …).
-9. SC64 firmware and Analogue 3D firmware versions recorded in the BENCHMARKS row.
+9. SC64 firmware, Analogue 3D firmware (3Dos) version and its overclock setting recorded in the BENCHMARKS section (D41: the reference is 3Dos 1.7.0 with Unleashed+; a result is compared only with a run of the same sitting).
 
 ### 11.3 `docs/BENCHMARKS.md` format
 
 Header: how to run (menu item / boot define), how to capture (PowerShell `Tee-Object`, ares terminal), definitions (avg, p99, 1 % low = 1000 / mean of the slowest 1 % of a 256-frame window).
 
-Columns: `Date | Commit | Build | Platform (ares x / A3D fw + SC64 fw) | Bench | Step | Frames | Avg ms | P99 ms | 1% low FPS | Tris/frame | Tex uploads/frame | RDP busy % (or n/a) | Heap used KB | Notes`.
-
-Sections: Environment (build times, ROM size, ELF text/data/bss), Baseline (pre-tooling), per-phase rows (post-P1, post-P2, post-P3.x, post-upgrade, post-T3D), per-feature before/after pairs.
+As practised since Phase 2: a reference part (how to run and capture, the row formats, the kinds), the baseline table, then one dated section per stage with its comparison against the previous stage's CSV, the stage's proof and the capture file names. The numbers themselves live in the committed CSVs (`BENCH`, `BENCH_PRESENT`, `BENCH_PROF`, `BENCH_INPUT`, `BENCH_RSPSTATE`, `BENCH_LAYOUT` rows).
 
 ### 11.4 Catching regressions
 
-- CI builds both variants, runs host tests, checks ROM/BSS budgets, and validates the schema of any committed `docs/benchmarks/*.csv`.
-- Hardware cannot run in CI, so `tools/bench_compare.py <baseline>.csv <new>.csv --threshold 0.05` must pass before a feature's status becomes `verified-hw`; its output goes into the commit message.
-- Any regression > 5 % average frame time, or any benchmark step that drops below 60 FPS where the baseline held 60, blocks the feature until it is explained in its BENCHMARKS notes.
+- CI builds both variants (any compiler warning fails), runs the host tests, checks the ROM/RAM budgets and the I- and D-cache layout of the render path. It does not check the committed CSVs.
+- Hardware cannot run in CI, so `tools/bench_compare.py <previous>.csv <new>.csv` must pass before a stage's status becomes `verified-hw`; its result goes into the commit message and the stage's BENCHMARKS section.
+- A step regresses when its CPU average grows by more than 5 % **and** more than 0.15 ms, or when it held 60 FPS and no longer does. A regression blocks the stage until it is explained: near the gate, with a same-ROM A/B or a `LAYOUT_PAD=448` build (§7.7 has the decision rule for stages integrated in a wave).
 
 ---
 
@@ -854,7 +936,7 @@ Sections: Environment (build times, ROM size, ELF text/data/bss), Baseline (pre-
 | 0 | `ROADMAP_v2.md`, `.gitattributes` | `SETUP.md` (cross-platform), `WORKFLOW.md`, `CLAUDE.md`, `README.md`, `.vscode/tasks.json`, `.gitignore`, `ROADMAP.md` (superseded banner) ✔ |
 | 1 | `DEBUGGING.md` (log channels, inspector/backtrace, assertf, RDP validator, one-frame capture + rdpvalidate, TMEM dump), `PROFILING.md` (slots, stats glossary, memory page, frame-time definitions, instrumented-libdragon procedure), `BENCHMARKS.md`, `HARDWARE.md` (Analogue 3D specifics: FPGA, measured RDRAM, SC64 upload/debug/save types, USB driver; consolidated RDP rules; ares-vs-hardware differences) | WORKFLOW.md (variants, CI, benchmark capture), README.md, CLAUDE.md |
 | 2 | `AUDIO.md` (mixer init 22050 Hz / 4 DMA buffers, channel policy, `snd_*` API, sound bank, placeholder generator), `PARTICLES.md` (pool, emitters, defs, renderer, blend modes, CPU fog, animation hooks), `ENGINE.md` (engine core, config header, frame loop, settings module) | `MENU_SYSTEM.md` (MAX_OPTIONS 16, `menu_item_set_disabled`, single-tab header, `menu_add_item` signature, settings module), `SCENE_SYSTEM.md` (physics/collider ownership, transitions), `INPUT.md` (menu context, chords), `PHYSICS.md` (hardware verification), `RENDERING.md` (source table, culling), `ARCHITECTURE.md` (Billboard section, dependency graph, memory budget from memstats) |
-| 3 | `BLENDER_MCP.md` (written before S0: the server and the C exporter; the runtime workflow lands in S4) | `RENDERING.md` (vertex cache, Gouraud, transparency, 2-cycle, post-fx spike), `TEXTURES.md` (CI4, residency, mipmaps), `MESH_SYSTEM.md` (group vertex ranges, mesh format and loader, shading flag, LOD), `AUDIO.md` (asynchronous mix), `SCENE_SYSTEM.md` (viewer scene), `EXTENDING.md` (add a Blender mesh), `ARCHITECTURE.md` (skybox), `HARDWARE.md` (VI modes table, D37) |
+| 3 | `BLENDER_MCP.md` (written before S0: the server and the C exporter; the runtime workflow lands in S4) | done: `ENGINE.md` (frame queue), `AUDIO.md` (asynchronous mix), `DEBUGGING.md` (golden RDP captures), `MESH_SYSTEM.md` (group vertex ranges, vertex cache, draw header), `HARDWARE.md` (hot text order, colour map, SYNC_FULL hold), `WORKFLOW.md` (parallel work in worktrees), and the 2026-12-02 audit of every doc against the code. To come: `RENDERING.md` (Gouraud, transparency, 2-cycle, post-fx spike), `TEXTURES.md` (CI4, residency, mipmaps), `MESH_SYSTEM.md` (mesh format and loader, shading flag, LOD), `SCENE_SYSTEM.md` (viewer scene), `EXTENDING.md` (add a Blender mesh), `ARCHITECTURE.md` (skybox), `HARDWARE.md` (VI modes table, D37) |
 | 4 | `T3D_INTEGRATION.md`, `BLENDER_SETUP.md`, `FAST64_MATERIALS.md`, `ASSET_PIPELINE.md`, `LOD_WORKFLOW.md` | `SETUP.md` (Tiny3D in the container), `WORKFLOW.md`, `BENCHMARKS.md` |
 | 5–6 | `ANIMATION.md`, `ENTITY_SYSTEM.md`, `GAME_FRAMEWORK.md` | — |
 
@@ -866,12 +948,12 @@ Sections: Environment (build times, ROM size, ELF text/data/bss), Baseline (pre-
 
 | Resource | Total | Used / measured | Notes |
 |---|---|---|---|
-| RDRAM | 4 MB (8 MB with Expansion Pak; the Analogue 3D's value is recorded in P1.4) | framebuffers 3 × 153,600 B + Z 153,600 B = 614,400 B; ELF data + bss 116,760 B; heap measured in P1.4 | design for 4 MB regardless |
-| TMEM | 4 KB | 2 KB per 32×32 RGBA16; the demo re-uploads up to 8 textures per frame | CI4 (P3.3): 512 B each, all resident |
-| CPU per frame | 16.67 ms @ 60 / 33.3 ms @ 30 | per-phase table from P1.3 replaces v1's "~3–5 ms" estimate | |
-| RSP per frame | 16.67 ms | the audio mixer already runs on the RSP (v1's "future" wording was wrong); T&L after Phase 4 | measured via P1.7 |
-| RDP per frame | 16.67 ms | unknown until P1.7 | full-screen passes ≈ 0.5–1 ms each |
-| ROM | 64 MB (SC64) | 344,064 B (resolves v1's 337 vs 327 KB) | |
+| RDRAM | 4 MB (8 MB with Expansion Pak; the Analogue 3D reports 8 MB) | framebuffers 3 × 153,600 B + Z 153,600 B = 614,400 B; static RAM (text + data + bss + layout pads) 640 KB of a 1,024 KB budget; heap ~866 KB after demo init, 1,026 KB after the benchmarks (S2b) | design for 4 MB regardless |
+| TMEM | 4 KB | 2 KB per 32×32 RGBA16; the demo re-uploads up to 8 textures per frame | CI4 (S6): 512 B each, all resident |
+| CPU per frame | 16.67 ms @ 60 / 33.3 ms @ 30 | demo quiet view 4.1–4.7 ms at the Phase 2 exit, 3.3 ms after Phase 3 S2; ~11 µs per drawn mesh triangle; 48 pillars (~760 drawn triangles) at 60 FPS (S3) | the engine is CPU-bound |
+| RSP per frame | 16.67 ms | the audio mixer and every RDP command pass through the RSP; T&L after Phase 4 | libdragon's RSP profiler is blocked at this pin; the engine measures the CPU's waits on the RSP (0 since S2) |
+| RDP per frame | 16.67 ms | from the hardware counters (P1.7): 0.7 ms empty scene, 3.2 ms 16 pillars, 10.7 ms 64 pillars; a full-screen blended layer ≈ 1.7 ms | |
+| ROM | 64 MB (SC64) | release 464 KB, debug 688 KB (S3b); budget 4,096 KB in CI | |
 
 ### External tools
 

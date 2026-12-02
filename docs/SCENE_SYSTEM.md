@@ -116,11 +116,14 @@ A scene becomes active through `scene_manager_switch()`: `main.c` starts the dem
 ```
 scene_init(scene)
 ├── scene_objects_init()     — No objects; empty collision and physics worlds
+├── mesh_placement_reset()   — Mesh geometry placement restarts at the colour window's start
 ├── lighting_init()          — Default lighting
 ├── texture_load_slot()      — For each declared texture (texture_paths / texture_slots)
 ├── scene->on_init()         — Scene-specific setup
 └── scene->loaded = true
 ```
+
+Because the placement restarts at every init, the meshes `on_init` builds take the same D-cache colours after every boot and every reset ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26), D26).
 
 ### Per-Frame Update
 
@@ -141,7 +144,7 @@ Physics and the body sync are timed in the `physics` profiler slot, the camera, 
 
 ### Per-Frame Draw
 
-`scene_draw()` runs after update, inside the RDP frame:
+`scene_draw()` runs after the update, while the engine records the frame into its frame queue (see [Game Loop Integration](#game-loop-integration)):
 
 ```
 scene_draw(scene)
@@ -152,7 +155,7 @@ scene_draw(scene)
 ├── rdpq_clear_z(ZBUF_MAX)   — Clear Z-buffer
 ├── scene->on_draw()         — Scene-level rendering (floor, shadows, 3D)
 ├── Per-object on_draw()     — Visible objects with a callback ("objects" profiler slot)
-└── scene->on_post_draw()    — After all 3D: particles, HUD, menu
+└── scene->on_post_draw()    — After all 3D: particles, HUD, dialog box, menu
 ```
 
 The sky replaces the colour clear rather than drawing over it, so scenes never call `sky_draw()` themselves. `scene_manager_draw()` draws the transition fade on top.
@@ -267,21 +270,26 @@ scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);
 
 ### Game Loop Integration
 
-`engine_run()` (`src/engine/engine.c`, [ENGINE.md](ENGINE.md)) runs a variable-timestep loop: `dt` is the display's time between presented frames (`display_get_delta_time()`), capped at 0.1 s. Simplified:
+`engine_run()` (`src/engine/engine.c`) runs a variable-timestep loop: `dt` is the display's time between presented frames (`display_get_delta_time()`), capped at 0.1 s. The game hands it the scene manager in an `EngineApp` (`main.c`). Simplified (the full sequence is in [ENGINE.md](ENGINE.md), "The frame"):
 
 ```c
 while (1) {
     float dt = display_get_delta_time();       // capped at ENGINE_MAX_DT (0.1 s)
     surface_t *fb = display_get();             // a free framebuffer (triple buffering)
-    snd_update(dt);                            // the audio mix (poll point: AUDIO.md)
+    audio_poll(SND_POLL_AFTER_DISPLAY, dt);    // queue the audio mix (poll point: AUDIO.md)
     input_poll(...);                           // this vblank's controller read (INPUT.md)
-    scene_manager_update(&scene_mgr, dt);      // on_update, physics, colliders, camera
+    scene_manager_update(app->scenes, dt);     // on_update, physics, camera, colliders
+    app->on_frame(dt);                         // the game's logic outside scenes (scene switches)
 
     rdpq_attach(fb, zbuf);                     // zbuf = engine_zbuf()
-    scene_manager_draw(&scene_mgr);            // scene_draw(), then the transition fade
+    frame_record_begin();                      // the frame's drawing is recorded into a queue
+    scene_manager_draw(app->scenes);           // scene_draw(), then the transition fade
+    frame_record_end();                        // and run on the RSP once it is complete
     rdpq_detach_show();
 }
 ```
+
+Everything a scene draws (`on_draw`, the objects' `on_draw`, `on_post_draw`) is recorded into the engine's frame queue and runs on the RSP only when the frame is complete. Drawing code therefore must not call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); free a surface the RDP may still use with `engine_call_after_rdp()`, and keep waits in the update ([ENGINE.md](ENGINE.md), "Frame queue").
 
 ### Switching Scenes
 

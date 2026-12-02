@@ -73,22 +73,25 @@ return scene_add_object(scene, &obj);
    - spherical: `forward` points at the camera, `right = normalize(world_up × forward)`, `up = forward × right`;
    - cylindrical: `forward` is the direction to the camera flattened onto the XZ plane, `up` is the world Y axis, `right = up × forward`;
    - fallbacks: `forward` = +Z when the camera sits exactly at the billboard (spherical) or straight above or below it (cylindrical), and `right` = +X when the camera is straight above or below a spherical billboard.
-3. **Per-instance state.** It writes the instance's `texture_slot` and `color` into the shared mesh's material, then calls `mesh_draw()`:
+3. **Per-instance state.** It copies the shared mesh's material, writes the instance's `texture_slot` and `color` into the copy, sets it with `mesh_set_material()`, then calls `mesh_draw()`. `mesh_draw()` reads the material from the mesh's draw header, not from `bb_mesh.materials[]`, so a direct write to the array would not be drawn ([MESH_SYSTEM.md](MESH_SYSTEM.md#mesh), the `draw` field and the draw header):
 
    ```c
-   // Override shared mesh material for this instance
-   bb_mesh.materials[0].texture_slot = data->texture_slot;
-   bb_mesh.materials[0].base_color[0] = data->color[0];
-   bb_mesh.materials[0].base_color[1] = data->color[1];
-   bb_mesh.materials[0].base_color[2] = data->color[2];
+   // Override shared mesh material for this instance (mesh_set_material:
+   // mesh_draw reads the finalized copy)
+   Material mat = bb_mesh.materials[0];
+   mat.texture_slot = data->texture_slot;
+   mat.base_color[0] = data->color[0];
+   mat.base_color[1] = data->color[1];
+   mat.base_color[2] = data->color[2];
+   mesh_set_material(&bb_mesh, 0, mat);
 
    mesh_draw(&bb_mesh, &model, cam, light);
    ```
-4. **`mesh_draw()`.** The quad is frustum-culled with its bounding sphere, and it is a single planar face group, so it is lit once, with its normal pointing at the camera, and never back-face culled. The RDP mode is set (textured, alpha compare on), the texture is uploaded to TMEM, and two triangles are sent: `TRIFMT_ZBUF_TEX`, or `TRIFMT_ZBUF_SHADE_TEX` when fog is on, with Z read and write.
+4. **`mesh_draw()`.** The quad is frustum-culled with its bounding sphere, and it is a single planar face group, so it is lit once, with its normal pointing at the camera, and never back-face culled. The RDP mode is set (textured, alpha compare on), the texture is uploaded to TMEM, the four vertices are transformed once (the vertex cache), and two triangles are sent: `TRIFMT_ZBUF_TEX`, or `TRIFMT_ZBUF_SHADE_TEX` when fog is on, with Z read and write.
 
 **Alpha cutout.** RGBA16 sprites keep one bit of alpha, and the material's alpha compare discards the transparent texels. Nothing is blended, so billboards write Z like opaque geometry and need no sorting.
 
-**Cost.** Each billboard is a separate `mesh_draw()` call: a render-mode set, a 2 KB texture upload, one lighting calculation and two triangles. There is no billboard counter: billboards show up in `mesh_draws`, `groups_drawn`, `tris_mesh` and `tex_uploads`, and in the profiler under `objects` and its `mesh_*` slots ([PROFILING.md](PROFILING.md)).
+**Cost.** Each billboard is a separate `mesh_draw()` call: a render-mode set, a 2 KB texture upload, one lighting calculation, four vertex transforms and two triangles. There is no billboard counter: billboards show up in `mesh_draws`, `groups_drawn`, `tris_mesh` and `tex_uploads`, and in the profiler under `objects` and its `mesh_*` slots ([PROFILING.md](PROFILING.md)).
 
 ## In the demo
 
@@ -107,7 +110,7 @@ All three use a white tint. Both textures are declared in the demo's `Scene.text
 - Lit like a flat face turned toward the camera, so the brightness changes as the camera moves relative to the sun; point lights affect it too.
 - No shadows and no animation (animated billboards are part of Feature 8, ROADMAP_v2 §7.2).
 - Every billboard costs a mode set and a texture upload per frame; nothing is batched.
-- The shared quad is finalized to its exact size: four vertices and six indices (208 B).
+- The shared quad is finalized to its exact size: 252 B (the draw header, one face group and one material, 112 B with padding; four vertices, 128 B; six indices, 12 B), plus the alignment in front of its fixed D-cache colour ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26)).
 
 ## Source files
 

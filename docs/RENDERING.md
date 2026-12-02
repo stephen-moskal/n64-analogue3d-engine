@@ -5,21 +5,25 @@ The engine uses a hybrid CPU/RDP rendering approach: the CPU handles 3D math (tr
 ## Pipeline Overview
 
 ```
-Scene update: input → game logic → camera → collision
+Scene update: input → game logic → physics → camera → collision
                                   ↓
-Per object (mesh_draw):  Model Matrix (SRT)
+Per object (mesh_draw):  Model matrix (the caller's; mat4_from_srt for scene objects)
                                   ↓
-                         Frustum cull (bounding sphere)
+                         Frustum cull (bounding sphere from the draw header)
                                   ↓
-                         MVP = VP * Model
+                         MVP = VP * Model, normal matrix
                                   ↓
-Per face group:          planar → back-face test + lighting once
+Per face group:          planar → back-face test + lighting once (skip the group if it faces away)
                          curved → per triangle, below
                                   ↓
-Per triangle corner:     MVP transform → near-plane reject → perspective divide
-                         → viewport map → guard-band reject
+Per vertex of a visible  vertex cache: MVP transform → near-plane flag → perspective divide
+group, once:             → viewport map → guard-band flag → depth, fog, texture coordinates
                                   ↓
-Per triangle (curved):   winding back-face test + lighting
+Per triangle:            dropped if a corner is flagged
+                         curved: winding back-face test + lighting
+                         rdpq_triangle() straight from the corners' records
+                                  ↓
+Frame queue:             the frame's commands recorded, run on the RSP when the frame is complete
                                   ↓
                        RDP: Triangle Rasterize
                                   ↓
@@ -30,15 +34,18 @@ Per triangle (curved):   winding back-face test + lighting
 
 ## Display Configuration
 
+From `engine_init()` (`src/engine/engine.c`); the constants are in `src/engine/engine_config.h`:
+
 ```c
-display_init(RESOLUTION_320x240, DEPTH_16_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
+display_init((resolution_t){ .width = ENGINE_SCREEN_W, .height = ENGINE_SCREEN_H, .interlaced = INTERLACE_OFF },
+             DEPTH_16_BPP, ENGINE_FB_COUNT, GAMMA_NONE, FILTERS_RESAMPLE);
 ```
 
 | Parameter | Value | Notes |
 |-----------|-------|-------|
-| Resolution | 320x240 | Low-res mode (standard for N64) |
+| Resolution | 320x240 (`ENGINE_SCREEN_W/H`) | Low-res mode (standard for N64) |
 | Color depth | 16-bit (RGBA5551) | 2 bytes per pixel |
-| Framebuffers | 3 (triple buffered) | Smooth animation, ~450KB RDRAM |
+| Framebuffers | 3 (`ENGINE_FB_COUNT`, triple buffered) | Smooth animation, ~450KB RDRAM |
 | Gamma | None | Linear color space |
 
 ## Z-Buffer
@@ -81,27 +88,42 @@ The N64's 16-bit Z-buffer stores depth as a hyperbolic `1/z` distribution. This 
 
 ### Per-Vertex Clipping in `mesh_draw()`
 
-Three safety checks prevent corrupt Z values from reaching the RDP:
+`mesh_draw()` transforms each vertex of a visible face group once (`fill_records()`, the vertex cache: [Vertex Transform Pipeline](#vertex-transform-pipeline)) and checks it there, so corrupt Z values never reach the RDP:
 
-1. **Near-plane rejection** (`clip.w < 1.0`): Vertices behind or very close to the camera produce garbage Z from the perspective divide. If any vertex fails, the entire triangle is rejected.
+1. **Near-plane rejection** (`clip.w < 1.0`): a vertex behind or very close to the camera would get garbage from the perspective divide. It is flagged `VF_NEAR` and its record is left incomplete.
 
-2. **Guard-band clipping** (±1024 screen bounds): Vertices projecting far off-screen overflow the RDP's 12.2 fixed-point coordinate math, causing rendering artifacts or hangs.
+2. **Guard band** (`ENGINE_GUARD_X_MIN/MAX`, `ENGINE_GUARD_Y_MIN/MAX` in `engine_config.h`: 1024 px beyond each screen edge): a vertex projected further off-screen would overflow the RDP's fixed-point edge coefficients, causing rendering artifacts or hangs. It is flagged `VF_GUARD`.
 
-3. **Depth clamping** (`depth ∈ [0, 1]`): Out-of-range Z values are clamped before submission. Without this, objects past the far plane all map to depth=1.0 and Z-fight with each other.
+3. **Depth clamping** (`depth ∈ [0, 1]`): out-of-range Z values are clamped before submission. Without this, objects past the far plane all map to depth=1.0 and Z-fight with each other.
+
+The triangle loop then drops every triangle with a flagged corner, whole: there is no clipping. It is counted in `tris_rejected_near` or `tris_rejected_guard` by its first flagged corner. From `mesh.c`:
 
 ```c
-// Near-plane rejection
-if (clip.w < 1.0f) { reject = true; break; }
-
-// Guard-band check
-if (screen_x < -1024 || screen_x > 1344 ||
-    screen_y < -1024 || screen_y > 1264) { reject = true; break; }
-
-// Depth clamp
+// fill_records(): once per vertex of a visible group
+if (clip.w < 1.0f) { mesh_vflag[k] = VF_NEAR; continue; }
+...
+rec[0] = (ndc_x * 0.5f + 0.5f) * (float)ENGINE_SCREEN_W;
+rec[1] = (1.0f - (ndc_y * 0.5f + 0.5f)) * (float)ENGINE_SCREEN_H;
+if (rec[0] < ENGINE_GUARD_X_MIN || rec[0] > ENGINE_GUARD_X_MAX ||
+    rec[1] < ENGINE_GUARD_Y_MIN || rec[1] > ENGINE_GUARD_Y_MAX) {
+    mesh_vflag[k] = VF_GUARD;
+    continue;
+}
 float depth = ndc_z * 0.5f + 0.5f;
 if (depth < 0.0f) depth = 0.0f;
 if (depth > 1.0f) depth = 1.0f;
+
+// mesh_draw(), per triangle: a, b, c index the group's records
+int fa = mesh_vflag[a], fb = mesh_vflag[b], fc = mesh_vflag[c];
+if (fa | fb | fc) {
+    int f = fa ? fa : (fb ? fb : fc);
+    if (f == VF_NEAR) STATS_INC(tris_rejected_near);
+    else              STATS_INC(tris_rejected_guard);
+    continue;
+}
 ```
+
+The floor (`floor.c`) and the projected shadows (`shadow_project()` in `shadow.c`) make the same near-plane and guard-band checks per vertex; particles test their centre and their screen square (`particle_draw.c`).
 
 ### Floor Z-Bias
 
@@ -164,12 +186,12 @@ A textured format with a flat combiner is an RDP error the validator reports (de
 
 ## Vertex Transform Pipeline
 
-For each vertex, the CPU performs:
+`mesh_draw()` transforms each vertex once per visible face group, not once per triangle corner (the vertex cache, `fill_records()` in `mesh.c`). For each vertex of the group, the CPU performs:
 
 ```c
-// 1. Multiply by MVP matrix (model-view-projection)
+// 1. Multiply by the MVP matrix (model-view-projection)
 vec4_t clip;
-mat4_mul_vec3(&clip, &mvp, &vertex_local);  // clip space (homogeneous)
+mat4_mul_vec3(&clip, mvp, &pos);   // clip space (homogeneous)
 
 // 2. Perspective divide
 float inv_w = 1.0f / clip.w;
@@ -177,36 +199,50 @@ float ndc_x = clip.x * inv_w;   // [-1, 1]
 float ndc_y = clip.y * inv_w;   // [-1, 1]
 float ndc_z = clip.z * inv_w;   // [-1, 1]
 
-// 3. Viewport mapping (NDC → screen pixels)
-screen_x = (ndc_x * 0.5 + 0.5) * 320.0;
-screen_y = (1.0 - (ndc_y * 0.5 + 0.5)) * 240.0;  // Y flipped
-z_depth  = ndc_z * 0.5 + 0.5;                      // [0, 1] for Z-buffer
+// 3. Viewport mapping (NDC → screen pixels), into the vertex's record
+rec[0] = (ndc_x * 0.5f + 0.5f) * (float)ENGINE_SCREEN_W;
+rec[1] = (1.0f - (ndc_y * 0.5f + 0.5f)) * (float)ENGINE_SCREEN_H;   // Y flipped
+rec[2] = depth;   // ndc_z * 0.5f + 0.5f, clamped to [0, 1] for the Z-buffer
 ```
+
+The near-plane and guard-band checks sit between these steps ([above](#per-vertex-clipping-in-mesh_draw)). Each record is laid out the way libdragon's triangle format for the group reads it, so the group's triangles are submitted straight from the records (`rdpq_triangle(trifmt, ra, rb, rc)`) and a vertex shared by several triangles is transformed once:
+
+| Format | Record (floats) | Stride |
+|---|---|---|
+| `TRIFMT_ZBUF` | X Y Z | 4 |
+| `TRIFMT_ZBUF_TEX` | X Y Z S T 1/W | 8 |
+| `TRIFMT_ZBUF_SHADE` | X Y Z R G B A | 8 |
+| `TRIFMT_ZBUF_SHADE_TEX` | X Y Z R G B A S T 1/W | 12 |
+
+- With fog, A is the vertex's `1 - fog_calculate_factor(clip.w)`, and R G B (the lit colour of the group or of the curved triangle) are written into the triangle's three records just before it is submitted.
+- `mesh_finalize()` gives every face group one contiguous range of at most `MESH_GROUP_MAX_VERTS` (32) vertices ([MESH_SYSTEM.md](MESH_SYSTEM.md)). The 32 records (`mesh_vcache`, 1.5 KB) and their flags (`mesh_vflag`) are static data pinned at D-cache colour 0x1120 by `src/engine/hot_data.ld` ([HARDWARE.md](HARDWARE.md)).
+- The expressions and their order are those of the per-corner transform the cache replaced, so the RDP receives the same triangles bit for bit (the golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). It saved 25 % of `mesh_tris` per drawn triangle on pillars and 31 % on spheres (Bench = Mesh, [BENCHMARKS.md](BENCHMARKS.md), "Phase 3 · S3a").
 
 ## Culling
 
 ### Frustum Culling (per-object)
 
-Before rendering a mesh, `mesh_draw()` tests its world-space bounding sphere against the 6 frustum planes. If it is fully outside any plane, the entire object is skipped (`mesh_culled_frustum` in the stats).
+Before rendering a mesh, `mesh_draw()` tests its world-space bounding sphere against the 6 frustum planes. If it is fully outside any plane, the entire object is skipped (`mesh_culled_frustum` in the stats). The local sphere comes from the mesh's draw header (`d = mesh->draw`, [MESH_SYSTEM.md](MESH_SYSTEM.md)):
 
 ```c
-vec3_t center; float radius;
-mesh_world_bounds(mesh, model, &center, &radius);   // mesh.h: centre transformed, radius × largest axis scale
-if (!camera_sphere_visible(cam, &center, radius)) return;
+vec3_t world_center; float world_radius;
+// mesh.h: centre transformed, radius × largest axis scale
+mesh_world_sphere(&d->bound_center, d->bound_radius, model, &world_center, &world_radius);
+bool visible = camera_sphere_visible(cam, &world_center, world_radius);
 ```
 
 The other passes cull their own way: a projected shadow is skipped when a sphere around its projected centre is off screen (`shadow.c`), and each particle is dropped when its screen square lies outside the screen or the guard band (`particle_draw.c`).
 
 ### Backface Culling
 
-Flat (planar) face groups: the group normal is taken to world space through the model's normal matrix (`mesh_normal_matrix()`, the cofactor matrix) and dotted with the direction from the group's centre to the camera; a group facing away is skipped with all its triangles (`groups_culled_backface`). Curved groups (sphere bands) are culled per triangle after projection, by the sign of the screen-space area (`tris_culled_backface`): front faces are counter-clockwise, which is negative area once Y points down. Meshes with `backface_cull = false` (the billboard quad) skip both tests.
+Flat (planar) face groups: the group normal is taken to world space through the model's normal matrix (`mesh_normal_matrix()`, the cofactor matrix) and dotted with the direction from the group's centre to the camera; a group facing away is skipped with all its triangles, before any of its vertices is transformed (`groups_culled_backface`). Curved groups (sphere bands) are culled per triangle after projection, by the sign of the screen-space area of the triangle's records (`tris_culled_backface`): front faces are counter-clockwise, which is negative area once Y points down. Meshes with `backface_cull = false` (the billboard quad) skip both tests.
 
 ```c
 // planar group
 float facing = dot(world_normal, cam_pos - group_center_world);
 if (facing <= 0.0f) continue;                  // whole group faces away
-// curved group, per triangle
-if (mesh_screen_area2(s0, s1, s2) >= 0.0f) continue;
+// curved group, per triangle (ra, rb, rc: the corners' records)
+if (backface_cull && mesh_screen_area2(ra, rb, rc) >= 0.0f) continue;
 ```
 
 The previous test (one normal per group from its first vertex, against the object-centre direction) made spheres vanish from some sides (D24).
@@ -221,7 +257,7 @@ color_t lit = lighting_calculate(light, world_normal, view_dir, world_pos);  // 
 uint8_t r = (mat->base_color[0] * lit.r) / 255;  // Multiply base × light
 ```
 
-Without fog the result is set as prim color, combined with the texture via `RDPQ_COMBINER_TEX_FLAT` (or used alone via `RDPQ_COMBINER_FLAT`). With fog it goes into the shade RGB of each vertex, and shade alpha carries the fog factor.
+Without fog the result is set as prim color, combined with the texture via `RDPQ_COMBINER_TEX_FLAT` (or used alone via `RDPQ_COMBINER_FLAT`). With fog it goes into the shade RGB of the triangle's three vertex records, and shade alpha carries each vertex's fog factor.
 
 ## Alpha Blending
 
@@ -239,25 +275,30 @@ This blends with the existing framebuffer contents. Opaque rectangles use fill m
 
 ## Frame Structure
 
-The loop in `engine_run()` (`src/engine/engine.c`, [ENGINE.md](ENGINE.md)), simplified (profiler, stats and debug-tool calls omitted):
+The loop in `engine_run()` (`src/engine/engine.c`), simplified: profiler, stats and debug-tool calls are left out, and so are the audio's two other poll points. The full sequence is in [ENGINE.md](ENGINE.md), "The frame".
 
 ```c
 while (1) {
-    float dt = display_get_delta_time();   // time between presented frames, capped at 0.1 s
-    surface_t *fb = display_get();    // Wait for a free framebuffer (triple buffering)
-    snd_update(dt);                   // Mix the audio (poll point: AUDIO.md)
-    input_poll(...);                  // this vblank's controller read (INPUT.md)
-    scene_manager_update(&mgr, dt);   // scene on_update (menu, logic), physics, camera, collision
+    float dt = display_get_delta_time();      // time between presented frames, capped at ENGINE_MAX_DT (0.1 s)
+    pace_wait(last_fb);                       // Latency = Lowest only: until the last frame is on screen
+    surface_t *fb = display_get();            // a free framebuffer (triple buffering); the 30 FPS cap waits here
+    audio_poll(SND_POLL_AFTER_DISPLAY, dt);   // queue the audio mix, without waiting for it (AUDIO.md)
+    input_poll(...);                          // this vblank's controller read (INPUT.md)
+    scene_manager_update(app->scenes, dt);    // scene on_update (menu, logic), physics, camera, collision
+    app->on_frame(dt);                        // the game's per-frame logic (the demo: scene switches)
 
-    rdpq_attach(fb, zbuf);            // Attach color + depth (zbuf = engine_zbuf())
-    scene_manager_draw(&mgr);         // scene_draw(), then the transition fade
-    overlay_draw(budget_ms);          // Debug overlay page (not while the menu is open)
-    rdpq_detach_show();               // Present frame
-    // 30 FPS mode: display_set_fps_limit(30) makes display_get() wait
+    rdpq_attach(fb, zbuf);                    // color + depth (zbuf = engine_zbuf())
+    frame_record_begin();                     // record the frame's commands into a queue from the pool
+    scene_manager_draw(app->scenes);          // scene_draw(), then the transition fade
+    overlay_draw(budget_ms);                  // debug overlay page (not while the menu is open)
+    frame_record_end();                       // hand the whole frame to the RSP, then a syncpoint
+    rdpq_detach_show();                       // present the frame
 }
 ```
 
-Draw order inside `scene_draw()` for the demo: background (sky gradient or colour clear) → Z clear → floor → shadows (Z-read, no Z-write) → objects (meshes, billboards) → particles (alpha-blended, then additive; Z-read, no Z-write) → HUD text → menu.
+**Frame queue.** Everything drawn between `frame_record_begin()` and `frame_record_end()` is recorded into an rspq queue (a pool of four, usually two in flight) and run on the RSP when the frame is complete, so the CPU records the next frame while the RSP and RDP finish this one instead of stalling behind libdragon's per-frame `SYNC_FULL` hold. While a frame records, drawing code must not call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue): free a surface the RDP may still use with `engine_call_after_rdp()`. Each queue keeps the size of its largest frame (~100 bytes per triangle) until a scene switch releases it. Details and measurements: [ENGINE.md](ENGINE.md), "Frame queue".
+
+Draw order inside `scene_draw()` for the demo: background (sky gradient or colour clear) → Z clear → floor → shadows (Z-read, no Z-write) → objects (meshes, billboards) → particles (alpha-blended, then additive; Z-read, no Z-write) → HUD text → dialog box → menu.
 
 ## Performance Notes
 
@@ -288,10 +329,12 @@ Result: ~4x fewer triangles, 200x fewer state changes, less CPU per-triangle. FP
 
 | File | Purpose |
 |------|---------|
-| [src/engine/engine.c](../src/engine/engine.c) | Frame loop, display init, Z-buffer setup |
-| [src/scene/scene.c](../src/scene/scene.c) | Per-frame background (sky or clear), draw order, transition fade |
-| [src/render/mesh.c](../src/render/mesh.c) | `mesh_draw()`: culling, lighting, transform, triangle submission |
-| [src/render/mesh.h](../src/render/mesh.h) | Mesh types, `mesh_world_bounds()`, `mesh_normal_matrix()`, `mesh_screen_area2()` |
+| [src/engine/engine.c](../src/engine/engine.c) | Frame loop, frame queue, display init, Z-buffer setup |
+| [src/engine/engine_config.h](../src/engine/engine_config.h) | Screen size, framebuffer count, guard band |
+| [src/scene/scene.c](../src/scene/scene.c) | Per-frame background (sky or clear), view copies of camera and lighting, draw order, transition fade |
+| [src/render/mesh.c](../src/render/mesh.c) | `mesh_draw()`: culling, lighting, the vertex cache (`fill_records()`), triangle submission |
+| [src/render/mesh.h](../src/render/mesh.h) | Mesh types and the `MeshDraw` draw header, `mesh_world_sphere()` (and its `Mesh` wrapper `mesh_world_bounds()`), `mesh_normal_matrix()`, `mesh_screen_area2()`, `mesh_set_material()` |
+| [src/render/mesh_build.c](../src/render/mesh_build.c) | `mesh_finalize()`: face-group vertex ranges, the draw header and the geometry block at a fixed D-cache colour |
 | [src/render/floor.c](../src/render/floor.c) | Checkered floor (Z-bias, per-tile fog and point lights) |
 | [src/render/shadow.c](../src/render/shadow.c) | Blob and projected shadows |
 | [src/render/particle_draw.c](../src/render/particle_draw.c) | Particle renderer ([PARTICLES.md](PARTICLES.md)) |
@@ -299,3 +342,4 @@ Result: ~4x fewer triangles, 200x fewer state changes, less CPU per-triangle. FP
 | [src/render/camera.c](../src/render/camera.c) | View/projection matrices, frustum |
 | [src/render/lighting.c](../src/render/lighting.c) | Blinn-Phong calculation |
 | [src/engine/hot_text.ld](../src/engine/hot_text.ld) | Placement of the render path in the I-cache |
+| [src/engine/hot_data.ld](../src/engine/hot_data.ld) | Placement of the render path's static data in the D-cache (vertex cache, triangle formats, view copies) |

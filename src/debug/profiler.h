@@ -72,7 +72,7 @@ const ProfilerFrame *profiler_get(void);
 const char *profiler_slot_name(ProfSlot s);
 int   profiler_slot_depth(ProfSlot s);            // indentation level for display
 void  profiler_reset_peaks(void);
-float profiler_cpu_ms(void);                      // avg (FRAME - WAIT - LIMITER) in ms
+float profiler_cpu_ms(void);                      // avg (FRAME - WAIT_DISPLAY - PACE - WAIT_INPUT) in ms
 void  profiler_dump_csv(void);                    // PROF_HDR / PROF_AVG / PROF_PEAK rows
 
 /*

@@ -159,11 +159,13 @@ Colour (each RGBA channel, clamped to 0–255) and scale are then interpolated l
 4. For every live particle with a non-zero alpha, transform only its centre:
 
    ```c
-   const float px = cam->proj.m[0][0] * 160.0f;   // once per call
-   const float py = cam->proj.m[1][1] * 120.0f;
+   const float px = cam->proj.m[0][0] * (0.5f * ENGINE_SCREEN_W);   // once per call
+   const float py = cam->proj.m[1][1] * (0.5f * ENGINE_SCREEN_H);
+   const mat4_t vp = cam->vp;     // on the stack: the camera copy shares the pool's D-cache colours
+   const float near_plane = cam->near_plane;
    ...
-   mat4_mul_vec3(&clip, &cam->vp, &p->position);
-   if (clip.w < cam->near_plane) continue;        // centre in front of the near plane
+   mat4_mul_vec3(&clip, &vp, &p->position);
+   if (clip.w < near_plane) continue;             // centre in front of the near plane
    ...
    float hx = p->scale * px * inv_w;              // half-size in pixels
    float hy = p->scale * py * inv_w;
@@ -224,7 +226,7 @@ About 22 µs of CPU per particle, the same for both blend modes (the 128 step ne
 - **Alpha particles are not depth-sorted** (see Rendering), and all alpha particles are drawn before all additive ones, whatever their depth.
 - **Slices are reclaimed only from the tail** (see Pool and emitters), and a slice's size is fixed when the emitter is created.
 - 128 particles and 8 emitters in total, for the whole engine.
-- Flat-coloured squares: no texture, rotation or animation (sprite-sheet particles belong to Feature 8, ROADMAP_v2 §7.2), and scene lights don't affect them.
+- Flat-coloured squares: no texture, rotation or animation (sprite-sheet particles belong to sprite animation, Feature 8: Phase 3 S7, ROADMAP_v2 §7.3), and scene lights don't affect them.
 - No clipping: a particle whose centre is nearer than the near plane is dropped whole, and so is a quad crossing the guard band. All four corners share the centre's depth.
 - libdragon's `rdpq_mode.h` notes that the RDP's additive blend doesn't saturate: a sum above 1.0 wraps around to 0. Many bright particles over a bright background may show dark pixels. ares shows it as coloured noise in the benchmark's dense clusters of bright orange particles; it hasn't been characterised on the A3D yet.
 - Spawn randomness is seeded from the tick counter, so runs don't repeat exactly.

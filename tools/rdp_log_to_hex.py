@@ -24,7 +24,7 @@ buffer addresses that move between builds and HUD text that changes with
 timing. Two builds that draw the same triangles have equal hashes (the
 vertex cache's identity check, ROADMAP_v2 Phase 3 S3):
     python tools/rdp_log_to_hex.py ares.log build/rdplog --tagged \\
-        --golden docs/benchmarks/2026-09-25-p3-s1-mesh-rdplog-ares.csv
+        --golden docs/benchmarks/2026-09-25-p3-s3-mesh-rdplog-ares.csv
 """
 import argparse
 import hashlib

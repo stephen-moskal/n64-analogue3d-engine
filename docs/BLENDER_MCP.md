@@ -58,9 +58,9 @@ The server's own rules, which apply here too: inspect the scene before assuming 
 | Shading | Flat faces; smooth normals are ignored | Flat, one lit colour per face (Gouraud: Phase 3 S5) |
 | Colour | Principled BSDF Base Color | `Material.base_color` (sRGB bytes), multiplied by the lighting |
 | Texture | Image Texture into Base Color; UVs inside 0..1 | `MATERIAL_TEXTURED`: 32×32 RGBA16 sprite, UVs 0..32 texels, V flipped. Sprites clamp, they do not tile. The exporter's `tex_size` is one value for U and V, so textures must be square (the JSON path of Phase 3 S4 scales by each image's own size). |
-| Per mesh | | 512 vertices, 341 triangles, 8 materials, 16 face groups. Flat faces duplicate their vertices, so about 250 flat triangles fit in 512 vertices |
+| Per mesh | | 512 vertices, 341 triangles, 8 materials, 16 face groups, 32 vertices per face group (`MESH_GROUP_MAX_VERTS`, the vertex cache's size). Flat faces duplicate their vertices, so about 250 flat triangles fit in 512 vertices. `mesh_finalize()` splits a bigger group (step 3) |
 
-**Triangle budget.** The CPU path costs about 18 µs per drawn triangle in `mesh_draw`'s triangle loop, ~23 µs for the whole object path (Phase 2 exit, [BENCHMARKS.md](BENCHMARKS.md)): the benchmark holds 24 pillars (379 drawn triangles) at 60 FPS with 7 ms to spare. v1's targets per object: environment prop 20–50, architecture 30–80, character 150–300, boss 300–500 (ROADMAP_v2 §8). A boss is over one mesh's limit (341 triangles, fewer when flat), so split it across meshes.
+**Triangle budget.** The CPU path costs about 10.7–11.1 µs per drawn triangle of a flat mesh such as the pillar in `mesh_draw`'s triangle loop (`mesh_tris`; Phase 3 S3a, [BENCHMARKS.md](BENCHMARKS.md)): the benchmark holds 48 pillars at 60 FPS (since Phase 3 S2) and draws 32 in 8.8 ms of CPU. Curved groups, lit per triangle, cost about twice as much (spheres: ~22 µs). v1's targets per object: environment prop 20–50, architecture 30–80, character 150–300, boss 300–500 (ROADMAP_v2 §8). A boss is over one mesh's limit (341 triangles, fewer when flat), so split it across meshes.
 
 **Where files go.**
 
@@ -88,6 +88,8 @@ The server's own rules, which apply here too: inspect the scene before assuming 
 
    The result holds `c` (the source), `stats` (vertex, triangle and group counts, materials, local bounds), `warnings` and `errors`. The same script works without the UI: `blender --background assets/blender/crate.blend --python tools/blender_mesh_export.py -- --object Crate --c-name crate --out build/crate_mesh.c`.
 3. **Read the errors and warnings.** Errors are the engine's limits (vertices, indices, materials, groups); the mesh must be simplified before it can be used. Faces are grouped by material and plane, so each group is planar and is culled and lit once. A shape with more than 16 distinct planes (a 32-sided cone has 33) gets one curved group per material instead, like the sphere, and is culled and lit per triangle. Fewer sides keep the cheaper path.
+
+   **The exporter does not check the 32-vertices-per-group limit yet** (Phase 3 S4 adds it). Check it yourself: the third column of the generated `<c_name>_groups` table is each group's vertex count. `mesh_finalize()` splits a group over 32 vertices into several groups with the same material (copying the vertices the parts share). That works, unless the split mesh needs more than 16 groups or 512 vertices: then a debug build asserts (`mesh_finalize: more than 16 face groups or 512 vertices once groups are split to 32 vertices`) and a release build draws nothing. A large flat surface made of many faces, or the curved fallback's one group per material, is where this happens; split the object or reduce its faces.
 4. **Use it.** The output is `static const` vertex, index and group tables plus `void <c_name>_build(Mesh *mesh)`, which runs the builder sequence from [EXTENDING.md](EXTENDING.md#add-a-mesh) and ends with `mesh_finalize()`. Paste it after `#include "../render/mesh.h"`. Then build the mesh in `on_init` (after `scene_init()` has reset the geometry placement), add objects with it and a `scale` through `scene_add_object()` (the demo's `spawn_object()` is a helper private to `demo_scene.c`), and call `mesh_cleanup()` in `on_cleanup`. A textured material references `<C_NAME>_SLOT_<IMAGE>`, which does not compile until you `#define` it to the slot that loads `rom:/<image>.sprite` ([TEXTURES.md](TEXTURES.md)).
 5. **Check it** as for any mesh: a shared shape gets its `count_bad_winding()` and planar-group checks in `tests/host/test_mesh.c`, and the demo HUD's `T:` shows the triangle cost. Then check it in ares and on the A3D.
 
@@ -132,5 +134,5 @@ result = {"file": r.filepath}
 | File | Purpose |
 |---|---|
 | [tools/blender_mesh_export.py](../tools/blender_mesh_export.py) | Blender mesh → C builder tables for `Mesh` (runs inside Blender) |
-| [src/render/mesh.h](../src/render/mesh.h) | `Mesh`, `Material`, `MeshVertex`, the builder API |
+| [src/render/mesh.h](../src/render/mesh.h) | `Mesh`, `Material`, `MeshVertex`, the builder API and the limits (`MESH_MAX_*`, `MESH_GROUP_MAX_VERTS`) |
 | Blender Lab MCP | https://www.blender.org/lab/mcp-server/ · source: https://projects.blender.org/lab/blender_mcp |

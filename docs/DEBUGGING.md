@@ -20,14 +20,14 @@ Two more debug variants build into their own directory and ROM: `make BENCH=1` b
 
 ## The Debug tab
 
-Start → L/R to the **Debug** tab (the Start menu exists in the demo scene). Values apply when the menu closes with A; B reverts. One-shot items (`Dump!`, `Reset!`, `Capture!`, `Assert!`, `Run!`) fire once and reset to `---`.
+Start → L/R to the **Debug** tab (the Start menu exists in the demo scene). Values apply when the menu closes with A; B reverts. One-shot items (`Dump!`, `Reset!`, `Capture!`, `Assert!`, `Run!`, `Talk!`) fire once and reset to `---`.
 
 | Item | Options | What it does |
 |---|---|---|
 | Overlay | Off / Stats / Profiler / Memory / Frame / RSP / Input | on-screen page (see PROFILING.md; Input: INPUT.md, "Debugging"); hidden while the menu is open. Text is cached per row (docs/UI.md); ~120 KB while a page is shown |
 | Profiler | On / Off | CPU scope timing (debug) |
 | RDP Check | Off / On | runtime RDP validator (debug) |
-| Dump CSV | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
+| Dump CSV | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
 | Reset Peaks | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
 | Scene | Demo / Benchmark | switches scene with a fade |
 | Bench | All / Objects / Particles / Lights / Textures / Shadows / Fillrate / Overload / Layout / Audio / UI / Latency / Mesh / RSP | which benchmark the Benchmark scene runs (BENCHMARKS.md) |
@@ -35,6 +35,7 @@ Start → L/R to the **Debug** tab (the Start menu exists in the demo scene). Va
 | Crash Test | --- / Assert! | triggers `assertf()` (debug) |
 | Reset Soak | --- / Run! | one warm-up and 10 measured scene resets, logs the heap delta (see below) |
 | Menu Sweep | --- / Run! | steps every menu option, restores the originals (see below) |
+| Dialog | --- / Talk! | starts the demo's conversation in the text box once the menu has closed (the demo scene only; [DIALOG.md](DIALOG.md)) |
 
 Shortcuts with the menu closed: **D-Up** cycles overlay pages, **D-Down** dumps CSV (with the same ~2 s delay). They are the engine's debug context (`action_ctx_debug`, [INPUT.md](INPUT.md)), which the Debug tab pushes for player 1 below every game context. A game binding on D-Up or D-Down (the Controls tab) therefore takes the button first, and so do a menu or a dialog, whose UI context is modal. They work in every scene, the benchmark's included.
 
@@ -68,12 +69,12 @@ The README images are ares window captures taken in the middle of each state and
 
 `engine_init()` (`src/engine/engine.c`) enables both channels:
 
-- **Hardware:** `debug_init_usblog()` → `sc64deployer debug`. Start it before resetting the console. It holds the cart's COM port, so stop it before `sc64deployer upload`. It exits when its stdin closes; from scripts keep stdin open, e.g. `ping -n 86400 127.0.0.1 >nul | sc64deployer debug > log.txt` (cmd) or `sleep 86400 | sc64deployer debug` (bash).
-- **Emulator:** `debug_init_isviewer()` → ares with **Homebrew Mode** enabled.
+- **Hardware:** `debug_init_usblog()` → `sc64deployer debug`. Start it before resetting the console. It holds the cart's COM port, so stop it before `sc64deployer upload`. It exits when its stdin closes; from scripts keep stdin open, e.g. `ping -n 86400 127.0.0.1 >nul | sc64deployer debug > log.txt` (cmd) or `sleep 86400 | sc64deployer debug` (bash). On Windows, `tools\usb_capture.ps1 start <log>` runs exactly that as a detached process, so the capture survives the terminal that started it; `tools\usb_capture.ps1 status` shows it and `stop` ends it and frees the port.
+- **Emulator:** `debug_init_isviewer()` → ares with **Homebrew Mode** enabled. On Windows, `tools\ares_run.ps1 -Rom <rom> -Seconds <n> [-Until <regex>]` runs a ROM in ares and writes its output to `build\ares\<rom name>.log` (one ares at a time; `-Shots` saves pictures of the ares window).
 
 Every boot prints the texture/audio load lines and `SMozN64 Dev Engine [debug build, <date>]`. A silent log means the ROM did not start or the capture is not attached.
 
-**Capture files for the Python tools.** `tools/bench_compare.py` and `tools/rdp_log_to_hex.py` read UTF-8 as well as the UTF-16 files that Windows PowerShell 5.1's `Tee-Object` and `>` write, so any of the capture forms above works.
+**Capture files for the Python tools.** `tools/bench_compare.py`, `tools/bench_slots.py` and `tools/rdp_log_to_hex.py` read UTF-8 as well as the UTF-16 files that Windows PowerShell 5.1's `Tee-Object` and `>` write, so any of the capture forms above works.
 
 **Keep the log quiet.** Each line goes over USB; a message printed every triangle floods the link and stalls every frame (the first validator run printed one warning ~41,000 times and the demo crawled).
 
@@ -114,13 +115,13 @@ Reference result (2026-09-23, demo scene): 1,740 command words, 188 `TRI_Z`, 95 
 
 ### Golden captures of a benchmark (Phase 3 S1)
 
-`libdragon make BENCH=1 BENCH_KIND=MESH BENCH_RDPLOG=1` builds a ROM that captures one frame of every step, 30 frames into its warm-up, each after a `BENCH_RDPLOG,<kind>,<index>,<param>` row. The camera path is frame-locked, so every build captures the same frame. Run it in ares with its output redirected (SETUP.md). The emulated console stops for a few seconds at every capture; Bench = Mesh's 18 steps take about 15 minutes. Then:
+`libdragon make BENCH=1 BENCH_KIND=MESH BENCH_RDPLOG=1` builds a ROM that captures one frame of every step, 30 frames into its warm-up, each after a `BENCH_RDPLOG,<kind>,<index>,<param>` row. The camera path is frame-locked, so every build captures the same frame. Run it in ares with its output redirected (SETUP.md), on Windows with `tools\ares_run.ps1 -Rom engine-debug-bench.z64 -Seconds 2400 -Until "^BENCH,END"`, which writes `build\ares\engine-debug-bench.log`. The emulated console stops for a few seconds at every capture; Bench = Mesh's 24 steps took 20–26 minutes. Then:
 
 ```powershell
-libdragon exec python3 tools/rdp_log_to_hex.py build/ares.log build/rdplog --tagged --golden docs/benchmarks/2026-09-25-p3-s1-mesh-rdplog-ares.csv
+libdragon exec python3 tools/rdp_log_to_hex.py build/ares/engine-debug-bench.log build/rdplog --tagged --golden docs/benchmarks/2026-09-25-p3-s3-mesh-rdplog-ares.csv
 ```
 
-`--tagged` writes one `<kind>-<param>.rdp` per step and a `manifest.csv`: per step, the triangle count per command and a SHA-256 of the triangle commands. Only triangles are compared, because the rest of the frame holds buffer addresses that move between builds and HUD text that changes with timing. `--golden` compares the manifest with a committed one and exits 1 when a step's triangles differ. The S1 set covers `TRI_Z`, `TRI_TEX_Z`, `TRI_SHADE_Z` and `TRI_TEX_SHADE_Z` and the sphere's curved groups. Three builds with different code layouts gave the same hashes.
+`--tagged` writes one `<kind>-<param>.rdp` per step and a `manifest.csv`: per step, the triangle count per command and a SHA-256 of the triangle commands. Only triangles are compared, because the rest of the frame holds buffer addresses that move between builds and HUD text that changes with timing. `--golden` compares the manifest with a committed one and exits 1 when a step's triangles differ. The committed manifest (Phase 3 S3a) holds all 24 steps: `TRI_Z`, `TRI_TEX_Z`, `TRI_SHADE_Z` and `TRI_TEX_SHADE_Z`, the sphere's curved groups, the not-submitted variants (no triangles) and the no-reuse variants, which hash the same as their twins. Its 18 older steps match S1's manifest (`...-p3-s1-mesh-rdplog-ares.csv`), where three builds with different code layouts gave the same hashes. A change that must not alter the picture (code placement, the vertex cache) has to pass this check.
 
 ## Crashes and assertions
 
@@ -139,10 +140,10 @@ Crashes seen so far:
 
 ## Unit tests
 
-Modules without rendering dependencies have host tests in `tests/host`: vec3, collision (including sparse collider slots), physics (including kinematic bodies), scene objects (collider and body ownership, the per-frame sync, flag queries), the action layer (contexts, chords, players, analog), the menu model and the settings table, camera math and the camera's dirty/follow behaviour, frame-time statistics, mesh building and the built-in shapes (winding, planar groups), and the particle simulation. They are compiled with the host compiler against a small libdragon stand-in, `tests/host/shim/libdragon.h` (colour types, `debugf`/`assertf`, `TICKS_READ()`; the action layer takes `PadState` snapshots, so no joypad), with `-Wall -Werror`:
+Modules without rendering dependencies have host tests in `tests/host`: vec3, collision (including sparse collider slots), physics (including kinematic bodies), scene objects (collider and body ownership, the per-frame sync, flag queries), the action layer (contexts, chords, players, analog), the menu model and the settings table, camera math and the camera's dirty/follow behaviour, frame-time statistics, the sound module's voice choice and positional gains (`snd_mix.c`), the dialog runner (a bank compiled by `tools/dialog_build.py`, and malformed banks), mesh building (`mesh_finalize()`: the exact-size block, its placement at a fixed D-cache colour, the draw header, the per-group vertex ranges and the split of large groups) and the built-in shapes (winding, planar groups), and the particle simulation. They are compiled with the host compiler against a small libdragon stand-in, `tests/host/shim/libdragon.h` (colour types, `debugf`/`assertf`, `TICKS_READ()`; the action layer takes `PadState` snapshots, so no joypad), with `-Wall -Werror`:
 
 ```powershell
-libdragon exec make -C tests/host run      # 1280 checks, 0 failures (S9)
+libdragon exec make -C tests/host run      # 1,402 checks, 0 failures (Phase 3 S3b)
 ```
 
-They run in CI on every push (`.github/workflows/build.yml` → `tools/ci_build.sh`, which also builds both ROMs, checks ROM/RAM budgets with `tools/rom_budget.py` and the I-cache layout of the render path with `tools/hot_text.py`). How to add a test: [EXTENDING.md](EXTENDING.md).
+Every `tests/host/test_<name>.c` is a suite: the Makefile compiles it and calls its `run_<name>_tests()` through a generated list, so a new test file needs no registration. The tests run in CI on every push (`.github/workflows/build.yml` → `tools/ci_build.sh`, which also builds both ROMs and fails on any compiler warning, checks ROM/RAM budgets with `tools/rom_budget.py`, the I-cache layout of the render path with `tools/hot_text.py` and its D-cache layout with `tools/hot_data.py`). How to add a test: [EXTENDING.md](EXTENDING.md#add-a-host-unit-test).

@@ -52,11 +52,12 @@
         *(.text.__rdpq_fixup_mode4)
         *(.text.__rdpq_reset_render_mode)
         *(.text.rdpq_set_mode_standard)
-        /* libdragon command-buffer switch: the buffers are 2 KB, so every
-         * drawing loop runs it every ~20-30 triangles, and each switch clears
-         * the next buffer with memset. Unpinned, it landed on one phase or
-         * another with each build: 40 lines of the shadow code in S6.3, of
-         * the particle code in S7 (+3-4 %, D35) */
+        /* libdragon command-buffer switch. Without the frame queue the buffers
+         * are 2 KB, so every drawing loop runs it every ~20-30 triangles, and
+         * each switch clears the next buffer with memset. Unpinned, it landed
+         * on one phase or another with each build: 40 lines of the shadow code
+         * in S6.3, of the particle code in S7 (+3-4 %, D35). With the frame
+         * queue (Phase 3 S2) it only moves on to the queue's next chunk */
         *(.text.rspq_next_buffer)
         *(.text.__rspq_deferred_poll)
         *(.text.rspq_flush_internal)

@@ -109,16 +109,16 @@ libdragon make                  # debug build   -> engine-debug.z64 (~5 s warm)
 libdragon make BUILD=release    # release build -> engine.z64
 ```
 
-Expected build output (a first build also converts the assets with `[SPRITE]` / `[WAV64]` lines; sizes vary):
+Expected build output (a first build also converts the assets with `[SPRITE]` / `[WAV64]` lines; sizes vary, and the `[DFS]` and `[LD]` lines may come in either order):
 
 ```
     [CC] src/main.c
     ... (one [CC] line per .c file under src/) ...
     [LDSCRIPT] build/debug/engine.ld
+    [DFS] build/debug/engine-debug.dfs
     [LD] build/debug/engine-debug.elf
       text       data        bss      total filename
        ...        ...        ...        ... build/debug/engine-debug.elf
-    [DFS] build/debug/engine-debug.dfs
     [Z64] engine-debug.z64
 ```
 
@@ -176,7 +176,7 @@ Apple Silicon: the image is linux/amd64 and runs under Rosetta; builds are a lit
 
 **`n64.mk: No such file` / `mips64-elf-gcc: not found`.** The container has no libdragon installed: run `libdragon init` (or `libdragon install`).
 
-**libdragon itself fails to compile during `libdragon init` with `-Werror` warnings.** The image's GCC is newer than the toolchain the pinned submodule commit was written for (GCC 16.2 compiled the 2026-02 commit cleanly, so this is only a fallback). From `libdragon/`, run `libdragon exec bash -c "make -j8 install-mk && make -j8 libdragon tools LIBDRAGON_CFLAGS=-Wno-error && make install tools-install"`, or switch `imageName` in `.libdragon/config.json` to `ghcr.io/dragonminded/libdragon:preview`.
+**libdragon itself fails to compile during `libdragon init` with `-Werror` warnings.** The image's GCC is newer than the toolchain the pinned submodule commit was written for (the project's image, `ghcr.io/dragonminded/libdragon:preview` with GCC 16.2, builds the current pin cleanly, so this is only a fallback). First check that `imageName` in `.libdragon/config.json` is still that image. Otherwise, from `libdragon/`, run `libdragon exec bash -c "make -j8 install-mk && make -j8 libdragon tools LIBDRAGON_CFLAGS=-Wno-error && make install tools-install"`.
 
 **`sc64deployer list` -> "No SC64 devices found".** No FTDI driver (Device Manager: "SC64" with problem code 28): do step 5. If only "USB Serial Converter" appears without a COM port: Device Manager -> USB Serial Converter -> Properties -> Advanced -> tick **Load VCP**, then unplug/replug. Also check the USB cable (data, not charge-only).
 

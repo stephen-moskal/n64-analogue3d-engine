@@ -6,10 +6,12 @@
 |---|---|
 | `engine_config.h` | build constants: screen size, framebuffer count, max dt, guard band |
 | `engine.c/h` | `engine_init()` (hardware and subsystems), `engine_run()` (the frame loop), frame-rate cap, frame pacing (throughput or low latency), shared Z-buffer, presented-frame and input-lag tracking |
-| `hot.h`, `hot_text.ld` | I-cache placement of the render hot path ([HARDWARE.md](HARDWARE.md)) |
+| `hot.h`, `hot_text.ld` | I-cache placement of the render hot path (`ENGINE_HOT`, `ENGINE_HOT_LOOP` / `_HEAD` / `_FLOOR`), `ENGINE_NOINIT`, and the D-cache colour window for mesh geometry (`ENGINE_GEOMETRY_COLOUR_*`) ([HARDWARE.md](HARDWARE.md)) |
 | `hot_data.ld` | D-cache placement of the render path's static data: fixed colours away from the stack (D34) |
 | `engine_ld.awk` | builds `build/<variant>/engine.ld` from libdragon's `n64.ld` with both fragments |
-| `engine.c` (frame queue) | `engine_set_frame_queue()`, `engine_call_after_rdp()`: the frame recorded into alternating rspq queues (below) |
+| `engine.c` (frame queue) | `engine_set_frame_queue()`, `engine_call_after_rdp()`: each frame recorded into an rspq queue from a pool of up to four (below) |
+| `frame_queue.h` | `engine_frame_queue_release()`: frees the frame queues (the scene manager calls it on a scene switch) |
+| `util.h` | `ARRAY_LEN()`: an array's element count as an int; does not compile for a pointer |
 | `layout_pad.c` | `make LAYOUT_PAD=<bytes>`: unused code that shifts all data, for layout-stability tests. Its counterpart for the heap, `make HEAP_PAD=<bytes>`, is in `engine.c` ([HARDWARE.md](HARDWARE.md)) |
 
 ## Using it
@@ -64,17 +66,18 @@ engine_run():
   app->on_frame(dt)                         game logic (scene switches)
   reset peaks if requested
   input_end_frame(dt)                       rumble changes out to the pads
-  rdpq_attach(fb, zbuf)
-  frame queue: start recording              (wait for this queue's last run; normally long done)
+  rdpq_attach(fb, zbuf)                     (a requested one-frame RDP capture starts just before)
+  frame queue: start recording              in a queue the RSP has finished (waits only if all four are in flight)
   scene_manager_draw(); overlay; testbed status
-  frame queue: stop, run it, syncpoint      calls deferred with engine_call_after_rdp go out here
+  frame queue: stop, run it, syncpoint      calls deferred with engine_call_after_rdp go out here;
+                                            libdragon's deferred calls are polled
   rdpq_detach_show()
   audio (poll point: after present)
 ```
 
 ## Frame queue (Phase 3 S2, D38)
 
-The frame's drawing is recorded into an rspq queue (libdragon's `rspq_queue_*`, preview API) and handed to the RSP in one command at the end of the frame, so the CPU records frame N+1 while the RSP and RDP finish frame N. The queues come from a pool of four: each frame takes the lowest-numbered queue the RSP has finished (a syncpoint follows every run), so only as many queues grow as there are frames in flight, usually two.
+The frame's drawing is recorded into an rspq queue (libdragon's `rspq_queue_*`, preview API) and handed to the RSP in one command at the end of the frame, so the CPU records frame N+1 while the RSP and RDP finish frame N. The queues come from a pool of four: each frame takes the lowest-numbered queue the RSP has finished (a syncpoint follows every run), or creates the next one, so only as many queues grow as there are frames in flight, usually two. With all four in flight it waits for the oldest.
 
 - **Why:** after each frame's `SYNC_FULL` the RSP sends nothing to the RDP until the RDP has finished that frame (a libdragon workaround for an RDP hardware bug; [HARDWARE.md](HARDWARE.md)). Without the queue the CPU writes into libdragon's ring of two 2 KB buffers and stalls as soon as the ring is full, so at 48–64 pillars it waited 6–9.5 ms per frame for the previous frame's RDP work.
 - **Measured (A3D, Bench = All vs S1):** `rsp_wait` 0 in every step; objects 48 40.6 → 60 FPS (CPU 24.6 → 15.4 ms), objects 64 30.6 → 40 FPS, objects 32 CPU −15 %, every mesh and particle step −11 to −26 % (`mesh_tris` per triangle −18 %: no ring-buffer switches, which cleared 2 KB of uncached memory every 20–30 triangles).
@@ -99,11 +102,11 @@ The display and VI APIs above are still marked preview in libdragon; `engine.c` 
 
 Input lag here is the time from the controller read a frame used to the vblank that frame reaches the screen. The engine measures it for every presented frame, in vblanks (16.7 ms each at 60 Hz). Scanout then adds the time down to a given line, and the read waits on average half a frame for the button press.
 
-**Where the time goes.** libdragon reads all four ports at every vblank; the read travels over the SI and the PIF and is complete about 1.8 ms later (ares: 1.76 ms; A3D in BENCHMARKS.md). A frame is drawn after `display_get()` returns, and under triple buffering it can queue behind a frame that is already waiting for the next vblank.
+**Where the time goes.** libdragon reads all four ports at every vblank; the read travels over the SI and the PIF and is complete 0.69 ms later on the A3D, 1.76 ms in ares (BENCHMARKS.md, S9). A frame is drawn after `display_get()` returns, and under triple buffering it can queue behind a frame that is already waiting for the next vblank.
 
 **What the engine does.**
 
-- **Poll point.** `input_poll()` runs after `display_get()` and the audio mix, right before the game update (the frame above).
+- **Poll point.** `input_poll()` runs after `display_get()` and the audio mix (at its default poll point), right before the game update (the frame above).
 - **Input sync** (`input_set_sync`, input.h). `INPUT_SYNC_AUTO` (default) waits for the read that started at the latest vblank, at most 3 ms, while the frame has room: the average CPU work is under 70 % of the budget. Near the budget it skips the wait, because frames no longer queue there, so a fresher read buys little, and a later start can push the frame past its vblank (S9.1). `INPUT_SYNC_FRESH` always waits. The wait is exact: the engine's vblank handler runs before libdragon's joypad handler and notes whether the SI is idle, and if it is, the read is the first joybus message and is in after two SI interrupts, so libdragon's once-a-second port identification queued behind it is not waited for. In a light scene the wait overlaps the audio mix and costs 0.4–0.6 ms of idle time on the A3D (~1.5 ms in ares); when the CPU is late the read is already in and there is no wait. `INPUT_SYNC_LATEST` never waits and takes the newest complete read, a vblank older.
 - **Pacing** (`engine_set_pacing`). `ENGINE_PACING_THROUGHPUT` (default) renders ahead into the free framebuffer. `ENGINE_PACING_LOW_LATENCY` starts a frame only once the previous one is on screen (the `pace` wait), so a frame shows at the vblank after its read. That holds as long as the frame (CPU and RDP) fits the budget; a frame that does not waits for the next vblank, like double buffering (30 FPS steps instead of 45–55).
 - **Taps.** The vblank handler samples every completed read the frame loop did not take (below 60 FPS, reads outnumber frames), so a press and release between two frames still arrives as pressed and released.
@@ -122,5 +125,7 @@ Input lag here is the time from the controller read a frame used to the vblank t
 | File | Purpose |
 |---|---|
 | [src/engine/engine_config.h](../src/engine/engine_config.h) | build constants |
-| [src/engine/engine.h](../src/engine/engine.h), [src/engine/engine.c](../src/engine/engine.c) | init and the frame loop |
+| [src/engine/engine.h](../src/engine/engine.h), [src/engine/engine.c](../src/engine/engine.c) | init, the frame loop and the frame queue |
+| [src/engine/frame_queue.h](../src/engine/frame_queue.h) | `engine_frame_queue_release()` |
+| [src/engine/hot.h](../src/engine/hot.h), [src/engine/hot_text.ld](../src/engine/hot_text.ld), [src/engine/hot_data.ld](../src/engine/hot_data.ld) | cache placement of the render path ([HARDWARE.md](HARDWARE.md)) |
 | [src/main.c](../src/main.c) | the demo game: Start menu, scenes, scene switches |

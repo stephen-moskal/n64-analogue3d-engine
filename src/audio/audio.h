@@ -17,15 +17,15 @@ typedef enum {
     SND_VOL_COUNT
 } SndVolume;
 
-// Where in the frame the main loop fills the mixer's audio buffers. The
-// mixer runs as a high-priority RSP job and the CPU waits for it, so the
-// point matters: right after rdpq_detach_show() the RSP has just received
-// the whole frame's commands. Selected by snd_set_poll_point() (the audio
-// benchmark measures each); main.c checks it at all three points.
+// Where in the frame the engine loop fills the mixer's audio buffers. The
+// mixer runs as a high-priority RSP job; with SND_MIX_SYNC the CPU waits for
+// it, so the point matters: right after rdpq_detach_show() the RSP has just
+// received the whole frame's commands. Selected by snd_set_poll_point() (the
+// audio benchmark measures each); engine.c checks it at all three points.
 typedef enum {
     SND_POLL_AFTER_PRESENT,    // after rdpq_detach_show() (the pre-S4b placement)
-    SND_POLL_BEFORE_DISPLAY,   // after the update, before display_get()
-    SND_POLL_AFTER_DISPLAY,    // after display_get(), before the frame is drawn
+    SND_POLL_BEFORE_DISPLAY,   // before display_get(); the scene update runs after it
+    SND_POLL_AFTER_DISPLAY,    // after display_get(), before input and the update (the default)
     SND_POLL_COUNT
 } SndPollPoint;
 
@@ -52,8 +52,9 @@ typedef struct {
 void snd_init(void);
 void snd_cleanup(void);
 
-// Advance fades and volume changes, then fill every free audio buffer. Call
-// once per frame, at the point snd_get_poll_point() names (main.c does).
+// Advance fades and volume changes, then fill the free audio buffers (all but
+// one with SND_MIX_ASYNC, every one with SND_MIX_SYNC). Called once per frame
+// at the point snd_get_poll_point() names (engine.c's audio_poll()).
 void snd_update(float dt);
 void snd_set_poll_point(SndPollPoint point);
 SndPollPoint snd_get_poll_point(void);

@@ -41,9 +41,11 @@ TRI_PATH = ["rdpq_triangle", "rdpq_triangle_rsp", "floorf", "floor"]
 GROUP_PATH = ["__rdpq_write8_syncchange", "__rdpq_fixup_write8_syncchange",
               "__rdpq_fixup_mode", "__rdpq_fixup_mode3", "__rdpq_fixup_mode4",
               "rdpq_set_mode_standard"]
-# Every ~20-30 triangles inside a phase: libdragon's command buffers are 2 KB,
-# and a full one is switched and the next cleared (D35: unpinned, this path
-# took 40 lines of whichever phase it landed on, +3-4 %)
+# libdragon's command-buffer switch. Without the frame queue the buffers are
+# 2 KB: every ~20-30 triangles a full one is switched and the next cleared
+# (D35: unpinned, this path took 40 lines of whichever phase it landed on,
+# +3-4 %). With the frame queue (Phase 3 S2) it only moves on to the queue's
+# next chunk, far less often; it stays pinned for the queue-off path
 SWITCH_PATH = ["rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal", "memset"]
 
 # Phase roots. Their direct callees inside the hot block join the phase

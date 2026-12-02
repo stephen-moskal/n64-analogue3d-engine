@@ -18,7 +18,7 @@
 #endif
 
 #define AUDIO_FREQ        22050   // sample rate of the assets
-#define AUDIO_BUFFERS     4       // audio DMA buffers (slack before an underrun)
+#define AUDIO_BUFFERS     4       // audio_init latency, in 40 ms units: ~160 ms (mixer_init: 7 x 512 samples)
 #define MUSIC_SLOTS       2       // current track + the one fading out
 #define SND_VOICES        8       // sound-effect voices
 // Channel map: each music slot owns a channel pair (a stereo track plays on

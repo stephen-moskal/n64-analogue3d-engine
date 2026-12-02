@@ -1,7 +1,7 @@
 /* ---- Engine hot data (src/engine/hot_data.ld, ROADMAP_v2 D34) ----------
  * The VR4300 data cache is 8 KB, direct-mapped, 16-byte lines: addresses equal
  * modulo 8 KB ("the same colour") share a line. The stack sits at the top of
- * RDRAM, so the colours its render frames use are fixed (about 0x1700-0x1DFF,
+ * RDRAM, so the colours its render frames use are fixed (about 0x17F0-0x1DFF,
  * tools/hot_data.py computes them); static data follows the code, so without
  * this file its colours move whenever code changes size, and a variable a
  * drawing loop touches can land on the loop's own stack lines (D34: libdragon's
@@ -20,7 +20,7 @@
  *   0x0200  triangle formats and the fog config (per triangle), then the
  *           camera and lighting copies every scene draws with (per vertex,
  *           object and face group; scene_draw() fills them, D35), first in
- *           .rodata; 0x0200-0x0517
+ *           .rodata; 0x0200-0x051B
  *   0x0700  floor grid                     (own NOLOAD section)
  *   0x0F20  projected shadows: state, then screen positions; indexed by
  *           vertex, only the first vertex_count entries are hot (the first
