@@ -38,8 +38,12 @@ vpath %.c . shim $(sort $(dir $(ENGINE_SRCS)))
 
 all: $(BUILD)/run_tests
 
+# -MMD: each object also lists the headers it included, so a header change
+# (a struct layout) rebuilds every test object that uses it
 $(BUILD)/%.o: %.c | $(BUILD)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(OBJS:.o=.d)
 
 $(BUILD)/run_tests: $(OBJS)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDLIBS)

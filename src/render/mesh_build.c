@@ -17,6 +17,7 @@
 
 void mesh_init(Mesh *mesh) {
     memset(mesh, 0, sizeof(Mesh));
+    mesh->draw = NULL;
     mesh->vertices = NULL;
     mesh->indices = NULL;
     mesh->block = NULL;
@@ -25,11 +26,12 @@ void mesh_init(Mesh *mesh) {
 
 void mesh_cleanup(Mesh *mesh) {
     if (mesh->block) {
-        free(mesh->block);              // finalized: one allocation holds both arrays
+        free(mesh->block);              // finalized: one allocation holds everything
     } else {
         free(mesh->vertices);
         free(mesh->indices);
     }
+    mesh->draw = NULL;
     mesh->block = NULL;
     mesh->vertices = NULL;
     mesh->indices = NULL;
@@ -59,10 +61,18 @@ static bool grow_array(void **array, int *capacity, int needed, int initial,
 // --- Building ---
 
 int mesh_add_material(Mesh *mesh, Material mat) {
+    assertf(!mesh->finalized, "mesh_add_material() after mesh_finalize()");
+    if (mesh->finalized) return -1;
     if (mesh->material_count >= MESH_MAX_MATERIALS) return -1;
     int idx = mesh->material_count++;
     mesh->materials[idx] = mat;
     return idx;
+}
+
+void mesh_set_material(Mesh *mesh, int index, Material mat) {
+    if (index < 0 || index >= mesh->material_count) return;
+    mesh->materials[index] = mat;
+    if (mesh->draw) mesh->draw->materials[index] = mat;   // the copy drawing reads
 }
 
 int mesh_add_vertex(Mesh *mesh, MeshVertex vert) {
@@ -336,25 +346,45 @@ void mesh_finalize(Mesh *mesh) {
     arrange_groups(mesh);
     mesh_compute_bounds(mesh);
 
-    // One allocation for both arrays, at a chosen D-cache colour (above) and
-    // so aligned to the 16-byte line: a 32-byte vertex spans exactly two
-    // lines, and a mesh's vertex and index data sit together. The build
-    // arrays (grown by doubling) are freed.
+    // One allocation at a chosen D-cache colour (above), so everything
+    // drawing reads has a fixed colour (D26): the draw header, the face groups
+    // and materials (read per group), then the vertices (16-byte aligned: a
+    // 32-byte vertex spans exactly two lines) and the indices. The per-group
+    // data comes first, so a block too big for the window keeps it at the
+    // window's start. The build arrays (grown by doubling) are freed.
     size_t vbytes = sizeof(MeshVertex) * (size_t)mesh->vertex_count;
     size_t ibytes = sizeof(uint16_t) * (size_t)mesh->index_count;
     if (vbytes + ibytes > 0) {
+        size_t gbytes = sizeof(MeshFaceGroup) * (size_t)mesh->group_count;
+        size_t mbytes = sizeof(Material) * (size_t)mesh->material_count;
+        size_t voff = (sizeof(MeshDraw) + gbytes + mbytes + 15) & ~(size_t)15;
+        size_t ioff = voff + vbytes;
         void *raw;
-        char *data = geometry_alloc(vbytes + ibytes, &raw);
-        if (data) {     // out of memory: keep the (valid) build arrays
-            if (vbytes) memcpy(data, mesh->vertices, vbytes);
-            if (ibytes) memcpy(data + vbytes, mesh->indices, ibytes);
+        char *data = geometry_alloc(ioff + ibytes, &raw);
+        assertf(data, "mesh_finalize: out of memory (%u bytes)", (unsigned)(ioff + ibytes));
+        if (data) {     // out of memory: keep the (valid) build arrays; not drawn
+            MeshDraw *d = (MeshDraw *)data;
+            MeshFaceGroup *groups = (MeshFaceGroup *)(d + 1);
+            Material *materials = (Material *)((char *)groups + gbytes);
+            if (gbytes) memcpy(groups, mesh->groups, gbytes);
+            if (mbytes) memcpy(materials, mesh->materials, mbytes);
+            if (vbytes) memcpy(data + voff, mesh->vertices, vbytes);
+            if (ibytes) memcpy(data + ioff, mesh->indices, ibytes);
             free(mesh->vertices);
             free(mesh->indices);
             mesh->block = raw;
-            mesh->vertices = vbytes ? (MeshVertex *)data : NULL;
-            mesh->indices = ibytes ? (uint16_t *)(data + vbytes) : NULL;
+            mesh->vertices = vbytes ? (MeshVertex *)(data + voff) : NULL;
+            mesh->indices = ibytes ? (uint16_t *)(data + ioff) : NULL;
             mesh->vertex_capacity = mesh->vertex_count;
             mesh->index_capacity = mesh->index_count;
+            *d = (MeshDraw){
+                .vertices = mesh->vertices, .indices = mesh->indices,
+                .groups = groups, .materials = materials,
+                .vertex_count = mesh->vertex_count, .group_count = mesh->group_count,
+                .backface_cull = mesh->backface_cull,
+                .bound_center = mesh->bound_center, .bound_radius = mesh->bound_radius,
+            };
+            mesh->draw = d;
         }
     }
     mesh->finalized = true;

@@ -579,9 +579,10 @@ static void log_layout(void) {
     layout_logged = true;
     const Mesh *pillar = mesh_defs_get_pillar();
     (void)pillar;   // debugf is compiled out in release
-    debugf("BENCH_LAYOUT,draw_frame=%p,pillar_vtx=%p,pillar_vtx_bytes=%d,pillar_idx=%p,pillar_idx_bytes=%d,pillar_mesh=%p\n",
+    debugf("BENCH_LAYOUT,draw_frame=%p,pillar_vtx=%p,pillar_vtx_bytes=%d,pillar_idx=%p,pillar_idx_bytes=%d,pillar_mesh=%p,pillar_draw=%p\n",
            draw_frame, (void *)pillar->vertices, (int)(pillar->vertex_count * sizeof(MeshVertex)),
-           (void *)pillar->indices, (int)(pillar->index_count * sizeof(uint16_t)), (void *)pillar);
+           (void *)pillar->indices, (int)(pillar->index_count * sizeof(uint16_t)), (void *)pillar,
+           (void *)pillar->draw);
     const surface_t *zb = engine_zbuf();
     (void)zb;
     debugf("BENCH_LAYOUT,rspq=%p,rdp_buf0=%p,rdp_buf1=%p,zbuf=%p,fb0=%p,fb1=%p,fb2=%p\n",
@@ -600,7 +601,9 @@ static void build_layout_copies(void) {
     const Mesh *src = mesh_defs_get_pillar();
     size_t vbytes = sizeof(MeshVertex) * (size_t)src->vertex_count;
     size_t ibytes = sizeof(uint16_t) * (size_t)src->index_count;
-    if (vbytes + ibytes > 0x800) return;           // each copy must fit its 2 KB slot
+    size_t hoff = (vbytes + ibytes + 15) & ~(size_t)15;
+    // Each copy must fit its 2 KB slot: vertices, indices, its draw header
+    if (!src->draw || hoff + sizeof(MeshDraw) > 0x800) return;
     layout_pool = memalign(0x2000, 0x4000);
     if (!layout_pool) return;
     for (int c = 0; c < LAYOUT_COPIES; c++) {
@@ -617,6 +620,13 @@ static void build_layout_copies(void) {
         m->vertices = (MeshVertex *)data;
         m->indices = idx;
         m->block = NULL;
+        // Its own draw header, on the copy's geometry; the face groups and
+        // materials stay the pillar's, so only the geometry's colour differs
+        MeshDraw *d = (MeshDraw *)(data + hoff);
+        *d = *src->draw;
+        d->vertices = m->vertices;
+        d->indices = m->indices;
+        m->draw = d;
     }
 }
 

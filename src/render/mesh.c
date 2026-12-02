@@ -38,8 +38,10 @@ void mesh_debug_set_no_reuse(bool on) { (void)on; }
 //   TRIFMT_ZBUF_SHADE       X Y Z R G B A             stride 8
 //   TRIFMT_ZBUF_SHADE_TEX   X Y Z R G B A S T 1/W     stride 12
 // mesh_finalize() limits a group to MESH_GROUP_MAX_VERTS vertices. The
-// records and their flags are pinned at D-cache colour 0x0F20, the
-// projected-shadow scratch's colours (another phase; engine/hot_data.ld).
+// records, then their flags, are pinned at D-cache colours 0x1120-0x173F:
+// above the geometry window and the margin a block too big for it may use
+// (engine/hot.h), in the projected-shadow scratch's colours (another phase;
+// engine/hot_data.ld).
 #define VF_NEAR  1      // behind the near plane (w < 1)
 #define VF_GUARD 2      // outside the guard band
 static float   mesh_vcache[MESH_GROUP_MAX_VERTS * 12] __attribute__((aligned(16)));
@@ -131,14 +133,22 @@ static inline ENGINE_HOT void light_material(const Material *mat, const LightCon
 
 ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
                           const Camera *cam, const LightConfig *light) {
-    if (mesh->vertex_count == 0 || mesh->index_count == 0) return;
+    // Everything below is read from the draw header, at the geometry block's
+    // fixed D-cache colour: the Mesh sits wherever its owner put it (a static
+    // moves with the data layout), and its face groups on the render stack's
+    // lines cost ~14 us per pillar (D26, Phase 3 S3b)
+    const MeshDraw *d = mesh->draw;
+    if (!d) {
+        assertf(mesh->finalized, "mesh_draw() before mesh_finalize()");
+        return;                 // empty
+    }
     STATS_INC(mesh_draws);
 
     // 1. Frustum cull with the world-space bounding sphere
     PROF_BEGIN(PROF_MESH_CULL);
     vec3_t world_center;
     float world_radius;
-    mesh_world_bounds(mesh, model, &world_center, &world_radius);
+    mesh_world_sphere(&d->bound_center, d->bound_radius, model, &world_center, &world_radius);
 
     bool visible = camera_sphere_visible(cam, &world_center, world_radius);
     PROF_END(PROF_MESH_CULL);
@@ -157,13 +167,15 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
     float view_dir[3] = {cam->view_dir.x, cam->view_dir.y, cam->view_dir.z};
     float cam_pos[3] = {cam->position.x, cam->position.y, cam->position.z};
 
-    // What the triangle loop needs from the Mesh, in locals: every
-    // rdpq_triangle() call could write memory, so the compiler reloads fields
-    // behind a pointer each triangle, and the Mesh sits wherever its owner put
-    // it (a static that moves with the data layout, D35)
-    const MeshVertex *verts = mesh->vertices;
-    const uint16_t *indices = mesh->indices;
-    const bool backface_cull = mesh->backface_cull;
+    // What the loops need from the header, in locals: every rdpq_triangle()
+    // call could write memory, so the compiler would reload fields behind a
+    // pointer each triangle (D35)
+    const MeshVertex *verts = d->vertices;
+    const uint16_t *indices = d->indices;
+    const MeshFaceGroup *groups = d->groups;
+    const Material *materials = d->materials;
+    const int group_count = d->group_count;
+    const bool backface_cull = d->backface_cull;
 #if ENGINE_DEBUG
     const bool skip = skip_submit;
     const bool refill = no_reuse;
@@ -184,14 +196,14 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
     int last_mode_key = -1;
     int resident_slot = -1;   // texture slot uploaded since the last mode reset
 
-    for (int g = 0; g < mesh->group_count; g++) {
-        const MeshFaceGroup *group = &mesh->groups[g];
+    for (int g = 0; g < group_count; g++) {
+        const MeshFaceGroup *group = &groups[g];
         if (group->index_count == 0) continue;
         const int first = group->index_start;
         const int end = first + group->index_count;
 
         // A copy on the stack: curved groups read it every triangle
-        const Material mat_copy = mesh->materials[group->material_index];
+        const Material mat_copy = materials[group->material_index];
         const Material *mat = &mat_copy;
         const bool textured = (mat->type == MATERIAL_TEXTURED);
 

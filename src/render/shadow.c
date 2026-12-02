@@ -140,7 +140,10 @@ static inline ENGINE_HOT bool shadow_project(const mat4_t *m, const MeshVertex *
 
 ENGINE_HOT void shadow_draw_projected(const Camera *cam, const LightConfig *light,
                                       const ShadowCaster *caster) {
-    const Mesh *mesh = caster->mesh;
+    // The mesh's draw header, at its geometry block's fixed D-cache colour
+    // (mesh.h, D26): nothing else is read from the Mesh
+    const MeshDraw *d = caster->mesh->draw;
+    if (!d) return;
     const mat4_t *model = caster->model;
     float floor_y = light->shadow.floor_y;
     float sy = floor_y + SHADOW_Y_OFFSET;
@@ -159,7 +162,7 @@ ENGINE_HOT void shadow_draw_projected(const Camera *cam, const LightConfig *ligh
     // whose longest axis is r / ly, so a sphere of that radius contains it.
     vec3_t wc;
     float wr;
-    mesh_world_bounds(mesh, model, &wc, &wr);
+    mesh_world_sphere(&d->bound_center, d->bound_radius, model, &wc, &wr);
     vec3_t sc = {wc.x - kx * (wc.y - floor_y), sy, wc.z - kz * (wc.y - floor_y)};
     if (!camera_sphere_visible(cam, &sc, wr / ly)) return;
 
@@ -184,16 +187,18 @@ ENGINE_HOT void shadow_draw_projected(const Camera *cam, const LightConfig *ligh
     // the floor, a light-facing face keeps the front-face winding (negative
     // screen area). Open or double-sided meshes (backface_cull off) project
     // every face.
-    bool light_facing_only = mesh->backface_cull;
+    bool light_facing_only = d->backface_cull;
     float orient = (cam->position.y >= sy) ? 1.0f : -1.0f;   // camera below the floor flips it
     float cof[3][3];
     mesh_normal_matrix(model, cof);
 
-    memset(shadow_state, 0, (size_t)mesh->vertex_count);
+    memset(shadow_state, 0, (size_t)d->vertex_count);
     int tri_count = 0;
+    const MeshVertex *verts = d->vertices;
+    const uint16_t *indices = d->indices;
 
-    for (int g = 0; g < mesh->group_count; g++) {
-        const MeshFaceGroup *group = &mesh->groups[g];
+    for (int g = 0; g < d->group_count; g++) {
+        const MeshFaceGroup *group = &d->groups[g];
         if (group->index_count == 0) continue;
 
         bool check_winding = light_facing_only;
@@ -209,12 +214,12 @@ ENGINE_HOT void shadow_draw_projected(const Camera *cam, const LightConfig *ligh
         }
 
         for (int i = group->index_start; i < group->index_start + group->index_count; i += 3) {
-            int idx[3] = {mesh->indices[i], mesh->indices[i + 1], mesh->indices[i + 2]};
+            int idx[3] = {indices[i], indices[i + 1], indices[i + 2]};
             bool ok = true;
             for (int k = 0; k < 3; k++) {
                 int v = idx[k];
                 if (shadow_state[v] == 0) {
-                    shadow_state[v] = shadow_project(&m, &mesh->vertices[v], shadow_scr[v]) ? 1 : 2;
+                    shadow_state[v] = shadow_project(&m, &verts[v], shadow_scr[v]) ? 1 : 2;
                 }
                 if (shadow_state[v] != 1) ok = false;
             }

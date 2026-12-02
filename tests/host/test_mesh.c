@@ -166,8 +166,18 @@ static void test_mesh_finalize(void) {
 }
 
 // Geometry blocks at fixed D-cache colours (S9.1, D26): packed in the window
-// one after another, restarting after mesh_placement_reset()
+// one after another, restarting after mesh_placement_reset(). A block starts
+// with the draw header (Phase 3 S3b).
 static uint32_t colour_of(const void *p) { return (uint32_t)((uintptr_t)p & (ENGINE_DCACHE_BYTES - 1)); }
+
+// Bytes of a finalized mesh's block: header, groups, materials (rounded to
+// 16), vertices, indices
+static size_t block_bytes(const Mesh *s) {
+    size_t head = sizeof(MeshDraw) + s->group_count * sizeof(MeshFaceGroup) +
+                  s->material_count * sizeof(Material);
+    return ((head + 15) & ~(size_t)15) + s->vertex_count * sizeof(MeshVertex) +
+           s->index_count * sizeof(uint16_t);
+}
 
 static void test_mesh_placement(void) {
     mesh_placement_reset();
@@ -177,9 +187,10 @@ static void test_mesh_placement(void) {
     uint32_t prev_end = 0;
     for (int i = 0; i < 4; i++) {
         const Mesh *s = shapes[i];
-        size_t bytes = s->vertex_count * sizeof(MeshVertex) + s->index_count * sizeof(uint16_t);
-        uint32_t c = colour_of(s->vertices);
+        size_t bytes = block_bytes(s);
+        uint32_t c = colour_of(s->draw);
         CHECK(c >= ENGINE_GEOMETRY_COLOUR_LO);
+        CHECK((char *)s->indices + s->index_count * sizeof(uint16_t) == (char *)s->draw + bytes);
         if (bytes <= ENGINE_GEOMETRY_COLOUR_HI - ENGINE_GEOMETRY_COLOUR_LO) {
             CHECK(c + bytes <= ENGINE_GEOMETRY_COLOUR_HI);          // inside the window
             if (i > 0 && prev_end + bytes <= ENGINE_GEOMETRY_COLOUR_HI)
@@ -189,15 +200,80 @@ static void test_mesh_placement(void) {
             CHECK(c == ENGINE_GEOMETRY_COLOUR_LO);                // too big: from the start
         }
     }
-    uint32_t pillar = colour_of(mesh_defs_get_pillar()->vertices);
+    uint32_t pillar = colour_of(mesh_defs_get_pillar()->draw);
     CHECK(pillar == ENGINE_GEOMETRY_COLOUR_LO);                   // the first mesh built
+    // The sphere's block (2.9 KB) is too big for the window but ends below
+    // MAX, where the mesh vertex cache starts (engine/hot.h)
+    const Mesh *sphere = mesh_defs_get_sphere();
+    CHECK(block_bytes(sphere) > ENGINE_GEOMETRY_COLOUR_HI - ENGINE_GEOMETRY_COLOUR_LO);
+    CHECK(colour_of(sphere->draw) + block_bytes(sphere) <= ENGINE_GEOMETRY_COLOUR_MAX);
     mesh_defs_cleanup();
 
     // A scene reset rebuilds its meshes at the same colours
     mesh_placement_reset();
     mesh_defs_init();
-    CHECK(colour_of(mesh_defs_get_pillar()->vertices) == pillar);
+    CHECK(colour_of(mesh_defs_get_pillar()->draw) == pillar);
     mesh_defs_cleanup();
+}
+
+// The draw header (Phase 3 S3b, D26): mesh_finalize() puts everything
+// drawing reads at the start of the placed block, copies of the face groups
+// and materials included, and mesh_set_material() keeps both copies in step
+static void test_mesh_draw_header(void) {
+    mesh_defs_init();
+    const Mesh *shapes[] = {mesh_defs_get_pillar(), mesh_defs_get_platform(),
+                            mesh_defs_get_pyramid(), mesh_defs_get_sphere()};
+    for (int i = 0; i < 4; i++) {
+        const Mesh *s = shapes[i];
+        const MeshDraw *d = s->draw;
+        CHECK(d != NULL && ((uintptr_t)d & 15) == 0);
+        if (!d) continue;
+        CHECK(d->vertices == s->vertices && d->indices == s->indices);
+        CHECK(d->vertex_count == s->vertex_count && d->group_count == s->group_count);
+        CHECK(d->backface_cull == s->backface_cull);
+        CHECK(d->bound_radius == s->bound_radius &&
+              memcmp(&d->bound_center, &s->bound_center, sizeof(vec3_t)) == 0);
+        CHECK((const void *)d->groups == (const void *)(d + 1));    // groups, materials, then vertices
+        CHECK(((uintptr_t)d->groups & 15) == 0);
+        CHECK(memcmp(d->groups, s->groups, s->group_count * sizeof(MeshFaceGroup)) == 0);
+        CHECK((const void *)d->materials == (const void *)(d->groups + s->group_count));
+        CHECK(memcmp(d->materials, s->materials, s->material_count * sizeof(Material)) == 0);
+        CHECK((const char *)s->vertices >= (const char *)(d->materials + s->material_count));
+        CHECK(((uintptr_t)s->vertices & 15) == 0);
+    }
+    mesh_defs_cleanup();
+
+    // mesh_set_material() changes the copy drawing reads too
+    Mesh m;
+    mesh_init(&m);
+    int mat = mesh_add_material(&m, (Material){.type = MATERIAL_TEXTURED, .texture_slot = 0,
+                                               .base_color = {255, 255, 255}});
+    mesh_begin_group(&m, mat);
+    for (int i = 0; i < 3; i++) {
+        mesh_add_vertex(&m, (MeshVertex){.position = {(float)(i == 1), 0, (float)(i == 2)},
+                                         .normal = {0, 1, 0}});
+    }
+    mesh_add_triangle(&m, 0, 2, 1);
+    CHECK(m.draw == NULL);                                          // not while building
+    mesh_finalize(&m);
+    CHECK(m.draw != NULL && m.draw->materials[0].texture_slot == 0);
+    Material changed = m.materials[0];
+    changed.texture_slot = 5;
+    changed.base_color[1] = 7;
+    mesh_set_material(&m, mat, changed);
+    CHECK(m.draw->materials[0].texture_slot == 5 && m.draw->materials[0].base_color[1] == 7);
+    CHECK(m.materials[0].texture_slot == 5);
+    mesh_set_material(&m, 1, (Material){.texture_slot = 9});      // out of range: ignored
+    mesh_set_material(&m, -1, (Material){.texture_slot = 9});
+    CHECK(m.draw->materials[0].texture_slot == 5);
+    mesh_cleanup(&m);
+    CHECK(m.draw == NULL);
+
+    // An empty mesh gets no block and no header: mesh_draw() draws nothing
+    mesh_init(&m);
+    mesh_finalize(&m);
+    CHECK(m.finalized && m.draw == NULL && m.block == NULL);
+    mesh_cleanup(&m);
 }
 
 // Vertex ranges (Phase 3 S3): every group's triangles use exactly the
@@ -293,6 +369,7 @@ void run_mesh_tests(void) {
     RUN_TEST(test_mesh_finalize);
     RUN_TEST(test_mesh_group_ranges);
     RUN_TEST(test_mesh_placement);
+    RUN_TEST(test_mesh_draw_header);
     RUN_TEST(test_mesh_winding);
     RUN_TEST(test_mesh_planar_groups);
     RUN_TEST(test_sphere_visible_all_sides);

@@ -962,3 +962,67 @@ Runs (`make BENCH=1`, boot to Bench = All, 15 s settle):
 - Particles +1.8 to +4.0 % (the renderer +5.9 %) and fill rate +0.02 ms. In the `LAYOUT_PAD=448` build the particle steps are within ±0.6 % of S2b, so this is layout (D37: all the particle phase's code and data are pinned).
 
 **`LAYOUT_PAD=448`: not within ±2 %.** Against the plain build, objects 32–64 +5.2 to +5.9 % and lights 4 +7.1 % (4 over the 5 % gate), the other mesh steps +3.7 to +4.8 %; `mesh_tris` per drawn triangle +2.0 to +3.7 % (textures 1 +5.2 %); particles −3.3 to −3.6 %. At 16 pillars `objects` is 3,987 → 4,207 µs: `mesh_light` +77 µs (+10 %), `mesh_tris` +59 (+2.1 %), the rest of the per-object work +88 (+22 %), about 14 µs per pillar. That is the D26 remainder, which the vertex cache did not remove: the pillar's `Mesh` struct (a static in `mesh_defs.c`, its ten face groups read once per group) covers colours 0x167C–0x185C in the plain build and 0x183C–0x1A1C with the pad, where the per-triangle stack frames are (`rdpq_triangle_rsp` 0x1940–0x1A30, `fill_records` 0x1998–0x1A60, `mesh_draw` 0x1A60–0x1C60, from `hot_data.py`'s stack model). Each group read evicts stack lines the next triangle needs. S3b places the face groups and materials with the geometry, at its fixed colour.
+
+## Re-baseline: 3Dos 1.7.0 with Unleashed+ is the reference (2026-12-02, debug build, Analogue 3D)
+
+The project resumed after two months. The first ROM run was `build/a3d-s3b.z64`, byte for byte the ROM measured on 2026-09-26, and it did not reproduce that run:
+
+| Same ROM (S3b plain) | 2026-09-26 | 2026-12-02 |
+|---|---|---|
+| Empty scene: CPU / RDP | 0.94 / 0.70 ms | 0.95 / 0.42 ms |
+| Objects 16: CPU / RDP | 4.93 / 3.18 ms | 4.44 / 2.41 ms (−9.9 % / −24 %) |
+| Objects 32: CPU | 8.85 ms | 7.81 ms (−11.8 %) |
+| Objects 64 | 41.9 FPS, 16.74 ms | 60.0 FPS, 14.65 ms |
+| Particles 128: CPU | 3.52 ms | 3.13 ms (−11.1 %) |
+| Textures 8: CPU | 5.00 ms | 4.73 ms (−5.4 %) |
+| Fill rate 8 layers: RDP | 14.27 ms | 13.46 ms |
+| `mesh_tris` per drawn triangle (pillars) | 10.87 µs | 9.22 µs |
+
+- **Cause: the console's timing mode.** The Analogue 3D runs 3Dos 1.7.0 with its new **Unleashed+** overclock selected. September's firmware version and mode were never recorded (the checklist of ROADMAP_v2 §11.2 asks for it; from now on every section names them).
+- **What changed and what did not.** Work that stays in the CPU and its caches barely moves (the empty scene's CPU time +1 %, `mesh_light` −4 %, `mesh_cull` −3 %). Faster: everything that writes RDP commands (`mesh_tris` −15 %: libdragon's triangle submission 6.56 → 5.13 µs per triangle, the engine's share 4.31 → 4.09), the particle renderer (−18 %), and the RDP itself (a frame's fixed cost 0.70 → 0.42 ms, a blended full-screen layer 1.69 → 1.63 ms, 16 pillars 3.18 → 2.41 ms).
+- **Decision (the developer's, 2026-12-02): Unleashed+ on 3Dos 1.7.0 is the benchmark reference from now on.** The CSVs dated 2026-09 are records of the earlier mode and are no longer comparison points: a result is only compared with a run of the same sitting. The numbers no longer describe a stock N64.
+- **Baselines measured again today**, each ROM booted once (`BENCH=1`, 15 s settle):
+
+| File | ROM | Role |
+|---|---|---|
+| `2026-12-02-p3-start-p2s13-all-bootbench-debug-a3d.csv` | Phase 2 exit (`9fe0905`, rebuilt today) | the Phase 3 start reference |
+| `2026-12-02-p3-s3a-all-bootbench-debug-a3d.csv`, `...-s3a-all-bootbench-pad448-...` | S3a (`build/a3d-s3.z64`, `a3d-s3-pad448.z64` of 2026-09-25) | S3b's comparison point and its layout check |
+| `2026-12-02-p3-s3b-all-bootbench-debug-a3d.csv`, `...-s3b-all-bootbench-pad448-...`, `...-s3b-mesh-...` | S3b (`build/a3d-s3b.z64`, `a3d-s3b-pad448.z64` of 2026-09-25) | this stage |
+
+**Phase 3 so far, in the new reference (start → S3b):** every step is faster, 0 regressions. Objects 16 6.13 → 4.44 ms (−27.6 %), objects 32 11.13 → 7.81 ms, objects 48 45.5 → 60 FPS, **objects 64 34.4 → 60 FPS** (29.08 → 14.65 ms), lights and shadows −25 to −28 %, textures −12 to −15 %, particles −14 to −18 %, the empty and fill-rate steps −5 to −7 %. The relative gains match what September's mode showed stage by stage; the frame-rate ceilings are higher because the RDP and the submission are faster.
+
+## Phase 3 · S3b face groups and materials placed with the geometry (D26) (2026-12-02, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+`mesh_finalize()` now writes a draw header, the face groups and the materials at the start of each mesh's geometry block, at the block's fixed D-cache colour; `mesh_draw()` and the projected shadows read only `mesh->draw` from the `Mesh`. The vertex cache moved to colours 0x1120–0x173F, so a block too big for the geometry window has 1 KB of clean colours after it. The ROMs are the ones built on 2026-09-25; CI (1,402 host checks) and the golden RDP captures (24 of 24 identical, `...-p3-s3-mesh-rdplog-ares.csv`) passed then and again today.
+
+**Acceptance: a `LAYOUT_PAD=448` build within ±2 % on the mesh steps. Met.** Plain build against padded build, CPU, both S3a and S3b measured in this sitting:
+
+| Steps | S3a: pad448 vs plain | S3b: pad448 vs plain |
+|---|---|---|
+| Objects 8–64 | +4.0 to +7.0 % | **+0.5 to +0.8 %** |
+| Lights 0–4 | +4.6 to +8.0 % | **+0.2 to +0.7 %** |
+| Shadows off / blob / projected | +4.9 / +4.1 / +5.5 % | **+0.7 / +0.6 / +1.6 %** |
+| Particles 32–128 | −1.9 to −4.0 % | +0.4 to +1.3 % |
+| Textures 1–8 | +2.0 to +3.6 % | −2.1 to −3.1 % |
+| Empty, fill rate | 0 to −1.0 % | 0 to −1.0 % |
+
+- **D26 is fixed.** In S3a the pad moves the pillar's `Mesh` struct onto the per-triangle stack frames and costs 14 µs per pillar (objects 16: `mesh_light` +77 µs, `mesh_tris` +62 µs, the per-object rest +88 µs; the same microseconds as in September, so this penalty does not depend on the timing mode). In S3b the same pad changes objects 16 by +22 µs in all (`mesh_tris` +1.0 %).
+- **The particle steps stopped moving too** (S3a −4 % with the pad, S3b +0.4 to +1.3 %), although S3b does not touch the particle path: its only change there is `mat4_mul_vec3` now sitting first in the camera code, 64 bytes away from `particle_draw`'s first line (the collision `hot_text.py` reported while S3b was built). One data point for D37.
+- **Textures still move by 2–3 %**, in the padded build's favour this time. The texture upload path is unpinned by design, and the benchmark's textured boxes are separate `Mesh` structs whose `draw` pointers are read once per object.
+
+**Against S3a, same sitting: 0 regressions.** Mesh, light and shadow steps −0.4 to +0.3 % (objects 32 7.81 → 7.81 ms), particles −1.9 to −3.7 %, textures +0.2 to +2.7 %, empty and fill-rate steps unchanged. Heap in the benchmark +3 KB (853 → 856 KB at 16 pillars): the headers, groups and materials in six geometry blocks. No torn frame, no late frame and no audio gap in any step.
+
+**Vertex reuse in one ROM (Bench = Mesh, S3b):** `mesh_tris` per drawn triangle, every corner transformed (variants 6, 7) → each visible group's vertices once:
+
+| Shape | n | µs per drawn triangle | CPU ms | FPS |
+|---|---|---|---|---|
+| pillars | 16 | 12.55 → **9.22 (−26.5 %)** | 5.30 → 4.40 | 60 → 60 |
+| pillars | 32 | 12.44 → **9.13 (−26.6 %)** | 9.51 → 7.78 | 60 → 60 |
+| pillars | 64 | 12.48 → **9.08 (−27.3 %)** | 18.32 → 14.60 | 45.0 → 60 |
+| spheres | 16 | 28.76 → **19.54 (−32.1 %)** | 14.75 → 10.39 | 60 → 60 |
+| spheres | 32 | 28.76 → **19.62 (−31.8 %)** | 28.87 → 20.17 | 34.6 → 48.0 |
+| spheres | 64 | 28.72 → **19.56 (−31.9 %)** | 56.32 → 39.13 | 17.7 → 25.5 |
+
+Per drawn triangle, all / engine / submission: pillars 9.22 / 4.09 / 5.13 µs, spheres 19.54 / 14.48 / 5.06 µs (September's mode: 10.87 / 4.31 / 6.56 and 22.05 / 15.52 / 6.53). libdragon's submission is still more than half of a pillar's triangle cost.
+
+The S3b Bench = All capture is the next stage's comparison point; the Phase 3 exit compares against `2026-12-02-p3-start-p2s13-all-bootbench-debug-a3d.csv`.

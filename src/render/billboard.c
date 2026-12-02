@@ -5,8 +5,9 @@
 #include <string.h>
 
 // Shared unit quad mesh: 4 vertices, 2 triangles, 1 textured material.
-// billboard_draw() swaps texture_slot and base_color per instance before
-// calling mesh_draw(), so the mesh is declared non-const.
+// billboard_draw() swaps texture_slot and base_color per instance
+// (mesh_set_material) before calling mesh_draw(), so the mesh is declared
+// non-const.
 static Mesh bb_mesh;
 static bool bb_ready = false;
 
@@ -150,11 +151,14 @@ void billboard_draw(SceneObject *obj, const Camera *cam, const LightConfig *ligh
     model.m[3][2] = pos.z;
     model.m[3][3] = 1.0f;
 
-    // Override shared mesh material for this instance
-    bb_mesh.materials[0].texture_slot = data->texture_slot;
-    bb_mesh.materials[0].base_color[0] = data->color[0];
-    bb_mesh.materials[0].base_color[1] = data->color[1];
-    bb_mesh.materials[0].base_color[2] = data->color[2];
+    // Override shared mesh material for this instance (mesh_set_material:
+    // mesh_draw reads the finalized copy)
+    Material mat = bb_mesh.materials[0];
+    mat.texture_slot = data->texture_slot;
+    mat.base_color[0] = data->color[0];
+    mat.base_color[1] = data->color[1];
+    mat.base_color[2] = data->color[2];
+    mesh_set_material(&bb_mesh, 0, mat);
 
     mesh_draw(&bb_mesh, &model, cam, light);
 }

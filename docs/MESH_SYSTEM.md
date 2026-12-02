@@ -108,13 +108,14 @@ The core type.
 #define MESH_MAX_GROUPS      16
 
 typedef struct {
+    MeshDraw *draw;             // After mesh_finalize(): the draw header in the block (below)
     MeshVertex *vertices;       // Vertex array (heap)
     uint16_t *indices;          // Index array, 3 per triangle (heap)
     int vertex_count;
     int index_count;
     int vertex_capacity;        // Allocated entries while building
     int index_capacity;
-    void *block;                // After mesh_finalize(): the one allocation holding both arrays
+    void *block;                // After mesh_finalize(): the one allocation holding everything drawn
     bool finalized;             // No more vertices or triangles can be added
 
     Material materials[MESH_MAX_MATERIALS];
@@ -131,10 +132,11 @@ typedef struct {
 
 | Field | Description |
 |-------|-------------|
-| `vertices`, `indices` | While building: separate arrays that start at 16 vertices / 48 indices and double as needed. After `mesh_finalize()`: one exact-size block (vertices, then indices) at a fixed D-cache colour (see [Geometry placement](#geometry-placement-s91-d26)), inside the allocation owned by `block` (roadmap D8; every mesh used to reserve 512 vertices + 1024 indices, about 18 KB). |
-| `finalized` | Set by `mesh_finalize()`; `mesh_add_vertex()` / `mesh_add_triangle()` then fail (assert in debug builds). |
-| `materials[]` | Fixed-size array (max 8). Inline to avoid extra allocation. |
-| `groups[]` | Fixed-size array (max 16). Each group references a material and a range of indices. |
+| `draw` | The draw header `mesh_finalize()` writes at the start of the block: what `mesh_draw()` and the projected shadows read (below). NULL while building and for an empty mesh, which is not drawn. |
+| `vertices`, `indices` | While building: separate arrays that start at 16 vertices / 48 indices and double as needed. After `mesh_finalize()`: one exact-size block (the draw header, face groups and materials, then vertices and indices) at a fixed D-cache colour (see [Geometry placement](#geometry-placement-s91-d26)), inside the allocation owned by `block` (roadmap D8; every mesh used to reserve 512 vertices + 1024 indices, about 18 KB). |
+| `finalized` | Set by `mesh_finalize()`; `mesh_add_material()` / `mesh_add_vertex()` / `mesh_add_triangle()` then fail (assert in debug builds). |
+| `materials[]` | Fixed-size array (max 8). Inline to avoid extra allocation. Drawing reads the copy in the block: change a material after finalizing with `mesh_set_material()`. |
+| `groups[]` | Fixed-size array (max 16). Each group references a material and a range of indices. Drawing reads the copy in the block. |
 | `bound_center/radius` | Computed by `mesh_finalize()` (through `mesh_compute_bounds()`). Used for frustum culling. |
 | `backface_cull` | Default true. Disable for double-sided surfaces (e.g., foliage, thin walls). |
 
@@ -149,6 +151,24 @@ void mesh_cleanup(Mesh *mesh);
 
 `mesh_init` zeroes the struct and sets defaults (`backface_cull = true`). `mesh_cleanup` frees the geometry (the finalized block, or the build arrays) and resets the mesh so it can be built again.
 
+**The draw header (Phase 3 S3b, D26).** `mesh_draw()` reads a face group and its material for every group it draws. In the `Mesh` struct they sat wherever the mesh's owner put it: a static moves with the data layout, and a build that put the pillar's groups on the render stack's D-cache lines cost ~14 µs per pillar. `mesh_finalize()` therefore copies everything drawing reads into the placed block:
+
+```c
+typedef struct __attribute__((aligned(16))) {
+    const MeshVertex *vertices;
+    const uint16_t *indices;
+    const MeshFaceGroup *groups;    // group_count entries, after this header
+    Material *materials;            // the mesh's materials, after the groups
+    int vertex_count;
+    int group_count;
+    bool backface_cull;
+    vec3_t bound_center;
+    float bound_radius;
+} MeshDraw;
+```
+
+The block is laid out as the header (48 bytes), the face groups (48 bytes each), the materials, then the vertices (16-byte aligned) and the indices. `mesh_draw()` and `shadow_draw_projected()` read only `mesh->draw` from the `Mesh`. A material changed after finalizing goes through `mesh_set_material()`, which updates both copies (billboards change their texture and colour per draw); set `backface_cull` before `mesh_finalize()`.
+
 ### Building
 
 Build a mesh by adding materials, then adding face groups with vertices and triangles. The builder lives in `mesh_build.c`, which has no rendering dependencies and is compiled into the host unit tests.
@@ -160,6 +180,7 @@ void mesh_add_triangle(Mesh *mesh, uint16_t i0, uint16_t i1, uint16_t i2);
 int  mesh_begin_group(Mesh *mesh, int material_index);
 void mesh_end_group(Mesh *mesh);
 void mesh_finalize(Mesh *mesh);         // last step: bounds + group analysis + exact-size geometry block
+void mesh_set_material(Mesh *mesh, int index, Material mat);   // before or after finalizing
 void mesh_compute_bounds(Mesh *mesh);   // bounding sphere + mesh_analyze_group() for every group
 void mesh_analyze_group(const Mesh *mesh, MeshFaceGroup *group);
 ```
@@ -168,6 +189,8 @@ Helpers in `mesh.h`, also used by the projected shadows:
 
 ```c
 void  mesh_world_bounds(const Mesh *mesh, const mat4_t *model, vec3_t *center, float *radius);
+void  mesh_world_sphere(const vec3_t *local_center, float local_radius, const mat4_t *model,
+                        vec3_t *center, float *radius);   // the same from a draw header's bounds
 void  mesh_normal_matrix(const mat4_t *model, float cof[3][3]);   // cofactor matrix for normals
 float mesh_screen_area2(const float a[2], const float b[2], const float c[2]);  // < 0: front face
 ```
@@ -189,12 +212,13 @@ mesh_finalize(&mesh)             // Bounds, group analysis, exact-size geometry 
 
 | Function | Returns | Notes |
 |----------|---------|-------|
-| `mesh_add_material` | Material index (0-7) or -1 | Must be added before groups reference it |
+| `mesh_add_material` | Material index (0-7) or -1 | Must be added before groups reference it; -1 after `mesh_finalize()` |
+| `mesh_set_material` | void | Replaces a material, before or after `mesh_finalize()` (both copies); an out-of-range index is ignored |
 | `mesh_add_vertex` | Vertex index (0-511) or -1 | Grows the build array as needed; -1 after `mesh_finalize()` |
 | `mesh_add_triangle` | void | Adds 3 indices; auto-updates current group's count |
 | `mesh_begin_group` | Group index (0-15) or -1 | Sets index_start to current index count |
 | `mesh_end_group` | void | No-op (group count tracked automatically) |
-| `mesh_finalize` | void | Calls `mesh_compute_bounds()`, then packs vertices and indices into one exact-size block at a fixed D-cache colour. Every builder ends with it |
+| `mesh_finalize` | void | Calls `mesh_compute_bounds()`, then packs the draw header, face groups, materials, vertices and indices into one exact-size block at a fixed D-cache colour. Every builder ends with it |
 | `mesh_placement_reset` | void | Restarts the geometry placement at the window's first colour; `scene_init()` calls it |
 | `mesh_compute_bounds` | void | Computes centroid + max-distance bounding sphere and analyses every group |
 
@@ -215,7 +239,7 @@ Draws the entire mesh with the given model matrix. Handles:
    - **Curved groups** (sphere bands wrap around the mesh, so no single normal describes them): culled per triangle by the sign of the projected screen area (`mesh_screen_area2()`), and lit per triangle with the average of its vertex normals.
    - Normals reach world space through the cofactor matrix of the model matrix, so non-uniform scale keeps them perpendicular to their faces.
    - Before S2 every group was culled and lit with its first vertex's normal against the object-centre direction; spheres vanished when seen from their −Z side (D3, D24).
-5. **Vertex cache (Phase 3 S3):** the group's vertices are transformed once (MVP → perspective divide → NDC → screen coordinates, depth, fog, texture coordinates) into records laid out as libdragon's triangle formats read them: X Y Z (`TRIFMT_ZBUF`, 16 bytes), + S T 1/W (textured, 32), + R G B A (fogged, 32), or both (48). A vertex behind the near plane or outside the guard band is flagged. The 32 records (1.5 KB) are static data pinned at D-cache colour 0x0F20 (HARDWARE.md). The transform keeps the expressions and their order of the per-corner transform it replaced, so the RDP receives the same triangles bit for bit (the golden captures of S1, DEBUGGING.md).
+5. **Vertex cache (Phase 3 S3):** the group's vertices are transformed once (MVP → perspective divide → NDC → screen coordinates, depth, fog, texture coordinates) into records laid out as libdragon's triangle formats read them: X Y Z (`TRIFMT_ZBUF`, 16 bytes), + S T 1/W (textured, 32), + R G B A (fogged, 32), or both (48). A vertex behind the near plane or outside the guard band is flagged. The 32 records (1.5 KB) are static data pinned at D-cache colour 0x1120, above the colours a geometry block may reach (HARDWARE.md). The transform keeps the expressions and their order of the per-corner transform it replaced, so the RDP receives the same triangles bit for bit (the golden captures of S1, DEBUGGING.md).
 6. **Per-triangle processing:**
    - A triangle with a flagged corner is dropped (counted by its first flagged corner, as before)
    - `rdpq_triangle()` with Z-buffer, in the format that matches the combiner: `TRIFMT_ZBUF_TEX` (textured) or `TRIFMT_ZBUF` (flat), and `TRIFMT_ZBUF_SHADE_TEX` / `TRIFMT_ZBUF_SHADE` when fog is on
@@ -316,17 +340,17 @@ static void object_draw(SceneObject *obj, const Camera *cam, const LightConfig *
 | Max groups per mesh | 16 | Grouping triangles by material minimizes RDP state changes. |
 | Max vertices per group | 32 | The vertex cache's size (Phase 3 S3); `mesh_finalize()` splits bigger groups. |
 | TMEM | 4 KB | Only one texture tile loaded at a time. Groups upload their texture once. |
-| Vertex memory | 32 B per vertex, 2 B per index | Exact size after `mesh_finalize()` (the pillar: 50 vertices + 96 indices = 1.8 KB), plus up to ~4 KB of alignment in front of it (below). The `Mesh` struct's own place in the 8 KB D-cache still matters: on the render stack's lines it costs up to ~8 % CPU (D26; measure with Bench = Layout). |
+| Vertex memory | 32 B per vertex, 2 B per index | Exact size after `mesh_finalize()` (the pillar: 50 vertices + 96 indices = 1.8 KB), plus the draw header, face groups and materials (the pillar: 544 bytes) and up to ~4 KB of alignment in front of it (below). Since Phase 3 S3b drawing reads only the `draw` pointer from the `Mesh` struct, so where the struct sits no longer matters (D26). |
 
 ### Geometry placement (S9.1, D26)
 
-The VR4300's data cache is 8 KB and direct-mapped, so a mesh's vertex data evicts whatever else sits at the same address modulo 8 KB (its *colour*). Heap placement used to decide that: in S9, 4 KB of new static data moved the heap and put the pillar's vertices on the render stack's lines, and every mesh step lost 8–11 %. `mesh_finalize()` therefore allocates each geometry block 8 KB-aligned and places the data at an offset inside a colour window, `ENGINE_GEOMETRY_COLOUR_LO`–`_HI` (0x0520–0x0F1F, [src/engine/hot.h](../src/engine/hot.h)). The window is clear of the render stack (≈0x1700–0x1E10) and of the pinned data the mesh phase reads (0x0000–0x0517).
+The VR4300's data cache is 8 KB and direct-mapped, so a mesh's vertex data evicts whatever else sits at the same address modulo 8 KB (its *colour*). Heap placement used to decide that: in S9, 4 KB of new static data moved the heap and put the pillar's vertices on the render stack's lines, and every mesh step lost 8–11 %. `mesh_finalize()` therefore allocates each geometry block 8 KB-aligned and places the data at an offset inside a colour window, `ENGINE_GEOMETRY_COLOUR_LO`–`_HI` (0x0520–0x0F1F, [src/engine/hot.h](../src/engine/hot.h)). The window is clear of the render stack (≈0x17F0–0x1DF0) and of the pinned data the mesh phase reads (0x0000–0x0517).
 
-- Blocks are packed one after another through the window and wrap to its start. A block larger than the window starts at `LO`: up to 4.5 KB it ends below `ENGINE_GEOMETRY_COLOUR_MAX` (0x1700, where the stack's colours begin); a bigger mesh reaches them.
+- Blocks are packed one after another through the window and wrap to its start. A block larger than the window starts at `LO`: up to 3 KB it ends below `ENGINE_GEOMETRY_COLOUR_MAX` (0x1120, where the mesh vertex cache starts; the 6×6 sphere's block is 2.9 KB), so the mesh phase reads nothing else at its colours; a bigger mesh reaches the vertex cache, and past ~0x1800 the render stack. The draw header, face groups and materials come first in the block, so they stay at the window's start whatever the mesh's size.
 - `mesh_placement_reset()` restarts the packing. `scene_init()` calls it, so a scene's meshes take the same colours after every boot and reset.
-- `tools/hot_data.py` (CI) fails if the window shares a line with the mesh or shadow phase's stack or with pinned data they read.
+- `tools/hot_data.py` (CI) fails if the colours a block may use share a line with the phase's stack or with pinned data it reads: up to `MAX` for the mesh phase, up to `HI` for the projected shadows (their scratch starts at 0x0F20).
 - Cost: the bytes in front of each block's colour are unused, 1.3–3.8 KB per mesh (+22 KB of heap in the benchmark scene).
-- Not placed: the `Mesh` struct itself (face groups and materials, read per group) lives wherever its owner puts it. A `LAYOUT_PAD=448` build still moves mesh steps by 1–2.5 % (BENCHMARKS.md, S9.1); the P3.1 vertex cache replaces per-mesh reads in the triangle loop.
+- Not placed: the `Mesh` struct itself, which lives wherever its owner puts it. Until Phase 3 S3b drawing read its face groups and materials once per group, and a `LAYOUT_PAD=448` build moved mesh steps by up to 6 % (BENCHMARKS.md, S3a); since then drawing reads only its `draw` pointer, once per object.
 
 ## Performance Notes & Optimization Lessons
 

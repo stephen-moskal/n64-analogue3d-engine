@@ -73,6 +73,17 @@ void mat4_lookat(mat4_t *out, const vec3_t *eye, const vec3_t *target,
     out->m[3][3] =  1.0f;
 }
 
+// First of the camera math in the hot text (engine/hot_text.ld): the particle
+// renderer's code runs from the block's start to here, and must fit in the
+// 16 KB I-cache (Phase 3 S3b)
+ENGINE_HOT void mat4_mul_vec3(vec4_t *out, const mat4_t *m, const vec3_t *v) {
+    // Treat vec3 as vec4 with w=1
+    out->x = m->m[0][0] * v->x + m->m[1][0] * v->y + m->m[2][0] * v->z + m->m[3][0];
+    out->y = m->m[0][1] * v->x + m->m[1][1] * v->y + m->m[2][1] * v->z + m->m[3][1];
+    out->z = m->m[0][2] * v->x + m->m[1][2] * v->y + m->m[2][2] * v->z + m->m[3][2];
+    out->w = m->m[0][3] * v->x + m->m[1][3] * v->y + m->m[2][3] * v->z + m->m[3][3];
+}
+
 ENGINE_HOT void mat4_mul(mat4_t *out, const mat4_t *a, const mat4_t *b) {
     mat4_t tmp;
     for (int col = 0; col < 4; col++) {
@@ -84,14 +95,6 @@ ENGINE_HOT void mat4_mul(mat4_t *out, const mat4_t *a, const mat4_t *b) {
         }
     }
     *out = tmp;
-}
-
-ENGINE_HOT void mat4_mul_vec3(vec4_t *out, const mat4_t *m, const vec3_t *v) {
-    // Treat vec3 as vec4 with w=1
-    out->x = m->m[0][0] * v->x + m->m[1][0] * v->y + m->m[2][0] * v->z + m->m[3][0];
-    out->y = m->m[0][1] * v->x + m->m[1][1] * v->y + m->m[2][1] * v->z + m->m[3][1];
-    out->z = m->m[0][2] * v->x + m->m[1][2] * v->y + m->m[2][2] * v->z + m->m[3][2];
-    out->w = m->m[0][3] * v->x + m->m[1][3] * v->y + m->m[2][3] * v->z + m->m[3][3];
 }
 
 // Runs once per drawn object, between mesh_draw or shadow calls: pinned with

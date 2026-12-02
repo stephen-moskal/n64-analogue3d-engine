@@ -47,16 +47,21 @@
  * phase's stack lines and the pinned rdpq state (+13 % per triangle).
  * mesh_finalize() places each geometry block at a chosen colour instead:
  * packed inside [LO, HI), the window no drawing phase that reads meshes uses
- * (above the pinned render data, below the projected shadows' scratch and
- * the mesh vertex cache at 0x0F20); a block too big for it starts at LO and
- * may run to MAX, the render stack, over those colours.
- * tools/hot_data.py checks the window against the pinned groups and the
- * computed stack ranges.
+ * (above the pinned render data, below the projected shadows' scratch at
+ * 0x0F20). Since Phase 3 S3b the block also holds the mesh's draw header,
+ * face groups and materials, first, so no drawing reads the Mesh struct per
+ * group. A block too big for the window starts at LO: up to MAX (3 KB, the
+ * 6x6 sphere's 2.9 KB) it stays clear of everything the mesh phase reads, as
+ * the mesh vertex cache starts there; a bigger block reaches the vertex
+ * cache, then the render stack (~0x1800).
+ * tools/hot_data.py checks both ranges against the pinned groups and the
+ * computed stack ranges: [LO, MAX) for the mesh phase, [LO, HI) for the
+ * projected shadows.
  */
 #define ENGINE_DCACHE_BYTES         8192
 #define ENGINE_GEOMETRY_COLOUR_LO   0x0520
 #define ENGINE_GEOMETRY_COLOUR_HI   0x0F20
-#define ENGINE_GEOMETRY_COLOUR_MAX  0x1700
+#define ENGINE_GEOMETRY_COLOUR_MAX  0x1120
 
 #if defined(N64)
   #define ENGINE_HOT       __attribute__((section(".text.engine_hot")))

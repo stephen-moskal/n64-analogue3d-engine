@@ -54,12 +54,35 @@ typedef struct {
     bool  planar;               // One normal, one plane: cull/light the group once
 } MeshFaceGroup;
 
+// --- Draw header (Phase 3 S3b, D26) ---
+// What drawing reads, written by mesh_finalize() at the start of the
+// geometry block and followed there by the face groups and materials it
+// points to. The block sits at a fixed D-cache colour (engine/hot.h), and a
+// Mesh wherever its owner put it (a static moves with the data layout), so
+// mesh_draw() and the projected shadows read only `draw` from the Mesh and
+// everything else from here. Materials changed after finalizing go through
+// mesh_set_material().
+typedef struct __attribute__((aligned(16))) {
+    const MeshVertex *vertices;
+    const uint16_t *indices;
+    const MeshFaceGroup *groups;    // group_count entries, after this header
+    Material *materials;            // the mesh's materials, after the groups
+    int vertex_count;
+    int group_count;
+    bool backface_cull;
+    vec3_t bound_center;
+    float bound_radius;
+} MeshDraw;
+
 // --- Mesh ---
 
 typedef struct {
+    MeshDraw *draw;             // set by mesh_finalize(); NULL while building or when empty
+
     // Geometry (heap-allocated). While a mesh is built the two arrays grow
-    // as needed; mesh_finalize() moves them into one exact-size block
-    // (vertices, then indices) owned by `block` (roadmap D8).
+    // as needed; mesh_finalize() moves them into one exact-size block (the
+    // draw header, groups and materials, then vertices and indices) owned by
+    // `block` (roadmap D8).
     MeshVertex *vertices;
     uint16_t *indices;
     int vertex_count;
@@ -69,7 +92,7 @@ typedef struct {
     void *block;                // the finalized geometry allocation (NULL while building)
     bool finalized;             // no vertices or triangles can be added any more
 
-    // Materials & face groups
+    // Materials & face groups (as built; drawing reads the copies in `draw`)
     Material materials[MESH_MAX_MATERIALS];
     int material_count;
     MeshFaceGroup groups[MESH_MAX_GROUPS];
@@ -106,23 +129,28 @@ void mesh_analyze_group(const Mesh *mesh, MeshFaceGroup *group);
 // groups are rebuilt, each group's vertices copied in the order its
 // triangles first use them and its indices rewritten, a group over the limit
 // split at a triangle boundary. Then computes bounds and face-group data
-// (mesh_compute_bounds) and moves the geometry into one exact-size
-// allocation, vertices then indices, placed at a fixed D-cache colour
-// (engine/hot.h, D26). Adding vertices or triangles afterwards fails.
+// (mesh_compute_bounds) and moves everything drawing reads into one
+// exact-size allocation placed at a fixed D-cache colour (engine/hot.h, D26):
+// the draw header, the face groups and materials, the vertices, the indices.
+// Adding materials, vertices or triangles afterwards fails.
 void mesh_finalize(Mesh *mesh);
+
+// Replaces a material, before or after mesh_finalize() (billboards change
+// their texture and colour per draw). Out-of-range indices are ignored.
+void mesh_set_material(Mesh *mesh, int index, Material mat);
 
 // Start packing geometry blocks from the window's first colour again. The
 // scene system calls it at every scene init, so a scene's meshes take the
 // same colours after every boot and reset.
 void mesh_placement_reset(void);
 
-// World-space bounding sphere of a mesh under a model matrix: the centre is
-// transformed, the radius scaled by the largest axis scale (squared column
-// lengths compared, one sqrtf). For frustum culling.
-static inline void mesh_world_bounds(const Mesh *mesh, const mat4_t *model,
-                                     vec3_t *center, float *radius) {
+// World-space bounding sphere under a model matrix, from a local one: the
+// centre is transformed, the radius scaled by the largest axis scale (squared
+// column lengths compared, one sqrtf). For frustum culling.
+static inline void mesh_world_sphere(const vec3_t *local_center, float local_radius,
+                                     const mat4_t *model, vec3_t *center, float *radius) {
     vec4_t c;
-    mat4_mul_vec3(&c, model, &mesh->bound_center);
+    mat4_mul_vec3(&c, model, local_center);
     *center = (vec3_t){c.x, c.y, c.z};
     float sx = model->m[0][0] * model->m[0][0] + model->m[0][1] * model->m[0][1] +
                model->m[0][2] * model->m[0][2];
@@ -131,7 +159,13 @@ static inline void mesh_world_bounds(const Mesh *mesh, const mat4_t *model,
     float sz = model->m[2][0] * model->m[2][0] + model->m[2][1] * model->m[2][1] +
                model->m[2][2] * model->m[2][2];
     float m = sx > sy ? (sx > sz ? sx : sz) : (sy > sz ? sy : sz);
-    *radius = mesh->bound_radius * sqrtf(m);
+    *radius = local_radius * sqrtf(m);
+}
+
+// World-space bounding sphere of a mesh under a model matrix
+static inline void mesh_world_bounds(const Mesh *mesh, const mat4_t *model,
+                                     vec3_t *center, float *radius) {
+    mesh_world_sphere(&mesh->bound_center, mesh->bound_radius, model, center, radius);
 }
 
 // Normal matrix of a model matrix: its cofactor matrix (inverse transpose
