@@ -110,7 +110,8 @@ src/engine/                engine.c/h (engine_init: display 320x240 16-bit tripl
 tests/host/                host unit tests with a libdragon shim (libdragon exec make -C tests/host run)
 tools/                     bench_compare.py (--prof), bench_slots.py, hot_text.py, hot_data.py, hot_map.py (the pinned layout
                            without addresses: hot-neutral or hot-changing), stack_map.py, rdp_log_to_hex.py, rom_budget.py,
-                           linkcheck.py, ci_build.sh, wt.sh (build a worktree), ares_run.ps1, usb_capture.ps1, a3d_run.ps1 (a chain of ROMs on the
+                           bench_split.py (a playlist log into one CSV per kind), linkcheck.py, ci_build.sh, wt.sh (build a worktree),
+                           ares_run.ps1, usb_capture.ps1, a3d_run.ps1 (a chain of ROMs on the
                            console, unattended), a3d_shots.ps1 (names the pictures a run sent), rspq_profile.ps1,
                            gen_placeholder_audio.py, dialog_build.py (dialog JSON -> .dlg, run by the Makefile),
                            disasm.sh (one function's disassembly: check what the compiler made of a hot loop),

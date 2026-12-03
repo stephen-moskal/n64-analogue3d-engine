@@ -1130,3 +1130,11 @@ Before Wave 2's stages were measured, the sitting itself was automated, and the 
 - **The fix** pins those blocks (`hot_data.ld`, colours 0x1C00 and 0x1E00) and makes `hot_data.py` check unnamed constants. Cost: up to 8 KB more static RAM (one more pad), no code.
 - **What it explains:** the particle and mesh shifts of S9 to S10 in Phase 2, the ±1.5 % of hot-neutral stages in Wave 1, and the first Wave 2 anchor, which measured +6.7 % on objects 64 against S4 (15.61 against 14.63 ms) with nothing but a debug module added.
 - **What it leaves:** objects 64 still spreads 0.8 % across the five pinned builds (per-object work outside the triangle loop), and cold per-frame code such as the benchmark HUD's text moves as before.
+
+**The wave's anchor** (the S4 code with the wave base, the remote module and the pinned constants; playlist All + UI; files `2026-12-02-p3-w2-anchor-{all,ui}-...` and `...-anchor-pad448-{all,ui}-...`, split from the playlist logs with `tools/bench_split.py`):
+
+- **Against the S4 run:** 0 regressions. Objects −0.4 to −1.2 % (64 pillars 14.63 → 14.46 ms), lights −0.6 to −0.8 %, shadows −0.4 to −0.9 %, textures −2.4 to −3.2 % (16 boxes: 4.35 → 4.21 ms), particles +0.3 to +0.6 %, the empty scene +0.01 ms. S4's build had been a fairly lucky one.
+- **Plain against `LAYOUT_PAD=448`:** objects +0.0 to +0.5 %, lights and shadows +0.2 to +0.3 %, textures +0.0 to +0.5 %, particles +0.0 to +0.4 %. The same comparison before the fix, on the same evening: objects +1.1 %, textures +2.3 to +2.8 %, particles −2.5 to −4.0 %. What still moves with the pad is the empty scene (0.96 → 0.94 ms, the benchmark HUD's text) and through it the fill-rate and menu steps (−2 %).
+- **Bench = UI against S12b's run:** −0.5 to +1.6 %, 0 regressions.
+
+This anchor's Bench = All and UI captures are the comparison point for S9, the first stage ROM of the wave.
