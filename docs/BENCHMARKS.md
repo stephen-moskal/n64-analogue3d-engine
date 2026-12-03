@@ -1377,3 +1377,28 @@ Hot-neutral. One unattended chain: an anchor (the tree before this stage, `BENCH
 - **The split.** A group over 32 vertices is cut into parts grown over adjacent triangles when that beats the cut in triangle order: Phase 3 S10's first Blender boulder (42 vertices, 80 triangles), which became 3 groups and 85 vertices and left the colour window, is now 2 groups and 53 vertices (the minimum for two parts is 52) in a 2,336-byte block inside it. The same algorithm runs in `mesh_finalize()` and in `tools/mesh_build.py` (compared bit for bit by the host tests); every one of the 25 shipped `.mesh` files is byte-identical to before. A worst-case split on the console (one group of 341 triangles built with the C builder) takes about 52 ms in ares; meshes from files are split at build time.
 - **Draw time:** unchanged within the gate. The texture steps moved +2.9 % (0.10 ms) with the bind path unpinned, as in every stage since S6; mesh, LOD and asset steps within ±0.5 %.
 - Review: no must-fix. Its findings that changed the stage: an open page kept the whole window reserved for the scene's lifetime (now trimmed), and a release build had no safe path on an allocator that moves a shrunk block (now probed once; such an allocator never shrinks).
+
+## Phase 3 · S8 transparency and decals, and Wave 4's stages together (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Translucent materials, back-to-front order, decal groups and decal shadows ([RENDERING.md](RENDERING.md)). The wave's hot-changing stage, integrated last: this tree holds S12c-1, S12c-2 and the documentation packages too. One chain after the S12c-2 ROM: `BENCH_KIND="ALL ALPHA TMEM SHADE"`, its `LAYOUT_PAD=448` twin (All and Alpha), `BENCH_KIND=ALPHA BENCH_SHOTS=1` for pictures, the `make SHOWCASE=1` tour and the `make TOUR=1` tour. Files `2026-12-03-p3-s8-{all,alpha,tmem,shade}-...`, `...-s8-pad448-{all,alpha}-...`, `2026-12-03-p3-s8-showcase-debug-a3d.csv`.
+
+Bench = Alpha (boxes of 12 triangles; CPU and RDP busy in ms, the sort in µs per frame):
+
+| Step | CPU | RDP busy | Sort avg / worst frame | Entries reordered per frame |
+|---|---|---|---|---|
+| 8 boxes: opaque / translucent unsorted / sorted | 1.99 / 2.10 / 2.11 | 0.95 / 1.22 / 1.22 | 8.7 (scan only) / – / 15.7 / 46 | 0 / – / 0.06 |
+| 16 boxes | 2.94 / 3.11 / 3.10 | 1.58 / 2.09 / 2.09 | 12.4 / – / 24.4 / 65 | 0 / – / 0.21 |
+| 32 boxes | 4.78 / 5.12 / 5.05 | 2.72 / 3.70 / 3.69 | 19.9 / – / **42.6** / 99 | 0 / – / 1.08 |
+| 32, the camera orbiting: sorted / unsorted | 5.08 / 5.09 | 3.82 / 3.83 | 55.4 / 113 | 4.78 |
+| 32 sorted, fog (flat, CI4 and smooth boxes; 2-cycle) | 6.66 | 3.84 | 43.5 / 98 | 1.08 |
+| 32 sorted, CI4 / RGBA16 / smooth | 6.55 | 3.66 | 43.2 / 99 | 1.08 |
+| 32 as `Scene.objects` (ordered by the engine) | 5.25 | 3.72 | 65.7 / 68 | – |
+| 16 pillars + 16 `glass_panes.mesh` (with a decal plate) | 9.31 | 4.12 | 43.7 / 100 | 0.24 |
+| 16 pillars, projected shadows as decals | 6.88 | 8.48 | – | – |
+
+- **Acceptance.** *Correct from all angles:* the console's pictures of the orbit show near boxes tinted over far ones from every side with the sort, and far boxes painted over near ones without it. *Sort ≤ 0.1 ms at 32 objects:* 43 µs on average, 55 µs with the camera orbiting, 66 µs through `Scene.objects`; the worst frame of a step is 99–113 µs (the first frame, which sorts from nothing). *No Z-fighting at grazing angles:* the decal shadows are clean in the console's pictures of the near, far and steep views; the lifted-offset mode, still the default, draws what it drew before (Bench = All's Shadows steps: 4.52 / 4.88 / 7.30 ms and 2.46 / 3.47 / 4.02 ms of RDP, as in the ROM before).
+- **What translucency costs:** 32 boxes blended against opaque: +0.27 ms of CPU (the cold mode helper per material change) and +0.97 ms of RDP (blending, no early Z rejection). Fog on top needs the RDP's 2-cycle mode: +1.6 ms of CPU for 32 boxes.
+- **Opaque drawing is unchanged:** the golden RDP check in ares, 24 of 24 Bench = Mesh steps with identical triangle commands; Bench = All against the S12c-2 ROM 0 regressions, −2.5 to +1.1 % (64 pillars 14.64 → 14.67 ms; the texture steps 1.4 to 2.5 % faster); Bench = TMEM 0 regressions. `mesh_draw` is 32 bytes smaller (the mode setup of translucent and decal materials is a cold helper), so the mesh phase has about 176 bytes of I-cache where it had 112.
+- **Layout.** The pinned copy of the frame's `LightConfig` had 4 bytes of room before the mesh geometry window; the three new shadow fields did not fit, so `shininess`, `point_light_count` and the two shadow modes became bytes sharing two words (216 bytes, asserted). The scene's draw order (34 bytes) is pinned with the common state. **Plain against the padded twin:** Bench = All within +1.0 % (textures up to +2.6 %); the translucent steps of Bench = Alpha are 3 to 5 % *faster* in the padded build (5.05 → 4.82 ms at 32 boxes): the cold mode helper runs once per translucent material change, and where it lands against the pinned code decides what it evicts. A scene with many translucent materials will see that spread until the helper is pinned.
+- **The Showcase tour** (its shadows now decals): 8.04–10.75 ms, 60.0 FPS in every view (the ROM before: 8.10–10.92). Reset Soak in the Showcase 0 B; `tex_early` 0.
+- **Comparison point for the next wave:** `2026-12-03-p3-s8-all-bootbench-debug-a3d.csv` (the Wave 4 final tree).
