@@ -197,6 +197,7 @@ enum {
     VACT_ATMOS,
     VACT_SPIN,
     VACT_RESET,
+    VACT_SHADING,
     VACT_EXIT,
     VACT_END
 };
@@ -215,6 +216,7 @@ static const ActionBinding viewer_bindings[] = {
     BIND(VACT_ATMOS,      BTN_Z),
     BIND(VACT_SPIN,       BTN_A),
     BIND(VACT_RESET,      BTN_B),
+    BIND(VACT_SHADING,    BTN_C_RIGHT),
     BIND(VACT_EXIT,       BTN_START),
 };
 _Static_assert(ARRAY_LEN(viewer_bindings) <= ACTION_MAX_BINDINGS, "the viewer's bindings fit a context");
@@ -233,6 +235,7 @@ static const char *const viewer_action_names[VIEWER_ACTION_COUNT] = {
     [VACT_ATMOS - ACTION_GAME_FIRST]      = "Atmosphere",
     [VACT_SPIN - ACTION_GAME_FIRST]       = "Spin",
     [VACT_RESET - ACTION_GAME_FIRST]      = "Reset View",
+    [VACT_SHADING - ACTION_GAME_FIRST]    = "Shading",
     [VACT_EXIT - ACTION_GAME_FIRST]       = "Exit",
 };
 static const char *saved_names[VIEWER_ACTION_COUNT];
@@ -300,6 +303,7 @@ static float         draw_us_avg;
 static uint32_t      draw_frames;           // frames the shown mesh was drawn
 static FogConfig     saved_fog;
 static SkyConfig     saved_sky;
+static MeshShadingOverride saved_shading;   // C-Right changes it; cleanup puts it back
 
 // HUD: two panels of cached text (docs/UI.md)
 static HudPanel hud_top, hud_bot;
@@ -382,11 +386,14 @@ static void reset_view(Scene *scene) {
     yaw = 0.0f;
 }
 
-// The draw time of the mesh being left, for the log (debug builds)
+static bool all_flat(void) { return mesh_get_shading_override() == MESH_SHADING_FLAT; }
+
+// The draw time of the mesh being left, or of the shading being left, for the
+// log (debug builds)
 static void log_draw_time(void) {
     if (draw_frames < 60) return;
-    debugf("VIEWER_DRAW,%d,%s%s,%lu,%.0f\n", sel, sel < BUILTIN_COUNT ? "builtin:" : "",
-           entry_name(sel), (unsigned long)draw_frames, draw_us_avg);
+    debugf("VIEWER_DRAW,%d,%s%s,%lu,%.0f,%s\n", sel, sel < BUILTIN_COUNT ? "builtin:" : "",
+           entry_name(sel), (unsigned long)draw_frames, draw_us_avg, all_flat() ? "all_flat" : "material");
 }
 
 static void release_loaded(void) {
@@ -424,7 +431,7 @@ static void select_entry(Scene *scene, int index) {
     // The bounds are the mesh's own (local units, engine axes): with the fit
     // and the camera (docs/VIEWER.md) they give the view to compare with
     debugf("VIEWER,%d,%s%s,%s,%d,%d,%d,%lu,%d,%d,%d,%d,%d,%d,%d,%d,0x%04lx,0x%04lx,%d,%d,%d,"
-           "%.4f,%.4f,%.4f,%.4f\n",
+           "%.4f,%.4f,%.4f,%.4f,%d,%s\n",
            sel, sel < BUILTIN_COUNT ? "builtin:" : "", entry_name(sel),
            sel < BUILTIN_COUNT ? "builtin" : mesh_load_status_name(load.status),
            counts.vertices, counts.triangles, counts.groups, (unsigned long)load.load_us,
@@ -432,7 +439,8 @@ static void select_entry(Scene *scene, int index) {
            counts.materials, counts.textured, block.bytes, (unsigned long)block.colour_lo,
            (unsigned long)block.colour_hi, block.past_max, load.tex_missing, load.tex_size,
            shown ? shown->bound_center.x : 0.0f, shown ? shown->bound_center.y : 0.0f,
-           shown ? shown->bound_center.z : 0.0f, shown ? shown->bound_radius : 0.0f);
+           shown ? shown->bound_center.z : 0.0f, shown ? shown->bound_radius : 0.0f,
+           counts.smooth, counts.materials ? counts.shading : "-");
 }
 
 // ------------------------------------------------------------------------
@@ -491,7 +499,8 @@ static void hud_update(void) {
     asset_hud_geometry(line, sizeof(line), &counts);
     hud_panel_set(&hud_bot, hl_geom, st->hud_text, line);
     bool warn = asset_hud_materials(line, sizeof(line), &counts, builtin, ok,
-                                    mesh_load_status_name(load.status), load.tex_missing, load.tex_size);
+                                    mesh_load_status_name(load.status), load.tex_missing, load.tex_size,
+                                    all_flat());
     hud_panel_set(&hud_bot, hl_mat, warn ? st->gauge_warn : st->hud_text, line);
     // HEAP: what the load kept, its sprites included (the log rows split the two)
     asset_hud_load(line, sizeof(line), load.load_us,
@@ -526,6 +535,7 @@ static void viewer_init(Scene *scene) {
     // them back
     saved_fog = *atmosphere_get_fog();
     saved_sky = *atmosphere_get_sky();
+    saved_shading = mesh_get_shading_override();
 
     // The built-in shapes, placed from the window's start (scene_init reset
     // the placement); the cube's textures are the scene's declared ones
@@ -536,7 +546,7 @@ static void viewer_init(Scene *scene) {
     debugf("VIEWER_LIST,%d,%d,%s\n", files.count, files.dropped, files.count ? ASSET_DIR : "none");
     debugf("VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,"
            "planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,"
-           "tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r\n");
+           "tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading\n");
 
     hud_fps = 0.0f;
     hud_fps_ticks = 0;
@@ -571,6 +581,14 @@ static void viewer_update(Scene *scene, float dt) {
         hud_changed = true;
     }
     if (action_pressed(0, VACT_RESET)) reset_view(scene);
+    if (action_pressed(0, VACT_SHADING)) {
+        // Smooth materials as authored or all flat: the draw time restarts
+        // with the shading, and the log gets the one it leaves
+        log_draw_time();
+        draw_frames = 0;
+        mesh_set_shading_override(all_flat() ? MESH_SHADING_MATERIAL : MESH_SHADING_FLAT);
+        hud_changed = true;
+    }
 
     float ox = action_value(0, VACT_ORBIT_X), oy = action_value(0, VACT_ORBIT_Y);
     if (ox != 0.0f || oy != 0.0f) camera_orbit(&scene->camera, -ox * ORBIT_SPEED * dt, oy * ORBIT_SPEED * dt);
@@ -638,6 +656,7 @@ static void viewer_cleanup(Scene *scene) {
     atmosphere_set_fog_far(saved_fog.far_distance);
     atmosphere_set_fog_enabled(saved_fog.enabled);
     atmosphere_set_sky_config(&saved_sky);
+    mesh_set_shading_override(saved_shading);
 }
 
 static Scene viewer_scene = {

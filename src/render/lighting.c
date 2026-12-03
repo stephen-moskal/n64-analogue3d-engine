@@ -146,3 +146,61 @@ ENGINE_HOT color_t lighting_calculate(const LightConfig *config, float normal[3]
 
     return RGBA32(ir, ig, ib, 255);
 }
+
+// v into the lighting space, times k: x^T v for the object space (x the
+// normal matrix), v itself for world space (x NULL)
+static __attribute__((noinline)) void to_space(float out[3], const float (*x)[3], const float v[3],
+                                               float k) {
+    for (int c = 0; c < 3; c++) out[c] = (x ? dot3(x[c], v) : v[c]) * k;
+}
+
+// Not ENGINE_HOT: it runs once per smooth draw, and the mesh phase's share of
+// the hot block (engine/hot_text.ld) has no room for it beside the per-vertex
+// loop it sets up
+void lighting_vertex_setup(LightVertex *lv, bool allow_object) {
+    const LightConfig *cfg = lv->cfg;
+    const float (*m)[4] = lv->model->m;
+
+    // Object space when the 3x3 part M is s * R: equal column lengths s, and
+    // det M = s^3 (equal lengths bound it by s^3, reached only by orthogonal
+    // columns; a mirror makes it negative). Then cof = s^2 R, so directions
+    // map by R^T = cof^T / s^2 and points by M^-1 = cof^T / det.
+    float s2 = dot3(m[0], m[0]);
+    float det = dot3(m[0], lv->cof[0]);
+    float tol = s2 * 1e-4f;
+    bool object = allow_object && s2 > 0.0f && fabsf(dot3(m[1], m[1]) - s2) <= tol &&
+                  fabsf(dot3(m[2], m[2]) - s2) <= tol && det >= s2 * sqrtf(s2) * (1.0f - 1e-5f);
+    const float (*x)[3] = object ? lv->cof : NULL;
+    float k_dir = object ? 1.0f / s2 : 1.0f;
+    float k_pos = object ? 1.0f / det : 1.0f;
+    lv->space = object ? LIGHT_SPACE_OBJECT : LIGHT_SPACE_WORLD;
+
+    to_space(lv->sun, x, cfg->direction, k_dir);
+    assertf(cfg->shininess > 0 && (cfg->shininess & (cfg->shininess - 1)) == 0,
+            "lighting: shininess %d is not a power of two (smooth materials light it as %d)",
+            cfg->shininess, 1 << lighting_spec_squarings(cfg->shininess));
+    lv->spec_squarings = (uint8_t)lighting_spec_squarings(cfg->shininess);
+    // The half vector as lighting_calculate() makes it (none when L + V ~ 0)
+    float h[3];
+    for (int c = 0; c < 3; c++) h[c] = cfg->direction[c] + lv->view_dir[c];
+    float h_len = sqrtf(dot3(h, h));
+    to_space(lv->half, x, h, h_len > 0.001f ? k_dir / h_len : 0.0f);
+
+    int n = 0;
+    for (int i = 0; i < cfg->point_light_count && i < MAX_POINT_LIGHTS; i++) {
+        const PointLight *pl = &cfg->point_lights[i];
+        const float pos[3] = {pl->position.x, pl->position.y, pl->position.z};
+        const float center[3] = {lv->center.x, lv->center.y, lv->center.z};
+        float p[3], d[3];
+        for (int c = 0; c < 3; c++) {
+            d[c] = pos[c] - center[c];
+            p[c] = object ? pos[c] - m[3][c] : pos[c];
+        }
+        float reach = pl->radius + lv->radius;
+        if (!pl->active || !(pl->radius > 0.0f) || dot3(d, d) >= reach * reach) continue;
+        to_space(lv->point_pos[n], x, p, k_pos);
+        lv->point_inv_r2[n] = (object ? s2 : 1.0f) / (pl->radius * pl->radius);
+        lv->point_index[n++] = (uint8_t)i;
+    }
+    lv->point_count = (uint8_t)n;
+}

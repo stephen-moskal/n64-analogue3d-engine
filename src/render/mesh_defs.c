@@ -266,8 +266,11 @@ static void build_sphere(void) {
     mesh_init(&sphere_mesh);
     sphere_mesh.backface_cull = true;
 
+    // Smooth (Gouraud, Phase 3 S5): its normals are per vertex, the
+    // sphere's own; mesh_set_shading_override() draws it flat as before
     int mat = mesh_add_material(&sphere_mesh, (Material){
         .type = MATERIAL_FLAT_COLOR,
+        .shading = MATERIAL_SHADE_SMOOTH,
         .texture_slot = -1,
         .base_color = {200, 60, 60}   // Red
     });

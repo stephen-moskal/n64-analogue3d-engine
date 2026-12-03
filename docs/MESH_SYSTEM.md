@@ -49,22 +49,26 @@ mesh_draw(mesh, model_matrix, camera, light)    mesh.c (hot path; reads only mes
 Captures the RDP rendering state for a group of faces.
 
 ```c
-typedef enum {
-    MATERIAL_TEXTURED,      // Texture * flat color (RDPQ_COMBINER_TEX_FLAT)
-    MATERIAL_FLAT_COLOR,    // Flat color only (RDPQ_COMBINER_FLAT)
+typedef enum __attribute__((packed)) {   // one byte
+    MATERIAL_TEXTURED,      // Texture * colour (RDPQ_COMBINER_TEX_FLAT, TEX_SHADE when shaded)
+    MATERIAL_FLAT_COLOR,    // Colour only (RDPQ_COMBINER_FLAT, SHADE when shaded)
 } MaterialType;
+
+enum { MATERIAL_SHADE_FLAT, MATERIAL_SHADE_SMOOTH };   // Material.shading (Phase 3 S5)
 
 typedef struct {
     MaterialType type;
+    uint8_t shading;        // MATERIAL_SHADE_FLAT / _SMOOTH
     int texture_slot;       // Index into texture system (-1 = no texture)
     uint8_t base_color[3];  // RGB base color (modulated by lighting)
     bool alpha_cutout;      // Discard pixels with alpha=0 (for sprites)
-} Material;
+} Material;                 // 12 bytes (_Static_assert): the draw header copies them
 ```
 
 | Field | Description |
 |-------|-------------|
-| `type` | Determines RDP combiner mode. `TEXTURED` samples a texture and multiplies by flat color. `FLAT_COLOR` uses only the flat color. |
+| `type` | Determines RDP combiner mode. `TEXTURED` samples a texture and multiplies by the colour. `FLAT_COLOR` uses only the colour. |
+| `shading` | `MATERIAL_SHADE_FLAT` (0, what a zero-initialised material gets): one colour per planar group or curved triangle. `MATERIAL_SHADE_SMOOTH`: lit per vertex and interpolated by the RDP (Gouraud), in the shade triangle formats ([RENDERING.md](RENDERING.md), "Smooth shading"). It needs per-vertex normals that describe the surface (shared or averaged across faces). `mesh_set_shading_override()` can draw every smooth material flat. |
 | `texture_slot` | Which slot in the texture system to upload. -1 for untextured materials. |
 | `base_color` | RGB color modulated by lighting. For textured materials, this tints the texture. For flat materials, this is the surface color. |
 | `alpha_cutout` | Enables alpha compare so transparent texels are discarded (the billboard quad). |
@@ -81,7 +85,7 @@ typedef struct {
 } MeshVertex;
 ```
 
-Normals are per-vertex (not per-face). For flat shading, all vertices of a face share the same normal — functionally equivalent to per-face normals. Per-vertex normals also support smooth shading (averaged normals) when needed in the future.
+Normals are per-vertex (not per-face). For flat shading, all vertices of a face share the same normal — functionally equivalent to per-face normals. A smooth material lights each vertex with its own normal, so a curved surface wants shared vertices with averaged normals (the sphere's, boulder.mesh's); a smooth material on per-face vertices looks flat apart from its specular and point-light gradients.
 
 ### MeshFaceGroup
 
@@ -245,20 +249,23 @@ Draws the entire mesh with the given model matrix. Everything it reads comes fro
 
 1. **Frustum culling** — `mesh_world_sphere()` transforms the header's bounding sphere (`bound_center`, `bound_radius`) to world space, the radius scaled by the model's largest axis scale; `camera_sphere_visible()` tests it against the camera frustum. The entire mesh is skipped if it is off-screen (`mesh_culled_frustum`).
 2. **MVP computation** — `MVP = VP * Model`, plus the normal matrix (`mesh_normal_matrix()`)
-3. **RDP mode setup** — Only resets RDP mode (`rdpq_set_mode_standard()`) when the material **type** or its **alpha cutout** changes between groups, so a material without cutout never inherits alpha compare (D5). Texture uploads happen per group, after the cull, and are skipped when the previous upload of this draw (since the last mode reset) was the same slot.
-4. **Per-group processing** (flat shading). `mesh_compute_bounds()` also analyses every group (`mesh_analyze_group()` in `mesh_build.c`): its centre, its normal, and whether it is **planar** (every vertex shares one normal and lies on one plane).
-   - **Planar groups** (cube faces, pillar sides): one exact back-face test, whether the camera is in front of the group's own plane, then lighting once and `rdpq_set_prim_color()` once (with fog, the lit colour goes into the shade channels instead). A group facing away is skipped before any of its vertices is transformed.
-   - **Curved groups** (sphere bands wrap around the mesh, so no single normal describes them): culled per triangle by the sign of the projected screen area (`mesh_screen_area2()`), and lit per triangle with the average of its vertex normals.
+3. **RDP mode setup** — Only resets RDP mode (`rdpq_set_mode_standard()`) when the material **type**, its **alpha cutout** or its **shading** (as drawn: the override can make it flat) changes between groups, so a material without cutout never inherits alpha compare (D5). Texture uploads happen per group, after the cull, and are skipped when the previous upload of this draw (since the last mode reset) was the same slot.
+4. **Per-group processing**. `mesh_compute_bounds()` also analyses every group (`mesh_analyze_group()` in `mesh_build.c`): its centre, its normal, and whether it is **planar** (every vertex shares one normal and lies on one plane).
+   - **Planar groups** (cube faces, pillar sides): one exact back-face test, whether the camera is in front of the group's own plane, then (flat shading) lighting once and `rdpq_set_prim_color()` once (with fog, the lit colour goes into the shade channels instead). A group facing away is skipped before any of its vertices is transformed.
+   - **Curved groups** (sphere bands wrap around the mesh, so no single normal describes them): culled per triangle by the sign of the projected screen area (`mesh_screen_area2()`), and (flat shading) lit per triangle with the average of its vertex normals.
+   - **Smooth materials** (Phase 3 S5) keep the group's cull, planar or curved, but are not lit per group or triangle: after the vertex cache, `shade_records()` lights each of the group's vertices (specular per vertex) and writes the colour, clamped to 0..1 and times the base colour, into its record's shade channels ([RENDERING.md](RENDERING.md), "Smooth shading"). The per-draw lighting setup runs at the first smooth group, so a draw without one pays nothing for it.
    - Normals reach world space through the cofactor matrix of the model matrix, so non-uniform scale keeps them perpendicular to their faces.
    - Before S2 every group was culled and lit with its first vertex's normal against the object-centre direction; spheres vanished when seen from their −Z side (D3, D24).
 5. **Vertex cache (Phase 3 S3):** the group's vertices are transformed once (MVP → perspective divide → NDC → screen coordinates, depth, fog, texture coordinates) into records laid out as libdragon's triangle formats read them: X Y Z (`TRIFMT_ZBUF`, 16 bytes), + S T 1/W (textured, 32), + R G B A (fogged, 32), or both (48). A vertex behind the near plane or outside the guard band is flagged. The 32 records (1.5 KB) are static data pinned at D-cache colour 0x1120, above the colours a geometry block may reach (HARDWARE.md). The transform keeps the expressions and their order of the per-corner transform it replaced, so the RDP receives the same triangles bit for bit (the golden captures of S1, DEBUGGING.md).
 6. **Per-triangle processing:**
    - A triangle with a flagged corner is dropped, counted in `tris_rejected_near` or `tris_rejected_guard` by its first flagged corner
-   - Curved groups: the back-face test and lighting of step 4
-   - With fog, the lit colour (the group's, or the curved triangle's) is written into the R G B of the triangle's three records; A already holds each vertex's fog factor
-   - `rdpq_triangle()` straight from the three records, with Z-buffer, in the format that matches the combiner: `TRIFMT_ZBUF_TEX` (textured) or `TRIFMT_ZBUF` (flat), and `TRIFMT_ZBUF_SHADE_TEX` / `TRIFMT_ZBUF_SHADE` when fog is on
+   - Curved groups: the back-face test and (flat shading) lighting of step 4
+   - With fog, a flat-shaded triangle's lit colour (the group's, or the curved triangle's) is written into the R G B of its three records; A already holds each vertex's fog factor
+   - `rdpq_triangle()` straight from the three records, with Z-buffer, in the format that matches the combiner: `TRIFMT_ZBUF_TEX` (textured) or `TRIFMT_ZBUF` (flat), and `TRIFMT_ZBUF_SHADE_TEX` / `TRIFMT_ZBUF_SHADE` when fog is on or the material is smooth
 
-`mesh_debug_set_no_reuse(true)` (debug builds) refills the records for every triangle, transforming its three corners as the renderer did before S3: the difference in `mesh_tris` is what vertex reuse saves (Bench = Mesh variants 6 and 7).
+`mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat until it is set back to `MESH_SHADING_MATERIAL` (the default); `mesh_draw()` reads it once per draw, in release builds too. The demo applies its Lighting > Shading option with it and sets it back in its cleanup; the viewer toggles it with C-Right and restores it; Bench = Shade sets it every step; Bench = Mesh sets it to flat every step, so it stays the flat reference of the golden RDP captures. Each puts it back. Anything else that changes it must put it back.
+
+`mesh_debug_set_no_reuse(true)` (debug builds) refills the records for every triangle, transforming its three corners as the renderer did before S3: the difference in `mesh_tris` is what vertex reuse saves (Bench = Mesh variants 6 and 7). A smooth group's corners are then lit by the cold copy of the per-vertex loop. `mesh_debug_set_world_light(true)` (debug builds) lights smooth groups in world space whatever the model matrix (Bench = Shade variants 10 and 11).
 
 `mesh_debug_set_skip_submit(true)` (debug builds; a no-op in release) makes `mesh_draw()` do all of the above except the `rdpq_triangle()` call. The corners go to a function the compiler cannot see through, so their transform is not optimised away. Bench = Mesh uses it to measure what submitting costs (Phase 3 S1).
 
@@ -316,9 +323,9 @@ const Mesh *mesh_defs_get_sphere(void);
 | Pillar | 8-sided cylinder, height [-1,1], radius 1.0 | 32 | `MATERIAL_FLAT_COLOR` | Stone gray (180, 160, 140) |
 | Platform | Box 4.0 x 0.5 x 2.0 | 12 | `MATERIAL_FLAT_COLOR` | Dark wood (140, 100, 60) |
 | Pyramid | 4-sided pyramid, base [-1,1] XZ, apex Y=1 | 6 | `MATERIAL_FLAT_COLOR` | Sand gold (200, 180, 100) |
-| Sphere | UV sphere, 6 latitude × 6 longitude segments, radius 1 | 60 | `MATERIAL_FLAT_COLOR` | Red (200, 60, 60) |
+| Sphere | UV sphere, 6 latitude × 6 longitude segments, radius 1 | 60 | `MATERIAL_FLAT_COLOR`, smooth | Red (200, 60, 60) |
 
-The flat shapes use one planar face group per face for proper per-face lighting normals (e.g., pillar has 10 groups: 8 sides + top cap + bottom cap). The sphere has one curved group per latitude band (6 groups), so it takes the per-triangle path; it is the demo's static sphere and the physics ball.
+The flat shapes use one planar face group per face for proper per-face lighting normals (e.g., pillar has 10 groups: 8 sides + top cap + bottom cap). The sphere has one curved group per latitude band (6 groups), culled per triangle; since Phase 3 S5 its material is smooth, lit per vertex with its radial normals (with the shading override at flat it takes the per-triangle path as before). It is the demo's static sphere and the physics ball, Bench = Shade's sphere, and Bench = Mesh's, drawn flat there through the override.
 
 Adding a shape or any other mesh: [EXTENDING.md](EXTENDING.md). The four shapes also exist as runtime mesh assets, `assets/meshes/<shape>.json` (next section).
 
@@ -367,7 +374,7 @@ mesh_cleanup(&crate);
 | `mesh_load(out, path, resolve, ctx)` | Reads the file whole with stdio (`rom:/` through the DFS) into a temporary buffer, calls `mesh_parse()`, frees the buffer. A file larger than any mesh within the limits (~84 KB) is refused before allocating (`MESH_LOAD_LIMIT`). |
 | On failure | `out` is left empty: no memory held, finalized with no geometry, so `mesh_draw()` draws nothing (no assert) and `mesh_cleanup()` frees nothing. The reason goes to the log in debug builds (`mesh_parse: ...`, `mesh_load: <path>: <status>`). |
 | Resolver | Called once per textured material, in material order, only for a file that passed validation, with the texture's name (valid during the call) and size. A slot ≥ 0 makes the material `MATERIAL_TEXTURED` with that slot. A result < 0, or a NULL resolver, makes it `MATERIAL_FLAT_COLOR` in its base colour without cut-out (a cut-out needs a texture), with a warning in the log; the load still succeeds. |
-| Shading | `shading` is checked and stored, but `Material` has no field for it until Gouraud (Phase 3 S5): every mesh is shaded flat. |
+| Shading | The material record's shading byte becomes `Material.shading` (Phase 3 S5): `"smooth"` materials are lit per vertex, `"flat"` ones as before. |
 | Memory | The file buffer while loading (the file's size), the build arrays while building, then the geometry block as for a C mesh (including the alignment in front of its colour). A loaded mesh has the same `vertex_count`, groups and block size as the same mesh built in C. |
 | Statuses | `MESH_LOAD_IO` (cannot open or read), `_FORMAT`, `_VERSION`, `_CRC`, `_LIMIT`, `_NOMEM` (build arrays or the geometry block; `mesh_finalize()` itself asserts on that in debug builds). `MESH_LOAD_TEXTURE` is reserved: an unresolved texture is not an error. |
 
@@ -418,7 +425,7 @@ Material:
 | `texture` | textured: required, flat: not allowed | the sprite's base name, as `name` above: `assets/<texture>.png`, in the ROM as `rom:/<texture>.sprite`. The resolver gets it |
 | `texture_size` | textured: required, flat: not allowed | `[width, height]` in texels: the PNG's size, each side 1–256 |
 | `base_color` | required | `[r, g, b]`, sRGB bytes 0–255, multiplied by the lighting (and the texture) |
-| `shading` | `"flat"` | `"flat"` or `"smooth"`; stored, used from Phase 3 S5 (Gouraud) |
+| `shading` | `"flat"` | `"flat"` or `"smooth"` (Gouraud: lit per vertex, Phase 3 S5). Smooth wants shared vertices with averaged normals |
 | `alpha_cutout` | `false` | `true`: texels with alpha 0 are discarded. Textured materials only: on a flat material it is a warning and is not written (in `mesh_draw()` it would still switch on alpha compare, which with fog on discards fully fogged pixels) |
 | `backface_cull` | `true` | the engine has one flag per mesh (`Mesh.backface_cull`): every material must say the same |
 

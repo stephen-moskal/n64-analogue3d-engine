@@ -96,6 +96,8 @@ typedef struct {
     int vertices, triangles, groups;
     int planar, curved;         // face groups lit once / per triangle
     int materials, flat, textured;
+    int smooth;                 // materials shaded smooth (Gouraud, Phase 3 S5)
+    char shading[MESH_MAX_MATERIALS + 1];   // per material in order: 'S' smooth, 'F' flat
 } AssetCounts;
 
 AssetCounts asset_counts(const Mesh *mesh);
@@ -153,10 +155,12 @@ bool asset_textures_used(const AssetTextures *t, int index);
 void asset_hud_title(char *buf, size_t n, int index, int count, bool builtin, const char *name);
 // "V:240 T:80 G:8 planar:0 curved:8"
 void asset_hud_geometry(char *buf, size_t n, const AssetCounts *c);
-// "MAT:1 flat:0 tex:1  loaded ok", "... ok size:1 miss:0" when materials were
-// left flat (warning), "LOAD FAILED: crc" (warning)
+// "MAT:2 tex:1 SH:SF  loaded ok" (SH: each material's shading, S smooth or F
+// flat; "SH:all flat" while the shading override draws them all flat),
+// "... size:1 miss:0" when materials were left untextured (warning),
+// "LOAD FAILED: crc" (warning)
 bool asset_hud_materials(char *buf, size_t n, const AssetCounts *c, bool builtin, bool ok,
-                         const char *status, int tex_missing, int tex_size);
+                         const char *status, int tex_missing, int tex_size, bool all_flat);
 // "LOAD 1234us  HEAP 4632B  FILE 1979B"; heap -1: a built-in shape
 void asset_hud_load(char *buf, size_t n, uint32_t load_us, int heap_bytes, int file_bytes);
 // "BLOCK 0520-1BD0 5808B >MAX+2736" (warning past MAX), "BLOCK 0520-ALL 8704B ..."

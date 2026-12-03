@@ -3,6 +3,7 @@
 #include "ui_style.h"
 #include "../render/camera.h"
 #include "../render/lighting.h"
+#include "../render/mesh.h"
 #include "../render/atmosphere.h"
 #include "../render/postfx_grade.h"
 #include "../engine/util.h"
@@ -112,6 +113,10 @@ static const char *const shadow_dark_names[] = {"Light", "Medium", "Dark"};
 static const float shadow_dark_values[] = {0.3f, 0.6f, 0.9f};
 CHOICE_TABLE(shadow_dark_names, shadow_dark_values);
 
+static const char *const shading_names[] = {"Smooth", "Flat"};
+static const int shading_values[] = {MESH_SHADING_MATERIAL, MESH_SHADING_FLAT};
+CHOICE_TABLE(shading_names, shading_values);
+
 static const char *const point_color_names[] = {"Warm", "Cool", "Red", "Green", "Blue", "White"};
 static const float point_color_values[][3] = {
     {1.0f, 0.7f, 0.3f}, {0.5f, 0.7f, 1.0f}, {1.0f, 0.3f, 0.2f},
@@ -211,6 +216,7 @@ static const SettingDef defs[SETTING_BINDING_FIRST] = {
     [SETTING_AMBIENT]         = { L, "Ambient",      CHOICES(ambient_names),    1, VALUES(SETTING_TYPE_FLOAT, ambient_values) },     // 20%
     [SETTING_SHADOWS]         = { L, "Shadows",      CHOICES(shadow_names),     0, VALUES(SETTING_TYPE_INT, shadow_values) },
     [SETTING_SHADOW_DARKNESS] = { L, "Shadow Dark",  CHOICES(shadow_dark_names), 1, VALUES(SETTING_TYPE_FLOAT, shadow_dark_values) }, // Medium
+    [SETTING_SHADING]         = { L, "Shading",      CHOICES(shading_names),    0, VALUES(SETTING_TYPE_INT, shading_values) },       // Smooth
     [SETTING_POINT_LIGHTS]    = { L, "Pt Lights",    CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
     [SETTING_POINT_COLOR]     = { L, "Pt Color",     CHOICES(point_color_names), 0, VALUES(SETTING_TYPE_VEC3, point_color_values) },
     [SETTING_POINT_INTENSITY] = { L, "Pt Intensity", CHOICES(point_intensity_names), 2, VALUES(SETTING_TYPE_FLOAT, point_intensity_values) }, // 1.2

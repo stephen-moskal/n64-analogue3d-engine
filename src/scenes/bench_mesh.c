@@ -1,6 +1,12 @@
 // Bench = Mesh (ROADMAP_v2 Phase 3 S1, S3): mesh_draw's costs, one variant
 // per step, drawn by the benchmark scene's object loop (bench_kind.h).
 // param = variant*1000 + objects.
+//
+// The flat reference: every step draws with the shading override at
+// MESH_SHADING_FLAT (mesh.h), so the sphere, smooth since Phase 3 S5, is lit
+// per triangle as when the golden RDP captures were recorded
+// (docs/benchmarks/2026-09-25-p3-s3-mesh-rdplog-ares.csv). Smooth shading is
+// Bench = Shade's (bench_shade.c).
 
 #include <libdragon.h>
 #include "bench_kind.h"
@@ -10,7 +16,7 @@
 enum {
     MESHV_PILLARS,              // flat pillars
     MESHV_PILLARS_UNSUBMITTED,  // ... transformed, culled and lit but not submitted
-    MESHV_SPHERES,              // spheres: curved groups, lit per triangle
+    MESHV_SPHERES,              // spheres: curved groups, lit per triangle (forced flat)
     MESHV_SPHERES_UNSUBMITTED,
     MESHV_MIX,                  // pillars, spheres and textured boxes in turn
     MESHV_MIX_FOG,              // ... with fog: the shade triangle formats
@@ -48,6 +54,7 @@ static void mesh_setup_step(Scene *scene, int param) {
         else if (mix && i % 3 == 2)
             bench_set_instance(i, bench_tex_box(i % BENCH_TEX_BOXES), BENCH_BOX_SCALE);
     }
+    mesh_set_shading_override(MESH_SHADING_FLAT);
     mesh_debug_set_skip_submit(v == MESHV_PILLARS_UNSUBMITTED || v == MESHV_SPHERES_UNSUBMITTED);
     mesh_debug_set_no_reuse(v == MESHV_PILLARS_NO_REUSE || v == MESHV_SPHERES_NO_REUSE);
     if (v == MESHV_MIX_FOG) {
@@ -62,10 +69,11 @@ static void mesh_setup_step(Scene *scene, int param) {
     }
 }
 
-// The switches and the fog off again when the run leaves the kind. (Before
-// S12a the scene cleared them before every step instead, so a Mesh run, whose
-// last step has no vertex reuse, left the demo without it.)
+// The switches, the override and the fog back when the run leaves the kind.
+// (Before S12a the scene cleared them before every step instead, so a Mesh
+// run, whose last step has no vertex reuse, left the demo without it.)
 static void mesh_teardown(void) {
+    mesh_set_shading_override(MESH_SHADING_MATERIAL);
     mesh_debug_set_skip_submit(false);
     mesh_debug_set_no_reuse(false);
     atmosphere_set_fog_enabled(false);

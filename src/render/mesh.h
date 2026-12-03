@@ -18,17 +18,26 @@
 
 // --- Material ---
 
-typedef enum {
-    MATERIAL_TEXTURED,          // Texture * flat color (RDPQ_COMBINER_TEX_FLAT)
-    MATERIAL_FLAT_COLOR,        // Flat color only (RDPQ_COMBINER_FLAT)
+// One byte (packed), so Material keeps its 12 bytes with the shading byte
+typedef enum __attribute__((packed)) {
+    MATERIAL_TEXTURED,          // Texture * colour (RDPQ_COMBINER_TEX_FLAT, TEX_SHADE when shaded)
+    MATERIAL_FLAT_COLOR,        // Colour only (RDPQ_COMBINER_FLAT, SHADE when shaded)
 } MaterialType;
+
+// How a material is lit (Phase 3 S5). Zero-initialised materials are flat.
+enum {
+    MATERIAL_SHADE_FLAT,        // once per planar group or curved triangle: one colour per triangle
+    MATERIAL_SHADE_SMOOTH,      // per vertex, interpolated by the RDP (Gouraud): the shade formats
+};
 
 typedef struct {
     MaterialType type;
+    uint8_t shading;            // MATERIAL_SHADE_FLAT / _SMOOTH
     int texture_slot;           // Index into texture system (-1 = no texture)
     uint8_t base_color[3];      // RGB base color (modulated by lighting)
     bool alpha_cutout;          // Discard pixels with alpha=0 (for sprites)
 } Material;
+_Static_assert(sizeof(Material) == 12, "Material is 12 bytes (draw header copies, MESH_SYSTEM.md)");
 
 // --- Vertex ---
 
@@ -196,6 +205,16 @@ static inline float mesh_screen_area2(const float a[2], const float b[2],
 void mesh_draw(const Mesh *mesh, const mat4_t *model,
                const Camera *cam, const LightConfig *light);
 
+// Shading override (Phase 3 S5): MESH_SHADING_FLAT draws every smooth
+// material flat, as before S5 (the visual A/B: the demo's Lighting > Shading,
+// the viewer's C-Right). Read once per mesh_draw(); release builds too.
+typedef enum {
+    MESH_SHADING_MATERIAL,      // each material as it says (default)
+    MESH_SHADING_FLAT,          // all flat
+} MeshShadingOverride;
+void mesh_set_shading_override(MeshShadingOverride mode);
+MeshShadingOverride mesh_get_shading_override(void);
+
 // Measurement (Bench = Mesh, ROADMAP_v2 Phase 3 S1): mesh_draw transforms,
 // culls and lights as usual but does not submit the triangles, so the
 // difference in mesh_tris is the submission's share. Debug builds only (a
@@ -205,5 +224,9 @@ void mesh_debug_set_skip_submit(bool skip);
 // three corners transformed as the per-corner renderer before it did, so the
 // difference in mesh_tris is what vertex reuse saves. Debug builds only.
 void mesh_debug_set_no_reuse(bool no_reuse);
+// Measurement (Phase 3 S5, Bench = Shade): smooth groups lit in world space
+// whatever the model matrix (each vertex's normal and position transformed),
+// against the object space a uniform scale gets. Debug builds only.
+void mesh_debug_set_world_light(bool on);
 
 #endif

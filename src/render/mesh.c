@@ -13,8 +13,11 @@
 #if ENGINE_DEBUG
 static bool skip_submit;
 static bool no_reuse;
+static bool world_light;
 void mesh_debug_set_skip_submit(bool skip) { skip_submit = skip; }
 void mesh_debug_set_no_reuse(bool on) { no_reuse = on; }
+void mesh_debug_set_world_light(bool on) { world_light = on; }
+#define MESH_WORLD_LIGHT world_light
 
 // Stands in for rdpq_triangle() when submission is skipped: noipa makes the
 // compiler assume it reads all three corners, so their transform stays
@@ -25,6 +28,8 @@ static ENGINE_HOT __attribute__((noipa)) void submit_sink(const float *a, const 
 #else
 void mesh_debug_set_skip_submit(bool skip) { (void)skip; }
 void mesh_debug_set_no_reuse(bool on) { (void)on; }
+void mesh_debug_set_world_light(bool on) { (void)on; }
+#define MESH_WORLD_LIGHT false
 #endif
 
 // --- Vertex cache (Phase 3 S3, P3.1) ---
@@ -50,8 +55,9 @@ static uint8_t mesh_vflag[MESH_GROUP_MAX_VERTS];
 // Fills the records of n vertices: verts[0..n), or verts[idx[0..n)] when idx
 // is given (the no-reuse measurement). The expressions and their order are
 // those of the per-corner transform this replaced, so the RDP receives the
-// same triangles bit for bit. Fogged records get R G B from the triangle
-// loop. A rejected vertex is flagged and its record left incomplete.
+// same triangles bit for bit. Shaded records (use_fog: fog, or a smooth
+// group) get A here and R G B from the triangle loop or shade_records(). A
+// rejected vertex is flagged and its record left incomplete.
 static ENGINE_HOT void fill_records(float *rec, const MeshVertex *verts, const uint16_t *idx,
                                     int n, const mat4_t *mvp, int stride,
                                     bool use_fog, bool textured) {
@@ -90,8 +96,27 @@ static ENGINE_HOT void fill_records(float *rec, const MeshVertex *verts, const u
     }
 }
 
+// The shading override (mesh.h), read once per draw
+static uint8_t shading_override;
+void mesh_set_shading_override(MeshShadingOverride mode) { shading_override = (uint8_t)mode; }
+MeshShadingOverride mesh_get_shading_override(void) { return (MeshShadingOverride)shading_override; }
+
+// model_point(), model_normal() and light_material() are called, not inlined,
+// since Phase 3 S5: each had two copies in mesh_draw (planar groups, curved
+// triangles), and the bytes went to the smooth path (the mesh phase's I-cache
+// budget, engine/hot_text.ld). The results are the same bit for bit, though
+// libdragon's n64.mk builds with -ffast-math -ftrapping-math
+// -fno-associative-math, which leaves reciprocal math on: no reassociation
+// (each sum and product keeps its order), the VR4300 has no fused
+// multiply-add to contract into, and every division here is either the only
+// one by its divisor (model_normal's 1 / len) or by a constant (the / 255.0f,
+// rewritten to a multiply the same way inlined or not). Several divisions by
+// one variable are the risk: inlined beside other code, GCC may share one
+// reciprocal among them, and the rounding then depends on where the code sits.
+
 // Local point -> world (model is column-major: m[col][row])
-static inline ENGINE_HOT void model_point(const mat4_t *m, const float p[3], float out[3]) {
+static ENGINE_HOT __attribute__((noinline)) void model_point(const mat4_t *m, const float p[3],
+                                                             float out[3]) {
     for (int r = 0; r < 3; r++) {
         out[r] = m->m[0][r] * p[0] + m->m[1][r] * p[1] + m->m[2][r] * p[2] + m->m[3][r];
     }
@@ -100,7 +125,8 @@ static inline ENGINE_HOT void model_point(const mat4_t *m, const float p[3], flo
 // Local normal -> world unit normal through the normal (cofactor) matrix
 // from mesh_normal_matrix(), so non-uniform scale keeps normals
 // perpendicular to their faces.
-static inline ENGINE_HOT void model_normal(const float cof[3][3], const float n[3], float out[3]) {
+static ENGINE_HOT __attribute__((noinline)) void model_normal(const float cof[3][3], const float n[3],
+                                                              float out[3]) {
     for (int r = 0; r < 3; r++) {
         out[r] = cof[0][r] * n[0] + cof[1][r] * n[1] + cof[2][r] * n[2];
     }
@@ -111,13 +137,11 @@ static inline ENGINE_HOT void model_normal(const float cof[3][3], const float n[
     }
 }
 
-
 // Light a material and set the colour: prim colour when unfogged, or return
 // it in shade[] (0..1) for the shade-RGB channels when fog is on.
-static inline ENGINE_HOT void light_material(const Material *mat, const LightConfig *light,
-                                  float nrm[3], float view_dir[3],
-                                  const float world_pos[3], bool use_fog,
-                                  float shade[3]) {
+static ENGINE_HOT __attribute__((noinline)) void light_material(const Material *mat,
+                                  const LightConfig *light, float nrm[3], float view_dir[3],
+                                  const float world_pos[3], bool use_fog, float shade[3]) {
     color_t lit = lighting_calculate(light, nrm, view_dir, world_pos);
     uint8_t r = (uint8_t)((mat->base_color[0] * lit.r) / 255);
     uint8_t g = (uint8_t)((mat->base_color[1] * lit.g) / 255);
@@ -129,6 +153,66 @@ static inline ENGINE_HOT void light_material(const Material *mat, const LightCon
     } else {
         rdpq_set_prim_color(RGBA32(r, g, b, 255));
     }
+}
+
+// Smooth groups (Gouraud, Phase 3 S5): each vertex's light (lighting_vertex()
+// in the draw's lighting space) clamped to 0..1, as lighting_calculate()
+// clamps it (a negative value, from a negative light or ambient colour, would
+// spill into the neighbouring channel when rdpq packs the shade colour),
+// times the material's base colour into its record's shade R G B, after
+// fill_records() (verts[0..n), or verts[idx[0..n)] in the no-reuse
+// measurement). In world space each normal and position is transformed
+// first, as the flat path does. Both variants come from this one body.
+static inline __attribute__((always_inline)) float shade_unit(float x) {
+    return x > 0.0f ? (x < 1.0f ? x : 1.0f) : 0.0f;
+}
+
+static inline __attribute__((always_inline)) void shade_loop(
+        const LightVertex *lv, const Material *mat, const MeshVertex *verts,
+        const uint16_t *idx, int n, bool world) {
+    float *restrict rec = mesh_vcache + 3;              // R G B of the first record
+    const int stride = mat->type == MATERIAL_TEXTURED ? 12 : 8;
+    const float t0 = mat->base_color[0] * (1.0f / 255.0f);
+    const float t1 = mat->base_color[1] * (1.0f / 255.0f);
+    const float t2 = mat->base_color[2] * (1.0f / 255.0f);
+    for (int k = 0; k < n; k++, rec += stride) {
+        const MeshVertex *mv = idx ? &verts[idx[k]] : &verts[k];
+        const float *nrm = mv->normal, *pos = mv->position;
+        float wn[3] ENGINE_NOINIT, wp[3] ENGINE_NOINIT, lit[3] ENGINE_NOINIT;
+        if (world) {
+            model_normal(lv->cof, nrm, wn);
+            model_point(lv->model, pos, wp);
+            nrm = wn;
+            pos = wp;
+        }
+        lighting_vertex(lv, nrm, pos, lit);
+        rec[0] = shade_unit(lit[0]) * t0;
+        rec[1] = shade_unit(lit[1]) * t1;
+        rec[2] = shade_unit(lit[2]) * t2;
+    }
+}
+
+// Not ENGINE_HOT: it runs at a draw's first smooth group, to set the lighting
+// space up, for every smooth group in world space (a non-uniform scale, shear
+// or mirror: rare) and for the no-reuse measurement's corners (idx). Returns
+// whether it shaded the records.
+static __attribute__((noinline)) bool shade_records_cold(
+        LightVertex *lv, const Material *mat, const MeshVertex *verts,
+        const uint16_t *idx, int n) {
+    if (lv->space == LIGHT_SPACE_NONE) lighting_vertex_setup(lv, !MESH_WORLD_LIGHT);
+    if (lv->space == LIGHT_SPACE_WORLD) shade_loop(lv, mat, verts, idx, n, true);
+    else if (idx)                       shade_loop(lv, mat, verts, idx, n, false);
+    else                                return false;
+    return true;
+}
+
+static ENGINE_HOT __attribute__((noinline)) void shade_records(
+        LightVertex *lv, const Material *mat, const MeshVertex *verts,
+        const uint16_t *idx, int n) {
+    PROF_BEGIN(PROF_MESH_LIGHT);
+    if ((lv->space == LIGHT_SPACE_OBJECT && !idx) || !shade_records_cold(lv, mat, verts, idx, n))
+        shade_loop(lv, mat, verts, NULL, n, false);
+    PROF_END(PROF_MESH_LIGHT);
 }
 
 ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
@@ -144,27 +228,31 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
     }
     STATS_INC(mesh_draws);
 
+    // The world bounding sphere, the normal matrix and the view direction are
+    // kept in the inputs of the smooth materials' per-vertex lighting
+    // (Phase 3 S5), which is set up at the draw's first smooth group
+    LightVertex lv ENGINE_NOINIT;
+
     // 1. Frustum cull with the world-space bounding sphere
     PROF_BEGIN(PROF_MESH_CULL);
-    vec3_t world_center;
-    float world_radius;
-    mesh_world_sphere(&d->bound_center, d->bound_radius, model, &world_center, &world_radius);
+    mesh_world_sphere(&d->bound_center, d->bound_radius, model, &lv.center, &lv.radius);
 
-    bool visible = camera_sphere_visible(cam, &world_center, world_radius);
+    bool visible = camera_sphere_visible(cam, &lv.center, lv.radius);
     PROF_END(PROF_MESH_CULL);
     if (!visible) {
         STATS_INC(mesh_culled_frustum);
         return;
     }
 
-    // 2. Build MVP = VP * Model, and the normal matrix
-    mat4_t mvp;
+    // 2. Build MVP = VP * Model, and the normal matrix (both written whole)
+    mat4_t mvp ENGINE_NOINIT;
     mat4_mul(&mvp, &cam->vp, model);
-    float cof[3][3];
+    float (*const cof)[3] = lv.cof;
     mesh_normal_matrix(model, cof);
 
     // 3. View direction (for lighting) and camera position (for culling)
-    float view_dir[3] = {cam->view_dir.x, cam->view_dir.y, cam->view_dir.z};
+    float *const view_dir = lv.view_dir;
+    view_dir[0] = cam->view_dir.x; view_dir[1] = cam->view_dir.y; view_dir[2] = cam->view_dir.z;
     float cam_pos[3] = {cam->position.x, cam->position.y, cam->position.z};
 
     // What the loops need from the header, in locals: every rdpq_triangle()
@@ -190,9 +278,16 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
         rdpq_set_fog_color(fog->color);
     }
 
-    // 5. Set the RDP mode only when the material type or alpha cutout changes.
-    //    rdpq_set_mode_standard() clears alpha compare, so a material without
-    //    cutout never inherits it from the previous one (roadmap defect D5).
+    // Smooth materials (Phase 3 S5) unless the override says flat
+    const bool all_flat = shading_override == MESH_SHADING_FLAT;
+    lv.cfg = light;
+    lv.model = model;
+    lv.space = LIGHT_SPACE_NONE;
+
+    // 5. Set the RDP mode only when the material type, alpha cutout or
+    //    shading changes. rdpq_set_mode_standard() clears alpha compare, so a
+    //    material without cutout never inherits it from the previous one
+    //    (roadmap defect D5).
     int last_mode_key = -1;
     int resident_slot = -1;   // texture slot uploaded since the last mode reset
 
@@ -206,14 +301,18 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
         const Material mat_copy = materials[group->material_index];
         const Material *mat = &mat_copy;
         const bool textured = (mat->type == MATERIAL_TEXTURED);
+        // Smooth: lit per vertex into the shade channels, so the shaded
+        // combiners and triangle formats, fogged or not
+        const bool smooth = mat->shading == MATERIAL_SHADE_SMOOTH && !all_flat;
+        const bool shaded = use_fog || smooth;
 
-        int mode_key = (int)mat->type * 2 + (mat->alpha_cutout ? 1 : 0);
+        int mode_key = (int)mat->type * 2 + (mat->alpha_cutout ? 1 : 0) + (smooth ? 4 : 0);
         if (mode_key != last_mode_key) {
             rdpq_set_mode_standard();
             STATS_INC(mode_changes);
             rdpq_mode_zbuf(true, true);
 
-            if (use_fog) {
+            if (shaded) {
                 switch (mat->type) {
                 case MATERIAL_TEXTURED:
                     rdpq_mode_combiner(RDPQ_COMBINER_TEX_SHADE);
@@ -224,7 +323,7 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
                     rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
                     break;
                 }
-                rdpq_mode_fog(RDPQ_FOG_STANDARD);
+                if (use_fog) rdpq_mode_fog(RDPQ_FOG_STANDARD);
             } else {
                 switch (mat->type) {
                 case MATERIAL_TEXTURED:
@@ -254,14 +353,14 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
         float shade[3] = {0, 0, 0};   // lit colour 0..1 (shade RGB when fogged)
         if (planar) {
             PROF_BEGIN(PROF_MESH_LIGHT);
-            float world_pos[3], nrm[3];
+            float world_pos[3] ENGINE_NOINIT, nrm[3] ENGINE_NOINIT;
             model_point(model, group->center, world_pos);
             model_normal(cof, group->normal, nrm);
             bool culled = backface_cull &&
                 (nrm[0] * (cam_pos[0] - world_pos[0]) +
                  nrm[1] * (cam_pos[1] - world_pos[1]) +
                  nrm[2] * (cam_pos[2] - world_pos[2])) <= 0.0f;
-            if (!culled) {
+            if (!culled && !smooth) {
                 light_material(mat, light, nrm, view_dir, world_pos, use_fog, shade);
             }
             PROF_END(PROF_MESH_LIGHT);
@@ -281,7 +380,7 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
 
         // Select triangle format for this group
         const rdpq_trifmt_t *trifmt;
-        if (use_fog) {
+        if (shaded) {
             trifmt = textured ? &TRIFMT_ZBUF_SHADE_TEX : &TRIFMT_ZBUF_SHADE;
         } else {
             // Flat materials must not use a textured format: the combiner
@@ -290,21 +389,30 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
         }
 
         // Transform the group's vertices once (the vertex cache), then draw
-        // its triangles from the records
+        // its triangles from the records. A smooth group's records have the
+        // shaded layout with fog off too: fill_records() writes A = 1 -
+        // fog_calculate_factor(w), which is 1 while fog is off, and
+        // shade_records() the lit R G B. (Skipping that call per vertex
+        // without fog cost 32 bytes of the debug build's mesh phase: not
+        // taken.)
         const int vstart = group->vertex_start;
-        const int stride = use_fog ? (textured ? 12 : 8) : (textured ? 8 : 4);
+        const int stride = shaded ? (textured ? 12 : 8) : (textured ? 8 : 4);
         PROF_BEGIN(PROF_MESH_TRIS);
 #if ENGINE_DEBUG
         if (!refill)
 #endif
-        fill_records(mesh_vcache, verts + vstart, NULL, group->vertex_count, &mvp, stride,
-                     use_fog, textured);
+        {
+            fill_records(mesh_vcache, verts + vstart, NULL, group->vertex_count, &mvp, stride,
+                         shaded, textured);
+            if (smooth) shade_records(&lv, mat, verts + vstart, NULL, group->vertex_count);
+        }
         for (int i = first; i < end; i += 3) {
             int a, b, c;
 #if ENGINE_DEBUG
             if (refill) {
                 // No reuse (measurement): this triangle's corners only, as before S3
-                fill_records(mesh_vcache, verts, &indices[i], 3, &mvp, stride, use_fog, textured);
+                fill_records(mesh_vcache, verts, &indices[i], 3, &mvp, stride, shaded, textured);
+                if (smooth) shade_records(&lv, mat, verts, &indices[i], 3);
                 a = 0; b = 1; c = 2;
             } else
 #endif
@@ -334,6 +442,8 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
                     STATS_INC(tris_culled_backface);
                     continue;
                 }
+            }
+            if (!planar && !smooth) {
                 // Flat-shade this triangle with the average of its vertex normals
                 PROF_BEGIN(PROF_MESH_LIGHT);
                 const MeshVertex *tri_verts[3] = {
@@ -353,7 +463,7 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
                 PROF_END(PROF_MESH_LIGHT);
             }
 
-            if (use_fog) {
+            if (use_fog && !smooth) {
                 // The lit colour into the shade channels (per group, or this
                 // triangle's for curved groups); A is the corner's fog
                 ra[3] = rb[3] = rc[3] = shade[0];

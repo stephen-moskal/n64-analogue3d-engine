@@ -218,7 +218,7 @@ Gotchas:
 - **The JSON is generated:** fix the model and export again rather than editing it, except for the four built-in shapes, which the host tests write from `mesh_defs.c` (MESH_SYSTEM.md).
 - `make` rebuilds a `.mesh` when its JSON, the tool or `mesh.h` changes, not when a texture's PNG does: after resizing a texture, `touch` the JSON so the size is checked again.
 - One back-face flag per mesh: materials that disagree fail the build. Split a double-sided part into its own object.
-- `shading: "smooth"` is stored but drawn flat until Gouraud (Phase 3 S5).
+- `shading: "smooth"` is lit per vertex (Gouraud, Phase 3 S5): it needs shared vertices with averaged normals (Blender's Shade Smooth), or it looks flat. Look at it in the viewer with C-Right (all flat) as the A/B; a mesh drawn at a non-uniform scale lights its smooth groups in world space, which costs more per vertex ([RENDERING.md](RENDERING.md), "Smooth shading").
 
 ---
 

@@ -51,6 +51,7 @@ typedef enum {
     SETTING_AMBIENT,            // float
     SETTING_SHADOWS,            // int: ShadowMode
     SETTING_SHADOW_DARKNESS,    // float 0..1
+    SETTING_SHADING,            // int: MeshShadingOverride (smooth materials as authored, or all flat)
     SETTING_POINT_LIGHTS,       // bool
     SETTING_POINT_COLOR,        // vec3: RGB
     SETTING_POINT_INTENSITY,    // float

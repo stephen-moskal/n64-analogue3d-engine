@@ -32,6 +32,7 @@ A file that does not load (missing, a bad file, over a limit: the loader's `Mesh
 | Z | next atmosphere: Off, then the seven presets |
 | A | turntable on / off (on at first) |
 | B | reset the view (and the turntable's angle) |
+| C-Right | shading: smooth materials as authored, or all flat (the shading override, Phase 3 S5) |
 | Start | back to the demo |
 
 Player 1 drives the viewer; any player's Start leaves it. The bindings are a context of the viewer's own ("Viewer", consuming, pushed for every player in `on_init` and popped in `on_cleanup`; [INPUT.md](INPUT.md)); D-Up and D-Down stay free for the engine's debug context below it. While the viewer runs, the Input overlay page names its actions; the demo's names come back when it is left.
@@ -50,7 +51,7 @@ After entering, or B, with the turntable off (A), Default light and atmosphere O
 | Camera | target + 3.6 r × (0, sin 20.05°, cos 20.05°) = target + r × (0, 1.234, 3.382) | target + r × (0, −3.382, 1.234): in front (−Y), 20.05° up |
 | Lens | vertical field of view 60° (1.0472 rad), 4:3 (320×240), near 0.2 r, far 20 r | sensor fit vertical, FOV 60°, 4:3 |
 | Mesh | not rotated | not rotated |
-| Light | toward the sun (1, 1, 1) normalised, intensity 1, ambient 0.15, flat shading | sun from (1, −1, 1) |
+| Light | toward the sun (1, 1, 1) normalised, intensity 1, ambient 0.15; each material shaded as authored (flat or smooth) unless C-Right made them all flat | sun from (1, −1, 1) |
 
 (Orbital camera: azimuth 0, elevation 0.35 rad, distance 360 at the fitted radius of 100, target lowered 30; `reset_view()` in `viewer_scene.c`.) The S4 meshes' bounds, from the log: arch `c = (0, 0.111, 0)`, `r = 1.535`; barrel `c = 0`, `r = 1.221`; crate `c = 0`, `r = 1.732`; rock `c = (0, 0.005, 0)`, `r = 0.985`.
 
@@ -68,11 +69,11 @@ Bottom panel (values of the S4 meshes in ares):
 | Line | Meaning |
 |---|---|
 | `V:240 T:80 G:8 planar:0 curved:8` | vertices, triangles and face groups of the mesh as drawn. A loaded file's groups are the file's own: `mesh_build.py` splits a group over 32 vertices before writing the file and the loader refuses one, so `mesh_finalize()` keeps them (a built-in C shape's groups are split by `mesh_finalize()`). Planar groups are lit and culled once per group, curved ones per triangle ([MESH_SYSTEM.md](MESH_SYSTEM.md)) |
-| `MAT:1 flat:0 tex:1  loaded ok` | materials, how many are drawn flat and how many textured; `builtin` or `loaded ok`. When materials were left flat because of their sprite, in the warning colour: `… ok size:<n> miss:<n>`, the number of materials whose sprite was another size, and whose sprite was missing, too big for TMEM or found no slot. When the file did not load, in the warning colour: `LOAD FAILED: <status>` |
+| `MAT:2 tex:0 SH:SF  loaded ok` | materials, how many are textured, each material's shading in order (`SH:`, `S` smooth, `F` flat, as authored; `SH:all flat` while C-Right draws them all flat); `builtin` or `loaded ok`. When materials were left untextured because of their sprite, in the warning colour: `… size:<n> miss:<n>`, the number of materials whose sprite was another size, and whose sprite was missing, too big for TMEM or found no slot. (Before Phase 3 S5 the line counted the untextured materials, `flat:<n>`; that is MAT − tex.) When the file did not load, in the warning colour: `LOAD FAILED: <status>` |
 | `LOAD 8498us  HEAP 9928B  FILE 8297B` | the `mesh_load()` call's time (file read, validation, build, finalize, the sprite loads; not the resolver's size checks), the heap the load kept (the geometry block, the alignment in front of its colour, `memalign` padding, and its sprites: the crate keeps 2,520 + 2,248 = `HEAP 4768B`; the log rows give the two apart), the file's size. For a built-in shape: `LOAD -  HEAP -  (built at init)` |
 | `BLOCK 0520-1500 4064B >MAX+992` | the geometry block's D-cache colours, first to end (colour = address modulo 8 KB, `& 0x1FF0`; the end colour wraps past 0x1FF0, so it is below the first when the block runs over the end of the colours), and its size: draw header, face groups, materials, vertices and indices, from `mesh->draw` on (D26). A block of 8 KB or more covers every colour: `BLOCK 0520-ALL 8608B >MAX+5536` (the rock). A block that reaches past `ENGINE_GEOMETRY_COLOUR_MAX` (0x1120) shows `>MAX+<bytes beyond it>` in the warning colour: its tail shares cache lines with the mesh vertex cache and then the render stack, and draws slower than a block inside the window ([HARDWARE.md](HARDWARE.md), `src/engine/hot.h`). Inside it: `BLOCK 0520-09D0  1200 B` |
-| `DRAW 657 us  FPS 60  CPU 5.0 ms` | the CPU time of the mesh's `mesh_draw()` call (recording it, not the RDP's time), an exponential average over ~16 frames that restarts when the mesh changes; the frame rate; the CPU time per frame, as the demo shows it |
-| `D:mesh L/R:light Z:atm   A:spin B:view St:exit` | the controls |
+| `DRAW 657 us  FPS 60  CPU 5.0 ms` | the CPU time of the mesh's `mesh_draw()` call (recording it, not the RDP's time), an exponential average over ~16 frames that restarts when the mesh changes or the shading is toggled; the frame rate; the CPU time per frame, as the demo shows it |
+| `D:mesh L/R:light Z:atm   A:spin B:view St:exit` | the controls (C-Right, the shading, has no room on the line) |
 
 Every line fits a cached UI slot (39 characters) at the largest values it can show: 5-digit load times, heap and file sizes, a mesh at the builder's limits (`tests/host/test_asset_view.c`). The panels are cached text ([UI.md](UI.md)), sized from `engine_config.h`, refreshed about six times a second and at once when the mesh or a preset changes. The built-in shapes are placed one after another when the viewer starts, so their block colours differ from where they sit in other scenes (the pyramid follows the platform at 0x09D0); a loaded file always starts at 0x0520.
 
@@ -91,9 +92,9 @@ The S4 meshes in ares (validator on; draw times only indicative, measure on the 
 
 ```
 VIEWER_LIST,<files>,<dropped>,<dir or none>
-VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r
+VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading
 VIEWER,<index>,<name>,<status>,...           one per selection; name builtin:<shape> for the built-ins
-VIEWER_DRAW,<index>,<name>,<frames>,<draw_us> when a mesh shown for at least 60 frames is left
+VIEWER_DRAW,<index>,<name>,<frames>,<draw_us>,<all_flat|material> when a mesh shown for at least 60 frames is left, or the shading toggled
 VIEWER_TEX,<name>,<result>,<sprite_w>,<sprite_h>,<mesh_w>,<mesh_h>,<slot>   one per texture request
 ```
 
@@ -101,6 +102,8 @@ VIEWER_TEX,<name>,<result>,<sprite_w>,<sprite_h>,<mesh_w>,<mesh_h>,<slot>   one 
 - `colour_hi` is the end colour wrapped into 0x0000–0x1FF0, or `0x2000` (`ENGINE_DCACHE_BYTES`) when the block covers every colour; `past_max` is 0 for a block inside the clean range.
 - `tex_missing`, `tex_size`: materials drawn flat because their sprite was missing, too big for TMEM or found no slot, and because it was another size.
 - `bound_*`: the mesh's bounding centre and radius in its own units.
+- `smooth`: how many materials are smooth; `shading`: each material's, `S` or `F` in material order (`-` for none). The sphere, `boulder` and `boulder_lod1/2` are smooth, `barrel` and `barrel_lod1/2` are `SF` (smooth sides, flat caps); `sphere_lod1/2` are flat as authored.
+- `VIEWER_DRAW`'s last column is the shading the draw time was measured with: C-Right gives an A/B of one mesh, flat against as authored.
 - `VIEWER_TEX` results: `ok` (loaded, `slot` 8–15), `size` (the sprite is not the size the mesh wants), `missing`, `tmem` (too big for TMEM), `noslot`; −1 for what is not known. E.g. `VIEWER_TEX,crate,ok,32,32,32,32,8`.
 
 ## Bench = Assets
@@ -114,7 +117,7 @@ The same files, measured: Debug → Bench = **Assets**, then Scene = Benchmark, 
 | 2–8 | the other files of Phase 3 S4, at fixed variants: `arch` 2, `barrel` 3, `crate` 4, `platform` 5, `pyramid` 6, `rock` 7, `sphere` 8; each scaled so its bounding sphere is 55 units in radius (half the grid spacing) | 16 |
 | 9 | files added since, in name order, up to 8 files in all (Phase 3 S10: `boulder`); LOD levels (`<name>_lod<k>.mesh`, Bench = LOD's) are left out and counted as skipped | 16 |
 
-So at most 14 steps (with the meshes of Phase 3 S10: 6 + 8). The S4 files keep their variants whatever is added (`bench_compare.py` matches steps by param); one that is missing leaves its variant out. Every step with a file loads it again after `mesh_placement_reset()`, so it sits at the window's first colour, where the scene's C pillar lands too. A file that does not load (no `pillar.mesh` in the ROM, or a corrupt file) gives a step with no objects, named `… (not loaded: nothing drawn)` on screen. Besides its `BENCH` row each step prints
+So at most 14 steps (with the meshes of Phase 3 S10: 6 + 8). Meshes are drawn with their materials' shading as authored: since Phase 3 S5 `sphere` (variant 8) and `boulder` are smooth and `barrel` (3) has smooth sides, so those steps changed then; their flat twins are Bench = Shade's ([RENDERING.md](RENDERING.md), "Bench = Shade"). The S4 files keep their variants whatever is added (`bench_compare.py` matches steps by param); one that is missing leaves its variant out. Every step with a file loads it again after `mesh_placement_reset()`, so it sits at the window's first colour, where the scene's C pillar lands too. A file that does not load (no `pillar.mesh` in the ROM, or a corrupt file) gives a step with no objects, named `… (not loaded: nothing drawn)` on screen. Besides its `BENCH` row each step prints
 
 ```
 BENCH_ASSET_HDR,kind,step,param,name,file_bytes,status,load_us,heap_bytes,verts,tris,groups,block_bytes,colour_lo,colour_hi,tex_heap,past_max,tex_missing,tex_size

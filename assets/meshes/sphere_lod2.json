@@ -4,7 +4,7 @@
   "name": "sphere_lod2",
   "source": {"generator": "Phase 3 S10 stand-in: UV sphere 4 x 3, a coarser level of sphere.json"},
   "materials": [
-    {"name": "red", "type": "flat", "base_color": [200, 60, 60], "shading": "flat", "alpha_cutout": false, "backface_cull": true}
+    {"name": "red", "type": "flat", "base_color": [200, 60, 60], "shading": "smooth", "alpha_cutout": false, "backface_cull": true}
   ],
   "groups": [
     {"material": 0,

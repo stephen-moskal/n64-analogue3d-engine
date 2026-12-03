@@ -158,6 +158,7 @@ The tests run with fog and sky off (restored afterwards; Mesh variant 5 sets a f
 | assets | 16, 32, 64 × variants 0–1, then 16 × variants 2.. (at most 14 steps) | runtime meshes (Phase 3 S4); param = variant × 1000 + objects: the C pillar (0), `rom:/meshes/pillar.mesh` at the C pillar's scale (1, right after the C pillar step with as many objects), then the other `.mesh` files in name order, at most 8, each scaled to a 55-unit bounding sphere (2..). Each file is loaded after `mesh_placement_reset()`, so its block starts at the colour of the scene's first mesh. A file that does not load gives an empty step. One `BENCH_ASSET` row per step: `kind,step,param,name,file_bytes,status,load_us,heap_bytes,verts,tris,groups,block_bytes,colour_lo,colour_hi,tex_heap,past_max,tex_missing,tex_size` (`colour_hi` 0x2000: the block covers every D-cache colour), a `BENCH_ASSET_TEX` row per texture request and `BENCH_ASSET_LIST` once. Not in All ([VIEWER.md](VIEWER.md#bench--assets)) |
 | sky | 0 and 16 pillars × variants 0–7 | the sky and the full-screen passes (Phase 3 S9); param = variant × 1000 + pillars: gradient (0), panorama CI4 (1), + grade (2), fade at 50 % (3), CI8 (4), RGBA16 (5), 32 rows (6), half size at 2× (7); `BENCH_SKY` rows: `sky_us`, loads, texels, pass time |
 | lod | 16, 32, 64 × variants 0–2, then 64 or 16–32 × variants 3–8 (17 steps) | mesh LOD and animated lights (Phase 3 S10); param = variant × 1000 + objects: boulders with LOD off (0), on (1), bias 2 (2), four animated lights (3) against static (4), barrels off (5) and on (6), boulders picked one by one (7), the light update timed twice (8); `BENCH_LOD` rows: level histogram, switches, selection and animation time |
+| shade | 16, 32, 64 × variants 0–5, then single steps (26 steps) | flat against smooth shading (Phase 3 S5); param = variant × 1000 + objects: spheres flat (0) and smooth (1), with fog (2, 3), with four point lights (4, 5), barrel forced flat (6) and as authored (7), rock (8), boulder as authored (9), spheres in world space (10; 11 with points), boulder forced flat (12); `BENCH_SHADE` rows: mesh, override, vertices, materials |
 | mesh | 16, 32, 64 × variants 0–7 | `mesh_draw`'s costs (Phase 3 S1, S3); param = variant × 1000 + objects: pillars (0), pillars not submitted (1), spheres (2), spheres not submitted (3), pillars, spheres and textured boxes in turn (4), the same with fog (5), pillars and spheres without vertex reuse (6, 7: `mesh_debug_set_no_reuse`, every corner transformed as before S3). A not-submitted variant transforms, culls and lights every triangle but skips `rdpq_triangle()` (`mesh_debug_set_skip_submit`, debug builds): the difference in `mesh_tris` is the cost of submitting. Variants 4 and 5 use all four triangle formats (golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). Not in All |
 
 ### Baseline (2026-09-23, debug build, Analogue 3D, `docs/benchmarks/2026-09-23-baseline-debug-a3d.csv`)
@@ -1189,3 +1190,34 @@ Wave 2, second stage ROM of the chain (S9 + S10). Playlist All + UI + LOD + Asse
 - **Bench = Assets** keeps S4's files under S4's params (arch 2016 … sphere 8016), skips level files, and adds `boulder.mesh` as 9016.
 - **Pictures from the console:** the 64-boulder field with LOD on shows the three levels by distance; the demo's boulders and sphere switch levels when the camera pulls back.
 - **Cost:** static RAM +10 KB, release ROM 528 → 544 KB, +22 KB of heap in the demo; host tests 2,044 → 2,320. Reset Soak ×10: 0 B (ares, a temporary auto-start build); Menu Sweep `items=29,options=136`.
+
+## Phase 3 · S5 Gouraud shading (2026-12-02, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Wave 2, the hot-changing stage, integrated last. One unattended chain: the S10 tree's Bench = Mesh (the flat reference before S5), S5 with All + UI + Shade, S5 with Mesh + LOD + Assets, S5 `LAYOUT_PAD=448` with All + Shade, a picture ROM for Bench = Shade, the tour ROM. Files `2026-12-02-p3-s5-{all,ui,shade,mesh,lod,assets}-...`, `...-s5-pad448-{all,shade}-...`, `...-s10-mesh-...`. A stage agent built it; a second one reviewed it (the object-space math re-derived, the flat path compared line by line).
+
+**The flat path** (materials that are not smooth keep their code path):
+
+- **Golden RDP captures** (ares, the September manifest): 24 of 24 steps identical. Bench = Mesh forces flat shading, so its sphere steps stay comparable.
+- **Bench = All against the S10 ROM:** 0 regressions; objects +0.0 to +0.7 % (64 pillars 14.53 → 14.63 ms), lights +0.0 to +0.2 %, shadows +0.2 to +0.4 %, particles −0.3 to −0.8 %, textures −1.9 to −2.7 % (the upload code moved again). **Bench = UI:** −0.8 to +1.4 %.
+- **Bench = Mesh against the S10 tree:** pillars +0.2 to +0.6 %, flat spheres +1.4 to +2.0 % (39.53 against 38.86 ms at 64): the lighting and transform helpers are calls now, which is what made room in the I-cache. Inside the ±2 % gate.
+- **Plain against `LAYOUT_PAD=448`:** every mesh, light and shadow step within ±0.3 %, every Shade step within ±0.5 % except the two world-space ones (−2 %, cold code). Before the constants were pinned this comparison moved mesh steps by 1 to 6 %.
+
+**Bench = Shade** (`objects` time per drawn triangle, µs; spheres are the 6×6 sphere, 29 drawn triangles of 60 each):
+
+| Pair | Flat | Smooth | Smooth / flat | CPU at 64 (flat / smooth) |
+|---|---|---|---|---|
+| spheres | 20.6 | 19.3 | **0.93** | 39.55 / 37.07 ms |
+| spheres, fog | 24.1 | 20.5 | 0.85 | 46.00 / 39.32 |
+| spheres, 4 point lights in reach | 28.1 | 30.6 | 1.08 | 53.56 / 58.16 |
+| barrel (16; smooth sides, flat caps) | 16.5 | 14.5 | 0.88 | — |
+| boulder (64; 32 vertices, one group) | 16.6 | 13.5 | 0.81 | 34.04 / 27.71 |
+| spheres smooth, world space forced | | 26.6 (38.7 with points) | +38 % over object space | 50.81 (73.40) |
+
+- **Acceptance.** Smooth sphere ≤ 1.3 × the flat sphere's CPU in one ROM: 0.93 × (1.08 × with four point lights, which the flat path evaluates once per triangle and the smooth one once per vertex of every visible group). Flat path within ±2 %: met. Demo: the hero view of the tour 11.1 → 10.6 ms of CPU at 60 FPS.
+- **Small smooth objects are not penalised by the per-draw setup** (about 1.2 KB of cold code per smooth draw, which ares cannot show): 64 boulders are 19 % faster smooth than forced flat.
+- **ares against the console:** ares put smooth / flat at 0.91, 0.84 and 1.07; the console says 0.93, 0.85 and 1.08.
+- **What Blender meshes gain.** Meshes with smooth materials were lit one triangle at a time until this stage: in Bench = LOD 64 boulders with LOD off go from 27.22 to 22.93 ms (36.6 → 43.3 FPS) and with LOD on from 15.04 to 13.43 ms; in Bench = Assets the boulder goes from 9.12 to 7.62 ms, the barrel from 8.52 to 7.69, the sphere from 10.34 to 9.86.
+- **Pictures from the console:** round spheres in the demo and in Bench = Shade, the barrel's smooth sides and flat caps, point lights as soft pools on the spheres.
+- **Cost:** the mesh phase 14.9 → 15.6 KB of the 16 KB instruction cache (debug; 15.1 KB release), the pinned constants 376 → 380 of 448 bytes, static RAM +8 KB, no heap; host tests 2,320 → 2,404.
+
+**The wave against its anchor** (S9 + S10 + S5, Bench = All): 0 regressions; objects +0.7 to +1.2 % (64 pillars 14.46 → 14.63 ms), lights +0.7 to +0.9 %, shadows +0.8 to +1.1 %, particles +0.0 to +0.6 %, textures +2.4 to +3.3 % (the unpinned texture-upload code, about 3 µs per upload either way between builds: S6's TMEM owner removes most uploads), the empty scene −0.01 ms.

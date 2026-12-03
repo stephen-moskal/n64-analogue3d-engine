@@ -68,7 +68,8 @@ PHASES = {
 # texture_upload: it runs once per textured face group, but its libdragon path
 # (~7 KB) does not fit in the mesh phase's 16 KB window, so mesh_draw keeps
 # uploads to a minimum (a texture already in TMEM is not uploaded again).
-COLD_OK = {"texture_upload", "__rdpq_block_next_buffer", "__rdpq_block_reserve",
+COLD_OK = {"shade_records_cold", "shade_records_cold.constprop.0",   # once per smooth draw: the light setup (S5)
+           "texture_upload", "__rdpq_block_next_buffer", "__rdpq_block_reserve",
            "__rdpq_block_update", "rdpq_tex_upload_tlut", "rdpq_tex_reuse_sub",
            "rdpq_tex_reuse", "sprite_get_palette", "sprite_get_palette_used_colors",
            "tex_format_name", "acct_switch", "free", "__rsp_check_assert", "__rsp_crash",

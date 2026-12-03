@@ -3,7 +3,9 @@
 
 #include <libdragon.h>
 #include <stdbool.h>
+#include <math.h>
 #include "../math/vec3.h"
+#include "camera.h"
 
 // --- Point Lights ---
 
@@ -45,7 +47,7 @@ typedef struct {
 
     // Specular
     float specular_intensity;   // Specular highlight strength [0.0, 1.0]
-    int   shininess;            // Specular exponent (4, 8, 16, 32, 64)
+    int   shininess;            // Specular exponent, a power of two (4, 8, 16, 32, 64; lighting_spec_squarings)
 
     // Point lights
     PointLight point_lights[MAX_POINT_LIGHTS];
@@ -63,5 +65,99 @@ void lighting_init(LightConfig *config);
 //            Pass NULL to skip point light contribution.
 color_t lighting_calculate(const LightConfig *config, float normal[3],
                            float view_dir[3], const float *world_pos);
+
+// --- Per-vertex lighting (Gouraud shading, Phase 3 S5) ---
+// The terms of lighting_calculate() (ambient, sun diffuse, Blinn-Phong
+// specular, point-light diffuse) at each vertex of a smooth material, in a
+// "lighting space" chosen once per draw. When the model's 3x3 part is a
+// rotation times a uniform scale (mat4_from_srt with equal scales), that is
+// object space: the light directions and positions are taken into it once,
+// and a vertex's own unit normal and position go in untransformed, so a
+// vertex costs a dot product per term and, without point lights, no square
+// root or division. Otherwise (non-uniform scale, shear, a mirror) it is
+// world space, and each normal must be transformed and normalised and each
+// position transformed first, as the flat path does. Results equal
+// lighting_calculate()'s before its clamp and 8-bit rounding (host-tested:
+// tests/host/test_lighting.c).
+
+// One draw's per-vertex lighting. The caller fills the inputs, which are the
+// draw's own data (mesh_draw keeps its normal matrix, view direction and
+// bounding sphere here rather than beside it); lighting_vertex_setup() the
+// rest. It lives in mesh_draw's stack frame, so it is kept small: colours and
+// intensities are read from cfg.
+enum { LIGHT_SPACE_NONE, LIGHT_SPACE_OBJECT, LIGHT_SPACE_WORLD };
+typedef struct {
+    // Inputs
+    const LightConfig *cfg;
+    const mat4_t *model;                    // the model matrix
+    float   cof[3][3];                      // its normal matrix (mesh_normal_matrix())
+    float   view_dir[3];                    // the camera's view direction (Camera.view_dir)
+    vec3_t  center;                         // the object's world bounding sphere
+    float   radius;
+    uint8_t space;                          // LIGHT_SPACE_NONE until lighting_vertex_setup()
+    // Set up. World space: transform each vertex (model, cof) first
+    uint8_t point_count;
+    uint8_t point_index[MAX_POINT_LIGHTS];  // which cfg->point_lights entry
+    uint8_t spec_squarings;                 // lighting_spec_squarings(cfg->shininess)
+    float   sun[3];                         // toward the sun, lighting space
+    float   half[3];                        // Blinn-Phong half vector, lighting space (0: none)
+    float   point_pos[MAX_POINT_LIGHTS][3]; // the point lights that reach the object, lighting space
+    float   point_inv_r2[MAX_POINT_LIGHTS]; // 1 / radius^2, in lighting-space units
+} LightVertex;
+
+// Picks the lighting space (sets lv->space) and takes the light directions
+// and the point lights that reach the object into it. A point light whose
+// sphere misses the bounding sphere is left out: it adds exactly 0 to any
+// point inside it, in lighting_calculate() too. allow_object false: world
+// space whatever the matrix (the two measured against each other,
+// mesh_debug_set_world_light()).
+void lighting_vertex_setup(LightVertex *lv, bool allow_object);
+
+// How often lighting_vertex() squares n.h for the specular term: the
+// exponent is 2^k, the largest power of two not above the shininess, so a
+// power of two is exact (fast_pow_int()'s product) and any other value is
+// rounded down (12 is lit as 8; below 2 the term is n.h itself, where
+// lighting_calculate() raises to 0 and gives 1). lighting_vertex_setup()
+// asserts a power of two in debug builds.
+static inline int lighting_spec_squarings(int shininess) {
+    int k = 0;
+    while (shininess > 1) { shininess >>= 1; k++; }
+    return k;
+}
+
+// The light at one vertex, unclamped: n a unit normal and p a position, both
+// in the lighting space (p is read only when point lights reach)
+static inline __attribute__((always_inline)) void lighting_vertex(const LightVertex *lv,
+                                                                  const float n[3], const float p[3],
+                                                                  float rgb[3]) {
+    const LightConfig *cfg = lv->cfg;
+    float r = cfg->ambient[0], g = cfg->ambient[1], b = cfg->ambient[2];
+    float d = n[0] * lv->sun[0] + n[1] * lv->sun[1] + n[2] * lv->sun[2];
+    if (d > 0.0f) {
+        d *= cfg->sun_intensity;
+        r += cfg->sun_color[0] * d; g += cfg->sun_color[1] * d; b += cfg->sun_color[2] * d;
+    }
+    float h = n[0] * lv->half[0] + n[1] * lv->half[1] + n[2] * lv->half[2];
+    if (h > 0.0f) {
+        // h^shininess by squaring (lighting_spec_squarings())
+        for (int k = lv->spec_squarings; k > 0; k--) h *= h;
+        float s = cfg->specular_intensity * h;
+        r += s; g += s; b += s;
+    }
+    for (int i = 0; i < lv->point_count; i++) {
+        float lx = lv->point_pos[i][0] - p[0];
+        float ly = lv->point_pos[i][1] - p[1];
+        float lz = lv->point_pos[i][2] - p[2];
+        float d2 = lx * lx + ly * ly + lz * lz;
+        float a = 1.0f - d2 * lv->point_inv_r2[i];       // 1 - (d/r)^2: > 0 inside the radius
+        if (a <= 0.0f) continue;
+        float nl = n[0] * lx + n[1] * ly + n[2] * lz;
+        if (nl <= 0.0f) continue;                        // also d = 0
+        const PointLight *pl = &cfg->point_lights[lv->point_index[i]];
+        float f = a * a * pl->intensity * nl / sqrtf(d2);   // (1 - (d/r)^2)^2 n.l / d
+        r += pl->color[0] * f; g += pl->color[1] * f; b += pl->color[2] * f;
+    }
+    rgb[0] = r; rgb[1] = g; rgb[2] = b;
+}
 
 #endif

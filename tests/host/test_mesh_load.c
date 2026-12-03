@@ -61,7 +61,8 @@ static bool same_materials(const Material *a, const Material *b, int n) {
     bool same = true;
     for (int m = 0; m < n; m++) {
         same &= a[m].type == b[m].type && a[m].texture_slot == b[m].texture_slot &&
-                memcmp(a[m].base_color, b[m].base_color, 3) == 0 && a[m].alpha_cutout == b[m].alpha_cutout;
+                memcmp(a[m].base_color, b[m].base_color, 3) == 0 && a[m].alpha_cutout == b[m].alpha_cutout &&
+                a[m].shading == b[m].shading;
     }
     return same;
 }
@@ -115,8 +116,9 @@ static bool dump_json(const Mesh *m, const char *name, const char *material, con
     for (int i = 0; i < m->material_count; i++) {
         const Material *mat = &m->materials[i];
         fprintf(f, "    {\"name\": \"%s\", \"type\": \"flat\", \"base_color\": [%d, %d, %d], "
-                   "\"shading\": \"flat\", \"alpha_cutout\": %s, \"backface_cull\": %s}%s\n",
+                   "\"shading\": \"%s\", \"alpha_cutout\": %s, \"backface_cull\": %s}%s\n",
                 material, mat->base_color[0], mat->base_color[1], mat->base_color[2],
+                mat->shading == MATERIAL_SHADE_SMOOTH ? "smooth" : "flat",
                 mat->alpha_cutout ? "true" : "false", m->backface_cull ? "true" : "false",
                 i + 1 < m->material_count ? "," : "");
     }
@@ -226,6 +228,9 @@ static void test_mesh_load_textures(void) {
     const Material *mt = m.materials;
     CHECK(mt[0].type == MATERIAL_TEXTURED && mt[0].texture_slot == 9 && mt[0].alpha_cutout &&
           mt[0].base_color[0] == 255 && mt[0].base_color[1] == 200 && mt[0].base_color[2] == 100);
+    // Shading as the file says (Phase 3 S5): the first material is smooth
+    CHECK(mt[0].shading == MATERIAL_SHADE_SMOOTH && mt[1].shading == MATERIAL_SHADE_FLAT &&
+          mt[2].shading == MATERIAL_SHADE_FLAT);
     CHECK(mt[1].type == MATERIAL_FLAT_COLOR && mt[1].texture_slot == -1 && !mt[1].alpha_cutout &&
           mt[1].base_color[0] == 10 && mt[1].base_color[1] == 20 && mt[1].base_color[2] == 30);
     // Unresolved: flat in its base colour, and no cut-out without a texture

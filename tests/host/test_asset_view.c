@@ -168,9 +168,11 @@ static void test_asset_mesh_block_and_counts(void) {
     CHECK(c.groups == p->group_count && c.planar + c.curved == c.groups);
     CHECK(c.curved == 0);                                      // a pillar is all flat faces
     CHECK(c.materials == 1 && c.flat == 1 && c.textured == 0);
+    CHECK(c.smooth == 0 && strcmp(c.shading, "F") == 0);
 
     AssetCounts s = asset_counts(mesh_defs_get_sphere());
     CHECK(s.curved > 0);                                       // its bands are curved groups
+    CHECK(s.smooth == 1 && strcmp(s.shading, "S") == 0);       // the smooth sphere (Phase 3 S5)
 
     // No draw header: nothing to report
     Mesh empty;
@@ -258,21 +260,27 @@ static void test_asset_hud_lines(void) {
     AssetCounts lim = {.vertices = MESH_MAX_VERTICES, .triangles = MESH_MAX_INDICES / 3,
                        .groups = MESH_MAX_GROUPS, .planar = MESH_MAX_GROUPS, .curved = MESH_MAX_GROUPS,
                        .materials = MESH_MAX_MATERIALS, .flat = MESH_MAX_MATERIALS,
-                       .textured = MESH_MAX_MATERIALS};
+                       .textured = MESH_MAX_MATERIALS, .smooth = 4, .shading = "SSSSFFFF"};
     asset_hud_geometry(line, sizeof(line), &lim);
     check_hud_line(line, "curved:16");
-    AssetCounts rock = {.vertices = 240, .triangles = 80, .groups = 8, .curved = 8, .materials = 1, .flat = 1};
+    AssetCounts rock = {.vertices = 240, .triangles = 80, .groups = 8, .curved = 8, .materials = 1, .flat = 1,
+                        .shading = "F"};
     asset_hud_geometry(line, sizeof(line), &rock);
     check_hud_line(line, "V:240 T:80 G:8 planar:0 curved:8");
 
-    // Materials: every count at 8, the longest status name
-    CHECK(asset_hud_materials(line, sizeof(line), &lim, false, true, "ok", MESH_MAX_MATERIALS, MESH_MAX_MATERIALS));
-    check_hud_line(line, "ok size:8 miss:8");
-    CHECK(!asset_hud_materials(line, sizeof(line), &lim, false, true, "ok", 0, 0));
-    check_hud_line(line, "loaded ok");
-    CHECK(!asset_hud_materials(line, sizeof(line), &rock, true, true, "ok", 0, 0));
-    check_hud_line(line, "MAT:1 flat:1 tex:0  builtin");
-    CHECK(asset_hud_materials(line, sizeof(line), &rock, false, false, "version", 0, 0));
+    // Materials: every count at 8 and each material's shading, the longest
+    // status name; the override's "all flat"
+    CHECK(asset_hud_materials(line, sizeof(line), &lim, false, true, "ok", MESH_MAX_MATERIALS,
+                              MESH_MAX_MATERIALS, false));
+    check_hud_line(line, "MAT:8 tex:8 SH:SSSSFFFF size:8 miss:8");
+    CHECK(asset_hud_materials(line, sizeof(line), &lim, false, true, "ok", MESH_MAX_MATERIALS,
+                              MESH_MAX_MATERIALS, true));
+    check_hud_line(line, "SH:all flat size:8 miss:8");
+    CHECK(!asset_hud_materials(line, sizeof(line), &lim, false, true, "ok", 0, 0, false));
+    check_hud_line(line, "SH:SSSSFFFF  loaded ok");
+    CHECK(!asset_hud_materials(line, sizeof(line), &rock, true, true, "ok", 0, 0, false));
+    check_hud_line(line, "MAT:1 tex:0 SH:F  builtin");
+    CHECK(asset_hud_materials(line, sizeof(line), &rock, false, false, "version", 0, 0, false));
     check_hud_line(line, "LOAD FAILED: version");
 
     // Load: five digits each (a file within the mesh limits is under 84 KB)

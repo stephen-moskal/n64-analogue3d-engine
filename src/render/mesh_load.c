@@ -198,10 +198,10 @@ MeshLoadStatus mesh_parse(Mesh *out, const void *data, size_t size,
         const uint8_t *r = f.materials + m * MSH1_MATERIAL_BYTES;
         // A cut-out only on a textured material: on a flat one mesh_draw()
         // would still switch to alpha compare, which discards fully fogged
-        // pixels. The shading byte (r[1]) is checked but unused: Material
-        // gets a shading field with Gouraud (Phase 3 S5)
+        // pixels
         Material mat = {
             .type = MATERIAL_FLAT_COLOR, .texture_slot = -1,
+            .shading = r[1] == MSH1_SHADING_SMOOTH ? MATERIAL_SHADE_SMOOTH : MATERIAL_SHADE_FLAT,
             .base_color = {r[3], r[4], r[5]},
         };
         if (r[0] == MSH1_TYPE_TEXTURED) {

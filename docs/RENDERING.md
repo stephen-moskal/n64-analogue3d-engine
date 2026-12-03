@@ -15,12 +15,14 @@ Per object (mesh_draw):  Model matrix (the caller's; mat4_from_srt for scene obj
                                   ↓
 Per face group:          planar → back-face test + lighting once (skip the group if it faces away)
                          curved → per triangle, below
+                         smooth material → no group lighting: per vertex, below
                                   ↓
 Per vertex of a visible  vertex cache: MVP transform → near-plane flag → perspective divide
 group, once:             → viewport map → guard-band flag → depth, fog, texture coordinates
+                         smooth material: lit colour × base colour into the shade R G B
                                   ↓
 Per triangle:            dropped if a corner is flagged
-                         curved: winding back-face test + lighting
+                         curved: winding back-face test + lighting (flat materials)
                          rdpq_triangle() straight from the corners' records
                                   ↓
 Frame queue:             the frame's commands recorded, run on the RSP when the frame is complete
@@ -171,17 +173,17 @@ The `rdpq_triangle()` function accepts different vertex formats:
 | `TRIFMT_TEX` | 5 | `{X, Y, S, T, INV_W}` | Textured, no depth |
 | `TRIFMT_ZBUF` | 3 | `{X, Y, Z}` | Z-buffered, no texture |
 | `TRIFMT_ZBUF_TEX` | 6 | `{X, Y, Z, S, T, INV_W}` | Textured + Z-buffer |
-| `TRIFMT_ZBUF_SHADE` | 7 | `{X, Y, Z, R, G, B, A}` | Shaded + Z-buffer (fog) |
-| `TRIFMT_ZBUF_SHADE_TEX` | 10 | `{X, Y, Z, R, G, B, A, S, T, INV_W}` | Shaded + textured + Z (fog) |
+| `TRIFMT_ZBUF_SHADE` | 7 | `{X, Y, Z, R, G, B, A}` | Shaded + Z-buffer (fog, smooth) |
+| `TRIFMT_ZBUF_SHADE_TEX` | 10 | `{X, Y, Z, R, G, B, A, S, T, INV_W}` | Shaded + textured + Z (fog, smooth) |
 
 The engine uses:
-- `TRIFMT_ZBUF_TEX` for textured mesh materials (cube, billboards, benchmark boxes) when fog is OFF
-- `TRIFMT_ZBUF` for flat-colored Z-buffered geometry: flat mesh materials when fog is OFF, the floor, shadows and particles (no texture coords)
-- `TRIFMT_ZBUF_SHADE` for flat mesh materials with hardware fog (shade RGB = lit color, shade A = fog factor)
-- `TRIFMT_ZBUF_SHADE_TEX` for textured mesh materials with hardware fog
+- `TRIFMT_ZBUF_TEX` for flat-shaded textured mesh materials (cube, billboards, benchmark boxes) when fog is OFF
+- `TRIFMT_ZBUF` for flat-colored Z-buffered geometry: flat-shaded mesh materials when fog is OFF, the floor, shadows and particles (no texture coords)
+- `TRIFMT_ZBUF_SHADE` for untextured mesh materials with hardware fog (shade RGB = lit color, shade A = fog factor), and for smooth ones with or without fog (shade RGB = each vertex's lit color, A = 1 without fog)
+- `TRIFMT_ZBUF_SHADE_TEX` for textured mesh materials with hardware fog, and smooth textured ones
 - `TRIFMT_FILL` for the scene transition fade (2D triangles in standard mode with the blender); UI panels are rectangles (`ui_rect()`)
 
-A textured format with a flat combiner is an RDP error the validator reports (defect D2): `mesh_draw()` picks the format from the material type and the fog state.
+A textured format with a flat combiner is an RDP error the validator reports (defect D2): `mesh_draw()` picks the format from the material type, its shading and the fog state, and the combiner with it (`RDPQ_COMBINER_SHADE` / `TEX_SHADE` for the shade formats).
 
 **Performance note:** Use the simplest format that fits your needs. `TRIFMT_ZBUF` skips texture gradient computation in `rdpq_triangle()`, which is meaningful at high triangle counts (floor: 200 triangles/frame).
 
@@ -215,7 +217,7 @@ The near-plane and guard-band checks sit between these steps ([above](#per-verte
 | `TRIFMT_ZBUF_SHADE` | X Y Z R G B A | 8 |
 | `TRIFMT_ZBUF_SHADE_TEX` | X Y Z R G B A S T 1/W | 12 |
 
-- With fog, A is the vertex's `1 - fog_calculate_factor(clip.w)`, and R G B (the lit colour of the group or of the curved triangle) are written into the triangle's three records just before it is submitted.
+- With fog, A is the vertex's `1 - fog_calculate_factor(clip.w)`, and R G B (the lit colour of the group or of the curved triangle) are written into the triangle's three records just before it is submitted. A smooth group's records have the shaded layout with fog off too: `fill_records()` writes the same A, which is 1 while fog is off (`fog_calculate_factor()` returns 0), and `shade_records()` each vertex's lit colour into R G B once per group ([Lighting](#lighting)).
 - `mesh_finalize()` gives every face group one contiguous range of at most `MESH_GROUP_MAX_VERTS` (32) vertices ([MESH_SYSTEM.md](MESH_SYSTEM.md)). The 32 records (`mesh_vcache`, 1.5 KB) and their flags (`mesh_vflag`) are static data pinned at D-cache colour 0x1120 by `src/engine/hot_data.ld` ([HARDWARE.md](HARDWARE.md)).
 - The expressions and their order are those of the per-corner transform the cache replaced, so the RDP receives the same triangles bit for bit (the golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). It saved 25 % of `mesh_tris` per drawn triangle on pillars and 31 % on spheres (Bench = Mesh, [BENCHMARKS.md](BENCHMARKS.md), "Phase 3 · S3a").
 
@@ -248,9 +250,13 @@ if (backface_cull && mesh_screen_area2(ra, rb, rc) >= 0.0f) continue;
 
 The previous test (one normal per group from its first vertex, against the object-centre direction) made spheres vanish from some sides (D24).
 
+Smooth materials keep both tests: a planar smooth group is still culled once by its group normal, and a curved one per triangle by its winding.
+
 ## Lighting
 
-Flat-shaded Blinn-Phong lighting computed on the CPU before rasterization: once per planar face group, and once per triangle (with the average of its vertex normals) for curved groups. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full lighting model.
+Blinn-Phong lighting computed on the CPU before rasterization. Each material says how (`Material.shading`, [MESH_SYSTEM.md](MESH_SYSTEM.md)): flat, once per planar face group and once per triangle (with the average of its vertex normals) for curved groups, or smooth (Gouraud, Phase 3 S5), once per vertex with the RDP interpolating the colours across each triangle. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full lighting model.
+
+### Flat shading
 
 The lit color modulates the material's base color:
 ```c
@@ -258,7 +264,42 @@ color_t lit = lighting_calculate(light, world_normal, view_dir, world_pos);  // 
 uint8_t r = (mat->base_color[0] * lit.r) / 255;  // Multiply base × light
 ```
 
-Without fog the result is set as prim color, combined with the texture via `RDPQ_COMBINER_TEX_FLAT` (or used alone via `RDPQ_COMBINER_FLAT`). With fog it goes into the shade RGB of the triangle's three vertex records, and shade alpha carries each vertex's fog factor.
+Without fog the result is set as prim color, combined with the texture via `RDPQ_COMBINER_TEX_FLAT` (or used alone via `RDPQ_COMBINER_FLAT`). With fog it goes into the shade RGB of the triangle's three vertex records, and shade alpha carries each vertex's fog factor. Since Phase 3 S5 `model_point()`, `model_normal()` and `light_material()` are called rather than inlined (each had two copies in `mesh_draw()`), and the results, and the RDP commands, are the same bit for bit (the golden captures of Bench = Mesh's 16-object steps match S3a's; Bench = Mesh draws everything flat). That holds although libdragon's `n64.mk` builds with `-ffast-math -ftrapping-math -fno-associative-math`, which leaves reciprocal math on, because nothing is reassociated, the VR4300 has no fused multiply-add for GCC to contract into, and each division in them is either the only one by its divisor (`1 / len` in `model_normal()`) or by a constant (rewritten to a multiply the same way wherever the code sits). A helper with several divisions by one variable would be a risk: inlined, GCC may share one reciprocal among them, and the rounding would depend on the call site.
+
+### Smooth shading (Gouraud)
+
+A smooth group's vertices are lit after the vertex cache has transformed them (`shade_records()` in `mesh.c`): `lighting_vertex()` (`lighting.h`) gives each vertex the terms `lighting_calculate()` adds up, ambient + sun diffuse + Blinn-Phong specular + the point lights' diffuse, and the light clamped to 0..1, as `lighting_calculate()` clamps it, times the base colour goes into the record's shade R G B (rdpq packs the four shade bytes into one word, so a component below 0 or above 1, from a negative or very bright light, would spill into its neighbour). The RDP interpolates it (`RDPQ_COMBINER_SHADE`, or `TEX_SHADE` times the texture); with fog, A carries the fog factor as for flat materials. The mode key includes the shading, so a flat and a smooth material in one mesh each get their own combiner.
+
+- **Lighting space, chosen once per draw** (`lighting_vertex_setup()`, at the draw's first smooth group). When the model's 3×3 part is a rotation times a uniform scale (`mat4_from_srt()` with equal scales: equal column lengths and det = s³), the lights are taken into object space once: the sun and half vectors by Rᵀ, the point lights by M⁻¹. A vertex then uses its own unit normal and position as they are: no transform, no normalisation, and without point lights no square root or division. Any other matrix (non-uniform scale, shear, a mirror) lights in world space: each normal goes through the normal matrix and is normalised, each position through the model matrix, as the flat path does. In ares the forced world space (`mesh_debug_set_world_light()`, Bench = Shade variants 10 and 11) cost 38 % more `objects` time on 64 smooth spheres, 25 % more with four point lights.
+- **Point lights** are culled once per draw: one whose sphere misses the object's world bounding sphere adds exactly 0 to every vertex and is left out. Each one that reaches costs a square root and a division per vertex in range.
+- **Specular per vertex** (accepted in review: the S5 brief's per-group specular would look wrong on curved groups, whose averaged normal is meaningless). The highlight is evaluated at each vertex, with the half vector `lighting_calculate()` uses (sun direction plus the camera's view direction, normalised once per draw). `lighting_vertex()` raises n·h to the shininess by squaring it `lighting_spec_squarings(shininess)` times, a count taken once per draw into `LightVertex`: exactly `fast_pow_int()`'s product for a power of two, and for any other value the power of two below it (12 is lit as 8; below 2 the term is n·h itself, where `lighting_calculate()` gives 1). `LightConfig.shininess` should therefore be a power of two (the engine uses 8); `lighting_vertex_setup()` asserts it in debug builds, and `tests/host/test_lighting.c` documents the rounding.
+- **Where the code sits.** `shade_records()` with the per-vertex loop is `ENGINE_HOT` in the mesh phase; the per-draw setup and the world-space loop are cold (`shade_records_cold()`, `lighting_vertex_setup()`): the mesh phase's share of the hot block had no room for them. The first smooth group of every draw therefore runs ~1.2 KB of cold code once (the setup); with the mesh phase covering 15.3 of the I-cache's 16 KB, that code evicts hot lines every time, a fixed cost per smooth draw that ares does not show (Bench = Shade's 64 boulders, smooth against flat, measure it on the console). `LightVertex` (the per-draw lighting inputs and the lights in lighting space, 168 bytes) lives on `mesh_draw()`'s stack: nothing per-vertex is static.
+- **Alpha without fog.** A smooth group's records take the shaded layout, and `fill_records()` writes A = 1 − `fog_calculate_factor(w)` for them as for fogged ones: with fog off that is a call per vertex that returns 0. Skipping it measured +32 bytes in the debug build's mesh phase (−4 in release), so it was not taken while the mesh phase is this full.
+- **Override.** `mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat (read once per draw, release builds too): the demo's Lighting > Shading, the viewer's C-Right, Bench = Shade's flat variants, and every step of Bench = Mesh, which stays the flat reference (its spheres and its golden RDP captures, `docs/benchmarks/2026-09-25-p3-s3-mesh-rdplog-ares.csv`, keep their meaning).
+- **Cost.** In ares, 16–64 smooth spheres took 13 % less `objects` time than the same spheres flat (a curved group lights each of its 72 vertices with a few dot products instead of each of its ~29 drawn triangles through `lighting_calculate()`), 19 % less with fog, 3 % more with four point lights. Console numbers: [BENCHMARKS.md](BENCHMARKS.md).
+
+### Bench = Shade
+
+Debug → Bench = **Shade**, or `make BENCH=1 BENCH_KIND=SHADE` (`src/scenes/bench_shade.c`, not part of All). 26 steps, `param = variant*1000 + objects`; a flat variant and its smooth twin draw the same mesh, the flat one through the shading override (smooth shading is measured here; Bench = Mesh draws everything flat):
+
+| Variant | Drawn | Objects |
+|---|---|---|
+| 0 / 1 | spheres flat / smooth | 16, 32, 64 |
+| 2 / 3 | the same with fog (Bench = Mesh's: near 600, far 2000) | 16, 32, 64 |
+| 4 / 5 | the same with four point lights (radius 1000) reaching every vertex of every sphere | 16, 32, 64 |
+| 10 / 11 | smooth spheres lit in world space (`mesh_debug_set_world_light()`), without and with the point lights: against 1 and 5 | 64 |
+| 6 / 7 | `barrel.mesh` flat / as authored (smooth sides, flat caps) | 16 |
+| 8 / 9 | `rock.mesh` (flat) / `boulder.mesh` (smooth): two different rocks, not an A/B | 16 |
+| 9 / 12 | `boulder.mesh` as authored (one smooth group of 32 vertices) / drawn flat: a small smooth object's fixed cost per draw (the cold setup) against its flat twin | 64 |
+
+The steps run interleaved (each object count's six sphere variants in turn, the world-space pair after the 64s, the boulder pair last). Loaded meshes are scaled to a bounding radius of 55 and loaded again every step after `mesh_placement_reset()`, as in Bench = Assets. Each step also prints
+
+```
+BENCH_SHADE_HDR,kind,step,param,mesh,status,override,world,fog,points,verts,tris,groups,curved,materials,smooth,shading
+BENCH_SHADE,shade,<step>,<param>,<mesh>,<status>,<all_flat|material>,<world>,<fog>,<points>,...
+```
+
+(`shading` as in the viewer's `VIEWER` row). The kind sets the override, the world-space switch and the fog every step and puts them back (material, off, off) when the run leaves it.
 
 ## Alpha Blending
 
@@ -333,7 +374,7 @@ Result: ~4x fewer triangles, 200x fewer state changes, less CPU per-triangle. FP
 | [src/engine/engine.c](../src/engine/engine.c) | Frame loop, frame queue, display init, Z-buffer setup |
 | [src/engine/engine_config.h](../src/engine/engine_config.h) | Screen size, framebuffer count, guard band |
 | [src/scene/scene.c](../src/scene/scene.c) | Per-frame background (sky or clear), view copies of camera and lighting, draw order, transition fade |
-| [src/render/mesh.c](../src/render/mesh.c) | `mesh_draw()`: culling, lighting, the vertex cache (`fill_records()`), triangle submission |
+| [src/render/mesh.c](../src/render/mesh.c) | `mesh_draw()`: culling, lighting, the vertex cache (`fill_records()`), smooth groups' per-vertex light (`shade_records()`), triangle submission, the shading override |
 | [src/render/mesh.h](../src/render/mesh.h) | Mesh types and the `MeshDraw` draw header, `mesh_world_sphere()` (and its `Mesh` wrapper `mesh_world_bounds()`), `mesh_normal_matrix()`, `mesh_screen_area2()`, `mesh_set_material()` |
 | [src/render/mesh_build.c](../src/render/mesh_build.c) | `mesh_finalize()`: face-group vertex ranges, the draw header and the geometry block at a fixed D-cache colour |
 | [src/render/floor.c](../src/render/floor.c) | Checkered floor (Z-bias, per-tile fog and point lights) |
@@ -341,6 +382,6 @@ Result: ~4x fewer triangles, 200x fewer state changes, less CPU per-triangle. FP
 | [src/render/particle_draw.c](../src/render/particle_draw.c) | Particle renderer ([PARTICLES.md](PARTICLES.md)) |
 | [src/render/atmosphere.c](../src/render/atmosphere.c) | Fog factor, sky gradient |
 | [src/render/camera.c](../src/render/camera.c) | View/projection matrices, frustum |
-| [src/render/lighting.c](../src/render/lighting.c) | Blinn-Phong calculation |
+| [src/render/lighting.c](../src/render/lighting.c) | Blinn-Phong calculation (`lighting_calculate()`), the per-vertex lighting space (`lighting_vertex_setup()`; `lighting_vertex()` in `lighting.h`) |
 | [src/engine/hot_text.ld](../src/engine/hot_text.ld) | Placement of the render path in the I-cache |
 | [src/engine/hot_data.ld](../src/engine/hot_data.ld) | Placement of the render path's static data in the D-cache (vertex cache, triangle formats, view copies) |

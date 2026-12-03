@@ -1084,6 +1084,8 @@ static void demo_update(Scene *scene, float dt) {
         apply_point_lights(scene);
     demo_light_anim_update(scene, dt);         // Light Anim: moves the lights just applied
     demo_lod_update(scene);                    // LOD: a level per mesh object
+    if (settings_take(SETTING_SHADING))
+        mesh_set_shading_override((MeshShadingOverride)settings_int(SETTING_SHADING));
 
     // Controls tab: player 1's button for each remappable action
     for (int a = DEMO_REMAP_FIRST; a < DEMO_REMAP_FIRST + DEMO_REMAP_COUNT; a++) {
@@ -1345,6 +1347,7 @@ static void demo_cleanup(Scene *scene) {
     // the menu closed in the frame of a reset or switch, or just above
     start_menu_view_release();
     input_rumble_stop_all();
+    mesh_set_shading_override(MESH_SHADING_MATERIAL);   // other scenes: materials as authored
     snd_music_stop(0.0f);
     snd_stop_all_sfx();
     particle_cleanup();

@@ -113,10 +113,13 @@ AssetCounts asset_counts(const Mesh *mesh) {
         if (groups[g].planar) c.planar++;
         else                  c.curved++;
     }
-    c.materials = mesh->material_count;
+    c.materials = mesh->material_count < MESH_MAX_MATERIALS ? mesh->material_count : MESH_MAX_MATERIALS;
     for (int m = 0; m < c.materials; m++) {
         if (mats[m].type == MATERIAL_TEXTURED) c.textured++;
         else                                   c.flat++;
+        bool smooth = mats[m].shading == MATERIAL_SHADE_SMOOTH;
+        c.smooth += smooth;
+        c.shading[m] = smooth ? 'S' : 'F';
     }
     return c;
 }
@@ -182,19 +185,21 @@ void asset_hud_geometry(char *buf, size_t n, const AssetCounts *c) {
              c->vertices, c->triangles, c->groups, c->planar, c->curved);
 }
 
+// The untextured count is MAT - tex: its room went to the shading (Phase 3 S5)
 bool asset_hud_materials(char *buf, size_t n, const AssetCounts *c, bool builtin, bool ok,
-                         const char *status, int tex_missing, int tex_size) {
+                         const char *status, int tex_missing, int tex_size, bool all_flat) {
     if (!ok) {
         snprintf(buf, n, "LOAD FAILED: %s", status);
         return true;
     }
+    const char *sh = all_flat ? "all flat" : c->shading;
     bool flat_fallback = tex_missing > 0 || tex_size > 0;
     if (flat_fallback)
-        snprintf(buf, n, "MAT:%d flat:%d tex:%d  ok size:%d miss:%d",
-                 c->materials, c->flat, c->textured, tex_size, tex_missing);
+        snprintf(buf, n, "MAT:%d tex:%d SH:%s size:%d miss:%d",
+                 c->materials, c->textured, sh, tex_size, tex_missing);
     else
-        snprintf(buf, n, "MAT:%d flat:%d tex:%d  %s",
-                 c->materials, c->flat, c->textured, builtin ? "builtin" : "loaded ok");
+        snprintf(buf, n, "MAT:%d tex:%d SH:%s  %s",
+                 c->materials, c->textured, sh, builtin ? "builtin" : "loaded ok");
     return flat_fallback;
 }
 
