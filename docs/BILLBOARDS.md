@@ -158,7 +158,7 @@ All three use a white tint. Both textures are declared in the demo's `Scene.text
 - Lit like a flat face turned toward the camera, so the brightness changes as the camera moves relative to the sun; point lights affect it too ([LIGHTING.md](LIGHTING.md)).
 - No shadows and no animation: the sheet logic for animated sprites exists ([SPRITE_ANIM.md](SPRITE_ANIM.md)), drawing it is Phase 3 S7b, planned.
 - Every billboard costs a mode set and a texture bind per frame; nothing is batched. A billboard is a scene object, so a scene holds at most `SCENE_MAX_OBJECTS` (32) of them with its other objects, and each texture takes one of the `TEX_MAX_SLOTS` (16) global slots ([CONFIG.md](CONFIG.md)).
-- The shared quad is finalized to its exact size: 252 B (the draw header, one face group and one material, 112 B with padding; four vertices, 128 B; six indices, 12 B), plus the alignment in front of its fixed D-cache colour ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26)).
+- The shared quad is finalized to its exact size: 252 B (the draw header, one face group and one material, 112 B with padding; four vertices, 128 B; six indices, 12 B), plus its share of the geometry page that puts it at its fixed D-cache colour ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26)).
 
 ## Source files
 

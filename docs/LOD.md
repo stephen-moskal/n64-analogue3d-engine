@@ -50,7 +50,7 @@ for (int i = 0; i < n; i++) {
 
 ## Chains from files
 
-Naming contract: `rom:/meshes/<name>.mesh` is level 0, `<name>_lod1.mesh` level 1, `<name>_lod2.mesh` level 2, `<name>_lod3.mesh` level 3, from the sources `assets/meshes/<name>.json`, `<name>_lod<k>.json` (the Makefile's mesh rule builds every JSON; [MESH_SYSTEM.md](MESH_SYSTEM.md) "Runtime meshes"). From Blender: export each decimated copy in JSON mode under the level's name ([BLENDER_MCP.md](BLENDER_MCP.md)). Give every level the same origin and about the same bounding radius: the metric uses level 0's bounds for all of them.
+Naming contract: `rom:/meshes/<name>.mesh` is level 0, `<name>_lod1.mesh` level 1, `<name>_lod2.mesh` level 2, `<name>_lod3.mesh` level 3, from the sources `assets/meshes/<name>.json`, `<name>_lod<k>.json` (the Makefile's mesh rule builds every JSON; [MESH_SYSTEM.md](MESH_SYSTEM.md) "Runtime meshes"). From Blender: export each decimated copy in JSON mode under the level's name ([BLENDER_MCP.md](BLENDER_MCP.md)). Give every level the same origin and about the same bounding radius: the metric uses level 0's bounds for all of them. A level may have a group of more than 32 vertices: the build splits it, copying only the vertices on the seams, and its note says what it became (a 42-vertex smooth rock: 2 groups, 53 vertices; [MESH_SYSTEM.md](MESH_SYSTEM.md#what-happens-to-my-mesh-and-what-it-costs)). What matters for a level is its block: keep each under the 2,560-byte colour window (the note says when one is not), and the coarse levels small, since every split part also costs a group's setup per draw.
 
 ```c
 static MeshLodChain rock;                                  // ~3.8 KB of BSS: four Mesh structs
@@ -67,20 +67,20 @@ mesh_lod_chain_free(&rock);                                // on_cleanup
 - The viewer lists every level file as its own entry, so a level can be looked at alone ([VIEWER.md](VIEWER.md)); Bench = Assets leaves them out (`mesh_lod_is_level_file()`: `<name>_lod<digits>.mesh`) and keeps its Phase 3 S4 files at their S4 params.
 - `mesh_lod_chain_free()` frees the levels it loaded (`mesh_cleanup()`) and empties the chain; safe on an empty chain. A scene frees its chains in `on_cleanup`, after which the object pointers into them must not be drawn (the scene's objects go with it).
 
-Each level is a separate geometry block placed by `mesh_finalize()` in the D-cache colour window (`ENGINE_GEOMETRY_COLOUR_LO`–`_HI`, D26): blocks pack from the window's start and wrap, so a chain's levels share colours with each other. Two levels drawn in the same frame can then evict each other's lines; with three levels of ~1–3 KB this costs less than drawing everything at level 0, but keep coarse levels small.
+Each level is a separate geometry block placed by `mesh_finalize()` in the D-cache colour window (`ENGINE_GEOMETRY_COLOUR_LO`–`_HI`, D26): blocks pack from the window's start and wrap, so a chain's levels share colours with each other. Two levels drawn in the same frame can then evict each other's lines; with three levels of ~1–3 KB this costs less than drawing everything at level 0, but keep coarse levels small. Since Phase 3 S12c the levels that fall in one pass through the window also share one allocation ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26)), so a small level costs its own bytes, not the 1.3–3.8 KB of padding in front of its colour.
 
-What the levels cost (Bench = LOD's `BENCH_LOD_CHAIN` rows, debug ROM in ares, each chain loaded after `mesh_placement_reset()`; heap is `sys_get_heap_stats()` before and after the load, so it includes the padding that puts the block at its colour):
+What the levels cost (Bench = LOD's `BENCH_LOD_CHAIN` rows, debug ROM in ares, the two chains loaded one after the other after `mesh_placement_reset()`; heap is `sys_get_heap_stats()` before and after the load, so it includes the padding that puts the block at its colour; *heap S12c*: since geometry pages, ares 2026-12-03, where a level that joins its pass's page shows 0 and the one that opens a page shows the page less what shrinking the previous one gave back):
 
-| Mesh | File | Load (ares) | Heap | Vertices / triangles / groups | Block | Colours |
-|---|---|---|---|---|---|---|
-| boulder | 1,440 B | 3.4 ms | 2,824 B | 32 / 60 / 1 | 1,504 B | 0x0520–0x0B00 |
-| boulder_lod1 | 785 B | 2.8 ms | 3,672 B | 17 / 30 / 1 | 848 B | 0x0B00–0x0E50 |
-| boulder_lod2 | 433 B | 2.6 ms | 1,816 B | 9 / 14 / 1 | 496 B | 0x0520–0x0710 |
-| barrel | 1,987 B | 3.7 ms | 3,448 B | 48 / 60 / 3 | 2,128 B | 0x0520–0x0D70 |
-| barrel_lod1 | 1,248 B | 3.1 ms | 2,696 B | 30 / 32 / 3 | 1,376 B | 0x0520–0x0A80 |
-| barrel_lod2 | 832 B | 2.7 ms | 3,656 B | 20 / 16 / 3 | 960 B | 0x0A80–0x0E40 |
+| Mesh | File | Load (ares) | Heap | Heap S12c | Vertices / triangles / groups | Block | Colours |
+|---|---|---|---|---|---|---|---|
+| boulder | 1,440 B | 3.4 ms | 2,824 B | 2,824 B | 32 / 60 / 1 | 1,504 B | 0x0520–0x0B00 |
+| boulder_lod1 | 785 B | 2.8 ms | 3,672 B | 3,880 B | 17 / 30 / 1 | 848 B | 0x0B00–0x0E50 |
+| boulder_lod2 | 433 B | 2.6 ms | 1,816 B | 3,672 B | 9 / 14 / 1 | 496 B | 0x0520–0x0710 |
+| barrel | 1,987 B | 3.7 ms | 3,448 B | 1,816 B | 48 / 60 / 3 | 2,128 B | 0x0520–0x0D70 |
+| barrel_lod1 | 1,248 B | 3.1 ms | 2,696 B | 3,448 B | 30 / 32 / 3 | 1,376 B | 0x0520–0x0A80 |
+| barrel_lod2 | 832 B | 2.7 ms | 3,656 B | 0 B | 20 / 16 / 3 | 960 B | 0x0A80–0x0E40 |
 
-A three-level chain costs 8–10 KB of heap here, of which the coarse levels' geometry is under 2 KB: most of a small level's heap is the padding to its colour. No level runs past the window's end (`past_max` 0). The boulder's levels show the wrap: level 2 starts again at the window's first colour, on level 0's lines. (An earlier boulder, 80 / 40 / 20 triangles on 85 vertices in three groups, had a 3,408 B level 0 that ran 336 B past the window; the chain was re-exported lighter.)
+Before S12c a three-level chain cost 8–10 KB of heap here, of which the coarse levels' geometry is under 2 KB: most of a small level's heap was the padding to its colour. With pages the two chains take 15,640 B instead of 18,112 B, at the same colours. Levels share a page only when they fall in one pass through the window: here only barrel_lod2 does (it joins barrel_lod1's page, which keeps its reserved end, 224 B, until the next reset: the chains load in a step, after the scene system's `mesh_placement_trim()`); boulder is the first block after the reset and gets an allocation of its own, and boulder_lod1, boulder_lod2, barrel and barrel_lod1 each open a page that the next level does not fit in, so each costs what it did. Small levels loaded one after another are where pages save most (the Showcase: 12.5 KB, [MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26)). No level runs past the window's end (`past_max` 0). The boulder's levels show the wrap: level 2 starts again at the window's first colour, on level 0's lines. (An earlier boulder, 80 / 40 / 20 triangles on 85 vertices in three groups, had a 3,408 B level 0 that ran 336 B past the window; the chain was re-exported lighter. Since Phase 3 S12c the same level 0, 42 smooth vertices in one group, splits into 2 groups of 53 vertices and a 2,336 B block inside the window: it is `tests/host/data/test_mesh_boulder42.json`.)
 
 ## Tint
 
@@ -90,7 +90,7 @@ The demo's LOD option has a third choice, **Tint**: every loaded level past 0 is
 
 Start → Settings → **LOD = Off / On / Tint** (default On). Four boulders sit at the floor's corners (scales 55–80, partly sunk, turned), each with a sphere collider like the demo's other mesh objects (level 0's bounding sphere grown by its centre's offset; the ball bounces off it, the camera stops at it, transform mode moves it), and the sphere and the physics ball use the sphere chain. Every frame `demo_lod_update()` (in the demo's update, after the options) picks a level for each shadow-casting mesh object whose mesh is a level of one of the two chains, from the camera of the last frame, and rewrites the object's mesh pointer. The shadows follow, since they read the same pointer. Off puts every object back at level 0.
 
-At boot the demo logs one `DEMO_LOD,<chain>,<level>,<status>,tris=,heap=` row per level loaded: boulder 60 / 30 / 14 triangles taking 2,824 / 3,672 / 1,816 B of heap, sphere levels 1 and 2 (36 / 16 triangles) 2,792 / 3,320 B: 14.4 KB of heap for five extra geometry blocks, plus 7.8 KB of heap for the two `MeshLodChain` structs (allocated in `demo_lod_init()`, freed in `demo_lod_cleanup()`) and 768 B of BSS for the saved materials. The demo's object table grew from 8 to 12 entries for the boulders.
+At boot the demo logs one `DEMO_LOD,<chain>,<level>,<status>,tris=,heap=` row per level loaded: boulder 60 / 30 / 14 triangles taking 2,824 / 3,672 / 1,816 B of heap, sphere levels 1 and 2 (36 / 16 triangles) 2,792 / 3,320 B: 14.4 KB of heap for five extra geometry blocks (Phase 3 S10; since S12c the blocks share pages and the rows read 3,384 / 0 / 3,672 and 0 / 0: 7.1 KB, the level that opens a page carrying it, ares 2026-12-03), plus 7.8 KB of heap for the two `MeshLodChain` structs (allocated in `demo_lod_init()`, freed in `demo_lod_cleanup()`) and 768 B of BSS for the saved materials. The demo's object table grew from 8 to 12 entries for the boulders.
 
 From the start view (debug ROM in ares, the camera at rest, seconds 8–19 of the boot log): LOD off draws 236 triangles in 6.50 ms of draw time; LOD on draws the two boulders in front at level 1 and needs 5.58 ms (−14 %), for 30 µs more update time (the selection of 13 objects). The boulders' four colliders (the HUD's COL count goes from 4 to 8) cost ~70 µs of update time in ares (0.49 against 0.42 ms with LOD off, measured against the build before they were added).
 

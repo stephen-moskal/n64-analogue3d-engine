@@ -301,6 +301,34 @@ def n64_export(object_name=None, c_name=None, scale=1.0, tex_size=32, out_path=N
 # --- JSON mode (runtime meshes, docs/MESH_SYSTEM.md "Runtime meshes") ---
 
 MESH_GROUP_MAX_VERTS = 32
+
+
+def _build_tool():
+    """tools/mesh_build.py beside this file, loaded by its path: its group split and the
+    engine's limits (src/render/mesh.h). None when this text runs without its file (pasted
+    into Blender's text editor) or the tool is missing: then the values above are used."""
+    here = globals().get("__file__")
+    path = os.path.join(os.path.dirname(os.path.abspath(here)), "mesh_build.py") if here else None
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("n64_mesh_build", path)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        return tool
+    except Exception:                       # an older or broken copy: estimate without it
+        return None
+
+
+_BUILD_TOOL = _build_tool()
+if _BUILD_TOOL is not None:
+    try:
+        (MESH_MAX_VERTICES, MESH_MAX_INDICES, MESH_MAX_MATERIALS, MESH_MAX_GROUPS,
+         MESH_GROUP_MAX_VERTS) = (_BUILD_TOOL.read_limits(_BUILD_TOOL.DEFAULT_MESH_H)[n]
+                                  for n in _BUILD_TOOL.LIMIT_NAMES)
+    except _BUILD_TOOL.MeshError:
+        pass
 TMEM_BYTES = 4096
 MAX_TEXTURE_SIDE = 256
 FLT_MIN = 1.1754943508222875e-38                            # the smallest normal float32
@@ -394,9 +422,9 @@ def _json_text(name, source, materials, groups):
 
 
 def _split_parts(triangles, max_verts):
-    """How many groups, and vertices, mesh_build.py makes of one group: it cuts a group at
-    the triangle that would take it past max_verts, as mesh_finalize() does (its vertices
-    are already in first-use order here, so only the cut points matter)."""
+    """The cut in triangle order of one group (parts, vertices): what mesh_build.py made
+    before Phase 3 S12c, and never fewer groups or vertices than its split now. Used only
+    when mesh_build.py is not beside this file."""
     parts, held, total = 0, set(), 0
     for tri in triangles:
         new = set(tri) - held
@@ -406,6 +434,17 @@ def _split_parts(triangles, max_verts):
             new = set(tri)
         held |= new
     return parts, total + len(held)
+
+
+def _split_counts(groups):
+    """Per group (parts, vertices) as tools/mesh_build.py will split the groups of the JSON
+    written here, and whether that is exact: its own split (split_plan) when it is beside
+    this file, else the cut in triangle order, an upper bound."""
+    if _BUILD_TOOL is not None:
+        plan = _BUILD_TOOL.split_plan([[i for t in g[2] for i in t] for g in groups],
+                                      MESH_GROUP_MAX_VERTS, MESH_MAX_GROUPS, MESH_MAX_VERTICES)
+        return [(max(p[1], 1), p[2]) for p in plan], True
+    return [_split_parts(g[2], MESH_GROUP_MAX_VERTS) for g in groups], False
 
 
 def _blend_source():
@@ -542,7 +581,6 @@ def _export_json(object_name, name, scale, out_path):
             groups.setdefault((mat_index[t[0]],), []).append(t)
 
     out_groups, n_vertices, n_indices = [], 0, 0
-    after_split, split_vertices = 0, 0
     for key in sorted(groups, key=lambda k: k[0]):
         gtris = groups[key]
         mi = key[0]
@@ -564,23 +602,31 @@ def _export_json(object_name, name, scale, out_path):
                     verts.append(p + n + st)
                 tri.append(lookup[vk])
             local_tris.append(tuple(tri))
-        parts, pverts = _split_parts(local_tris, MESH_GROUP_MAX_VERTS)
-        if parts > 1:
-            warnings.append("group {} (material {!r}) uses {} vertices, more than {}: mesh_build.py splits it "
-                            "into {} groups".format(len(out_groups), materials[mi]["name"], len(verts),
-                                                    MESH_GROUP_MAX_VERTS, parts))
-        after_split += parts
-        split_vertices += pverts
         n_vertices += len(verts)
         n_indices += 3 * len(local_tris)
         out_groups.append((mi, verts, local_tris))
 
+    # Groups over MESH_GROUP_MAX_VERTS are split by mesh_build.py, which decides whether the
+    # mesh fits: these are warnings, and the JSON is written for it to say
+    counts, exact = _split_counts(out_groups)
+    bound = "" if exact else "at most "
+    for gi, ((mi, verts, _), (parts, pverts)) in enumerate(zip(out_groups, counts)):
+        if parts > 1:
+            warnings.append("group {} (material {!r}) uses {} vertices, more than {}: mesh_build.py splits it "
+                            "into {}{} groups ({}{} vertices)".format(gi, materials[mi]["name"], len(verts),
+                                                                    MESH_GROUP_MAX_VERTS, bound, parts, bound, pverts))
+    after_split = sum(c[0] for c in counts)
+    split_vertices = sum(c[1] for c in counts)
+    verdict = ("mesh_build.py will stop the build with this error" if exact else
+               "mesh_build.py decides (its split may need fewer) and stops the build if it is so")
     if after_split > MESH_MAX_GROUPS:
-        errors.append("{} groups once mesh_build.py splits groups to {} vertices (max {})"
-                      .format(after_split, MESH_GROUP_MAX_VERTS, MESH_MAX_GROUPS))
+        warnings.append("{}{} groups once mesh_build.py splits groups to {} vertices (max {}): {}; use fewer "
+                        "materials or planes, fewer vertices in the large groups, or split the object into two "
+                        "meshes".format(bound, after_split, MESH_GROUP_MAX_VERTS, MESH_MAX_GROUPS, verdict))
     if split_vertices > MESH_MAX_VERTICES:
-        errors.append("{} vertices{} (max {})".format(
-            split_vertices, " once groups are split" if split_vertices != n_vertices else "", MESH_MAX_VERTICES))
+        warnings.append("{}{} vertices{} (max {}): {}; use fewer faces or split the object into two meshes".format(
+            bound, split_vertices, " once groups are split" if split_vertices != n_vertices else "",
+            MESH_MAX_VERTICES, verdict))
     if n_indices > MESH_MAX_INDICES:
         errors.append("{} indices = {} triangles (max {} = {} triangles)".format(
             n_indices, n_indices // 3, MESH_MAX_INDICES, MESH_MAX_INDICES // 3))

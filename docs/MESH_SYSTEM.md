@@ -18,8 +18,9 @@ Mesh (geometry + materials)                     built with mesh_build.c
 ├── MeshFaceGroup[]  — groups of triangles sharing a material, each with one
 │                      vertex range (≤ 32), a precomputed centre, normal and planar flag
 ├── Bounding sphere  — for frustum culling
-└── draw ──────────► geometry block (one allocation at a fixed D-cache colour,
-                     written by mesh_finalize()):
+└── draw ──────────► geometry block (exact size, at a fixed D-cache colour, written
+                     by mesh_finalize(); it starts at `draw`, inside a page it may share
+                     with other meshes' blocks, which `block` points to):
                      ├── MeshDraw         — draw header: pointers, counts, bounds, backface_cull
                      ├── MeshFaceGroup[]  — copy of the groups
                      ├── Material[]       — copy of the materials (mesh_set_material() keeps it in step)
@@ -108,7 +109,7 @@ typedef struct {
 
 Groups minimize RDP state changes. Within a group, the texture is uploaded at most once and all triangles are drawn with it. A **planar** group (every vertex shares one normal and lies on one plane: cube faces, pillar sides) is culled and lit once, so the primitive color is set once. A **curved** group (the sphere's latitude bands) is culled and lit per triangle. `mesh_compute_bounds()` decides which, so build each flat face as its own group if it should get the cheap path.
 
-**Vertex ranges (Phase 3 S3).** `mesh_draw()` transforms a visible group's vertices once, so each group must use one contiguous range of at most `MESH_GROUP_MAX_VERTS` (32) vertices, all of them referenced by its triangles. `mesh_finalize()` arranges it: a builder that adds each group's vertices after `mesh_begin_group()` already has such ranges (every built-in shape), and nothing changes. Otherwise it rebuilds the groups: each group's vertices are copied in the order its triangles first use them (a vertex shared by two groups is duplicated), the indices are rewritten, and a group that would use more than 32 vertices continues in a new group with the same material, at a triangle boundary. `mesh_analyze_group()` then runs on the new groups. A mesh that cannot be arranged within `MESH_MAX_GROUPS` / `MESH_MAX_VERTICES` asserts in debug builds and is not drawn in release builds.
+**Vertex ranges (Phase 3 S3).** `mesh_draw()` transforms a visible group's vertices once, so each group must use one contiguous range of at most `MESH_GROUP_MAX_VERTS` (32) vertices, all of them referenced by its triangles. `mesh_finalize()` arranges it: a builder that adds each group's vertices after `mesh_begin_group()` already has such ranges (every built-in shape), and nothing changes. Otherwise it rebuilds the groups: each group's vertices are copied in the order its triangles first use them (a vertex shared by two groups is duplicated) and the indices are rewritten; a group that uses more than 32 vertices is split into several groups with its material, grown over adjacent triangles so that few vertices end up on the seams ([Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)). `mesh_analyze_group()` then runs on the new groups. A mesh that cannot be arranged within `MESH_MAX_GROUPS` / `MESH_MAX_VERTICES` asserts in debug builds and is not drawn in release builds.
 
 ### Mesh
 
@@ -129,7 +130,7 @@ typedef struct {
     int index_count;
     int vertex_capacity;        // Allocated entries while building
     int index_capacity;
-    void *block;                // After mesh_finalize(): the one allocation holding everything drawn
+    void *block;                // After mesh_finalize(): the page holding the block (one reference)
     bool finalized;             // No more vertices or triangles can be added
 
     Material materials[MESH_MAX_MATERIALS];
@@ -147,7 +148,8 @@ typedef struct {
 | Field | Description |
 |-------|-------------|
 | `draw` | The draw header `mesh_finalize()` writes at the start of the block: what `mesh_draw()` and the projected shadows read (below). NULL while building and for an empty mesh, which is not drawn. |
-| `vertices`, `indices` | While building: separate arrays that start at 16 vertices / 48 indices and double as needed. After `mesh_finalize()`: one exact-size block (the draw header, face groups and materials, then vertices and indices) at a fixed D-cache colour (see [Geometry placement](#geometry-placement-s91-d26)), inside the allocation owned by `block` (roadmap D8; every mesh used to reserve 512 vertices + 1024 indices, about 18 KB). |
+| `vertices`, `indices` | While building: separate arrays that start at 16 vertices / 48 indices and double as needed. After `mesh_finalize()`: one exact-size block (the draw header, face groups and materials, then vertices and indices) at a fixed D-cache colour (see [Geometry placement](#geometry-placement-s91-d26)), starting at `draw` (roadmap D8; every mesh used to reserve 512 vertices + 1024 indices, about 18 KB). |
+| `block` | After `mesh_finalize()`: the page that holds the block, an allocation the mesh may share with other meshes' blocks (Phase 3 S12c). The mesh holds one reference to it; only `mesh_cleanup()` releases it (never `free()` it), and the page is freed with its last reference. NULL while building and for an empty mesh. |
 | `finalized` | Set by `mesh_finalize()`; `mesh_add_material()` / `mesh_add_vertex()` / `mesh_add_triangle()` then fail (assert in debug builds). |
 | `materials[]` | Fixed-size array (max 8). Inline to avoid extra allocation. Drawing reads the copy in the block: change a material after finalizing with `mesh_set_material()`. |
 | `groups[]` | Fixed-size array (max 16). Each group references a material, a range of indices and a range of at most 32 vertices. Drawing reads the copy in the block. |
@@ -196,6 +198,8 @@ void mesh_end_group(Mesh *mesh);
 void mesh_finalize(Mesh *mesh);         // last step: vertex ranges, bounds, group analysis, geometry block
 void mesh_set_material(Mesh *mesh, int index, Material mat);   // before or after finalizing
 void mesh_placement_reset(void);        // restart the geometry placement (scene_init() calls it)
+void mesh_placement_trim(void);         // end the open page when a batch of loading is done
+void mesh_placement_stats(MeshPlacementStats *out);   // what the placement holds (MESH_HEAP's numbers)
 void mesh_compute_bounds(Mesh *mesh);   // bounding sphere + mesh_analyze_group() for every group
 void mesh_analyze_group(const Mesh *mesh, MeshFaceGroup *group);
 ```
@@ -236,6 +240,7 @@ mesh_finalize(&mesh)             // Bounds, group analysis, exact-size geometry 
 | `mesh_end_group` | void | No-op (group count tracked automatically) |
 | `mesh_finalize` | void | Gives every face group its vertex range (rebuilding and splitting groups if needed), calls `mesh_compute_bounds()`, then packs the draw header, face groups, materials, vertices and indices into one exact-size block at a fixed D-cache colour. Every builder ends with it |
 | `mesh_placement_reset` | void | Restarts the geometry placement at the window's first colour; `scene_init()` calls it |
+| `mesh_placement_trim` | void | Shrinks the open page to its blocks, giving the rest of the window back; the packing goes on at the same colour in a new page. Call it after a batch of loading: the scene system calls it after `on_init`, a scene that loads meshes later calls it after that load ([Geometry placement](#geometry-placement-s91-d26)) |
 | `mesh_compute_bounds` | void | Computes centroid + max-distance bounding sphere and analyses every group |
 
 ### Rendering
@@ -452,9 +457,9 @@ Numbers are stored as 32-bit floats: each is rounded to the nearest one, and one
 7. **Every vertex** of a group is used by one of its triangles, and **every material** by a group.
 8. **Back-face culling:** the same in every material.
 9. **Limits,** read from `src/render/mesh.h` (`MESH_MAX_VERTICES`, `MESH_MAX_INDICES`, `MESH_MAX_MATERIALS`, `MESH_MAX_GROUPS`, `MESH_GROUP_MAX_VERTS`) so they cannot drift: materials, then indices, then groups and vertices after the split (step 10). The tool also refuses a header whose limits MSH1 version 1 cannot hold (counts over 65535, more than 256 materials, more than 32 vertices per group).
-10. **Group split.** A group of more than `MESH_GROUP_MAX_VERTS` (32) vertices is split exactly as `mesh_finalize()` splits one (`rebuild_groups()` in `mesh_build.c`): if any group is over, every group's vertices are copied in the order its triangles first use them, and a group continues in a new one with the same material at the triangle that would take it past 32. Otherwise nothing moves. The file holds the result, so the group count is known at build time and the loaded mesh is the mesh `mesh_finalize()` would make of the same data. A split prints a note (`groups[3] (41 vertices) is split into 2 groups of at most 32 vertices`).
+10. **Group split.** A group of more than `MESH_GROUP_MAX_VERTS` (32) vertices is split exactly as `mesh_finalize()` splits one (`rebuild_groups()` in `mesh_build.c`; the steps: [Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)): if any group is over, every group's vertices are copied in the order its triangles first use them, and each group over the limit becomes several groups with its material. Otherwise nothing moves. The file holds the result, so the group count is known at build time and the loaded mesh is the mesh `mesh_finalize()` would make of the same data. A split prints a note saying what happened and what it cost (below).
 
-Warnings (printed, the build goes on): texture coordinates outside the texture, `alpha_cutout` on a flat material (not written). The output is a pure function of the input (the same bytes every time) and is written whole or not at all. `--selftest` runs the tool's own tests (CI, "Tools").
+Warnings (printed, the build goes on): texture coordinates outside the texture, `alpha_cutout` on a flat material (not written). Notes (printed, the build goes on): a group was split; the mesh's geometry block is larger than the colour window ([What happens to my mesh](#what-happens-to-my-mesh-and-what-it-costs)). `-v` prints the block note for every mesh. The output is a pure function of the input (the same bytes every time) and is written whole or not at all. The tool reads the limits and the geometry block's sizes from `src/render/mesh.h` and the colour window from `src/engine/hot.h` (`--mesh-h`, `--hot-h`), so its numbers follow the engine. `--selftest` runs the tool's own tests (CI, "Tools").
 
 What a user sees:
 
@@ -462,8 +467,11 @@ What a user sees:
 error: assets/meshes/crate.json: groups[0].triangles[1] [0 3 2]: wound clockwise seen from the side its vertex normals point to (front faces are counter-clockwise seen from outside): swap two indices, or flip the normals
 error: assets/meshes/plank.json: groups[0].vertices[2]: normal (0, 0.8, 0) has length 0.8, not 1 (within 0.001)
 error: assets/meshes/lid.json: materials[0] ('lid'): texture 'lid_hd' is 64x64: 8192 bytes of TMEM as RGBA16 (rows padded to 8 bytes), over the 4096 bytes of TMEM
-error: assets/meshes/disc.json: 18 face groups (max 16, MESH_MAX_GROUPS) after splitting groups to 32 vertices (groups over it: 0, 1, 2, 3, 4, 5, 6, 7, ...)
+error: assets/meshes/disc.json: 18 face groups (max 16, MESH_MAX_GROUPS) after splitting groups to 32 vertices (groups over it: 0, 1, 2, 3, 4, 5, 6, 7, ...): a group is one material, or one plane of a flat material; use fewer materials or planes; each part of a split group holds at most 32 vertices, so give the large groups fewer vertices (merge smooth vertices, use fewer flat faces) or split the object into two meshes
 error: assets/meshes/typo.json:2:17: JSON error: Expecting ',' delimiter
+note: assets/meshes/geosphere.json: groups[0] has 42 vertices, more than the 32 a face group may use: split into 2 groups of 32 + 21 vertices, 11 of them copies of vertices on the seams (grown over adjacent triangles; cut in triangle order it would be 3 groups and 92 vertices)
+note: assets/meshes/geosphere.json: 2 groups, 53 vertices, 80 triangles: a geometry block of 2,336 bytes, inside the 2,560-byte colour window
+note: assets/meshes/arch.json: 16 groups, 90 vertices, 56 triangles: a geometry block of 4,064 bytes, larger than the 2,560-byte colour window: placed at colour 0x0520, it runs 992 bytes past 0x1120 onto the mesh vertex cache's colours, which can slow its drawing; about 31 fewer vertices would keep it clear (merge smooth vertices, use fewer flat faces, or split the object into two meshes)
 ```
 
 `groups[0].triangles[1]` is the second triangle of the first group; the indices follow in brackets.
@@ -570,7 +578,55 @@ The loader builds a cut-out only for a textured material whose texture resolved:
 | `pyramid.mesh` | 16 | 6 | 5 | 652 |
 | `sphere.mesh` | 72 | 60 | 6 | 2,779 |
 
-The host tests also build two fixtures from `tests/host/data/` (with their own small PNGs): `test_mesh_textured.json` (two textures of different sizes and a flat material: the resolver's calls, the flat fallback) and `test_mesh_fan.json` (one group of 41 vertices, which the tool splits into groups of 32 and 12 vertices, then a quad whose vertices are listed out of first-use order, which the split reorders too; all bit-identical to what `mesh_finalize()` makes of the same mesh built in C). Every corruption of the table above is tested on the textured fixture, each leaving the mesh empty, and so are the values just inside the bounds and a flat material's cut-out bit, which load.
+The host tests also build fixtures from `tests/host/data/` (with their own small PNGs): `test_mesh_textured.json` (two textures of different sizes and a flat material: the resolver's calls, the flat fallback) and `test_mesh_fan.json` (one group of 41 vertices, which the tool splits into groups of 32 and 12 vertices, then a quad whose vertices are listed out of first-use order, which the split reorders too; all bit-identical to what `mesh_finalize()` makes of the same mesh built in C). Every corruption of the table above is tested on the textured fixture, each leaving the mesh empty, and so are the values just inside the bounds and a flat material's cut-out bit, which load. The split's fixtures are `test_mesh_boulder42.json` (Phase 3 S10's first Blender boulder, from git `60dde16`: the mesh that became 85 vertices in three groups) and `test_mesh_geo42.json`, `test_mesh_geo162.json`, `test_mesh_torus.json` and `test_mesh_multi.json` (three groups, two materials: one grown, one cut, one within the limit), written by `tests/host/data/make_split_meshes.py` from the tool's own test shapes (it also writes `assets/meshes/geosphere.json`); `test_mesh_split.c` reads each with `strtof`, builds it in C and compares the result with the tool's file bit for bit ([Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)).
+
+## What happens to my mesh, and what it costs
+
+Two things happen to every mesh between the builder (or the JSON) and the screen, and neither needs anything from you:
+
+1. **A face group that uses more than 32 vertices is split** into several groups with the same material, because `mesh_draw()` transforms a group's vertices into a 32-entry cache. A vertex on the seam between two parts is copied into each part that uses it: copies cost 32 bytes each, every extra group 48 bytes and a group's setup on every draw, and a seam vertex is transformed once per part. Smooth shading is unaffected: a copy keeps its normal, so there is no visible seam.
+2. **The mesh's geometry block** (draw header, face groups, materials, vertices, indices: everything drawing reads) **is placed at a fixed D-cache colour** in the window `ENGINE_GEOMETRY_COLOUR_LO`–`_HI` (2,560 bytes), packed after the blocks placed before it since the last scene init; the blocks of one pass through the window share one allocation. A block up to 2,560 bytes fits the window and shares memory with its neighbours; up to 3,072 bytes it gets an allocation of its own, still clear of what drawing reads; a bigger one runs onto the mesh vertex cache's colours and can draw slower ([Geometry placement](#geometry-placement-s91-d26)).
+
+For a runtime mesh, `tools/mesh_build.py` does the split at build time and says what happened in a note; a mesh with nothing to report builds silently (`-v` reports every mesh). A minimal example, `assets/meshes/geosphere.json`: one smooth group, 42 vertices, 80 triangles (the viewer shows it):
+
+```
+$ libdragon exec python3 tools/mesh_build.py assets/meshes/geosphere.json -o filesystem/meshes/geosphere.mesh
+note: assets/meshes/geosphere.json: groups[0] has 42 vertices, more than the 32 a face group may use: split into 2 groups of 32 + 21 vertices, 11 of them copies of vertices on the seams (grown over adjacent triangles; cut in triangle order it would be 3 groups and 92 vertices)
+note: assets/meshes/geosphere.json: 2 groups, 53 vertices, 80 triangles: a geometry block of 2,336 bytes, inside the 2,560-byte colour window
+```
+
+So it costs 2,336 bytes of geometry, 11 vertices more than its source; two parts cannot do with fewer than 10 seam vertices on this shape (52 vertices), and before Phase 3 S12c it took 3 groups, 92 vertices and 3,632 bytes, past the window. A mesh built in C gets the same split from `mesh_finalize()` on the console, bit for bit (the host tests compare the two); the block note's figures are the console's.
+
+What to do with the notes: nothing, if the mesh looks right and the block is inside the window. A block larger than the window still works; the note says how many vertices fewer would bring it back, and the usual ways are merging smooth vertices (Blender's Merge by Distance), fewer flat faces, or splitting the object into two meshes. The errors (more than 16 groups or 512 vertices after the split) say what to change.
+
+### Groups over 32 vertices: the split (Phase 3 S12c)
+
+A group whose triangles use more than `MESH_GROUP_MAX_VERTS` vertices is cut into parts of at most that many. Before S12c the cut followed the index list: a part took triangles in order until the next one would take it past 32, so a part's vertices were wherever the list happened to go, and a smooth 42-vertex boulder became 85 vertices in three groups. Now each part is grown over adjacent triangles, and the cut in triangle order is only kept when growth does no better. The steps, which `mesh_finalize()` (`split_sequential()`, `split_grow()`, `rebuild_groups()` in `mesh_build.c`) and `tools/mesh_build.py` (`split_sequential()`, `split_grow()`, `split_group()`) implement identically; integers only, every tie decided by triangle order:
+
+1. **The cut in triangle order.** Go through the group's triangles in order; a part takes them while it uses at most 32 distinct vertices; the triangle that would take it past 32 starts the next part.
+2. **Growth.** *live(v)* is the number of the group's triangle corners at vertex *v* that are in no part yet (a vertex counted once per corner). Until every triangle is in a part:
+   1. open a part with the free triangle whose *live(a) + live(b) + live(c)* is smallest (the edge of what is left), the first such in order;
+   2. add a triangle: its corners join the part, and each corner's *live* drops by 1;
+   3. the next triangle is, among the free triangles whose new corners (distinct corners not in the part yet) keep the part within 32 vertices, the one with the fewest new corners; then the smallest sum of *live* over its corners already in the part (it finishes vertices, so they do not end up on a seam), counted per corner; then the first in order. Repeat 2–3 until no triangle fits.
+3. **The choice.** Growth is used when it needs at most `MESH_MAX_GROUPS` parts and fewer parts than the cut, or as many and fewer vertices (counted per part); otherwise the cut. So no split is worse than before S12c, and a tie keeps the bytes of before (every shipped `.mesh` is byte-identical). Growth that saves a part can cost a vertex (a 37-triangle group in the tool's self-test: 3 parts and 63 vertices cut, 2 and 64 grown), so the choice is also made for the whole mesh: if the groups' choices add up to more than `MESH_MAX_VERTICES`, every group where growth uses more vertices than the cut takes the cut. With the default limits this never happens (16 groups of at most 32 vertices cannot pass 512); it matters for a game that changes them.
+4. **The output.** The parts in the order they were made, each a group with the source group's material and its triangles in their original order, each triangle's corners in their order (the winding); a part's vertices are copied in the order its triangles first use them, so a vertex is copied once into each part that uses it. A group within the limit is one part, as before.
+
+Measured (the tool's notes and the host tests; block bytes as on the console):
+
+| Mesh | Source | Before S12c | After | Block after |
+|---|---|---|---|---|
+| `test_mesh_boulder42.json`: Phase 3 S10's first Blender boulder (git `60dde16`), smooth | 42 vertices, 80 triangles | 3 groups, 85 vertices, 3,408 B (past the window: the chain was re-exported at 32 vertices) | 2 groups (32 + 21), 53 vertices | 2,336 B, inside the window |
+| `geosphere.json`, `test_mesh_geo42.json`: smooth icosphere, triangles listed by lowest vertex | 42 vertices, 80 triangles | 3 groups, 92 vertices, 3,632 B | 2 groups (32 + 21), 53 vertices (fewest possible for two parts: 52) | 2,336 B, inside the window |
+| the same, listed face by face | 42, 80 | 2 groups, 62 vertices, 2,624 B | 2 groups, 53 vertices | 2,336 B |
+| `test_mesh_geo162.json`: smooth icosphere | 162, 320 | 10 groups, 312 vertices, 12,448 B | 8 groups (7 × 32 + 23), 247 vertices | 10,272 B, past the whole D-cache |
+| `test_mesh_torus.json`: 12 × 8 torus, ring by ring | 96, 192 | 4 groups of 32 | the same: growth would take 5 groups and 146 vertices, so the cut stays | 5,504 B |
+| `test_mesh_fan.json`: a 40-triangle fan | 41, 40 | 2 groups, 44 vertices | the same (a tie: 3 copies are the least for a fan) | |
+| `pedestal.json`, its smooth sides: three separate rings | 48, 48 | 2 groups, 48 vertices | the same, byte-identical | 3,024 B (the whole mesh) |
+| `rock.json`: 80 flat triangles, 3 vertices each | 240, 80 | 8 groups of 30 | the same, byte-identical | 8,608 B |
+
+Memory: on the console growth takes one 1.5 KB heap block while the groups are rebuilt (a 16-bit count and a byte per vertex, `SplitScratch`), beside the 16 KB vertex array the rebuild already took, both freed before `mesh_finalize()` returns, and 0.7 KB of stack (a byte per triangle for its part, the per-group choices); nothing static. If the 1.5 KB cannot be had, every group over the limit takes the cut, which needs nothing more (a debug build logs `mesh_finalize: no memory for the split's 1536-byte scratch: ...`); only a mesh that still does not fit fails, and the debug assert says why: `mesh_finalize: more face groups than MESH_MAX_GROUPS (groups split to 32 vertices; at most 16 face groups, 512 vertices)`, likewise for vertices, a triangle that uses a vertex never added, or no memory for the rebuild.
+
+Time: growth looks at every free triangle at each step, so it grows with the square of the group's triangles. The worst case, one group of 341 triangles (1,023 indices; a 10 × 17 grid and one more triangle, 198 vertices, built in C): growth 42.7 ms and the whole `mesh_finalize()` 51.6 ms (ares, debug ROM, `MESH_SPLIT` rows; ares's CPU timing is indicative). A debug build logs `MESH_SPLIT,group=0,tris=341,cut=12/382,grown=9/266,us=42764` for every group it splits. Only meshes built in C pay this, at load time and only for a group over the limit (none of the engine's own); a runtime mesh is split by `tools/mesh_build.py` at build time and loads at no extra cost.
 
 ## SceneObject Integration
 
@@ -609,17 +665,58 @@ static ENGINE_HOT void object_draw(SceneObject *obj, const Camera *cam, const Li
 | Max groups per mesh | 16 | Grouping triangles by material minimizes RDP state changes. |
 | Max vertices per group | 32 | The vertex cache's size (Phase 3 S3); `mesh_finalize()` splits bigger groups. |
 | TMEM | 4 KB | Only one texture tile loaded at a time. Groups upload their texture once. |
-| Vertex memory | 32 B per vertex, 2 B per index | Exact size after `mesh_finalize()` (the pillar: 50 vertices + 96 indices = 1.8 KB), plus the draw header, face groups and materials (the pillar: 544 bytes) and up to ~3.8 KB of alignment in front of it (below). Drawing reads only the `draw` pointer from the `Mesh` struct, so where the struct sits does not matter (D26). |
+| Vertex memory | 32 B per vertex, 2 B per index | Exact size after `mesh_finalize()` (the pillar: 50 vertices + 96 indices = 1.8 KB), plus the draw header, face groups and materials (the pillar: 544 bytes), in a page shared with the blocks placed before it (below). Drawing reads only the `draw` pointer from the `Mesh` struct, so where the struct sits does not matter (D26). |
 
 ### Geometry placement (S9.1, D26)
 
-The VR4300's data cache is 8 KB and direct-mapped, so a mesh's vertex data evicts whatever else sits at the same address modulo 8 KB (its *colour*). Heap placement used to decide that: in S9, 4 KB of new static data moved the heap and put the pillar's vertices on the render stack's lines, and every mesh step lost 8–11 %. `mesh_finalize()` therefore allocates each geometry block 8 KB-aligned and places the data at an offset inside a colour window, `ENGINE_GEOMETRY_COLOUR_LO`–`_HI` (0x0520–0x0F1F, [src/engine/hot.h](../src/engine/hot.h)). The window is clear of the render stack (≈0x17F0–0x1DA0 in the debug build, as `tools/hot_data.py` computes it) and of the pinned data the mesh phase reads (0x0000–0x051B).
+The VR4300's data cache is 8 KB and direct-mapped, so a mesh's vertex data evicts whatever else sits at the same address modulo 8 KB (its *colour*). Heap placement used to decide that: in S9, 4 KB of new static data moved the heap and put the pillar's vertices on the render stack's lines, and every mesh step lost 8–11 %. `mesh_finalize()` therefore places each geometry block at a chosen colour inside a window, `ENGINE_GEOMETRY_COLOUR_LO`–`_HI` (0x0520–0x0F1F, [src/engine/hot.h](../src/engine/hot.h)). The window is clear of the render stack (≈0x17F0–0x1DA0 in the debug build, as `tools/hot_data.py` computes it) and of the pinned data the mesh phase reads (0x0000–0x051B).
 
-- Blocks are packed one after another through the window and wrap to its start. A block larger than the window starts at `LO`: up to 3 KB it ends below `ENGINE_GEOMETRY_COLOUR_MAX` (0x1120, where the mesh vertex cache starts; the 6×6 sphere's block is 2.9 KB), so the mesh phase reads nothing else at its colours; a bigger mesh reaches the vertex cache, and past ≈0x17F0 the render stack. The draw header, face groups and materials come first in the block, so they stay at the window's start whatever the mesh's size.
-- `mesh_placement_reset()` restarts the packing. `scene_init()` calls it, so a scene's meshes take the same colours after every boot and reset.
-- `tools/hot_data.py` (CI) fails if the colours a block may use share a line with the phase's stack or with pinned data it reads: up to `MAX` for the mesh phase, up to `HI` for the projected shadows (their scratch starts at 0x0F20).
-- Cost: the bytes in front of each block's colour are unused, 1.3–3.8 KB per mesh (`LO` to `HI` − 16; +22 KB of heap in the benchmark scene when placement was introduced, [BENCHMARKS.md](BENCHMARKS.md), "Phase 2 · S9.1").
+- **Colours.** Blocks are packed one after another through the window (a *pass*) and wrap to its start when the next does not fit. A block larger than the window starts at `LO` and does not move the packing: up to 3 KB it ends below `ENGINE_GEOMETRY_COLOUR_MAX` (0x1120, where the mesh vertex cache starts; the 6×6 sphere's block is 2.9 KB), so the mesh phase reads nothing else at its colours; a bigger mesh reaches the vertex cache, and past ≈0x17F0 the render stack. The draw header, face groups and materials come first in the block, then the vertices, then the indices, so the per-group data and the first vertices stay inside the window whatever the mesh's size and what runs past `MAX` is the end of the indices and the last vertices. Starting a big block lower instead would put its spill on the rdpq state, the triangle formats and the camera copies (0x0000–0x051B), which every triangle reads; the vertex cache above `MAX` is the lesser cost. Of the shipped meshes only `arch.mesh` (4,064 B: 992 B past `MAX`) and `rock.mesh` (8,608 B: every colour) are that big.
+- **Pages (Phase 3 S12c).** An 8 KB-aligned allocation puts a block at its colour by leaving the bytes below it unused: up to 3.8 KB per mesh when each block had its own (S9.1–S12c; +22 KB of heap in the benchmark scene when placement was introduced, [BENCHMARKS.md](BENCHMARKS.md), "Phase 2 · S9.1"). Now the blocks of one pass share one allocation, a *page*: the first block of a pass reserves the whole window (an allocation of `HI` bytes), the next ones take the next colours in it, and when the pass ends (a wrap, `mesh_placement_trim()` or `mesh_placement_reset()`) the page is shrunk in place to its last block's end. A page carries a reference count in its first bytes, below `LO`; `mesh_cleanup()` releases one, and the last release frees the page, so meshes can still be freed one at a time and in any order. A block larger than the window gets an allocation of its own size, as before. The colours are exactly those of S9.1, so drawing reads the same cache lines as before.
+- **Trim when a batch of loading is done.** Until its pass ends, the open page keeps the rest of the window reserved (up to 2.5 KB). The scene system calls `mesh_placement_trim()` after a scene's `on_init`, so a scene's meshes cost at most what one allocation per block did (a trimmed page holds its blocks from the colour of its first; two 256-byte meshes: 1,568 + 1,824 B, as before, instead of 1,568 + 3,872 B untrimmed). A scene that loads meshes later (a level streamed in, Bench = LOD's chains in a step) calls it after that load; otherwise the reserve stays until the next scene init. The packing goes on at the same colour after a trim, in a new page.
+- **Freeing.** A page's memory returns to the heap only when every block in it has been freed: `mesh_cleanup()` of one mesh among several of a pass returns nothing yet. Scenes free their meshes together at cleanup, so this does not show there; a scene that streams meshes in and out, one at a time, holds a page as long as one of its meshes lives. `MESH_GEOMETRY_PAGES 0` restores one allocation per block (S9.1), whose memory each `mesh_cleanup()` returns at once.
+- **Porting to another allocator.** Shrinking a page relies on `realloc()` shrinking a block where it is. libdragon's newlib malloc (dlmalloc) and glibc do; newlib's nano-malloc, among others, moves a block that shrinks by more than half, which would leave every mesh in a moved page pointing at freed memory. So before the first shrink the placement probes the allocator once (it allocates a page-sized block, shrinks it to a third and sees whether it moved). If it moved, pages are never shrunk: they keep their reserved ends, a debug build logs `mesh: realloc moves a shrunk block here: geometry pages keep their reserved ends` once, and `mesh_placement_stats()` reports `shrink = 0`. On such an allocator `MESH_GEOMETRY_PAGES 0` is usually the better choice. A debug build also asserts if a page ever moves after a probe that said it would not.
+- **The first block after a reset** gets an allocation of its own size, not a page: a scene that loads one mesh at a time (the viewer, Bench = Assets, Bench = Shade) holds no reserved window, and its heap per mesh is what it was. From the second block on, a pass's blocks share.
+- `mesh_placement_reset()` ends the open page and restarts the packing. `scene_init()` calls it, so a scene's meshes take the same colours after every boot and reset.
+- `tools/hot_data.py` (CI) fails if the colours a block may use share a line with the phase's stack or with pinned data it reads: up to `MAX` for the mesh phase, up to `HI` for the projected shadows (their scratch starts at 0x0F20). Pages change nothing there: the colours are the same.
 - Not placed: the `Mesh` struct itself, which lives wherever its owner puts it. Drawing reads only its `draw` pointer, once per object, which is why the face groups and materials are copied into the block: while drawing read them from the `Mesh` once per group, a `LAYOUT_PAD=448` build moved mesh steps by 4–7 % ([BENCHMARKS.md](BENCHMARKS.md), "Phase 3 · S3a").
+
+**Configuration** (`src/render/mesh.h`: change the default there, or pass `-D` in `CFLAGS` and rebuild everything; `mesh_build.c` is what reads them):
+
+| Define | Default | Meaning |
+|---|---|---|
+| `MESH_GEOMETRY_PAGES` | 1 | 1: the blocks of a pass share a page; 0: one allocation per block, the S9.1 rule (same colours) |
+| `MESH_GEOMETRY_FIRST_ALONE` | 1 | 1: the first block after a reset gets an allocation of its own size; 0: it opens a page too (saves ~2.5 KB more where a scene's first two blocks share a pass, costs up to 2.5 KB of reserved window in a scene that loads one mesh) |
+| `MESH_BLOCK_ALIGN` | 16 | a block and its vertices start on a D-cache line; read by the tool. A power of two, at least 16 (`MeshDraw`'s alignment), dividing `LO` and `HI` (`mesh_build.c` asserts it) |
+| `MESH_GROUP_MAX_VERTS`, `MESH_MAX_GROUPS`, `MESH_MAX_VERTICES`, `MESH_MAX_INDICES` | 32, 16, 512, 1024 | the split's limits ([Mesh](#mesh), read by the tool); `MESH_GROUP_MAX_VERTS` 3–32 (vertex ranges are checked as 32-bit masks, and the vertex cache's size follows it) and `MESH_MAX_GROUPS` under 255 (part numbers are bytes): asserted at compile time |
+| `ENGINE_GEOMETRY_COLOUR_LO` / `_HI` / `_MAX` | 0x0520 / 0x0F20 / 0x1120 | the window and the clean limit (`src/engine/hot.h`, checked by `tools/hot_data.py`; the orchestrator's); a page is `HI` bytes |
+
+A game that builds and loads no meshes pays nothing: the placement's state is a few words, the split's scratch exists only while a group is being split.
+
+**What it costs** (ares, debug ROMs, 2026-12-03; heap from `sys_get_heap_stats()`, so newlib's 8 bytes per allocation are in; the per-scene model of `tests/host/test_mesh_pool.c` gives the same pass structure). *Untrimmed* is what was measured before the scene system trims after `on_init` (the open page's reserve counted); *trimmed* is that less the reserve, as the scene holds it once trimmed:
+
+| Scene | Blocks | Geometry | Heap before (S9.1–S12c) | Untrimmed | Trimmed | Saved (trimmed) |
+|---|---|---|---|---|---|---|
+| Showcase (the boot scene) | 18 | 29,376 B | 59,008 B | 46,552 B | 46,536 B | 12,472 B |
+| Legacy | 11 | 13,296 B | 34,488 B | 21,520 B | 21,216 B | 13,272 B |
+| Benchmark scene (8 texture boxes, the four shapes) | 12 | 17,024 B | 38,864 B | 29,280 B | 28,784 B | 10,080 B |
+| Viewer (the five built-in shapes) | 5 | 8,688 B | 16,488 B | 15,264 B | 13,968 B | 2,520 B |
+| Bench = LOD (its two chains, loaded in a step: not trimmed) | 6 | 7,312 B | 18,112 B | 15,640 B | | 2,472 B |
+| Viewer, Bench = Assets, Bench = Shade: a file after a reset | 1 | | the same | the same | the same | 0 |
+
+The rest of each scene's mesh heap is still the bytes below `LO` (1,312 B per page): the Showcase's 18 blocks take 13 allocations, three of them blocks larger than the window. The Showcase's untrimmed row is measured (`SHOW_HEAP` `meshes=`, printed inside `on_init`: 59,008 → 46,552 B, the same in the boot and the tour ROMs), the others are the `MESH_HEAP` rows below plus newlib's 8 bytes per allocation; Reset Soak in the Showcase (10 resets) stays at 0 B, and every pass's pages are freed with its scene (`live_pages=0` at the next reset).
+
+**Drawing time.** The colours are S9.1's, so drawing reads the same cache lines. In ares (indicative only), the same ROM with pages on against `MESH_GEOMETRY_PAGES 0`: 50 of the 52 steps of Bench = Mesh (21 steps), Assets (14) and LOD (17) took 0.07–0.61 % more CPU, `mesh_tris` per drawn triangle −2.9 … +1.4 %, no step regressed; the Analogue 3D decides whether that is layout noise.
+
+Debug builds log one row for the blocks placed since the last reset when the next reset ends them (so a scene's row appears when the next scene starts; here the Showcase's, after its cleanup):
+
+```
+MESH_HEAP,blocks=18,bytes=29376,heap=46448,unpooled=58864,pages=13,big=3,past_hi=2032,past_max=992,live_pages=0,live=0
+```
+
+`bytes` is the blocks' sizes, `heap` what their pages took (requested bytes, without newlib's 8 per allocation; a page shrunk when its pass ended counts its shrunk size, one freed before its pass ended, or never shrunk, its full reserve: so `heap` depends on how each pass ended), `unpooled` what one allocation per block would have taken, `big` / `past_hi` / `past_max` the blocks larger than the window and how far past `HI` and `MAX` they reach in all, `live_pages` / `live` everything the placement holds at that moment (all passes). `mesh_placement_stats()` returns the same numbers, and the open page's reserved end.
+
+**Per-mesh heap rows** (`SHOW_LOAD`, `DEMO_LOD`, `BENCH_LOD_CHAIN` measure the heap around each load): a block that joins its pass's page shows 0, the block that opens a page shows the page (3,880 B) less what shrinking the previous page gave back. Add a scene's rows, or read `SHOW_HEAP` / `MESH_HEAP`, for its cost. The viewer's and Bench = Assets' rows are unchanged: their file is the first block after a reset.
 
 ## Performance Notes & Optimization Lessons
 
@@ -653,15 +750,18 @@ Tiny3D (transform and lighting on the RSP) is Milestone 1, planned for Phase 4 a
 | File | Purpose |
 |------|---------|
 | [src/render/mesh.h](../src/render/mesh.h) | Mesh, MeshDraw, Material, MeshVertex, MeshFaceGroup structs, limits, API, inline helpers |
-| [src/render/mesh_build.c](../src/render/mesh_build.c) | Builder functions, `mesh_finalize()` (vertex ranges, geometry placement, the draw header), `mesh_set_material()`, bounds and group analysis (host-testable) |
+| [src/render/mesh_build.c](../src/render/mesh_build.c) | Builder functions, `mesh_finalize()` (vertex ranges and the group split, geometry placement in shared pages, the draw header), `mesh_set_material()`, `mesh_placement_stats()`, bounds and group analysis (host-testable) |
 | [src/render/mesh.c](../src/render/mesh.c) | `mesh_draw()` and the vertex cache (hot path) |
 | [src/engine/hot.h](../src/engine/hot.h) | `ENGINE_GEOMETRY_COLOUR_LO/HI/MAX`: the geometry colour window |
 | [src/render/mesh_defs.h](../src/render/mesh_defs.h) | Shape library API (pillar, platform, pyramid, sphere) |
 | [src/render/mesh_defs.c](../src/render/mesh_defs.c) | Geometry generators for each shape |
 | [src/render/mesh_load.h](../src/render/mesh_load.h), [mesh_load.c](../src/render/mesh_load.c) | Runtime meshes: `mesh_load()` / `mesh_parse()` (MSH1 validation, then the builder) |
-| [tools/mesh_build.py](../tools/mesh_build.py) | JSON source → MSH1, the rules and the group split (`--selftest`) |
+| [tools/mesh_build.py](../tools/mesh_build.py) | JSON source → MSH1, the rules, the group split and the notes on what a mesh costs (`--selftest`) |
 | [tools/blender_mesh_export.py](../tools/blender_mesh_export.py) | Blender → C builder code or the JSON source ([BLENDER_MCP.md](BLENDER_MCP.md)) |
 | `assets/meshes/*.json` | Runtime mesh sources; the four built-in shapes, generated by the host tests |
 | [src/render/cube.c](../src/render/cube.c) | Cube geometry (textured, built on Mesh) |
 | [tests/host/test_mesh.c](../tests/host/test_mesh.c) | Host tests: `mesh_finalize()` (exact-size block), face-group vertex ranges, geometry placement, the draw header and `mesh_set_material()`, and the shape library's winding, planar groups and sphere visibility |
 | [tests/host/test_mesh_load.c](../tests/host/test_mesh_load.c) | Host tests: the shapes' JSON dump, their bitwise round trip through the tool and the loader, textures and the resolver, the group split, every corrupt file refused |
+| [tests/host/test_mesh_split.c](../tests/host/test_mesh_split.c) | Host tests: the group split, `mesh_finalize()` against the tool bit for bit on the split fixtures (one of several groups and materials), every part within the limit, triangles and winding kept, one copy per part, small groups untouched, triangles with a repeated corner, the group limit |
+| [tests/host/test_mesh_pool.c](../tests/host/test_mesh_pool.c) | Host tests: geometry pages (colours, sharing, reference counts, shrinking, trimming, reset, nothing left behind) and the scenes' placement model, trimmed after each scene's loading (`build/mesh_heap.csv`) |
+| [tests/host/data/make_split_meshes.py](../tests/host/data/make_split_meshes.py) | Writes the split fixtures and `assets/meshes/geosphere.json` from the tool's test shapes |

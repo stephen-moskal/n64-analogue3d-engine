@@ -57,6 +57,9 @@ void scene_init(Scene *scene) {
     if (scene->on_init) {
         scene->on_init(scene);
     }
+    // The scene's meshes are built: give back what the last geometry page
+    // reserved beyond them (a later mesh starts a page of its own)
+    mesh_placement_trim();
 
     scene->loaded = true;
     debugf("Scene loaded: %s (%d objects)\n", scene->name, scene->object_count);

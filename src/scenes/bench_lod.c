@@ -154,6 +154,7 @@ static void load_chains(void) {
         if (ch->lod.count == 0) debugf("BENCH_LOD_CHAIN,%s,0,missing,-1,0,0,0,0,0,0,0x0000,0x0000,0,0,0\n",
                                        chain_names[c]);
     }
+    mesh_placement_trim();                      // the chains are loaded: the open geometry page gives back its rest
 }
 
 // Evenly over the disc at any count (a sunflower: the golden angle between

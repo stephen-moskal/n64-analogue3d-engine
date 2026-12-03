@@ -7,7 +7,11 @@ Usage:
 
 Options:
     --assets DIR    textures are looked up as DIR/<texture>.png (default: the repo's assets/)
-    --mesh-h FILE   the engine's mesh limits are read from it (default: src/render/mesh.h)
+    --mesh-h FILE   the engine's mesh limits and geometry block sizes are read from it
+                    (default: src/render/mesh.h)
+    --hot-h FILE    the geometry colour window is read from it (default: src/engine/hot.h)
+    -v, --verbose   a note on every mesh's geometry block, not only on a split
+                    mesh or a block larger than the window
 
 The Makefile runs it for every assets/meshes/*.json. It is the one place that
 enforces the engine's mesh rules (tools/blender_mesh_export.py only extracts).
@@ -27,9 +31,11 @@ In short:
 
 Positions and normals in the engine's space (Y up, counter-clockwise front
 faces), texture coordinates in texels, triangle indices local to their group.
-A group of more than MESH_GROUP_MAX_VERTS vertices is split at triangle
-boundaries exactly as mesh_finalize() splits one, so the file holds the groups
-the engine draws. The output is a pure function of the input (same bytes).
+A group of more than MESH_GROUP_MAX_VERTS vertices is split exactly as
+mesh_finalize() splits one (parts grown over adjacent triangles, or cut in
+triangle order when that is no worse), so the file holds the groups the engine
+draws; a note says what happened and what the mesh's geometry block costs. The
+output is a pure function of the input (same bytes).
 """
 import argparse
 import json
@@ -83,8 +89,17 @@ MATERIAL_KEYS = {"name", "type", "texture", "texture_size", "base_color", "shadi
                  "alpha_cutout", "backface_cull"}
 GROUP_KEYS = {"material", "vertices", "triangles"}
 
+# The geometry block mesh_finalize() makes of a mesh (draw header, face groups,
+# materials, vertices, indices) and the D-cache colour window it is placed in:
+# read from the engine's headers to tell the author what a mesh costs
+STRUCT_NAMES = ("MeshDraw", "MeshFaceGroup", "Material", "MeshVertex")    # _Static_assert(sizeof(X) == n) in mesh.h
+WINDOW_NAMES = ("ENGINE_GEOMETRY_COLOUR_LO", "ENGINE_GEOMETRY_COLOUR_HI", "ENGINE_GEOMETRY_COLOUR_MAX",
+                "ENGINE_DCACHE_BYTES")
+INDEX_BYTES = 2                 # uint16_t, as in the file
+
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MESH_H = os.path.normpath(os.path.join(TOOL_DIR, "..", "src", "render", "mesh.h"))
+DEFAULT_HOT_H = os.path.normpath(os.path.join(TOOL_DIR, "..", "src", "engine", "hot.h"))
 DEFAULT_ASSETS = os.path.normpath(os.path.join(TOOL_DIR, "..", "assets"))
 
 
@@ -120,6 +135,65 @@ def read_limits(path):
             raise MeshError("{}: {} = {} does not fit MSH1 version {} (1..{}): the format needs a new version"
                             .format(path, name, limits[name], MSH1_VERSION, FORMAT_LIMITS[name]))
     return limits
+
+
+def read_layout(mesh_h, hot_h):
+    """The geometry block's sizes (mesh.h: the structs' asserted sizes and
+    MESH_BLOCK_ALIGN) and the colour window (hot.h), so the notes follow the
+    engine. sizeof(MeshDraw) is the N64's (asserted only there)."""
+    def text_of(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+        except OSError as e:
+            raise MeshError("{}: cannot read the engine's geometry layout ({})".format(path, e.strerror))
+    layout = {}
+    text = text_of(mesh_h)
+    for name in STRUCT_NAMES:
+        m = re.search(r"_Static_assert\s*\(\s*sizeof\s*\(\s*" + name + r"\s*\)\s*==\s*(\d+)", text)
+        if not m:
+            raise MeshError("{}: no '_Static_assert(sizeof({}) == <bytes>, ...)'".format(mesh_h, name))
+        layout[name] = int(m.group(1))
+    m = re.search(r"^[ \t]*#[ \t]*define[ \t]+MESH_BLOCK_ALIGN[ \t]+(\d+)\b", text, re.M)
+    if not m:
+        raise MeshError("{}: no '#define MESH_BLOCK_ALIGN <bytes>'".format(mesh_h))
+    layout["MESH_BLOCK_ALIGN"] = int(m.group(1))
+    text = text_of(hot_h)
+    for name in WINDOW_NAMES:
+        m = re.search(r"^[ \t]*#[ \t]*define[ \t]+" + name + r"[ \t]+(0x[0-9A-Fa-f]+|\d+)\b", text, re.M)
+        if not m:
+            raise MeshError("{}: no '#define {} <colour>'".format(hot_h, name))
+        layout[name] = int(m.group(1), 0)
+    return layout
+
+
+def block_bytes(layout, materials, groups, vertices, indices):
+    """Bytes of the geometry block mesh_finalize() allocates for a mesh"""
+    a = layout["MESH_BLOCK_ALIGN"]
+    up = lambda n: (n + a - 1) // a * a
+    head = up(layout["MeshDraw"] + groups * layout["MeshFaceGroup"] + materials * layout["Material"])
+    return up(head + vertices * layout["MeshVertex"] + indices * INDEX_BYTES)
+
+
+def describe_block(layout, nbytes):
+    """Where a block of nbytes sits in the colour window, and what helps when it
+    does not fit, in words (docs/MESH_SYSTEM.md, "Geometry placement")"""
+    lo, hi, top = (layout[n] for n in WINDOW_NAMES[:3])
+    window, clean = hi - lo, top - lo
+    if nbytes <= window:
+        return "inside the {:,}-byte colour window".format(window), None
+    fewer = lambda limit: -(-(nbytes - limit) // layout["MeshVertex"])
+    if nbytes <= clean:
+        return ("larger than the {:,}-byte colour window: it gets an allocation of its own at colour {:#06x} "
+                "and ends at {:#06x}, below the mesh vertex cache ({:#06x})".format(window, lo, lo + nbytes, top),
+                "about {} fewer vertices would let it share memory with other meshes".format(fewer(window)))
+    onto = ("every colour of the {:,}-byte D-cache, the render stack's and the pinned render data's included"
+            .format(layout["ENGINE_DCACHE_BYTES"]) if lo + nbytes > layout["ENGINE_DCACHE_BYTES"]
+            else "the mesh vertex cache's colours")
+    return ("larger than the {:,}-byte colour window: placed at colour {:#06x}, it runs {:,} bytes past {:#06x} onto "
+            "{}, which can slow its drawing".format(window, lo, lo + nbytes - top, top, onto),
+            "about {} fewer vertices would keep it clear (merge smooth vertices, use fewer flat faces, "
+            "or split the object into two meshes)".format(fewer(clean)))
 
 
 def png_size(path):
@@ -355,53 +429,127 @@ def parse_group(g, where, materials, warnings):
 
 
 # --- Group split (mesh_finalize) ---
+#
+# docs/MESH_SYSTEM.md "Vertex ranges" specifies it; mesh_build.c's
+# split_sequential(), split_grow() and rebuild_groups() are the same steps in
+# C, and the host tests check that both make the same bytes. Integers only,
+# ties by triangle order: no dict order or float comparison decides anything.
 
-def split_groups(groups, vertices, indices, max_verts):
+def split_sequential(idx, max_verts):
+    """The sequential cut: the triangles in order, a new part at the triangle
+    that would take the part past max_verts. Returns (part of each triangle,
+    parts, vertices of all parts)."""
+    part, held, parts, verts = [], [], 0, 0
+    for t in range(len(idx) // 3):
+        tri = idx[3 * t:3 * t + 3]
+        need = sum(1 for k in range(3) if tri[k] not in held and tri[k] not in tri[:k])
+        if parts == 0 or len(held) + need > max_verts:
+            verts += len(held)
+            held = []
+            parts += 1
+        for v in tri:
+            if v not in held:
+                held.append(v)
+        part.append(parts - 1)
+    return part, parts, verts + len(held)
+
+
+def split_grow(idx, max_verts):
+    """Growth: a part starts at the free triangle whose corners have the fewest
+    free triangles left (live), then takes, one at a time, the free triangle
+    with the fewest corners not in the part, then the least live summed over
+    its corners in the part, then the first; until none fits. Returns (part of
+    each triangle, parts, vertices of all parts)."""
+    tris = len(idx) // 3
+    live, mark = {}, {}
+    for v in idx:
+        live[v] = live.get(v, 0) + 1
+    part = [-1] * tris
+    parts = verts = 0
+    left = tris
+    while left:
+        p = parts
+        parts += 1
+        t, best = -1, None
+        for u in range(tris):
+            if part[u] < 0:
+                s = live[idx[3 * u]] + live[idx[3 * u + 1]] + live[idx[3 * u + 2]]
+                if best is None or s < best:
+                    t, best = u, s
+        held = 0
+        while t >= 0:
+            for v in idx[3 * t:3 * t + 3]:
+                if mark.get(v) != p:
+                    mark[v] = p
+                    held += 1
+                live[v] -= 1
+            part[t] = p
+            left -= 1
+            t, bkey = -1, None
+            for u in range(tris):
+                if part[u] >= 0:
+                    continue
+                c = idx[3 * u:3 * u + 3]
+                fresh = sum(1 for k in range(3) if mark.get(c[k]) != p and c[k] not in c[:k])
+                if held + fresh > max_verts:
+                    continue
+                key = (fresh, sum(live[v] for v in c if mark.get(v) == p))
+                if bkey is None or key < bkey:
+                    t, bkey = u, key
+        verts += held
+    return part, parts, verts
+
+
+def split_plan(groups_idx, max_verts, max_groups, max_vertices):
+    """The parts of a mesh's groups (each group's indices, global), as
+    mesh_finalize() chooses them: a group within max_verts is one part; a
+    larger one takes growth when growth needs at most max_groups parts and
+    fewer parts than the cut, or as many and fewer vertices, else the cut; and
+    if those choices take the mesh past max_vertices, every group where growth
+    uses more vertices than the cut takes the cut. Returns, per group, (part of
+    each triangle or None for one part, parts, vertices)."""
+    cuts = [split_sequential(idx, max_verts) for idx in groups_idx]
+    grown = [split_grow(idx, max_verts) if c[1] > 1 else None for idx, c in zip(groups_idx, cuts)]
+    use = [g is not None and g[1] <= max_groups and g[1:] < c[1:] for c, g in zip(cuts, grown)]
+    if sum((g if u else c)[2] for c, g, u in zip(cuts, grown, use)) > max_vertices:
+        use = [u and g[2] <= c[2] for c, g, u in zip(cuts, grown, use)]
+    return [g if u else (c if c[1] > 1 else (None,) + c[1:]) for c, g, u in zip(cuts, grown, use)]
+
+
+def split_groups(groups, vertices, indices, max_verts, max_groups, max_vertices):
     """mesh_finalize()'s rebuild_groups() (src/render/mesh_build.c), step for
-    step: each group's vertices are copied in the order its triangles first use
-    them, its indices rewritten, and a group continues in a new one with the
-    same material, at a triangle boundary, once it would use more than
-    max_verts vertices. groups: (material, index_start, index_count).
+    step: each group is cut into parts (split_plan), each part's vertices are
+    copied in the order its triangles first use them and its indices
+    rewritten; a part is a group with the source group's material, its
+    triangles in their order. groups: (material, index_start, index_count).
     Returns (groups as (material, vertex_start, vertex_count, index_start,
     index_count), vertices, indices); the limits are checked by the caller."""
     nv, ni, ng = [], [], []
-    for mat, istart, icount in groups:
+    plan = split_plan([indices[i:i + n] for _, i, n in groups], max_verts, max_groups, max_vertices)
+    for (mat, istart, icount), (part_of, parts, _) in zip(groups, plan):
         idx = indices[istart:istart + icount]
-        local_src = []                  # source vertex of each local vertex
-        part = None
-        t = 0
-        while t < icount or part is None:
-            need = 0                    # distinct corners the part does not hold yet
-            if t < icount:
-                for k in range(3):
-                    v = idx[t + k]
-                    if v not in local_src and v not in idx[t:t + k]:
-                        need += 1
-            if part is None or len(local_src) + need > max_verts:
-                part = [mat, len(nv), 0, len(ni), 0]
-                ng.append(part)
-                local_src = []
-            if t >= icount:
-                break
-            for k in range(3):
-                v = idx[t + k]
-                if v in local_src:
-                    local = local_src.index(v)
-                else:
-                    local = len(local_src)
-                    local_src.append(v)
-                    nv.append(vertices[v])
-                ni.append(part[1] + local)
-            part[4] += 3
-            part[2] = len(local_src)
-            t += 3
-    return [tuple(p) for p in ng], nv, ni
+        for p in range(max(parts, 1)):
+            vstart, istart_p = len(nv), len(ni)
+            local_src = []              # source vertex of each local vertex
+            for t in range(icount // 3):
+                if part_of is not None and part_of[t] != p:
+                    continue
+                for v in idx[3 * t:3 * t + 3]:
+                    if v not in local_src:
+                        local_src.append(v)
+                        nv.append(vertices[v])
+                    ni.append(vstart + local_src.index(v))
+            ng.append((mat, vstart, len(local_src), istart_p, len(ni) - istart_p))
+    return ng, nv, ni
 
 
 # --- Build ---
 
-def build(doc, src, limits, assets_dir, warnings=None, notes=None):
-    """Validate a parsed JSON source and return the MSH1 bytes."""
+def build(doc, src, limits, assets_dir, warnings=None, notes=None, layout=None, verbose=False):
+    """Validate a parsed JSON source and return the MSH1 bytes. With a layout
+    (read_layout), a note says what the mesh's geometry block costs when a
+    group was split, when the block does not fit the colour window, or always
+    (verbose)."""
     warnings = warnings if warnings is not None else []
     notes = notes if notes is not None else []
     check_keys(doc, TOP_KEYS, src)
@@ -459,24 +607,48 @@ def build(doc, src, limits, assets_dir, warnings=None, notes=None):
     # mesh_finalize() leaves tight meshes alone and rebuilds all groups otherwise
     max_gv = limits["MESH_GROUP_MAX_VERTS"]
     split = [i for i, g in enumerate(groups) if len(g.vertices) > max_gv]
-    after = ""
+    after = fix = ""
     if split:
-        new_ranges, vertices, indices = split_groups([(r[0], r[3], r[4]) for r in ranges],
-                                                     vertices, indices, max_gv)
+        indices_before = indices
+        new_ranges, vertices, indices = split_groups([(r[0], r[3], r[4]) for r in ranges], vertices, indices,
+                                                     max_gv, limits["MESH_MAX_GROUPS"], limits["MESH_MAX_VERTICES"])
         for i in split:
-            lo, hi = ranges[i][3], ranges[i][3] + ranges[i][4]      # a split keeps the triangle order
-            parts = sum(1 for r in new_ranges if lo <= r[3] < hi)
-            notes.append("{}: groups[{}] ({} vertices) is split into {} groups of at most {} vertices"
-                         .format(src, i, len(groups[i].vertices), parts, max_gv))
+            lo, hi = ranges[i][3], ranges[i][3] + ranges[i][4]      # a group's parts keep its index range
+            sizes = [r[2] for r in new_ranges if lo <= r[3] < hi]
+            _, seq_parts, seq_verts = split_sequential(indices_before[lo:hi], max_gv)
+            how = ("cut in triangle order" if (len(sizes), sum(sizes)) == (seq_parts, seq_verts) else
+                   "grown over adjacent triangles; cut in triangle order it would be {} groups and {} vertices"
+                   .format(seq_parts, seq_verts))
+            copies = sum(sizes) - len(groups[i].vertices)
+            notes.append("{}: groups[{}] has {} vertices, more than the {} a face group may use: split into {} "
+                         "groups of {} vertices, {} ({})"
+                         .format(src, i, len(groups[i].vertices), max_gv, len(sizes),
+                                 sizes[0] if len(set(sizes)) == 1 else " + ".join(map(str, sizes)),
+                                 "{} of them copies of vertices on the seams".format(copies) if copies
+                                 else "no vertex copied", how))
         ranges = new_ranges
         shown_split = ", ".join(str(i) for i in split[:8]) + (", ..." if len(split) > 8 else "")
         after = " after splitting groups to {} vertices (groups over it: {})".format(max_gv, shown_split)
+        fix = ("; each part of a split group holds at most {} vertices, so give the large groups fewer vertices "
+               "(merge smooth vertices, use fewer flat faces) or split the object into two meshes".format(max_gv))
     if len(ranges) > limits["MESH_MAX_GROUPS"]:
-        raise MeshError("{}: {} face groups (max {}, MESH_MAX_GROUPS){}"
-                        .format(src, len(ranges), limits["MESH_MAX_GROUPS"], after))
+        raise MeshError("{}: {} face groups (max {}, MESH_MAX_GROUPS){}: a group is one material, or one plane "
+                        "of a flat material; use fewer materials or planes{}"
+                        .format(src, len(ranges), limits["MESH_MAX_GROUPS"], after,
+                                fix or ", or split the object into two meshes"))
     if len(vertices) > limits["MESH_MAX_VERTICES"]:
-        raise MeshError("{}: {} vertices (max {}, MESH_MAX_VERTICES){}"
+        raise MeshError("{}: {} vertices (max {}, MESH_MAX_VERTICES){}: flat faces need their own vertices, "
+                        "smooth ones share them; use fewer faces or split the object into two meshes"
                         .format(src, len(vertices), limits["MESH_MAX_VERTICES"], after))
+
+    # What the mesh costs once loaded: its geometry block and where it sits
+    if layout is not None:
+        nbytes = block_bytes(layout, len(materials), len(ranges), len(vertices), len(indices))
+        where, hint = describe_block(layout, nbytes)
+        if split or hint or verbose:
+            notes.append("{}: {} groups, {} vertices, {} triangles: a geometry block of {:,} bytes, {}{}"
+                         .format(src, len(ranges), len(vertices), len(indices) // 3, nbytes, where,
+                                 "; " + hint if hint else ""))
 
     return pack(name, materials, ranges, vertices, indices, materials[0].cull)
 
@@ -518,8 +690,9 @@ def pack(name, materials, ranges, vertices, indices, cull):
     return bytes(header + body)
 
 
-def build_file(src, dst, assets_dir, mesh_h):
+def build_file(src, dst, assets_dir, mesh_h, hot_h=DEFAULT_HOT_H, verbose=False):
     limits = read_limits(mesh_h)
+    layout = read_layout(mesh_h, hot_h)
     try:
         doc = load_json(src)
     except json.JSONDecodeError as e:
@@ -527,7 +700,7 @@ def build_file(src, dst, assets_dir, mesh_h):
     except OSError as e:
         raise MeshError("{}: {}".format(src, e.strerror))
     warnings, notes = [], []
-    data = build(doc, src, limits, assets_dir, warnings, notes)
+    data = build(doc, src, limits, assets_dir, warnings, notes, layout, verbose)
     for w in warnings:
         print("warning: " + w, file=sys.stderr)
     for n in notes:
@@ -574,6 +747,66 @@ def _fan(n):
         verts.append([math.cos(a), 0, math.sin(a), 0, 1, 0, 0, 0])
     return {"material": 0, "vertices": verts,
             "triangles": [[0, 1 + (i + 1) % n, 1 + i] for i in range(n)]}
+
+
+def _icosphere(freq, order="vertex"):
+    """A smooth unit icosphere, each of the icosahedron's 20 faces cut into
+    freq * freq triangles: 42 vertices and 80 triangles at freq 2, 162 and 320
+    at freq 4; one group, normals = positions. order "vertex" lists the
+    triangles by their lowest vertex (as an exporter that walks the vertices
+    does; the sequential cut makes 3 groups of 92 vertices of freq 2), "face"
+    face by face. Also tests/host/data/make_split_meshes.py's source."""
+    g = (1 + 5 ** 0.5) / 2
+    corners = [(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g),
+               (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1)]
+    faces = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2),
+             (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11),
+             (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+    points, ids, tris = [], {}, []
+    for c, p in enumerate(corners):         # the icosahedron's corners first, then the points between
+        s = math.sqrt(sum(x * x for x in p))
+        ids[((c, freq),)] = c
+        points.append([x / s for x in p])
+    for face in faces:
+        at = {}
+        for i in range(freq + 1):
+            for j in range(freq + 1 - i):
+                w = {face[0]: i, face[1]: j, face[2]: freq - i - j}
+                key = tuple(sorted((c, n) for c, n in w.items() if n))   # shared by the faces on an edge
+                if key not in ids:
+                    p = [sum(n * corners[c][a] for c, n in w.items()) for a in range(3)]
+                    s = math.sqrt(sum(x * x for x in p))
+                    ids[key] = len(points)
+                    points.append([x / s for x in p])
+                at[i, j] = ids[key]
+        for i in range(freq):
+            for j in range(freq - i):
+                tris.append((at[i, j], at[i + 1, j], at[i, j + 1]))
+                if i + j < freq - 1:
+                    tris.append((at[i + 1, j], at[i + 1, j + 1], at[i, j + 1]))
+    if order == "vertex":
+        tris = [t for _, _, t in sorted((min(t), k, t) for k, t in enumerate(tris))]
+    return {"material": 0, "vertices": [p + p + [0, 0] for p in points], "triangles": [list(t) for t in tris]}
+
+
+def _torus(rings, sides, radius=2.0, tube=0.5):
+    """A smooth torus, its triangles ring by ring: one group of rings * sides
+    vertices, which the sequential cut splits better than growth (12 x 8: 4
+    groups of 32, against growth's 5 groups and 146 vertices)."""
+    verts = []
+    for i in range(rings):
+        a = 2 * math.pi * i / rings
+        for j in range(sides):
+            b = 2 * math.pi * j / sides
+            n = [math.cos(a) * math.cos(b), math.sin(b), math.sin(a) * math.cos(b)]
+            c = [radius * math.cos(a), 0.0, radius * math.sin(a)]
+            verts.append([c[k] + tube * n[k] for k in range(3)] + n + [0, 0])
+    v = lambda i, j: (i % rings) * sides + j % sides
+    tris = []
+    for i in range(rings):
+        for j in range(sides):
+            tris += [[v(i, j), v(i, j + 1), v(i + 1, j + 1)], [v(i, j), v(i + 1, j + 1), v(i + 1, j)]]
+    return {"material": 0, "vertices": verts, "triangles": tris}
 
 
 def _flat(name="m", **extra):
@@ -656,6 +889,92 @@ def selftest():
         # ... while tight groups keep their vertex order (no rebuild)
         f = _read_msh1(run(_doc([_flat()], [_fan(20)])))
         assert f["indices"][:3] == [0, 2, 1] and len(f["groups"]) == 1
+
+        # Growth (Phase 3 S12c): a smooth 42-vertex icosphere, listed by lowest
+        # vertex, takes 3 groups and 92 vertices cut in triangle order, 2
+        # groups of 32 + 21 grown (the least for two parts: 52, through a
+        # 10-vertex seam). Every part within the limit, every triangle kept
+        # with its corners in order, the same bytes every time.
+        smooth = _flat(shading="smooth")
+
+        def corners(f):
+            out = []
+            for g in f["groups"]:
+                ix = f["indices"][g[3]:g[3] + g[4]]
+                out += [tuple(f["vertices"][v] for v in ix[k:k + 3]) for k in range(0, len(ix), 3)]
+            return sorted(out)
+
+        for order in ("vertex", "face"):
+            ico = _icosphere(2, order)
+            assert len(ico["vertices"]) == 42 and len(ico["triangles"]) == 80
+            notes = []
+            data = run(_doc([smooth], [ico]), notes=notes)
+            assert data == run(_doc([smooth], [ico])), "the split must be deterministic"
+            f = _read_msh1(data)
+            assert [g[1] for g in f["groups"]] == [32, 21] and len(f["vertices"]) == 53, f["groups"]
+            want = sorted(tuple(tuple(to_f32(x, "") for x in ico["vertices"][v]) for v in t) for t in ico["triangles"])
+            assert corners(f) == want, "every triangle kept, corners in order"
+            assert "grown over adjacent triangles" in notes[0] and "11 of them copies" in notes[0], notes
+            if order == "vertex":
+                assert "it would be 3 groups and 92 vertices" in notes[0], notes
+        assert split_sequential([v for t in _icosphere(2)["triangles"] for v in t], 32)[1:] == (3, 92)
+        # 162 vertices: 8 groups of at most 32 (the sequential cut: 10 groups, 312)
+        f = _read_msh1(run(_doc([smooth], [_icosphere(4)])))
+        assert len(f["groups"]) == 8 and len(f["vertices"]) == 247 and max(g[1] for g in f["groups"]) == 32
+        # A torus listed ring by ring is cut better in triangle order (4 x 32)
+        # than grown (5 groups, 146 vertices): the cut stays
+        notes = []
+        f = _read_msh1(run(_doc([smooth], [_torus(12, 8)]), notes=notes))
+        assert [g[1] for g in f["groups"]] == [32] * 4 and "cut in triangle order" in notes[0], notes
+        assert split_grow([v for t in _torus(12, 8)["triangles"] for v in t], 32)[1:] == (5, 146)
+
+        # The mesh-wide vertex limit: in this group growth saves a part but adds
+        # a vertex (3 parts and 63 vertices cut, 2 and 64 grown). Under a limit
+        # of 63 the cut is kept; with a second group (the icosphere: growth
+        # 53, cut 92) only the group whose growth adds vertices goes back.
+        # (With the default limits, 16 groups of 32 cannot pass 512 vertices.)
+        case = [[0, 28, 30], [47, 12, 31], [0, 50, 48], [8, 6, 24], [41, 3, 28], [42, 29, 5], [32, 15, 2],
+                [5, 36, 26], [10, 52, 4], [52, 47, 15], [48, 0, 46], [42, 52, 3], [41, 23, 6], [2, 44, 29],
+                [6, 13, 17], [44, 24, 1], [15, 29, 1], [49, 33, 37], [27, 45, 22], [6, 49, 29], [28, 34, 26],
+                [38, 15, 27], [11, 38, 51], [34, 11, 26], [44, 33, 26], [18, 23, 21], [40, 36, 7], [45, 27, 36],
+                [11, 45, 34], [54, 43, 36], [30, 25, 9], [30, 22, 32], [38, 39, 11], [39, 11, 49], [52, 44, 9],
+                [9, 34, 37], [2, 20, 14]]
+        case_idx = [v for t in case for v in t]
+        ico_idx = [100 + v for t in _icosphere(2)["triangles"] for v in t]
+        assert split_sequential(case_idx, 32)[1:] == (3, 63) and split_grow(case_idx, 32)[1:] == (2, 64)
+        assert split_plan([case_idx], 32, 16, 512)[0][1:] == (2, 64)
+        assert split_plan([case_idx], 32, 16, 63)[0][1:] == (3, 63)
+        assert [p[1:] for p in split_plan([ico_idx, case_idx], 32, 16, 116)] == [(2, 53), (3, 63)]
+        assert [p[1:] for p in split_plan([ico_idx, case_idx], 32, 16, 117)] == [(2, 53), (2, 64)]
+        # Triangles with a repeated corner (the C builder accepts them; the
+        # same list is in tests/host/test_mesh_split.c): a 40-triangle fan
+        # listed with stride 7, three such triangles among them
+        fan = [(0, 1 + (i + 1) % 40, 1 + i) for i in range(40)]
+        rep = [fan[(7 * k) % 40] for k in range(40)]
+        rep.insert(5, (0, 0, 9))
+        rep.insert(17, (12, 12, 12))
+        rep.insert(30, (3, 4, 3))
+        rep_idx = [v for t in rep for v in t]
+        assert split_sequential(rep_idx, 32)[1:] == (3, 84) and split_plan([rep_idx], 32, 16, 512)[0][1:] == (2, 44)
+
+        # What a mesh costs, from the engine's layout: notes only when a group
+        # was split or the block leaves the window, unless verbose
+        layout = {"MeshDraw": 48, "MeshFaceGroup": 48, "Material": 12, "MeshVertex": 32, "MESH_BLOCK_ALIGN": 16,
+                  "ENGINE_GEOMETRY_COLOUR_LO": 0x520, "ENGINE_GEOMETRY_COLOUR_HI": 0xF20,
+                  "ENGINE_GEOMETRY_COLOUR_MAX": 0x1120, "ENGINE_DCACHE_BYTES": 0x2000}
+        assert block_bytes(layout, 1, 2, 53, 240) == 2336           # 160 + 53 * 32 + 480
+        assert describe_block(layout, 2560)[1] is None and "own" in describe_block(layout, 2576)[0]
+        assert "runs 16 bytes past 0x1120" in describe_block(layout, 3088)[0]
+        assert "every colour" in describe_block(layout, 8192)[0]
+        assert "1 fewer vertices" in describe_block(layout, 3088)[1]
+        notes = []
+        build(_doc([smooth], [_icosphere(2)]), "t.json", limits, tmp, None, notes, layout)
+        assert "a geometry block of 2,336 bytes, inside the 2,560-byte colour window" in notes[1], notes
+        notes = []
+        build(_doc([_flat()], [_quad()]), "t.json", limits, tmp, None, notes, layout)
+        assert notes == []
+        build(_doc([_flat()], [_quad()]), "t.json", limits, tmp, None, notes, layout, verbose=True)
+        assert "inside the" in notes[0], notes
 
         # Denormals become zeros of the same sign before any check (the
         # normal (1e-40, 1, 0) is then exactly unit length)
@@ -763,6 +1082,10 @@ def selftest():
     if os.path.isfile(DEFAULT_MESH_H):
         real = read_limits(DEFAULT_MESH_H)
         assert real["MESH_GROUP_MAX_VERTS"] <= 32, real
+        if os.path.isfile(DEFAULT_HOT_H):
+            real = read_layout(DEFAULT_MESH_H, DEFAULT_HOT_H)
+            assert real["ENGINE_GEOMETRY_COLOUR_LO"] < real["ENGINE_GEOMETRY_COLOUR_HI"] <= \
+                real["ENGINE_GEOMETRY_COLOUR_MAX"] < real["ENGINE_DCACHE_BYTES"], real
     print("mesh_build selftest OK")
 
 
@@ -771,7 +1094,10 @@ def main(argv):
     parser.add_argument("source", nargs="?", help="assets/meshes/<name>.json")
     parser.add_argument("-o", dest="output", help="filesystem/meshes/<name>.mesh")
     parser.add_argument("--assets", default=DEFAULT_ASSETS, help="directory of the textures' <name>.png")
-    parser.add_argument("--mesh-h", dest="mesh_h", default=DEFAULT_MESH_H, help="header with the MESH_* limits")
+    parser.add_argument("--mesh-h", dest="mesh_h", default=DEFAULT_MESH_H,
+                        help="header with the MESH_* limits and the geometry block's sizes")
+    parser.add_argument("--hot-h", dest="hot_h", default=DEFAULT_HOT_H, help="header with the geometry colour window")
+    parser.add_argument("-v", "--verbose", action="store_true", help="say what every mesh costs, not only notable ones")
     parser.add_argument("--selftest", action="store_true", help="run the built-in tests")
     args = parser.parse_args(argv[1:])
     if args.selftest:
@@ -781,7 +1107,7 @@ def main(argv):
         parser.print_usage(sys.stderr)
         return 2
     try:
-        build_file(args.source, args.output, args.assets, args.mesh_h)
+        build_file(args.source, args.output, args.assets, args.mesh_h, args.hot_h, args.verbose)
     except MeshError as e:
         print("error: {}".format(e), file=sys.stderr)
         return 1

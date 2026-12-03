@@ -46,6 +46,7 @@ typedef struct {
     float normal[3];            // Local-space normal (lighting + backface cull)
     float uv[2];                // Texture coordinates (S, T)
 } MeshVertex;
+_Static_assert(sizeof(MeshVertex) == 32, "MeshVertex is 32 bytes (geometry block size: tools/mesh_build.py)");
 
 // --- Face Group ---
 
@@ -62,6 +63,7 @@ typedef struct {
     float normal[3];            // Shared normal if planar, else normalised average
     bool  planar;               // One normal, one plane: cull/light the group once
 } MeshFaceGroup;
+_Static_assert(sizeof(MeshFaceGroup) == 48, "MeshFaceGroup is 48 bytes (geometry block size: tools/mesh_build.py)");
 
 // --- Draw header (Phase 3 S3b, D26) ---
 // What drawing reads, written by mesh_finalize() at the start of the
@@ -82,6 +84,9 @@ typedef struct __attribute__((aligned(16))) {
     vec3_t bound_center;
     float bound_radius;
 } MeshDraw;
+#if defined(N64)                // the host tests' pointers are 8 bytes
+_Static_assert(sizeof(MeshDraw) == 48, "MeshDraw is 48 bytes (geometry block size: tools/mesh_build.py)");
+#endif
 
 // --- Mesh ---
 
@@ -89,16 +94,18 @@ typedef struct {
     MeshDraw *draw;             // set by mesh_finalize(); NULL while building or when empty
 
     // Geometry (heap-allocated). While a mesh is built the two arrays grow
-    // as needed; mesh_finalize() moves them into one exact-size block (the
-    // draw header, groups and materials, then vertices and indices) owned by
-    // `block` (roadmap D8).
+    // as needed; mesh_finalize() moves them into the mesh's exact-size block
+    // (the draw header, groups and materials, then vertices and indices),
+    // which starts at `draw` (roadmap D8) inside a page it may share with
+    // other meshes' blocks (Phase 3 S12c).
     MeshVertex *vertices;
     uint16_t *indices;
     int vertex_count;
     int index_count;
     int vertex_capacity;        // allocated entries while building
     int index_capacity;
-    void *block;                // the finalized geometry allocation (NULL while building)
+    void *block;                // the page holding the block; the mesh holds one reference to it,
+                                // which only mesh_cleanup() releases (NULL while building)
     bool finalized;             // no vertices or triangles can be added any more
 
     // Materials & face groups (as built; drawing reads the copies in `draw`)
@@ -137,7 +144,8 @@ void mesh_analyze_group(const Mesh *mesh, MeshFaceGroup *group);
 // a group's vertices after mesh_begin_group() already have one; otherwise the
 // groups are rebuilt, each group's vertices copied in the order its
 // triangles first use them and its indices rewritten, a group over the limit
-// split at a triangle boundary. Then computes bounds and face-group data
+// split into parts grown over adjacent triangles (or cut in triangle order
+// when that is no worse; docs/MESH_SYSTEM.md). Then computes bounds and face-group data
 // (mesh_compute_bounds) and moves everything drawing reads into one
 // exact-size allocation placed at a fixed D-cache colour (engine/hot.h, D26):
 // the draw header, the face groups and materials, the vertices, the indices.
@@ -148,10 +156,62 @@ void mesh_finalize(Mesh *mesh);
 // their texture and colour per draw). Out-of-range indices are ignored.
 void mesh_set_material(Mesh *mesh, int index, Material mat);
 
+// --- Geometry placement (docs/MESH_SYSTEM.md "Geometry placement") ---
+// Each finalized mesh's block sits at a fixed D-cache colour in the window of
+// engine/hot.h. A game changes these here or with -D in CFLAGS (then
+// rebuilds everything: mesh_build.c is what reads them):
+//  MESH_GEOMETRY_PAGES 1 (default): the blocks of one pass through the window
+//    share one 8 KB-aligned allocation, so the bytes below the window are paid
+//    once per pass; 0: one allocation per block (the S9.1 rule).
+//  MESH_GEOMETRY_FIRST_ALONE 1 (default): the first block after
+//    mesh_placement_reset() gets an allocation of its own size, so a scene that
+//    loads one mesh at a time holds no reserved window; 0: it opens a page too.
+#ifndef MESH_GEOMETRY_PAGES
+#define MESH_GEOMETRY_PAGES       1
+#endif
+#ifndef MESH_GEOMETRY_FIRST_ALONE
+#define MESH_GEOMETRY_FIRST_ALONE 1
+#endif
+// Blocks and the vertices in them start on a D-cache line: a power of two,
+// at least 16 (MeshDraw's alignment), dividing ENGINE_GEOMETRY_COLOUR_LO
+// (mesh_build.c asserts it). tools/mesh_build.py reads this, the struct sizes
+// asserted above and the window of engine/hot.h to report each mesh's block.
+#ifndef MESH_BLOCK_ALIGN
+#define MESH_BLOCK_ALIGN          16
+#endif
+
 // Start packing geometry blocks from the window's first colour again. The
 // scene system calls it at every scene init, so a scene's meshes take the
-// same colours after every boot and reset.
+// same colours after every boot and reset. It also ends the pass's shared
+// page (mesh_build.c; docs/MESH_SYSTEM.md "Geometry placement") and, in
+// debug builds, logs what the blocks placed since the last reset cost
+// (a MESH_HEAP row).
 void mesh_placement_reset(void);
+
+// Ends the open page: shrinks it to its blocks, so the rest of the window it
+// reserved goes back to the heap. The packing goes on at the same colour, a
+// later block starting a new page. Call it when a batch of loading is done:
+// the scene system calls it after a scene's on_init; a scene that loads
+// meshes later (a level streamed in) calls it after that load.
+void mesh_placement_trim(void);
+
+// What the geometry placement holds (Phase 3 S12c). The first group counts
+// the blocks placed since the last mesh_placement_reset(), as placed (frees
+// are not subtracted); the live_* pair counts what is allocated now.
+typedef struct {
+    int blocks;                 // blocks placed
+    int block_bytes;            // their sizes (each rounded up to 16 bytes)
+    int heap_bytes;             // the pages they took (requested bytes, after shrinking)
+    int unpooled_bytes;         // what one allocation per block would take (the S9.1 rule)
+    int pages;                  // allocations made: shared pages and blocks with their own
+    int big;                    // blocks larger than the window (placed at LO, alone)
+    int past_hi, past_max;      // bytes of those blocks past ENGINE_GEOMETRY_COLOUR_HI / _MAX
+    int tail_bytes;             // the open page's reserved, unused end
+    int live_pages, live_bytes; // pages allocated now, and their bytes
+    int shrink;                 // 1: realloc shrinks pages in place; 0: it moves them, so pages
+                                //   keep their reserved ends; -1: not probed yet (no page ended)
+} MeshPlacementStats;
+void mesh_placement_stats(MeshPlacementStats *out);
 
 // World-space bounding sphere under a model matrix, from a local one: the
 // centre is transformed, the radius scaled by the largest axis scale (squared

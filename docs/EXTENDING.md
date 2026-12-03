@@ -208,8 +208,8 @@ Gotchas:
 A runtime mesh is a ROM file, `rom:/meshes/<name>.mesh`, built from committed JSON; Blender is needed to author it, never to build.
 
 1. Model it in Blender (Z up, around the origin at about unit size, front faces outward, Backface Culling on in every material) and save `assets/blender/<name>.blend`. Textures are Image Textures into the Base Color, saved as `assets/<texture>.png` (at most 4 KB of TMEM as RGBA16, each row padded to 8 bytes).
-2. Export it with `tools/blender_mesh_export.py` in JSON mode (`"mode": "json"`, `out_path` = `assets/meshes/<name>.json`) and read its warnings: a group over 32 vertices, culling off, smooth and flat faces mixed.
-3. `libdragon make`. `tools/mesh_build.py` checks the file and builds `filesystem/meshes/<name>.mesh`; there is nothing to register. A mistake stops the build with its place, e.g. `groups[2].triangles[5] [3 7 4]: wound clockwise ...`.
+2. Export it with `tools/blender_mesh_export.py` in JSON mode (`"mode": "json"`, `out_path` = `assets/meshes/<name>.json`) and read its warnings: culling off, smooth and flat faces mixed. A group over 32 vertices is not a problem: the build splits it (next step).
+3. `libdragon make`. `tools/mesh_build.py` checks the file and builds `filesystem/meshes/<name>.mesh`; there is nothing to register. A mistake stops the build with its place, e.g. `groups[2].triangles[5] [3 7 4]: wound clockwise ...`. Read its notes: a split group (how many groups and vertices it became) and a geometry block larger than the 2,560-byte colour window (how many vertices fewer would fit). Silence means the mesh fits; `libdragon exec python3 tools/mesh_build.py -v assets/meshes/<name>.json -o build/<name>.mesh` (the tools run in the container) prints its cost anyway ([MESH_SYSTEM.md](MESH_SYSTEM.md#what-happens-to-my-mesh-and-what-it-costs)).
 4. Load it in the scene's `on_init` (after `scene_init()`, which resets the geometry placement) and free it in `on_cleanup`:
 
    ```c
@@ -236,6 +236,8 @@ Gotchas:
 - **The JSON is generated:** fix the model and export again rather than editing it, except for the four built-in shapes, which the host tests write from `mesh_defs.c` (MESH_SYSTEM.md).
 - `make` rebuilds a `.mesh` when its JSON, the tool or `mesh.h` changes, not when a texture's PNG does: after resizing a texture, `touch` the JSON so the size is checked again.
 - One back-face flag per mesh: materials that disagree fail the build. Split a double-sided part into its own object.
+- **Size:** a mesh's geometry block (about 32 bytes per vertex, 6 per triangle, 48 per group) up to 2,560 bytes shares memory with the scene's other meshes and draws at full speed; up to ~3 KB it gets memory of its own; beyond that it can draw slower (the note says so). LOD levels and props of a scene are cheapest small: meshes loaded one after another share pages, so the scene pays the 1.3 KB in front of the colour window once per 2.5 KB of geometry, not once per mesh.
+- **Groups over 32 vertices** are split into parts grown over adjacent triangles, seam vertices copied once per part (no visible seam with smooth shading). The build fails only at 16 groups or 512 vertices after the split, and its error says what to reduce.
 - `shading: "smooth"` is lit per vertex (Gouraud, Phase 3 S5): it needs shared vertices with averaged normals (Blender's Shade Smooth), or it looks flat. Look at it in the viewer with C-Right (all flat) as the A/B; a mesh drawn at a non-uniform scale lights its smooth groups in world space, which costs more per vertex ([RENDERING.md](RENDERING.md), "Smooth shading").
 
 ---
