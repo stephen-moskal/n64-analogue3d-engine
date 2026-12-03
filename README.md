@@ -23,6 +23,17 @@ All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGIN
 | ![Input overlay page: four controller ports with live button squares and sticks, each player's context stack](docs/images/overlay-input.png) | |
 | **Input page**: all four ports live, controller-read timing, measured input lag, each player's context stack | |
 
+### The showcase scene, from the console
+
+Debug → Scene = Showcase: a courtyard of meshes made in Blender around the cube, now a relic in a bronze frame. These four pictures are the Analogue 3D's own framebuffer, sent over USB by the scene's measured tour (`make SHOWCASE=1`, [SHOWCASE.md](docs/SHOWCASE.md)); the numbers on screen are the console's.
+
+| | |
+|---|---|
+| ![The showcase courtyard by day: the relic cube on a round pedestal between stone columns, an arch behind it, barrels, a crate and pines, snow-capped mountains on the horizon](docs/images/showcase-hero.png) | ![Close view of the relic cube: the classic red grid face set in a smooth-shaded bronze frame, on the pedestal](docs/images/showcase-relic.png) |
+| **Day**: 22 props with levels of detail, Gouraud-shaded stone, the horizon panorama; 10.2 ms of CPU at 60 FPS | **The relic**: the demo's cube faces in a bevelled bronze frame, turning on its pedestal |
+| ![The courtyard seen through the arch at sunset under a warm colour grade](docs/images/showcase-gate-sunset.png) | ![The relic at night: torch flames, a blue wisp of light, the mountains dark against the sky](docs/images/showcase-relic-night.png) |
+| **Sunset** through the gate: the Sunset preset with its grade, torches lit | **Night**: four animated point lights (the relic's pulse, two torches, an orbiting wisp) |
+
 ## Engine Subsystems
 
 | Subsystem | Description | Docs |
@@ -232,7 +243,7 @@ See [ROADMAP_v2.md](docs/ROADMAP_v2.md) for the full plan with per-feature test 
 | 0 — Environment & baseline | Windows 11 workflow reproducible, ROM verified on ares + Analogue 3D (done 2026-09-12) |
 | 1 — Tooling & benchmarking | Per-phase profiler, unified stats, memory/frame-time overlays, RDP validator + capture, benchmark scene + CSV, CI (done 2026-09-23) |
 | 2 — Engine hardening | Leaks, renderer correctness, hot paths, mesh memory, UI core and dialog, engine core and frame pacing, cache-pinned render path, scene-owned physics, settings table, input, particle blending, physics on hardware (done 2026-09-25: every benchmark step 7–55 % less CPU, no leaks, input lag 3 → 2 vblanks) |
-| 3 — Graphics features (CPU path), in progress | Performance stages S0–S3 done (measurement; the frame queue; the vertex cache and mesh draw header: 64 pillars 34 → 60 FPS since the phase began); next Blender runtime mesh assets and a mesh viewer, then the graphics features (Gouraud lighting, sprite animation, CI4/TMEM residency, fonts, VI options, decals, skybox, sorted transparency), developed in parallel waves |
+| 3 — Graphics features (CPU path), in progress | Performance stages S0–S3 done (measurement; the frame queue; the vertex cache and mesh draw header: 64 pillars 34 → 60 FPS since the phase began); runtime mesh assets from Blender and a mesh viewer (S4); Wave 2: Gouraud shading, a sky panorama with colour grades, mesh LOD and animated lights, the showcase scene, console sittings that run unattended, and the layout defect D37 found and fixed; next: CI4/TMEM residency, sprite animation, VI options, decals, sorted transparency, developed in parallel waves |
 | 4 — Milestone 1: Tiny3D | Tiny3D RSP rendering, Blender/Fast64 → GLTF → ROM pipeline, 64+ objects at 60 FPS |
 | 5 — Milestone 2: Animation | Skeletal animation, character controller, state machine, entity pattern, FFT grid track |
 | 6 — Milestone 3: Game framework | Souls-like arena, turn-based battle system, save/load, AI |

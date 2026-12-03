@@ -89,7 +89,30 @@ case "$cmd" in
             cp -r "$item" "$wt/filesystem/" && n=$((n + 1))
         done
         find "$wt/filesystem" -type f -exec touch {} +
-        echo "wt.sh: seeded $rel/filesystem with $n generated entries from the main checkout"
+        # A copy is only good while its source is the main checkout's: where the
+        # worktree's source differs (or is new), drop the copy so make builds it
+        # (the fresh timestamp would otherwise keep a stale mesh or sprite)
+        stale=0
+        same_source() { [ -f "$1" ] && [ -f "$wt/$1" ] && cmp -s "$1" "$wt/$1"; }
+        for out in "$wt"/filesystem/meshes/*.mesh; do
+            [ -e "$out" ] || continue
+            b="$(basename "$out" .mesh)"
+            same_source "assets/meshes/$b.json" || { rm -f "$out"; stale=$((stale + 1)); }
+        done
+        for out in "$wt"/filesystem/*.sprite; do
+            [ -e "$out" ] || continue
+            b="$(basename "$out" .sprite)"
+            ok=1
+            same_source "assets/$b.png" || ok=0
+            if [ -f "assets/$b.mksprite" ] || [ -f "$wt/assets/$b.mksprite" ]; then same_source "assets/$b.mksprite" || ok=0; fi
+            [ $ok -eq 1 ] || { rm -f "$out"; stale=$((stale + 1)); }
+        done
+        for out in "$wt"/filesystem/dialog/*.dlg; do
+            [ -e "$out" ] || continue
+            b="$(basename "$out" .dlg)"
+            same_source "assets/dialog/$b.json" || { rm -f "$out"; stale=$((stale + 1)); }
+        done
+        echo "wt.sh: seeded $rel/filesystem with $n generated entries from the main checkout ($stale dropped: their sources differ)"
         ;;
     make)
         logged libdragon exec make -C "$rel" "$@"

@@ -15,6 +15,9 @@
 #                         of RDRAM: a placement test (D37)
 #   make TOUR=1           debug build that walks the demo through a scripted screenshot
 #                         tour -> engine-debug-tour.z64 (build/debug-tour; docs/DEBUGGING.md)
+#   make SHOWCASE=1       debug build that boots into the Showcase and runs its measured
+#                         tour once -> engine-debug-showcase.z64 (build/debug-showcase;
+#                         docs/SHOWCASE.md)
 #
 # Via the Docker toolchain: `libdragon make` / `libdragon make BUILD=release`.
 
@@ -42,7 +45,11 @@ BENCH_KINDS := $(strip $(subst $(comma),$(space),$(BENCH_KIND)))
 # the Start menu, overlay pages, the dialog, a benchmark) for screenshots
 # without a controller (src/scenes/demo_tour.c). Own directory and ROM too.
 TOUR_SUFFIX := $(if $(filter 1,$(TOUR)),-tour,)
-VARIANT_SUFFIX := $(BENCH_SUFFIX)$(TOUR_SUFFIX)
+# SHOWCASE=1: boots into the Showcase scene, whose tour measures each of its
+# views (SHOW rows) and sends a picture of it (src/scenes/showcase_scene.c).
+# Own directory and ROM too.
+SHOWCASE_SUFFIX := $(if $(filter 1,$(SHOWCASE)),-showcase,)
+VARIANT_SUFFIX := $(BENCH_SUFFIX)$(TOUR_SUFFIX)$(SHOWCASE_SUFFIX)
 
 BUILD_DIR  = build/$(BUILD)$(VARIANT_SUFFIX)
 SOURCE_DIR = src
@@ -61,6 +68,7 @@ ROM_NAME = engine-debug$(VARIANT_SUFFIX)
 CFLAGS  += -DENGINE_DEBUG=1 -DENGINE_PROFILE=1
 endif
 CFLAGS  += -DENGINE_TOUR=$(if $(filter 1,$(TOUR)),1,0)
+CFLAGS  += -DENGINE_SHOWCASE=$(if $(filter 1,$(SHOWCASE)),1,0)
 
 N64_ROM_TITLE    = "SMozN64 Engine"
 N64_ROM_SAVETYPE = none

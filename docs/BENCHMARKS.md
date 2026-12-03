@@ -1112,7 +1112,7 @@ Before Wave 2's stages were measured, the sitting itself was automated, and the 
 
 - **A/A, reset button against remote restart, the same ROM:** 27 of 28 steps of Bench = All equal to the last printed digit, one 0.01 ms apart (lights 2: 4.94 / 4.95 ms). A remotely restarted run measures like a reset one. `reset_type` is 0 after the Analogue 3D's reset button and 1 after a remote restart.
 - **Repeatability over a long chain:** the first ROM of a 16-ROM chain, run again as its last 20 minutes later, gave the same numbers to the last digit (objects 64: 14.99 ms, 9.54 µs per drawn triangle).
-- **Time per ROM:** 160 s for Bench = All, 80 s for a two-kind playlist, upload and restart included, with nobody at the console. 33 ROMs ran this way on the first evening.
+- **Time per ROM:** 160 s for Bench = All, 80 s for a two-kind playlist, upload and restart included, with nobody at the console. More than 50 ROMs ran this way during the wave.
 - **Pictures:** `remote_screenshot()` sends the framebuffer on screen over USB and the cart's debug tool saves a PNG. `make BENCH=1 BENCH_SHOTS=1` sends one per benchmark step (13 of 13 arrived for Bench = Assets), `make TOUR=1` one per tour stop.
 
 **D37: the per-triangle cost that moved with the build.** The sweep: Bench = Objects and Particles (`BENCH_KIND="OBJECTS PARTICLES"`), 27 ROMs that differ only in pads (`docs/benchmarks/2026-12-02-p3-w2-d37-sweep-debug-a3d.csv`).
@@ -1221,3 +1221,28 @@ Wave 2, the hot-changing stage, integrated last. One unattended chain: the S10 t
 - **Cost:** the mesh phase 14.9 → 15.6 KB of the 16 KB instruction cache (debug; 15.1 KB release), the pinned constants 376 → 380 of 448 bytes, static RAM +8 KB, no heap; host tests 2,320 → 2,404.
 
 **The wave against its anchor** (S9 + S10 + S5, Bench = All): 0 regressions; objects +0.7 to +1.2 % (64 pillars 14.46 → 14.63 ms), lights +0.7 to +0.9 %, shadows +0.8 to +1.1 %, particles +0.0 to +0.6 %, textures +2.4 to +3.3 % (the unpinned texture-upload code, about 3 µs per upload either way between builds: S6's TMEM owner removes most uploads), the empty scene −0.01 ms.
+
+## Phase 3 · S15 the showcase scene, and the wave's final tree (2026-12-02, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The closing stage of Wave 2. `make SHOWCASE=1` boots into the scene, waits 15 s, and walks ten views: 60 frames to settle, 240 measured, one `SHOW` row, one picture over USB (`tools\a3d_run.ps1 -Until "^SHOW,END"`, `tools\a3d_shots.ps1`). File `2026-12-02-p3-s15-showcase-debug-a3d.csv`; the final tree's Bench = All and Shade and its padded twin: `2026-12-02-p3-w2-final-{all,shade}-...`, `...-final-pad448-all-...`.
+
+| View | Time of day | FPS | CPU avg / max ms | Triangles | Lights | Particles | ares CPU avg (÷ console) |
+|---|---|---|---|---|---|---|---|
+| hero | Day | 60.0 | 10.21 / 12.92 | 527 | 1 | 15 | 18.34 (1.80) |
+| hero_flat (shading forced flat) | Day | 60.0 | 10.31 / 13.07 | 527 | 1 | 15 | 18.63 |
+| relic | Day | 60.0 | 8.25 / 11.37 | 392 | 1 | 16 | 14.59 (1.77) |
+| courtyard | Day | 60.0 | 9.77 / 12.55 | 516 | 1 | 15 | 17.53 |
+| lod_tint | Day | 60.0 | 9.51 / 12.32 | 500 | 1 | 15 | 17.06 |
+| gate_sunset | Sunset | 60.0 | 10.95 / 13.74 | 544 | 3 | 28 | 19.37 |
+| torches_dusk | Dusk | 60.0 | 10.06 / 12.82 | 478 | 4 | 38 | 17.80 |
+| relic_night | Night | 60.0 | 9.87 / 12.99 | 459 | 4 | 37 | 17.43 |
+| night_wide | Night | 60.0 | 11.10 / 13.79 | 559 | 4 | 38 | 19.57 (1.76) |
+| relic_additive (particles additive) | Night | 60.0 | 9.86 / 12.76 | 455 | 4 | 36 | 17.41 |
+
+- **Acceptance:** 60 FPS and CPU ≤ 13 ms in every view: 8.3–11.1 ms. 22 props (22 mesh draws a frame), 390–560 triangles including the floor, the relic's projected shadow, the panorama, a grade from Sunset on. The scene's cost is its draws more than its triangles: about 0.25 ms per prop.
+- **ares predicted the console within 6 %** once divided by 1.7 to 1.8, the ratio the agents had been told to assume for this kind of load.
+- **Smooth against flat in a real scene** (hero / hero_flat, the same frames): 10.21 against 10.31 ms, −1 %. Most props are small; the gain of S5 is in what the meshes can look like, not in this frame time.
+- **Additive particles wrap on the console as in ares** (`relic_additive`: flames and motes turn into green and pink squares over bright pixels; the RDP's additive blend does not saturate). The scene's effects are alpha-blended; the cost is the same (9.87 against 9.86 ms).
+- **Heap:** 147 KB allocated by the scene's init (meshes 59 KB, sprites 16 KB, the panorama 41 KB, tables 30 KB) plus 34 KB of HUD cache; in ares the heap is the same at every one of ten entries and 0 B stay after leaving.
+- **Layout.** The scene's object loop (148 bytes) did not fit the mesh phase: S5 left about 110 bytes of I-cache. It sits in the head of the hot block instead, on the I-cache lines of the benchmark's object loop (`ENGINE_HOT_LOOP_ALT`): only one scene's loop runs at a time. Its table is the engine's pinned per-object block, shared with the benchmark.
+- **The final tree, Bench = All against the S5 ROM:** mesh, light and shadow steps +0.1 to +0.7 %, particles +0.0 to +1.3 %, textures +1.8 to +2.8 %, the empty scene 0.95 → 0.98 ms (cold per-frame code moved with 13 KB of new text). **Against the wave's anchor:** objects +1.2 to +1.5 % (64 pillars 14.46 → 14.64 ms), lights +1.0 to +1.1 %, shadows +0.7 to +1.4 %, particles +0.6 to +1.4 %; textures +4.3 to +5.2 % (two steps over the 5 % line by 0.01 ms; +1.2 to +2.2 % in the padded twin, so layout: the unpinned texture-upload code, which S6 reworks). **Plain against `LAYOUT_PAD=448`:** every mesh, light, shadow and particle step within −1.3 to −0.2 %; textures −3 %.

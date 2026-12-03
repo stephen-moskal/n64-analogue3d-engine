@@ -12,11 +12,12 @@
          * around it. Before it, the head: particle, shadow and floor code,
          * which never runs with mesh_draw, so the tail may wrap onto it. Each
          * phase's code, from its first function to its last, must fit in
-         * 16 KB: the mesh phase from the middle to the end (~900 bytes spare
-         * at Phase 3 S12a), and each head phase from its own code to the last
+         * 16 KB: the mesh phase from the middle to the end (~110 bytes spare
+         * since Phase 3 S5), and each head phase from its own code to the last
          * shared function it uses, which sets the head's order: particles
-         * (up to mat4_mul_vec3, the first of the camera math; ~300 bytes
-         * spare), shadows (camera math), the floor (lighting).
+         * (up to mat4_mul_vec3, the first of the camera math; ~140 bytes
+         * spare with the showcase's loop in the head), shadows (camera
+         * math), the floor (lighting).
          * tools/hot_text.py verifies every render phase after each build.
          *
          * Texture uploads (texture_upload -> libdragon's sprite upload, ~7 KB)
@@ -35,6 +36,10 @@
         *(.text.engine_hot_head)
         *render/shadow.o(.text.engine_hot)
         *render/floor.o(.text.engine_hot)
+        /* per-object loops of other scenes (ENGINE_HOT_LOOP_ALT: the showcase):
+         * here their I-cache lines are the benchmark loop's in the tail, which
+         * never runs in their scene, and no line of the shared mesh code */
+        *(.text.engine_hot_loop_alt)
         *(.text.engine_hot_floor)
         /* libdragon triangle path: every rdpq_triangle() runs through these */
         *(.text.rdpq_triangle_rsp)

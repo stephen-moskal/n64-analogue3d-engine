@@ -16,6 +16,7 @@
 #include "scenes/demo_tour.h"
 #include "scenes/benchmark_scene.h"
 #include "scenes/viewer_scene.h"
+#include "scenes/showcase_scene.h"
 #include "debug/debug_menu.h"
 #include "debug/testbed.h"
 #include "engine/util.h"
@@ -72,7 +73,7 @@ static bool boot_playlist_next(void) {
 
 // Game logic that runs once per frame after the scene update: scene switches
 // requested from the Debug tab, and back to the demo when a benchmark ends or
-// the mesh viewer is left
+// the mesh viewer or the showcase is left
 static void app_frame(float dt) {
     (void)dt;
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
@@ -88,12 +89,19 @@ static void app_frame(float dt) {
             scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
         } else if (req_scene == 2) {
             scene_manager_switch(&scene_mgr, viewer_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+        } else if (req_scene == 3) {
+            scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
         } else {
             scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
         }
     }
     if (scene_manager_current(&scene_mgr) == viewer_scene_get() &&
         viewer_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
+        debug_menu_set_active_scene(0);
+        scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+    }
+    if (scene_manager_current(&scene_mgr) == showcase_scene_get() &&
+        showcase_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
         debug_menu_set_active_scene(0);
         scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
     }
@@ -137,6 +145,12 @@ int main(void) {
 #endif
     debug_menu_set_active_scene(1);
     scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_CUT, 0);
+#elif defined(ENGINE_SHOWCASE) && ENGINE_SHOWCASE
+    // make SHOWCASE=1: straight into the Showcase, whose tour runs once after
+    // the boot settle, measuring and picturing each view (docs/SHOWCASE.md)
+    showcase_scene_boot_tour();
+    debug_menu_set_active_scene(3);
+    scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_CUT, 0);
 #else
     scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);
 #endif

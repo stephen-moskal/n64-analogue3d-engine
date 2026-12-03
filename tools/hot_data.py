@@ -54,9 +54,10 @@ UPPER = ["main", "engine_run", "scene_manager_draw"]
 # (scene callbacks and object callbacks are function pointers)
 CHAINS = {
     "mesh":     [["bench_draw"], ["scene_draw_objects"]],
-    "floor":    [["bench_draw"], ["demo_draw"]],
-    "shadow":   [["bench_draw"], ["demo_draw"]],
-    "particle": [["bench_post_draw"], ["demo_post_draw"]],
+    "mesh_show": [["showcase_draw"]],
+    "floor":    [["bench_draw"], ["demo_draw"], ["showcase_draw"]],
+    "shadow":   [["bench_draw"], ["demo_draw"], ["showcase_draw"]],
+    "particle": [["bench_post_draw"], ["demo_post_draw"], ["showcase_post_draw"]],
 }
 
 # Static data the phases reach through pointers, which the disassembly scan
@@ -66,6 +67,7 @@ CHAINS = {
 # share colours with the particle pool.
 REACHED = {
     "mesh":   ["view_camera", "view_light"],
+    "mesh_show": ["view_camera", "view_light"],
     "floor":  ["view_camera", "view_light"],
     "shadow": ["view_camera", "view_light"],
 }
@@ -118,7 +120,7 @@ NO_DATA_SCAN = {"rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal
 # far their blocks may reach clear of everything else the phase reads: the
 # mesh phase up to its vertex cache at 0x1120 (MAX), the projected shadows up
 # to their scratch at 0x0F20 (HI).
-GEOMETRY_PHASES = {"mesh": "MAX", "shadow": "HI"}
+GEOMETRY_PHASES = {"mesh": "MAX", "mesh_show": "MAX", "shadow": "HI"}
 
 
 def geometry_window():

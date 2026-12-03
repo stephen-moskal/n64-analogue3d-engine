@@ -29,7 +29,7 @@ Start → L/R to the **Debug** tab (the Start menu exists in the demo scene). Va
 | RDP Check | Off / On | runtime RDP validator (debug) |
 | Dump CSV | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
 | Reset Peaks | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
-| Scene | Demo / Benchmark / Viewer | switches scene with a fade (Viewer: the mesh viewer, below) |
+| Scene | Demo / Benchmark / Viewer / Showcase | switches scene with a fade (Viewer: the mesh viewer, below; Showcase: [SHOWCASE.md](SHOWCASE.md)) |
 | Bench | All / Objects / Particles / Lights / Textures / Shadows / Fillrate / Overload / Layout / Audio / UI / Latency / Mesh / RSP / Assets | which benchmark the Benchmark scene runs (BENCHMARKS.md) |
 | RDP Log | --- / Capture! | logs two frames of RDP commands (debug) |
 | Crash Test | --- / Assert! | triggers `assertf()` (debug) |
@@ -68,6 +68,8 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 | benchmark | 48– | Bench = Objects (8 to 64 pillars), then back to the demo |
 
 The README images are ares window captures taken in the middle of each state and cropped to the picture. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `menu_set_value`), so it also checks that those paths still reach the scene.
+
+**Showcase tour.** `libdragon make SHOWCASE=1` builds `engine-debug-showcase.z64`, which boots into the Showcase scene ([SHOWCASE.md](SHOWCASE.md)) and runs its auto tour once: it holds the first view until 15 s after reset (`SHOW_SETTLE` rows, D32), then shows each of its ten named views for one second, measures 240 frames and prints one `SHOW,<index>,<name>,…` row (columns in `SHOW_HDR`; a `SHOW_DETAIL` row splits the triangles and the CPU time), then sends a picture of the view labelled with its name (`remote_screenshot`). `SHOW,END,<views>` ends the run; the scene then stays interactive. On the console: `tools\a3d_run.ps1 -Roms engine-debug-showcase.z64 -Until "^SHOW,END"`, then `tools\a3d_shots.ps1` names the pictures. Z in the scene runs the same tour by hand, looping.
 
 ## Remote restart and pictures from the console
 

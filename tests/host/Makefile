@@ -40,6 +40,7 @@ ENGINE_SRCS := \
 	$(SRC)/scene/scene_objects.c \
 	$(SRC)/scenes/asset_view.c \
 	$(SRC)/scenes/demo_controls.c \
+	$(SRC)/scenes/showcase_view.c \
 	$(SRC)/ui/menu.c \
 	$(SRC)/ui/settings.c
 

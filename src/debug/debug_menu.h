@@ -22,7 +22,7 @@ typedef enum {
     DBG_ITEM_RDP_CHECK,     // Off / On  (debug builds only)
     DBG_ITEM_DUMP_CSV,      // --- / Dump!   (self-resetting)
     DBG_ITEM_RESET_PEAKS,   // --- / Reset!  (self-resetting)
-    DBG_ITEM_SCENE,         // Demo / Benchmark / Viewer  (switches scene on menu close)
+    DBG_ITEM_SCENE,         // Demo / Benchmark / Viewer / Showcase  (switches scene on menu close)
     DBG_ITEM_BENCH,         // which benchmark: All / Objects / ... (see BenchKind)
     DBG_ITEM_RDP_LOG,       // --- / Capture!  one-frame RDP command log (debug only)
     DBG_ITEM_CRASH_TEST,    // --- / Assert!   trigger assertf() (debug only)
@@ -61,8 +61,8 @@ bool debug_consume_reset_peaks_request(void);
 bool debug_consume_dialog_request(void);
 
 // Scene switch requested from the Debug tab: returns true once, with the
-// target (0 = demo, 1 = benchmark, 2 = mesh viewer) and the selected
-// benchmark kind.
+// target (0 = demo, 1 = benchmark, 2 = mesh viewer, 3 = showcase) and the
+// selected benchmark kind.
 bool debug_consume_scene_request(int *scene, int *bench_kind);
 
 // Tell the menu which scene is active (e.g. after a benchmark ends) without

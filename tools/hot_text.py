@@ -54,8 +54,11 @@ SWITCH_PATH = ["rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal"
 # interleaved with it too (D35: the benchmark's object loop took 36 of the
 # mesh phase's lines), so they are roots of the phases they drive:
 # ENGINE_HOT_LOOP / ENGINE_HOT_HEAD in src/engine/hot.h.
+# The mesh phase is checked per scene where a scene has its own object loop
+# on another scene's lines (ENGINE_HOT_LOOP_ALT: only one scene runs at a time).
 PHASES = {
     "mesh":        ["mesh_draw", "bench_draw_objects", "scene_draw_objects", "object_draw"],
+    "mesh_show":   ["mesh_draw", "showcase_draw_instances"],
     "floor":       ["floor_draw"],
     "shadow":      ["shadow_begin", "shadow_draw_blob", "shadow_draw_projected",
                     "bench_draw_shadows", "demo_draw_shadows"],
