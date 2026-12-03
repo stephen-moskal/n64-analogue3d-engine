@@ -29,8 +29,8 @@ Start → L/R to the **Debug** tab (the Start menu exists in the demo scene). Va
 | RDP Check | Off / On | runtime RDP validator (debug) |
 | Dump CSV | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
 | Reset Peaks | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
-| Scene | Demo / Benchmark | switches scene with a fade |
-| Bench | All / Objects / Particles / Lights / Textures / Shadows / Fillrate / Overload / Layout / Audio / UI / Latency / Mesh / RSP | which benchmark the Benchmark scene runs (BENCHMARKS.md) |
+| Scene | Demo / Benchmark / Viewer | switches scene with a fade (Viewer: the mesh viewer, below) |
+| Bench | All / Objects / Particles / Lights / Textures / Shadows / Fillrate / Overload / Layout / Audio / UI / Latency / Mesh / RSP / Assets | which benchmark the Benchmark scene runs (BENCHMARKS.md) |
 | RDP Log | --- / Capture! | logs two frames of RDP commands (debug) |
 | Crash Test | --- / Assert! | triggers `assertf()` (debug) |
 | Reset Soak | --- / Run! | one warm-up and 10 measured scene resets, logs the heap delta (see below) |
@@ -47,6 +47,10 @@ Automated robustness checks in `src/debug/testbed.c`, started from the Debug tab
 
 - **Reset Soak** requests a soft reset of the current scene ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)) 11 times, 30 frames apart: one warm-up reset, then 10 measured ones. It logs `SOAK,start,resets=10` and at the end `SOAK,resets=10,heap_before=…,heap_after=…,delta=…,per_reset=…`, then resets the Memory page's heap baseline. A leak-free scene reports `delta=0`.
 - **Menu Sweep** runs with the menu closed (it pauses while the menu is open). It steps every item of every tab except Controls and Debug (and skips Reset Scene) through all its options, holding each for 15 frames so the scene applies it, restores each item's original value, and logs one `SWEEP,<tab>,<item>,<options>` line per item and `SWEEP,END,items=…,options=…`. Run it with RDP Check on to validate every menu combination.
+
+## Mesh viewer
+
+Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_scene.c`, [VIEWER.md](VIEWER.md)): one mesh at a time, the built-in shapes and then every `.mesh` file in `rom:/meshes/` (D-Left/D-Right), with its counts, load time, heap, geometry block colours and measured draw time in the HUD; Start returns to the demo. Use it to check an exported mesh before it goes into a scene: a file that does not load shows `LOAD FAILED: <status>` and draws nothing, a block past the clean colour window shows `>MAX+<bytes>`. The debug log gets `VIEWER_LIST,<files>,<dropped>,<dir>` once per entry and `VIEWER,<index>,<name>,<status>,<verts>,<tris>,<groups>,<load_us>,<heap>,…` per selection (columns in the `VIEWER_HDR` row), `VIEWER_TEX,<name>,<result>,…` per texture request (a sprite missing or of another size leaves its material flat), and `VIEWER_DRAW,<index>,<name>,<frames>,<draw_us>` when a mesh shown for at least a second is left. The viewer shows no Start menu, so Reset Soak cannot be started in it; the Memory overlay page (D-Up) shows whether stepping through the list or leaving and re-entering leaks. Bench = Assets measures the same files in the benchmark ([VIEWER.md](VIEWER.md#bench--assets)).
 
 ## Screenshot tour
 
@@ -143,7 +147,7 @@ Crashes seen so far:
 Modules without rendering dependencies have host tests in `tests/host`: vec3, collision (including sparse collider slots), physics (including kinematic bodies), scene objects (collider and body ownership, the per-frame sync, flag queries), the action layer (contexts, chords, players, analog), the menu model and the settings table, camera math and the camera's dirty/follow behaviour, frame-time statistics, the sound module's voice choice and positional gains (`snd_mix.c`), the dialog runner (a bank compiled by `tools/dialog_build.py`, and malformed banks), mesh building (`mesh_finalize()`: the exact-size block, its placement at a fixed D-cache colour, the draw header, the per-group vertex ranges and the split of large groups) and the built-in shapes (winding, planar groups), and the particle simulation. They are compiled with the host compiler against a small libdragon stand-in, `tests/host/shim/libdragon.h` (colour types, `debugf`/`assertf`, `TICKS_READ()`; the action layer takes `PadState` snapshots, so no joypad), with `-Wall -Werror`:
 
 ```powershell
-libdragon exec make -C tests/host run      # 1,402 checks, 0 failures (Phase 3 S3b)
+libdragon exec make -C tests/host run      # 1,904 checks, 0 failures (Phase 3 S4)
 ```
 
 Every `tests/host/test_<name>.c` is a suite: the Makefile compiles it and calls its `run_<name>_tests()` through a generated list, so a new test file needs no registration. The tests run in CI on every push (`.github/workflows/build.yml` → `tools/ci_build.sh`, which also builds both ROMs and fails on any compiler warning, checks ROM/RAM budgets with `tools/rom_budget.py`, the I-cache layout of the render path with `tools/hot_text.py` and its D-cache layout with `tools/hot_data.py`). How to add a test: [EXTENDING.md](EXTENDING.md#add-a-host-unit-test).

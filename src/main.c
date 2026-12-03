@@ -15,6 +15,7 @@
 #include "scenes/demo_controls.h"
 #include "scenes/demo_tour.h"
 #include "scenes/benchmark_scene.h"
+#include "scenes/viewer_scene.h"
 #include "debug/debug_menu.h"
 #include "debug/testbed.h"
 #include "engine/util.h"
@@ -70,7 +71,8 @@ static bool boot_playlist_next(void) {
 #endif
 
 // Game logic that runs once per frame after the scene update: scene switches
-// requested from the Debug tab, and back to the demo when a benchmark ends
+// requested from the Debug tab, and back to the demo when a benchmark ends or
+// the mesh viewer is left
 static void app_frame(float dt) {
     (void)dt;
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
@@ -84,9 +86,16 @@ static void app_frame(float dt) {
         if (req_scene == 1) {
             benchmark_scene_configure((BenchKind)req_bench);
             scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+        } else if (req_scene == 2) {
+            scene_manager_switch(&scene_mgr, viewer_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
         } else {
             scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
         }
+    }
+    if (scene_manager_current(&scene_mgr) == viewer_scene_get() &&
+        viewer_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
+        debug_menu_set_active_scene(0);
+        scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
     }
     if (scene_manager_current(&scene_mgr) == benchmark_scene_get() &&
         benchmark_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {

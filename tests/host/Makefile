@@ -30,8 +30,10 @@ ENGINE_SRCS := \
 	$(SRC)/render/camera.c \
 	$(SRC)/render/mesh_build.c \
 	$(SRC)/render/mesh_defs.c \
+	$(SRC)/render/mesh_load.c \
 	$(SRC)/render/particle.c \
 	$(SRC)/scene/scene_objects.c \
+	$(SRC)/scenes/asset_view.c \
 	$(SRC)/scenes/demo_controls.c \
 	$(SRC)/ui/menu.c \
 	$(SRC)/ui/settings.c
@@ -70,7 +72,25 @@ DIALOG_BANK := $(BUILD)/test_dialog.dlg
 $(DIALOG_BANK): data/test_dialog.json ../../tools/dialog_build.py | $(BUILD)
 	python3 ../../tools/dialog_build.py $< -o $@
 
-run: $(BUILD)/run_tests $(DIALOG_BANK)
+# The mesh loader tests load MSH1 files built by the real tool: the four
+# built-in shapes from the committed assets/meshes/*.json (their textures,
+# if any, from assets/), the fixtures from data/ (their textures from data/).
+# test_mesh_load.c writes its JSON dump of mesh_defs.c into $(MESH_DUMP).
+MESH_TOOL     := ../../tools/mesh_build.py
+MESH_DEPS     := $(MESH_TOOL) $(SRC)/render/mesh.h
+MESH_SHAPES   := $(patsubst %,$(BUILD)/mesh/%.mesh,pillar platform pyramid sphere)
+MESH_FIXTURES := $(patsubst data/%.json,$(BUILD)/mesh/%.mesh,$(wildcard data/test_mesh_*.json))
+MESH_DUMP     := $(BUILD)/mesh_dump
+$(MESH_SHAPES): $(BUILD)/mesh/%.mesh: ../../assets/meshes/%.json $(MESH_DEPS)
+	@mkdir -p $(dir $@)
+	python3 $(MESH_TOOL) $< -o $@
+$(MESH_FIXTURES): $(BUILD)/mesh/%.mesh: data/%.json $(MESH_DEPS) $(wildcard data/*.png)
+	@mkdir -p $(dir $@)
+	python3 $(MESH_TOOL) --assets data $< -o $@
+$(MESH_DUMP):
+	mkdir -p $@
+
+run: $(BUILD)/run_tests $(DIALOG_BANK) $(MESH_SHAPES) $(MESH_FIXTURES) | $(MESH_DUMP)
 	./$(BUILD)/run_tests
 
 clean:

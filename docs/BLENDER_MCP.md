@@ -2,10 +2,10 @@
 
 Claude Code can drive a running Blender through the Blender Lab MCP server: inspect the scene, run `bpy` code, take screenshots and render. In this project it is how assets get from Blender into the engine until the Phase 4 glTF/Tiny3D pipeline exists (ROADMAP_v2 §8, which adds `BLENDER_SETUP.md` and `ASSET_PIPELINE.md` for Fast64):
 
-- **Meshes** become C builder code for the CPU mesh path (`tools/blender_mesh_export.py`).
+- **Meshes** become runtime mesh sources, `assets/meshes/<name>.json`, which `make` builds into ROM files the engine loads with `mesh_load()` ([Runtime meshes](#runtime-meshes), Phase 3 S4), or C builder code compiled into the engine. Both come from `tools/blender_mesh_export.py`.
 - **Textures and billboard sprites** become 32×32 PNGs in `assets/`.
 
-Phase 3 adds a runtime path (ROADMAP_v2 §7, stage S4): meshes exported as JSON into `assets/meshes/`, built into ROM files the engine loads at run time, and previewed in a mesh viewer scene. Until then the exporter writes C. The MCP tools appear only in Claude Code sessions started after the server is registered, with Blender running.
+The MCP tools appear only in Claude Code sessions started after the server is registered, with Blender running.
 
 ## Quick start
 
@@ -55,9 +55,9 @@ The server's own rules, which apply here too: inspect the scene before assuming 
 | Up axis | +Z | +Y (right-handed). The exporter maps (x, y, z) → (x, z, −y): Blender's front view (looking along +Y) shows the engine's +Z side. |
 | Front faces | Normals point outward (Mesh ▸ Normals ▸ Recalculate Outside) | Counter-clockwise seen from outside ([MESH_SYSTEM.md](MESH_SYSTEM.md)) |
 | Size | Model around the origin at about unit size (±1) | The object's `scale` sizes it: the demo's cube is ±80 units, the floor 1000 × 1000 in 100-unit tiles |
-| Shading | Flat faces; smooth normals are ignored | Flat, one lit colour per face (Gouraud: Phase 3 S5) |
+| Shading | Flat or smooth faces | Flat, one lit colour per face (Gouraud: Phase 3 S5). The C output uses face normals only; the JSON output keeps smooth faces' corner normals and marks their material `"shading": "smooth"` |
 | Colour | Principled BSDF Base Color | `Material.base_color` (sRGB bytes), multiplied by the lighting |
-| Texture | Image Texture into Base Color; UVs inside 0..1 | `MATERIAL_TEXTURED`: 32×32 RGBA16 sprite, UVs 0..32 texels, V flipped. Sprites clamp, they do not tile. The exporter's `tex_size` is one value for U and V, so textures must be square (the JSON path of Phase 3 S4 scales by each image's own size). |
+| Texture | Image Texture into Base Color; UVs inside 0..1 | `MATERIAL_TEXTURED`: 32×32 RGBA16 sprite, UVs 0..32 texels, V flipped. Sprites clamp, they do not tile. The C output's `tex_size` is one value for U and V, so textures must be square there; the JSON output scales by each image's own width and height. |
 | Per mesh | | 512 vertices, 341 triangles, 8 materials, 16 face groups, 32 vertices per face group (`MESH_GROUP_MAX_VERTS`, the vertex cache's size). Flat faces duplicate their vertices, so about 250 flat triangles fit in 512 vertices. `mesh_finalize()` splits a bigger group (step 3) |
 
 **Triangle budget.** The CPU path costs about 10.7–11.1 µs per drawn triangle of a flat mesh such as the pillar in `mesh_draw`'s triangle loop (`mesh_tris`; Phase 3 S3a, [BENCHMARKS.md](BENCHMARKS.md)): the benchmark holds 48 pillars at 60 FPS (since Phase 3 S2) and draws 32 in 8.8 ms of CPU. Curved groups, lit per triangle, cost about twice as much (spheres: ~22 µs). v1's targets per object: environment prop 20–50, architecture 30–80, character 150–300, boss 300–500 (ROADMAP_v2 §8). A boss is over one mesh's limit (341 triangles, fewer when flat), so split it across meshes.
@@ -89,9 +89,55 @@ The server's own rules, which apply here too: inspect the scene before assuming 
    The result holds `c` (the source), `stats` (vertex, triangle and group counts, materials, local bounds), `warnings` and `errors`. The same script works without the UI: `blender --background assets/blender/crate.blend --python tools/blender_mesh_export.py -- --object Crate --c-name crate --out build/crate_mesh.c`.
 3. **Read the errors and warnings.** Errors are the engine's limits (vertices, indices, materials, groups); the mesh must be simplified before it can be used. Faces are grouped by material and plane, so each group is planar and is culled and lit once. A shape with more than 16 distinct planes (a 32-sided cone has 33) gets one curved group per material instead, like the sphere, and is culled and lit per triangle. Fewer sides keep the cheaper path.
 
-   **The exporter does not check the 32-vertices-per-group limit yet** (Phase 3 S4 adds it). Check it yourself: the third column of the generated `<c_name>_groups` table is each group's vertex count. `mesh_finalize()` splits a group over 32 vertices into several groups with the same material (copying the vertices the parts share). That works, unless the split mesh needs more than 16 groups or 512 vertices: then a debug build asserts (`mesh_finalize: more than 16 face groups or 512 vertices once groups are split to 32 vertices`) and a release build draws nothing. A large flat surface made of many faces, or the curved fallback's one group per material, is where this happens; split the object or reduce its faces.
+   **The C output does not check the 32-vertices-per-group limit** (the JSON output reports it, [Runtime meshes](#runtime-meshes)). Check it yourself: the third column of the generated `<c_name>_groups` table is each group's vertex count. `mesh_finalize()` splits a group over 32 vertices into several groups with the same material (copying the vertices the parts share). That works, unless the split mesh needs more than 16 groups or 512 vertices: then a debug build asserts (`mesh_finalize: more than 16 face groups or 512 vertices once groups are split to 32 vertices`) and a release build draws nothing. A large flat surface made of many faces, or the curved fallback's one group per material, is where this happens; split the object or reduce its faces.
 4. **Use it.** The output is `static const` vertex, index and group tables plus `void <c_name>_build(Mesh *mesh)`, which runs the builder sequence from [EXTENDING.md](EXTENDING.md#add-a-mesh) and ends with `mesh_finalize()`. Paste it after `#include "../render/mesh.h"`. Then build the mesh in `on_init` (after `scene_init()` has reset the geometry placement), add objects with it and a `scale` through `scene_add_object()` (the demo's `spawn_object()` is a helper private to `demo_scene.c`), and call `mesh_cleanup()` in `on_cleanup`. A textured material references `<C_NAME>_SLOT_<IMAGE>`, which does not compile until you `#define` it to the slot that loads `rom:/<image>.sprite` ([TEXTURES.md](TEXTURES.md)).
 5. **Check it** as for any mesh: a shared shape gets its `count_bad_winding()` and planar-group checks in `tests/host/test_mesh.c`, and the demo HUD's `T:` shows the triangle cost. Then check it in ares and on the A3D.
+
+## Runtime meshes
+
+Phase 3 S4: a mesh authored in Blender becomes a ROM file the engine loads at run time. Blender never runs in the build; the committed source is the JSON, so CI and `libdragon make` build meshes without it. Format, rules and the loader: [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4).
+
+1. **Model** as in [Making a mesh](#making-a-mesh), saved as `assets/blender/<name>.blend`. Shade smooth where the surface is curved (Shade Smooth, or Shade Auto Smooth for sharp edges); turn on **Backface Culling** in each material's settings (Blender's default is off, and the engine would then draw both sides). A texture is an Image Texture into the Base Color, from a PNG saved as `assets/<texture>.png`, at most 4 KB of TMEM as RGBA16 with rows padded to 8 bytes (32×32 = 2 KB, 64×32 = 4 KB; 61×33 needs 4,224 bytes and does not fit). A cut-out (texels with alpha 0 not drawn) is an Image Texture's Alpha wired into the Principled BSDF's Alpha, on a textured material.
+2. **Export JSON** with `execute_blender_code`: the arguments, then the file's text.
+
+   ```python
+   EXPORT_ARGS = {"object_name": "Crate", "mode": "json", "name": "crate",
+                  "out_path": r"C:\path\to\n64-analogue3d-engine\assets\meshes\crate.json"}
+   # ...then the contents of tools/blender_mesh_export.py
+   ```
+
+   Without the UI: `blender --background assets/blender/crate.blend --python tools/blender_mesh_export.py -- --object Crate --json --name crate --out assets/meshes/crate.json`.
+
+   | Argument | Default | Meaning |
+   |---|---|---|
+   | `mode` | `"c"` | `"json"` for a runtime mesh |
+   | `object_name` | active object | Blender object to export |
+   | `name` | object name | The mesh's name, made an identifier (`crate`); save the file under the same name, `assets/meshes/crate.json` → `rom:/meshes/crate.mesh` |
+   | `scale` | 1.0 | Multiplies every position |
+   | `out_path` | none | Write the JSON there; nothing is written while there are errors |
+
+   The result holds `json` (the text, or where it was written), `stats` (vertices, triangles, groups as exported and after the build tool's split, materials, bounds), `warnings` and `errors`. What it extracts:
+   - smooth faces with Blender's corner normals (sharp edges and custom normals kept), flat faces with their face normal; a material with smooth faces gets `"shading": "smooth"`;
+   - flat faces grouped per material and plane (planar groups, culled and lit once), smooth faces one group per material; more than 16 groups falls back to one group per material;
+   - texture coordinates in texels of each image's own size, V flipped; the texture name is the image file's base name;
+   - `alpha_cutout`, on textured materials only (a flat one always exports `false`): an image's Alpha wired into the BSDF's Alpha; before Blender 4.2 also the blend mode Alpha Clip or Alpha Hashed. Blender 4.2+ keeps `blend_method` only as a deprecated property that reads `HASHED` for every material with the default Dithered render method, so it is ignored when the material has `surface_render_method`. `backface_cull` from the material's Backface Culling. Custom properties `n64_alpha_cutout` and `n64_backface_cull` (0 or 1) on the material override both (`n64_alpha_cutout` on a material without a texture: a warning, exported `false`);
+   - numbers as the shortest text that reads back as the same 32-bit float; a denormal as `0`;
+   - `source`: the `.blend` (relative to the repo), the object and the exporter.
+
+   Errors: over the limits (8 materials, 1024 indices, 16 groups or 512 vertices after the split), an image over 4 KB of TMEM (8-byte rows) or with a side over 256, a texture name that cannot be a sprite name, materials that disagree on back-face culling. Warnings: a group over 32 vertices, with the number of groups `mesh_build.py` will split it into; Backface Culling off; alpha blending (render method Blended, or blend mode Alpha Blend before 4.2; drawn opaque); `n64_alpha_cutout` on a material without a texture; smooth and flat faces in one material; UVs outside 0..1 (sprites clamp); a textured material without a UV map.
+3. **Build:** `libdragon make` runs `tools/mesh_build.py` on every `assets/meshes/*.json` into `rom:/meshes/<name>.mesh`. It is the rulebook (winding against the normals, unit normals, degenerate triangles, the texture's PNG and its size, the limits read from `mesh.h`), stops the build with the place of a mistake, and splits a group over 32 vertices as `mesh_finalize()` would.
+4. **Load:** `mesh_load(&mesh, "rom:/meshes/<name>.mesh", resolver, ctx)` in the scene's `on_init`, `mesh_cleanup()` in `on_cleanup`; the resolver maps texture names to the scene's texture slots ([MESH_SYSTEM.md](MESH_SYSTEM.md#loading)). Check it in the viewer in ares beside Blender's own render, then on the A3D.
+
+**What has been verified (S4a, 2026-12-02).** The build tool, the loader and the four built-in shapes as JSON (host tests and CI); the `.mesh` files packed into the ROM and loaded from `rom:/meshes/` in ares. In **Blender 5.2.2**, the JSON mode run through `execute_blender_code` on four objects of `assets/blender/props.blend`:
+
+- a textured cube: the 32×32 image `crate.png` → texture `"crate"`, six planar groups, 24 vertices;
+- a barrel with 8 smooth sides and flat caps: `mesh.corner_normals` gave one smooth group of exactly 32 vertices plus two planar cap groups, 48 vertices, and `"shading": "smooth"` on the side material;
+- an 80-face flat rock: the fallback to one (curved) group, with the warning that the tool splits its 240 vertices into 8 groups, which it does;
+- a 16-plane arch with two materials: 16 planar groups, 90 vertices.
+
+`use_backface_culling` was read correctly, `source.blend` came out as `assets/blender/props.blend`, `out_path` was written, and all four JSON files build with `mesh_build.py` (954 / 1,987 / 8,297 / 3,461 bytes). That run also found every material exported with `"alpha_cutout": true` (Blender 4.2+'s deprecated `blend_method`, above); the fix was then run in Blender 5.2.2 on the same four objects (every material now `"alpha_cutout": false`), the custom properties `n64_backface_cull` / `n64_alpha_cutout` were read from a material, and the `--background` command line produced a `crate.json` identical byte for byte to the one exported through the MCP server. The four meshes are in the ROM and were compared in the mesh viewer with Blender renders from the same camera ([VIEWER.md](VIEWER.md)).
+
+Not yet verified: non-square textures, a cut-out authored with image alpha, Blender older than 5.2.
 
 ## Making a texture or billboard sprite
 
@@ -133,6 +179,8 @@ result = {"file": r.filepath}
 
 | File | Purpose |
 |---|---|
-| [tools/blender_mesh_export.py](../tools/blender_mesh_export.py) | Blender mesh → C builder tables for `Mesh` (runs inside Blender) |
+| [tools/blender_mesh_export.py](../tools/blender_mesh_export.py) | Blender mesh → C builder tables for `Mesh`, or the runtime mesh JSON (runs inside Blender) |
+| [tools/mesh_build.py](../tools/mesh_build.py) | Runtime mesh JSON → `rom:/meshes/<name>.mesh` (run by `make`; the rules) |
+| [src/render/mesh_load.h](../src/render/mesh_load.h) | `mesh_load()`: a `.mesh` file → `Mesh` |
 | [src/render/mesh.h](../src/render/mesh.h) | `Mesh`, `Material`, `MeshVertex`, the builder API and the limits (`MESH_MAX_*`, `MESH_GROUP_MAX_VERTS`) |
 | Blender Lab MCP | https://www.blender.org/lab/mcp-server/ · source: https://projects.blender.org/lab/blender_mcp |

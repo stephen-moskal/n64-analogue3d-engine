@@ -103,9 +103,9 @@ Scene *my_scene_get(void) {
 Two things a new scene must do itself:
 
 - **Push its controls.** Input is polled by the engine before every scene update (since S9), but a scene's actions only fire once it has pushed its contexts (`action_push_context`, usually in `on_init`, popped in `on_cleanup`; [INPUT.md](INPUT.md)). The Debug tab's D-Up/D-Down shortcuts work in every scene.
-- **Drive the Start menu, if it wants one.** The global menu is opened, updated and drawn by `demo_scene.c` only ([MENU_SYSTEM.md](MENU_SYSTEM.md)); the benchmark scene has none.
+- **Drive the Start menu, if it wants one.** The global menu is opened, updated and drawn by `demo_scene.c` only ([MENU_SYSTEM.md](MENU_SYSTEM.md)); the benchmark scene and the mesh viewer have none.
 
-A scene becomes active through `scene_manager_switch()`: `main.c` starts the demo and switches between demo and benchmark from the Debug tab's Scene item. The full recipe for adding and registering a scene is in [EXTENDING.md](EXTENDING.md).
+A scene becomes active through `scene_manager_switch()`: `main.c` starts the demo and switches to the benchmark or the mesh viewer from the Debug tab's Scene item (Demo / Benchmark / Viewer). The scenes without a menu report that they are done (`benchmark_scene_finished()`, `viewer_scene_finished()`; the viewer when Start is pressed), and `app_frame()` in `main.c` then fades back to the demo and sets the Debug tab's Scene item back to Demo. The full recipe for adding and registering a scene is in [EXTENDING.md](EXTENDING.md).
 
 ## Scene Lifecycle
 
@@ -433,6 +433,10 @@ The demo scene (`src/scenes/demo_scene.c`) exercises most of the engine:
 
 The benchmark scene (`src/scenes/benchmark_scene.c`) is a second, menu-less scene; see [BENCHMARKS.md](BENCHMARKS.md).
 
+## Mesh Viewer
+
+The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is the third scene, a developer's tool without the Start menu: Start > Debug > Scene = Viewer enters it, Start leaves it for the demo. It shows one mesh at a time, the built-in shapes first and then every `.mesh` file in `rom:/meshes/`, on the floor grid with a projected shadow and an orbital camera, with the mesh's counts, load time, heap, geometry block colours and draw time in a HUD. It pushes its own action context (the demo's names come back on the Input overlay page when it is left) and loads and frees one mesh and its sprites at a time, so a soft reset or a switch away and back leaks nothing. Controls, HUD figures and limits: [VIEWER.md](VIEWER.md).
+
 ## Source Files
 
 | File | Purpose |
@@ -442,4 +446,6 @@ The benchmark scene (`src/scenes/benchmark_scene.c`) is a second, menu-less scen
 | [src/scene/scene_objects.c](../src/scene/scene_objects.c) | Objects, their colliders and bodies, flags, the per-frame sync (host-tested) |
 | [src/scenes/demo_scene.c](../src/scenes/demo_scene.c) | Demo scene implementation |
 | [src/scenes/benchmark_scene.c](../src/scenes/benchmark_scene.c) | Benchmark scene |
+| [src/scenes/viewer_scene.c](../src/scenes/viewer_scene.c) | Mesh viewer scene; also the `rom:/meshes/` scan, the measured load and the texture resolver Bench = Assets shares ([VIEWER.md](VIEWER.md)) |
+| [src/scenes/asset_view.c](../src/scenes/asset_view.c) | The viewer's pure logic: sorted file list, fit to the floor, geometry block colours, counts, texture slots (host-tested) |
 | [src/main.c](../src/main.c) | Creates the scene manager and the Start menu, switches scenes; `engine_run()` ([src/engine/engine.c](../src/engine/engine.c)) runs the frame loop |

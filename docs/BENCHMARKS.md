@@ -155,6 +155,7 @@ The tests run with fog and sky off (restored afterwards; Mesh variant 5 sets a f
 | audio | 8 steps (10 with `SND_OPUS=1`) | floor + 16 pillars with the music at full volume; param = codec × 100 + poll point × 10 + effects (codec 0 none, 1 raw, 2 VADPCM, 3 Opus; poll point 0 after present, 1 before `display_get`, 2 after; effects 1 = a new sound every 4 frames). Opus runs first, so VADPCM later reuses its channel (D31). Steps whose track is not in the ROM are skipped; not in All ([AUDIO.md](AUDIO.md)) |
 | latency | 0, 100, 200, 4, 104, 204, 8, 108, 208 | floor + 16 pillars + a CPU burn; param = latency setting × 100 + burn ms (0 Classic, 1 Low, 2 Lowest): input lag per setting at three loads. Not in All ([INPUT.md](INPUT.md)) |
 | rsp | 32, 48, 64 × variants 0–2 | pillars with the demo's music; param = variant × 1000 + pillars: the audio mix waited for and no frame queue (0, the pre-S2 frame), the mix not waited for (1), and the frame queue with it (2, the S2 default). The `BENCH_RSPSTATE` rows (every kind prints them) give the RSP and RDP state at each sound poll and the audio gaps. Not in All ([ENGINE.md](ENGINE.md), frame queue) |
+| assets | 16, 32, 64 × variants 0–1, then 16 × variants 2.. (at most 14 steps) | runtime meshes (Phase 3 S4); param = variant × 1000 + objects: the C pillar (0), `rom:/meshes/pillar.mesh` at the C pillar's scale (1, right after the C pillar step with as many objects), then the other `.mesh` files in name order, at most 8, each scaled to a 55-unit bounding sphere (2..). Each file is loaded after `mesh_placement_reset()`, so its block starts at the colour of the scene's first mesh. A file that does not load gives an empty step. One `BENCH_ASSET` row per step: `kind,step,param,name,file_bytes,status,load_us,heap_bytes,verts,tris,groups,block_bytes,colour_lo,colour_hi,tex_heap,past_max,tex_missing,tex_size` (`colour_hi` 0x2000: the block covers every D-cache colour), a `BENCH_ASSET_TEX` row per texture request and `BENCH_ASSET_LIST` once. Not in All ([VIEWER.md](VIEWER.md#bench--assets)) |
 | mesh | 16, 32, 64 × variants 0–7 | `mesh_draw`'s costs (Phase 3 S1, S3); param = variant × 1000 + objects: pillars (0), pillars not submitted (1), spheres (2), spheres not submitted (3), pillars, spheres and textured boxes in turn (4), the same with fog (5), pillars and spheres without vertex reuse (6, 7: `mesh_debug_set_no_reuse`, every corner transformed as before S3). A not-submitted variant transforms, culls and lights every triangle but skips `rdpq_triangle()` (`mesh_debug_set_skip_submit`, debug builds): the difference in `mesh_tris` is the cost of submitting. Variants 4 and 5 use all four triangle formats (golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). Not in All |
 
 ### Baseline (2026-09-23, debug build, Analogue 3D, `docs/benchmarks/2026-09-23-baseline-debug-a3d.csv`)
@@ -1061,3 +1062,41 @@ Wave 1, first ROM of its sitting. A stage agent fixed D40 in the menu model (a t
 - **Cost:** static RAM +0.6 KB of code; the hot-data pads moved by 7.7 KB (643.9 → 651.9 KB), which is where the linker happened to end, not a cost of the stage. ROM unchanged.
 
 The S12b Bench = All capture is the comparison point for S4, the next ROM of the same sitting.
+
+## Phase 3 · S4 runtime mesh assets, the mesh viewer, Bench = Assets (2026-12-02, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Wave 1, second ROM of its sitting. Two stage agents built it against a loader contract fixed beforehand (`mesh_load.h`): S4a the pipeline (`assets/meshes/*.json` → `tools/mesh_build.py` → `rom:/meshes/*.mesh`, the loader, the exporter's JSON mode), S4b the mesh viewer scene and Bench = Assets. Each was reviewed by a second agent. The four test meshes (crate, barrel, rock, arch) were made in Blender 5.2.2 through the MCP server, from `assets/blender/engine_template.blend`.
+
+**The sitting:** S4 against the S12b ROM before it (playlist All + Assets), then the plain debug ROM for the viewer. Files: `2026-12-02-p3-s4-all-bootbench-...`, `...-p3-s4-assets-bootbench-...`, `...-p3-s4-viewer-...` (the viewer's `VIEWER` rows from the console).
+
+- **Against S12b (All): 0 regressions.** Objects +0.7 to +1.0 % (16: 4.40 → 4.43 ms, 64: 14.48 → 14.63), lights +0.6 to +0.9 %, shadows −1.1 to +0.9 %, textures −1.5 to −2.2 %, particles −0.4 to −1.3 %, empty and fill rate 0 to +1.1 %; RDP times identical. The stage is hot-neutral; the padded twin was built and not needed.
+- **The loaded pillar against the C pillar, same ROM, consecutive steps** (the acceptance: within ±2 %):
+
+  | Objects | C pillar CPU | `pillar.mesh` CPU | | `mesh_tris` C / loaded |
+  |---|---|---|---|---|
+  | 16 | 4.38 ms | 4.40 ms | +0.5 % | 2,334 / 2,333 µs |
+  | 32 | 7.76 ms | 7.78 ms | +0.3 % | 4,626 / 4,626 µs |
+  | 64 | 14.57 ms | 14.60 ms | +0.2 % | 9,169 / 9,168 µs |
+
+  Both blocks are 2,336 bytes at colours 0x0520–0x0E40 and draw the same triangles; every mesh slot is equal to within 3 µs, and the 0.02 ms is the benchmark HUD's longer status text. A second run of the kind, started from the Debug tab afterwards, repeats every step within 0.02 ms.
+- **The other files, 16 objects each** (CPU per frame, triangles drawn per frame, `mesh_tris` per drawn triangle; the empty frame is 0.95 ms):
+
+  | Mesh | Vertices / triangles / groups | Block | CPU | Drawn | µs per triangle | Load |
+  |---|---|---|---|---|---|---|
+  | pillar (C or loaded) | 50 / 32 / 10 planar | 2,336 B | 4.38 ms | 253 | 9.2 | 1.64 ms |
+  | platform | 24 / 12 / 6 planar | 1,200 B | 2.73 ms | 96 | 10.4 | 0.95 ms |
+  | pyramid | 16 / 6 / 5 planar | 864 B | 2.11 ms | 35 | 12.4 | 0.72 ms |
+  | crate (textured) | 24 / 12 / 6 planar | 1,200 B + a 2,248 B sprite | 4.28 ms | 96 | 15.0 | 4.03 ms with its sprite |
+  | arch | 90 / 56 / 16 planar | 4,064 B (992 B past the clean colours) | 5.71 ms | 360 | 9.5 | 2.74 ms |
+  | barrel | 48 / 60 / 1 curved + 2 planar | 2,128 B | 8.67 ms | 469 | 15.5 | 1.64 ms |
+  | sphere | 72 / 60 / 6 curved | 3,024 B | 10.54 ms | 463 | 20.1 | 2.16 ms |
+  | rock | 240 / 80 / 8 curved | 8,608 B (every D-cache colour) | 21.38 ms (46.6 FPS) | 697 | 27.4 | 5.83 ms |
+
+- **Large meshes (the measurement S4 owed).** A block that runs 1 KB into the vertex cache's colours costs nothing measurable: the arch draws a triangle for 9.5 µs against the pillar's 9.2, with more groups per triangle. The rock is the expensive case, 27.4 µs per drawn triangle against the sphere's 20.1 (both lit per triangle): it is flat-shaded on a curved shape, so every triangle has three vertices of its own (240 vertices for 80 triangles; the sphere shares them, 72 for 60), and all of them are transformed whether or not their triangle faces the camera. Per drawn triangle that is 5.5 vertices against the sphere's 2.5. Lighting, which runs after the back-face test, costs the same per lit triangle in both (7.5 against 7.3 µs), so a block larger than the 8 KB D-cache shows no cost of its own in this measurement: the difference is the vertices. Block placement could not help a block that covers every colour anyway, so pooled placement stays in S12c; the remedy is fewer vertices (smooth shading, S5, turns the rock into 42 vertices and a 1.6 KB block) or splitting a prop into meshes under ~3 KB. The viewer shows a block past the clean colours in red.
+- **The viewer on the console:** entered from Debug → Scene, all 13 entries (5 built-in, 8 files) stepped through, every file `ok`, the crate textured, orbit, zoom, light and atmosphere presets, the Input page showing the viewer's actions, back to the demo and in again. Draw time of one mesh at the viewer's scale (`VIEWER_DRAW`): platform 0.17 ms, pillar 0.31, crate 0.32, arch 0.49, barrel 0.64, sphere 0.67, rock 1.50 ms. No assert, no load failure.
+- **In ares, before the sitting:** the viewer and Bench = Assets with the RDP validator on, 0 errors; a file with one byte changed shows `LOAD FAILED: crc` and an empty benchmark step; Reset Soak in the viewer on the textured crate 0 B; the viewer's default view against Blender renders from the same camera for the four Blender meshes (shape, proportions, colours and the crate's texture agree; the barrel's smooth sides are faceted until S5).
+- **Host tests:** 1,461 → 1,904 checks (the loader 248, the viewer's pure logic 195). The tool's and the dialog compiler's self-tests run in CI.
+- **What the reviews changed.** The loader and the tool accepted denormal floats, which raise an exception on the VR4300 at the first arithmetic on them (the host cannot show it): now flushed by the tool and rejected by the loader. The texture-size rule ignored TMEM's 8-byte rows. In Blender 4.2 and later every material came out as a cut-out (found by running the exporter in Blender). The viewer's block colour did not wrap for blocks over 8 KB.
+- **Cost:** static RAM +38.3 KB (651.9 → 690.2 KB: code +16.9 KB with the loader's 2.75 KB, data +13.1 KB of which 11.5 KB is the viewer's `Scene`, bss +6.6 KB); the release ROM 464 → 496 KB; eight mesh files (21 KB) and one sprite in the ROM. Heap: nothing at boot or in the demo; in the viewer 65 KB of HUD cache plus the loaded mesh (2.2–9.9 KB for these files, at most ~20.7 KB at the mesh limits).
+
+The S4 Bench = All capture is the next comparison point (anchor ROM for Wave 2: the S4 commit rebuilt with the playlist that wave needs).

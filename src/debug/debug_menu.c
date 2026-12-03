@@ -11,7 +11,7 @@ static const char *const on_off_options[]  = {"On", "Off"};
 static const char *const off_on_options[]  = {"Off", "On"};
 static const char *const dump_options[]    = {"---", "Dump!"};
 static const char *const reset_options[]   = {"---", "Reset!"};
-static const char *const scene_options[]   = {"Demo", "Benchmark"};
+static const char *const scene_options[]   = {"Demo", "Benchmark", "Viewer"};
 #define BENCH_LABEL(id, name, label, ops, desc) label,
 static const char *const bench_options[]   = { BENCH_KINDS(BENCH_LABEL) };   // benchmark_scene.h
 #undef BENCH_LABEL
@@ -37,7 +37,7 @@ static bool        dump_requested   = false;
 static int         dump_countdown   = 0;      // closed-menu frames until the dump fires
 static bool        reset_requested  = false;
 static bool        dialog_requested = false;
-static int         active_scene     = 0;      // scene currently shown (0 demo, 1 benchmark)
+static int         active_scene     = 0;      // scene currently shown (0 demo, 1 benchmark, 2 viewer)
 static bool        scene_requested  = false;
 static int         requested_scene  = 0;
 

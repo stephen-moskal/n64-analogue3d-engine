@@ -6,7 +6,7 @@ A general-purpose 3D mesh type that separates geometry definition from rendering
 
 Before this system, adding a new 3D object meant writing ~180 lines of C with hardcoded vertex positions, face normals, UV coordinates, RDP mode setup, transform math, backface culling, and lighting calculation. The cube was the only renderable object, and its geometry was inseparable from its rendering code.
 
-The Mesh abstraction separates **what** to draw (geometry + materials) from **how** to draw it (transforms + RDP rendering). This makes adding new objects trivial and is the foundation for every subsequent engine feature: multi-object scenes, model loading, and T3D RSP-accelerated rendering.
+The Mesh abstraction separates **what** to draw (geometry + materials) from **how** to draw it (transforms + RDP rendering). This makes adding new objects trivial and is the foundation for every subsequent engine feature: multi-object scenes, model loading ([runtime meshes](#runtime-meshes-phase-3-s4), Phase 3 S4), and T3D RSP-accelerated rendering.
 
 ## Architecture
 
@@ -320,7 +320,250 @@ const Mesh *mesh_defs_get_sphere(void);
 
 The flat shapes use one planar face group per face for proper per-face lighting normals (e.g., pillar has 10 groups: 8 sides + top cap + bottom cap). The sphere has one curved group per latitude band (6 groups), so it takes the per-triangle path; it is the demo's static sphere and the physics ball.
 
-Adding a shape or any other mesh: [EXTENDING.md](EXTENDING.md).
+Adding a shape or any other mesh: [EXTENDING.md](EXTENDING.md). The four shapes also exist as runtime mesh assets, `assets/meshes/<shape>.json` (next section).
+
+## Runtime meshes (Phase 3 S4)
+
+A mesh can also be a ROM file that the engine loads at run time, instead of C builder code compiled in. Blender authors it, but never runs in the build: the committed source is JSON.
+
+```
+Blender ── tools/blender_mesh_export.py (JSON mode, inside Blender) ──► assets/meshes/<name>.json   committed
+                                                                          │ make: tools/mesh_build.py
+                                                                          │ (every rule below; limits read from mesh.h;
+                                                                          │  groups split as mesh_finalize() splits them)
+                                                                          ▼
+                                                     filesystem/meshes/<name>.mesh (MSH1)   generated, packed in the ROM
+                                                                          │ mesh_load("rom:/meshes/<name>.mesh", resolver, ctx)
+                                                                          │ (validates every byte, then the builder API)
+                                                                          ▼
+                                                     Mesh: mesh_finalize() gives it vertex ranges, the draw header
+                                                     and its geometry colour like any C mesh; mesh_draw() as usual
+```
+
+`tools/mesh_build.py` is the one place that enforces the engine's rules; the exporter only extracts (and pre-checks the limits). The tool and the loader share nothing but this document: the loader (`src/render/mesh_load.c`) is written from the byte layout below.
+
+### Loading
+
+```c
+#include "../render/mesh_load.h"
+
+// Texture names in the file are sprite base names: map them to slots the scene has loaded
+static int crate_textures(const char *name, int w, int h, void *ctx) {
+    (void)w; (void)h; (void)ctx;
+    return strcmp(name, "face_top") == 0 ? TEX_CUBE_TOP : -1;     // -1: drawn flat in its base colour
+}
+
+static Mesh crate;
+// on_init, after scene_init() has reset the geometry placement:
+MeshLoadStatus st = mesh_load(&crate, "rom:/meshes/crate.mesh", crate_textures, NULL);
+if (st != MESH_LOAD_OK) debugf("crate: %s\n", mesh_load_status_name(st));    // crate is empty: draws nothing
+// on_cleanup:
+mesh_cleanup(&crate);
+```
+
+| | Behaviour |
+|---|---|
+| `mesh_parse(out, data, size, resolve, ctx)` | Validates the whole file first (table below), then builds `out` through `mesh_init`, `mesh_add_material`, `mesh_begin_group`, `mesh_add_vertex`, `mesh_add_triangle`, `mesh_end_group`, `mesh_finalize`. The builder functions fail silently past their limits, so nothing reaches them unchecked. `out` needs no `mesh_init()`; what it held before is not freed. |
+| `mesh_load(out, path, resolve, ctx)` | Reads the file whole with stdio (`rom:/` through the DFS) into a temporary buffer, calls `mesh_parse()`, frees the buffer. A file larger than any mesh within the limits (~84 KB) is refused before allocating (`MESH_LOAD_LIMIT`). |
+| On failure | `out` is left empty: no memory held, finalized with no geometry, so `mesh_draw()` draws nothing (no assert) and `mesh_cleanup()` frees nothing. The reason goes to the log in debug builds (`mesh_parse: ...`, `mesh_load: <path>: <status>`). |
+| Resolver | Called once per textured material, in material order, only for a file that passed validation, with the texture's name (valid during the call) and size. A slot ≥ 0 makes the material `MATERIAL_TEXTURED` with that slot. A result < 0, or a NULL resolver, makes it `MATERIAL_FLAT_COLOR` in its base colour without cut-out (a cut-out needs a texture), with a warning in the log; the load still succeeds. |
+| Shading | `shading` is checked and stored, but `Material` has no field for it until Gouraud (Phase 3 S5): every mesh is shaded flat. |
+| Memory | The file buffer while loading (the file's size), the build arrays while building, then the geometry block as for a C mesh (including the alignment in front of its colour). A loaded mesh has the same `vertex_count`, groups and block size as the same mesh built in C. |
+| Statuses | `MESH_LOAD_IO` (cannot open or read), `_FORMAT`, `_VERSION`, `_CRC`, `_LIMIT`, `_NOMEM` (build arrays or the geometry block; `mesh_finalize()` itself asserts on that in debug builds). `MESH_LOAD_TEXTURE` is reserved: an unresolved texture is not an error. |
+
+Code size: the loader is 2.7 KB of code and 180 bytes of constants in a release build (3.5 KB + 1.2 KB of log strings in debug), linked only once something calls it.
+
+### The source format: `assets/meshes/<name>.json`
+
+```json
+{
+  "format": "n64mesh",
+  "version": 1,
+  "name": "crate",
+  "source": {"blend": "assets/blender/crate.blend", "object": "Crate", "exporter": "tools/blender_mesh_export.py"},
+  "materials": [
+    {"name": "lid", "type": "textured", "texture": "face_top", "texture_size": [32, 32], "base_color": [255, 255, 255], "shading": "flat", "alpha_cutout": false, "backface_cull": true},
+    {"name": "wood", "type": "flat", "base_color": [140, 100, 60], "shading": "smooth", "alpha_cutout": false, "backface_cull": true}
+  ],
+  "groups": [
+    {"material": 0,
+     "vertices": [
+      [0, 1, 0, 0, 1, 0, 0, 0],
+      [0, 1, 1, 0, 1, 0, 0, 32],
+      [1, 1, 1, 0, 1, 0, 32, 32],
+      [1, 1, 0, 0, 1, 0, 32, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]}
+  ]
+}
+```
+
+Top level (unknown keys are errors, so a typo fails the build; so are duplicate keys and `NaN`/`Infinity`):
+
+| Key | Required | Value |
+|---|---|---|
+| `format` | yes | `"n64mesh"` |
+| `version` | yes | `1` (the source format's version, not MSH1's) |
+| `name` | yes | 1–31 characters: letters, digits, `_` and `-`, not starting with `-`. Stored in the file (string offset 0) |
+| `source` | no | an object of strings saying where the mesh came from (the exporter writes `blend`, `object`, `exporter`); not stored in the `.mesh` |
+| `materials` | yes | 1 to `MESH_MAX_MATERIALS` (8) materials |
+| `groups` | yes | at least one face group |
+
+Material:
+
+| Key | Default | Value |
+|---|---|---|
+| `name` | `""` | any string, for messages (not stored) |
+| `type` | required | `"flat"` (colour only) or `"textured"` (texture × colour) |
+| `texture` | textured: required, flat: not allowed | the sprite's base name, as `name` above: `assets/<texture>.png`, in the ROM as `rom:/<texture>.sprite`. The resolver gets it |
+| `texture_size` | textured: required, flat: not allowed | `[width, height]` in texels: the PNG's size, each side 1–256 |
+| `base_color` | required | `[r, g, b]`, sRGB bytes 0–255, multiplied by the lighting (and the texture) |
+| `shading` | `"flat"` | `"flat"` or `"smooth"`; stored, used from Phase 3 S5 (Gouraud) |
+| `alpha_cutout` | `false` | `true`: texels with alpha 0 are discarded. Textured materials only: on a flat material it is a warning and is not written (in `mesh_draw()` it would still switch on alpha compare, which with fog on discards fully fogged pixels) |
+| `backface_cull` | `true` | the engine has one flag per mesh (`Mesh.backface_cull`): every material must say the same |
+
+Group:
+
+| Key | Value |
+|---|---|
+| `material` | index into `materials` |
+| `vertices` | at least one `[px, py, pz, nx, ny, nz, s, t]`: position and normal in the engine's space (Y up, right-handed, local to the mesh; the object's transform places and sizes it), texture coordinates in texels (0..w and 0..h cover the texture once, `t` downwards) |
+| `triangles` | at least one `[i, j, k]`, indices into the group's own `vertices`, counter-clockwise seen from the side the normals point to (front faces seen from outside) |
+
+Numbers are stored as 32-bit floats: each is rounded to the nearest one, and one that rounds to a denormal (magnitude under 2⁻¹²⁶ ≈ 1.18 × 10⁻³⁸) to a zero of the same sign. To write a float so that it reads back exactly, print it with 9 significant digits (`%.9g`) and a negative zero as `-0.0` (`-0` is the integer 0).
+
+### Rules (`tools/mesh_build.py`)
+
+`python3 tools/mesh_build.py <in.json> -o <out.mesh>` (the Makefile rule `filesystem/meshes/%.mesh`; `--assets DIR` looks textures up in another folder, `--mesh-h FILE` reads the limits from another header) checks the following, and stops at the first error with its place in the file:
+
+1. **Structure:** the keys and values of the tables above.
+2. **Numbers:** every number finite and within the range of a 32-bit float, and **not denormal**: the tool flushes a value that rounds to a denormal to ±0 before any other check (so the normal and area checks see what the file holds), and the loader refuses one, because the VR4300 traps on a denormal operand (libdragon flushes denormal *results* only), in release builds too. **Positions** within ±1,000,000 and **texture coordinates** within ±32,768 (any material): sanity bounds, also checked by the loader, that keep `mesh_finalize()`'s sums of squares finite (an overflow traps in debug builds).
+3. **Textures** (textured materials): `assets/<texture>.png` exists and is a PNG of exactly `texture_size`; it fits TMEM at RGBA16 (the sprites' default format; a CI4 rule comes with Phase 3 S6) with TMEM's 8-byte rows, as rdpq loads it (`rdpq_tex.c` pads each row and asserts height × pitch ≤ 4096): ⌈w × 2 / 8⌉ × 8 × h ≤ 4096 bytes, so 64 × 32 fits but 61 × 33 (128-byte rows, 4,224 bytes) does not; each side ≤ 256 (the record stores side − 1 in a byte).
+4. **Normals:** unit length within 0.001.
+5. **Texture coordinates** (textured materials): within ±1024 texels, the RDP's s10.5 range. Outside 0..w × 0..h is a warning: the sprite is clamped there, not tiled.
+6. **Triangles:** indices inside the group; three different vertices; an area: |e1 × e2| > 10⁻⁶ × (longest edge)²; **winding:** (e1 × e2) · (n0 + n1 + n2) > 0, that is, the geometric normal points to the side of the average vertex normal.
+7. **Every vertex** of a group is used by one of its triangles, and **every material** by a group.
+8. **Back-face culling:** the same in every material.
+9. **Limits,** read from `src/render/mesh.h` (`MESH_MAX_VERTICES`, `MESH_MAX_INDICES`, `MESH_MAX_MATERIALS`, `MESH_MAX_GROUPS`, `MESH_GROUP_MAX_VERTS`) so they cannot drift: materials, then indices, then groups and vertices after the split (step 10). The tool also refuses a header whose limits MSH1 version 1 cannot hold (counts over 65535, more than 256 materials, more than 32 vertices per group).
+10. **Group split.** A group of more than `MESH_GROUP_MAX_VERTS` (32) vertices is split exactly as `mesh_finalize()` splits one (`rebuild_groups()` in `mesh_build.c`): if any group is over, every group's vertices are copied in the order its triangles first use them, and a group continues in a new one with the same material at the triangle that would take it past 32. Otherwise nothing moves. The file holds the result, so the group count is known at build time and the loaded mesh is the mesh `mesh_finalize()` would make of the same data. A split prints a note (`groups[3] (41 vertices) is split into 2 groups of at most 32 vertices`).
+
+Warnings (printed, the build goes on): texture coordinates outside the texture, `alpha_cutout` on a flat material (not written). The output is a pure function of the input (the same bytes every time) and is written whole or not at all. `--selftest` runs the tool's own tests (CI, "Tools").
+
+What a user sees:
+
+```
+error: assets/meshes/crate.json: groups[0].triangles[1] [0 3 2]: wound clockwise seen from the side its vertex normals point to (front faces are counter-clockwise seen from outside): swap two indices, or flip the normals
+error: assets/meshes/plank.json: groups[0].vertices[2]: normal (0, 0.8, 0) has length 0.8, not 1 (within 0.001)
+error: assets/meshes/lid.json: materials[0] ('lid'): texture 'lid_hd' is 64x64: 8192 bytes of TMEM as RGBA16 (rows padded to 8 bytes), over the 4096 bytes of TMEM
+error: assets/meshes/disc.json: 18 face groups (max 16, MESH_MAX_GROUPS) after splitting groups to 32 vertices (groups over it: 0, 1, 2, 3, 4, 5, 6, 7, ...)
+error: assets/meshes/typo.json:2:17: JSON error: Expecting ',' delimiter
+```
+
+`groups[0].triangles[1]` is the second triangle of the first group; the indices follow in brackets.
+
+### MSH1 (`.mesh`), version 1
+
+Big-endian (as the N64 reads it); every section starts 4-byte aligned. The loader reads every field byte by byte, so a little-endian host reads the same values.
+
+| Section | Offset | Size |
+|---|---|---|
+| Header | 0 | 24 |
+| Materials | 24 | 12 × M |
+| Groups | 24 + 12M | 12 × G |
+| Vertices | 24 + 12M + 12G | 32 × V |
+| Indices | 24 + 12M + 12G + 32V | 2 × I, then 2 zero bytes when I is odd |
+| Strings | after the indices | S |
+
+The file is exactly 24 + 12M + 12G + 32V + 4⌈I / 2⌉ + S bytes: no trailing data.
+
+**Header** (24 bytes):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | char[4] | magic `"MSH1"` |
+| 4 | u16 | version: 1 |
+| 6 | u16 | flags: bit 0 back-face culling (the mesh's `backface_cull`); bits 1–15 zero |
+| 8 | u16 | M, materials: 1 .. `MESH_MAX_MATERIALS` |
+| 10 | u16 | G, groups: 1 .. `MESH_MAX_GROUPS` |
+| 12 | u16 | V, vertices: 1 .. `MESH_MAX_VERTICES` |
+| 14 | u16 | I, indices: 3 .. `MESH_MAX_INDICES`, a multiple of 3 |
+| 16 | u32 | S, string table bytes: 1 .. 65535 |
+| 20 | u32 | CRC-32 of every byte after the header (offset 24 to the end): zlib's CRC-32 (IEEE 802.3, reflected, polynomial 0xEDB88320, initial value and final XOR 0xFFFFFFFF) |
+
+**Material** (12 bytes):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | type: 0 flat colour, 1 textured |
+| 1 | u8 | shading: 0 flat, 1 smooth |
+| 2 | u8 | flags: bit 0 alpha cut-out (the tool sets it only on a textured material; the loader ignores it on a flat one), bit 1 back-face culling (the material's own value; the loader uses the header's); bits 2–7 zero |
+| 3 | u8 | red (sRGB) |
+| 4 | u8 | green |
+| 5 | u8 | blue |
+| 6 | u16 | texture name: offset into the string table; 0xFFFF for a flat material |
+| 8 | u8 | texture width − 1 (1..256 texels); 0 for a flat material |
+| 9 | u8 | texture height − 1; 0 for a flat material |
+| 10 | u16 | reserved: zero |
+
+**Group** (12 bytes), in index order:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | material index (< M) |
+| 1 | u8 | vertex count, 1 .. `MESH_GROUP_MAX_VERTS` |
+| 2 | u16 | first vertex |
+| 4 | u16 | first index |
+| 6 | u16 | index count, a multiple of 3, at least 3 |
+| 8 | u32 | reserved: zero |
+
+The groups tile the vertices and the indices: group 0 starts at vertex 0 and index 0, each next group where the previous one ended, the last one ends at V and I. A group's triangles use exactly its vertex range: every index lies in [first vertex, first vertex + vertex count) and every vertex of that range is used. `mesh_finalize()` then finds every range tight and keeps the file's groups as they are.
+
+**Vertex** (32 bytes): eight IEEE-754 binary32 values, big-endian, the layout of `MeshVertex`: position x, y, z; normal x, y, z; texture s, t (texels). All finite and none denormal (±0 is fine); positions within ±1,000,000, normal components within ±2 (the tool writes unit normals), texture coordinates within ±32,768.
+
+**Indices:** u16 each, global (as `Mesh.indices` holds them: a vertex number, not one local to the group), three per triangle; 2 zero bytes follow when I is odd.
+
+**Strings:** NUL-terminated ASCII. Offset 0 holds the mesh's name; the texture names follow, each stored once. The table's last byte is NUL.
+
+Reserved fields and flag bits must be zero, and the loader refuses a file where they are not. Later stages add material properties in them (S5 shading is already there; S8 and S11b) without a new format version; a file that uses them is refused by an older loader instead of being drawn wrong.
+
+**What the loader checks,** before the builder runs:
+
+| Check | Status |
+|---|---|
+| at least 24 bytes; magic `MSH1` | `MESH_LOAD_FORMAT` |
+| version 1 | `MESH_LOAD_VERSION` |
+| unknown header flags | `MESH_LOAD_FORMAT` |
+| M, G, V, I over the `mesh.h` limits | `MESH_LOAD_LIMIT` |
+| a count of zero, I not a multiple of 3, S of 0 or over 65535 | `MESH_LOAD_FORMAT` |
+| the file size against the header (truncated, or trailing bytes) | `MESH_LOAD_FORMAT` |
+| CRC-32 | `MESH_LOAD_CRC` |
+| string table not ending in NUL | `MESH_LOAD_FORMAT` |
+| material: type, shading, unknown flags, reserved bytes; a textured material's name inside the table and not empty; a flat material's texture fields 0xFFFF, 0, 0 | `MESH_LOAD_FORMAT` |
+| group: reserved bytes | `MESH_LOAD_FORMAT` |
+| group: vertex count over `MESH_GROUP_MAX_VERTS` | `MESH_LOAD_LIMIT` |
+| group: material index, empty or partial triangles, not tiling the vertices and indices, an index outside its range, a vertex of its range no triangle uses | `MESH_LOAD_FORMAT` |
+| the padding after the indices | `MESH_LOAD_FORMAT` |
+| a vertex value that is NaN, infinite or denormal (judged by its bits, before any float operation: the VR4300 traps on a denormal operand) | `MESH_LOAD_FORMAT` |
+| a position beyond ±1,000,000, a normal component beyond ±2, a texture coordinate beyond ±32,768 (`mesh_finalize()`'s sums of squares stay finite) | `MESH_LOAD_FORMAT` |
+
+The loader builds a cut-out only for a textured material whose texture resolved: a cut-out bit on a flat material is ignored, not refused.
+
+### The built-in shapes as assets
+
+`assets/meshes/pillar.json`, `platform.json`, `pyramid.json` and `sphere.json` are `mesh_defs.c`'s shapes, written by the host tests (`test_mesh_dump_shapes()` in `tests/host/test_mesh_load.c`) with every float printed exactly. They are real ROM assets (the viewer lists them, and `pillar.mesh` is measured against the C pillar) and the tests' fixtures:
+
+- The host tests build them with the real tool and check that each loads **bitwise equal** to the C shape built on the host: every vertex, index, group (ranges, material, planarity, centre, normal) and material, the bounds and the draw header.
+- They are generated, never edited by hand: the tests also check that each committed file is exactly the dump. After a change to `mesh_defs.c`, run the host tests and copy the dump: `cp tests/host/build/mesh_dump/*.json assets/meshes/`.
+- On the N64 the C shapes come out slightly different: newlib's `sinf`/`cosf` and libdragon's `-ffast-math` round some floats differently from the host's glibc. In ares, 18 of the pillar's 50 vertices, 6 of the pyramid's 16 and 34 of the sphere's 72 differ from the loaded ones in the last bits of a float (the platform not at all); indices, groups and planarity are identical. Bench = Assets compares `pillar.mesh` with the C pillar as two meshes of the same shape, not as bit-identical data.
+
+| File | Vertices | Triangles | Groups | Bytes |
+|---|---|---|---|---|
+| `pillar.mesh` | 50 | 32 | 10 | 1,955 |
+| `platform.mesh` | 24 | 12 | 6 | 957 |
+| `pyramid.mesh` | 16 | 6 | 5 | 652 |
+| `sphere.mesh` | 72 | 60 | 6 | 2,779 |
+
+The host tests also build two fixtures from `tests/host/data/` (with their own small PNGs): `test_mesh_textured.json` (two textures of different sizes and a flat material: the resolver's calls, the flat fallback) and `test_mesh_fan.json` (one group of 41 vertices, which the tool splits into groups of 32 and 12 vertices, then a quad whose vertices are listed out of first-use order, which the split reorders too; all bit-identical to what `mesh_finalize()` makes of the same mesh built in C). Every corruption of the table above is tested on the textured fixture, each leaving the mesh empty, and so are the values just inside the bounds and a flat material's cut-out bit, which load.
 
 ## SceneObject Integration
 
@@ -408,5 +651,10 @@ Tiny3D (transform and lighting on the RSP) is Milestone 1, planned for Phase 4 a
 | [src/engine/hot.h](../src/engine/hot.h) | `ENGINE_GEOMETRY_COLOUR_LO/HI/MAX`: the geometry colour window |
 | [src/render/mesh_defs.h](../src/render/mesh_defs.h) | Shape library API (pillar, platform, pyramid, sphere) |
 | [src/render/mesh_defs.c](../src/render/mesh_defs.c) | Geometry generators for each shape |
+| [src/render/mesh_load.h](../src/render/mesh_load.h), [mesh_load.c](../src/render/mesh_load.c) | Runtime meshes: `mesh_load()` / `mesh_parse()` (MSH1 validation, then the builder) |
+| [tools/mesh_build.py](../tools/mesh_build.py) | JSON source → MSH1, the rules and the group split (`--selftest`) |
+| [tools/blender_mesh_export.py](../tools/blender_mesh_export.py) | Blender → C builder code or the JSON source ([BLENDER_MCP.md](BLENDER_MCP.md)) |
+| `assets/meshes/*.json` | Runtime mesh sources; the four built-in shapes, generated by the host tests |
 | [src/render/cube.c](../src/render/cube.c) | Cube geometry (textured, built on Mesh) |
 | [tests/host/test_mesh.c](../tests/host/test_mesh.c) | Host tests: `mesh_finalize()` (exact-size block), face-group vertex ranges, geometry placement, the draw header and `mesh_set_material()`, and the shape library's winding, planar groups and sphere visibility |
+| [tests/host/test_mesh_load.c](../tests/host/test_mesh_load.c) | Host tests: the shapes' JSON dump, their bitwise round trip through the tool and the loader, textures and the resolver, the group split, every corrupt file refused |

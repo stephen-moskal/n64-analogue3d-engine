@@ -132,6 +132,14 @@ MKFONT_FLAGS    ?= --monochrome --range 20-7F
 assets_dialog_json = $(wildcard assets/dialog/*.json)
 assets_dialog      = $(addprefix filesystem/dialog/,$(notdir $(assets_dialog_json:%.json=%.dlg)))
 
+# Meshes: assets/meshes/*.json -> filesystem/meshes/*.mesh (tools/mesh_build.py,
+# the MSH1 format; docs/MESH_SYSTEM.md "Runtime meshes"), loaded with
+# mesh_load("rom:/meshes/<name>.mesh"). The tool enforces the engine's mesh rules
+# with the limits read from mesh.h, and fails the build with the JSON location
+# of a mistake.
+assets_mesh_json = $(wildcard assets/meshes/*.json)
+assets_mesh      = $(addprefix filesystem/meshes/,$(notdir $(assets_mesh_json:%.json=%.mesh)))
+
 # Debug-only data, built under $(DEBUG_FS)/ instead of filesystem/: a debug ROM
 # packs a staging copy of filesystem/ plus these files, a release ROM packs
 # filesystem/ alone. Now: the demo track in the other encodings the audio
@@ -199,6 +207,11 @@ filesystem/dialog/%.dlg: assets/dialog/%.json tools/dialog_build.py
 	@echo "    [DIALOG] $@"
 	@python3 tools/dialog_build.py "$<" -o $@
 
+filesystem/meshes/%.mesh: assets/meshes/%.json tools/mesh_build.py src/render/mesh.h
+	@mkdir -p $(dir $@)
+	@echo "    [MESH] $@"
+	@python3 tools/mesh_build.py "$<" -o $@
+
 filesystem/audio/music/%.xm64: assets/audio/music/%.xm
 	@mkdir -p $(dir $@)
 	@echo "    [XM64] $@"
@@ -226,7 +239,7 @@ $(ENGINE_LD): $(N64_LIBDIR)/n64.ld $(HOT_TEXT_LD) $(HOT_DATA_LD) $(ENGINE_LD_AWK
 
 $(ROM_NAME).z64: $(BUILD_DIR)/$(ROM_NAME).dfs
 
-$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) \
+$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) \
                               $(debug_assets) $(OPTIONS_STAMP)
 ifeq ($(BUILD),debug)
 	@mkdir -p $(dir $@)
@@ -243,6 +256,6 @@ $(BUILD_DIR)/$(ROM_NAME).elf: $(OBJS) $(ENGINE_LD)
 -include $(wildcard $(BUILD_DIR)/*.d $(BUILD_DIR)/*/*.d)
 
 clean:
-	rm -rf build *.z64 *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog
+	rm -rf build *.z64 *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes
 
 .PHONY: all clean

@@ -17,7 +17,7 @@ All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGIN
 | ![Sunset atmosphere preset: purple-to-orange sky gradient, fog and projected shadows](docs/images/atmosphere-sunset.png) | ![Night preset with point lights: torch flames on the pillars light the pillars and floor tiles](docs/images/atmosphere-night-point-lights.png) |
 | **Atmosphere**: 7 presets with sky gradients, fog and linked lighting | **Point lights**: torch particles and per-tile floor lighting at night |
 | ![Dialog text box with a speaker name plate and typewriter text](docs/images/dialog-box.png) | ![Benchmark scene drawing 48 flat-shaded pillars](docs/images/benchmark-objects.png) |
-| **Dialog**: conversations written in JSON, typewriter reveal, pages and choices | **Benchmark scene**: 13 kinds of stress steps plus All, CSV rows over USB |
+| **Dialog**: conversations written in JSON, typewriter reveal, pages and choices | **Benchmark scene**: 14 kinds of stress steps plus All, CSV rows over USB |
 | ![Profiler overlay page: CPU time per engine stage with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
 | **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, including input lag |
 | ![Input overlay page: four controller ports with live button squares and sticks, each player's context stack](docs/images/overlay-input.png) | |
@@ -45,7 +45,7 @@ All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGIN
 | **UI** | Three styles, cached text layers, HUD panels, tabbed menu (model + view), text box | [UI.md](docs/UI.md), [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Settings** | The game's options as one table: choices and values side by side, typed accessors, change tracking | [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Dialog** | Conversations in JSON compiled at build time; events, conditions, variables, choices | [DIALOG.md](docs/DIALOG.md) |
-| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene; screenshot tour; host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md) |
+| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene; mesh viewer ([VIEWER.md](docs/VIEWER.md)); screenshot tour; host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md) |
 
 ## Current Demo
 

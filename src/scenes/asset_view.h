@@ -1,0 +1,167 @@
+#ifndef ASSET_VIEW_H
+#define ASSET_VIEW_H
+
+/*
+ * Runtime mesh assets as the mesh viewer (viewer_scene.c) and Bench = Assets
+ * (bench_assets.c) see them: the list of rom:/meshes/ files, the fit of a
+ * mesh to a view, its geometry block's D-cache colours, its counts, and the
+ * bookkeeping of the texture slots its materials load on demand.
+ *
+ * Pure C (no libdragon calls): host-tested in tests/host/test_asset_view.c.
+ * The file system and texture side is in viewer_scene.c. docs/VIEWER.md.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "../math/vec3.h"
+#include "../render/mesh.h"
+
+// --- The file list ---
+
+#define ASSET_DIR       "rom:/meshes"
+#define ASSET_SUFFIX    ".mesh"
+#define ASSET_LIST_MAX  32      // files listed: the first 32 in name order
+#define ASSET_NAME_MAX  48      // bytes per file name, the terminator included
+
+typedef struct {
+    char names[ASSET_LIST_MAX][ASSET_NAME_MAX];
+    int  count;
+    int  dropped;               // .mesh files left out: past the cap or names too long
+} AssetList;
+
+void asset_list_clear(AssetList *list);
+
+// A directory entry. A name ending in ".mesh" is inserted in strcmp order;
+// when the list is full the name that sorts last is dropped, so the list
+// holds the first ASSET_LIST_MAX names whatever order the directory returns
+// them in. Returns true when the name is in the list afterwards.
+bool asset_list_add(AssetList *list, const char *name);
+
+// Index of a name, or -1
+int  asset_list_find(const AssetList *list, const char *name);
+
+// --- Fit to a view ---
+// A mesh is drawn at a uniform scale that gives its bounding sphere the same
+// radius whatever the mesh's own units, standing on the floor (its lowest
+// vertex on floor_y) with its bounding centre above the origin, also while it
+// turns about Y (the viewer's turntable).
+
+typedef struct {
+    float  scale;               // uniform scale
+    vec3_t center;              // local bounding centre times the scale
+    float  base_y;              // world y of the local origin
+} AssetFit;
+
+// radius: the world radius the bounding sphere gets. A mesh without bounds
+// (radius <= 0: empty or not loaded) gets scale 1.
+AssetFit asset_fit(vec3_t bound_center, float bound_radius, float min_y,
+                   float radius, float floor_y);
+
+// The translation for mat4_from_srt(scale, 0, yaw, 0, translation): the
+// bounding centre over the origin with the mesh turned by yaw about Y
+vec3_t asset_fit_position(const AssetFit *fit, float yaw);
+
+// The bounding centre in world space (where the camera looks)
+vec3_t asset_fit_target(const AssetFit *fit);
+
+// Lowest local y of n vertices (0 for none)
+float asset_min_y(const MeshVertex *vertices, int n);
+
+// --- Geometry block ---
+// mesh_finalize() puts everything drawing reads in one block at a chosen
+// D-cache colour (engine/hot.h, D26). Colour = address & 0x1FF0 (the 8 KB
+// direct-mapped D-cache, 16-byte lines).
+
+typedef struct {
+    uint32_t colour_lo;         // first colour
+    uint32_t colour_hi;         // end colour (exclusive), wrapped into 0x0000-0x1FF0: below
+                                // colour_lo when the block wraps; ENGINE_DCACHE_BYTES (0x2000)
+                                // when it covers every colour (`all`)
+    bool     all;               // 8 KB or more: the block covers every colour
+    int      bytes;             // whole 16-byte lines
+    int      past_max;          // bytes beyond ENGINE_GEOMETRY_COLOUR_MAX (0: in the clean range)
+} AssetBlock;
+
+// The block [start, end)
+AssetBlock asset_block(uintptr_t start, uintptr_t end);
+
+// A finalized mesh's block: from mesh->draw to the end of its indices (all
+// zero without a draw header)
+AssetBlock asset_mesh_block(const Mesh *mesh);
+
+// --- Counts ---
+
+typedef struct {
+    int vertices, triangles, groups;
+    int planar, curved;         // face groups lit once / per triangle
+    int materials, flat, textured;
+} AssetCounts;
+
+AssetCounts asset_counts(const Mesh *mesh);
+
+// --- On-demand texture slots ---
+// A loaded mesh's materials name sprites; the viewer and Bench = Assets load
+// them into slots 8-15 (slots 0-7 are the scenes' own), one slot per
+// distinct name.
+
+#define ASSET_TEX_FIRST  8
+#define ASSET_TEX_SLOTS  8
+#define ASSET_TEX_NAME   32     // bytes per sprite name, the terminator included
+
+typedef struct {
+    char     name[ASSET_TEX_SLOTS][ASSET_TEX_NAME];   // "" = free
+    uint16_t w[ASSET_TEX_SLOTS], h[ASSET_TEX_SLOTS];  // the loaded sprite's size
+    int      bytes;             // heap the loaded sprites took (the loader adds it)
+    int      loaded;            // distinct sprites loaded
+    int      failed;            // requests left flat: sprite missing or too big for TMEM, no slot left
+    int      mismatched;        // requests left flat: the sprite's size is not the mesh's
+    uint32_t check_ticks;       // time spent checking sprites before loading them (not the load's)
+    const char *row;            // log row name of the requests (debug builds)
+} AssetTextures;
+
+void asset_textures_clear(AssetTextures *t);
+
+// The slot index (0..ASSET_TEX_SLOTS-1, add ASSET_TEX_FIRST for the texture
+// slot) for a sprite name: the one it already has (*fresh = false), else a
+// free one, recorded (*fresh = true: load it). -1 when every slot is taken or
+// the name is empty or too long.
+int  asset_textures_assign(AssetTextures *t, const char *name, bool *fresh);
+
+// Records the size of the sprite an index loaded
+void asset_textures_set_size(AssetTextures *t, int index, int w, int h);
+
+// True when the sprite an index holds is w x h texels: the size the mesh's
+// texture coordinates were made for
+bool asset_textures_size_matches(const AssetTextures *t, int index, int w, int h);
+
+// Forget an index (its sprite failed to load or did not fit)
+void asset_textures_release(AssetTextures *t, int index);
+
+// True when an index holds a name
+bool asset_textures_used(const AssetTextures *t, int index);
+
+// --- HUD lines ---
+// The viewer's HUD lines, formatted here so the host tests can check them at
+// the largest values: a cached UI slot holds ASSET_HUD_CHARS characters
+// (UI_SLOT_TEXT - 1, ui/ui_layer.h; the viewer asserts they agree). Each
+// writes at most `n` bytes; the bool ones return true for the warning colour.
+
+#define ASSET_HUD_CHARS 39
+
+// "3/13  builtin: pyramid"; a name too long for the slot ends in '~'
+void asset_hud_title(char *buf, size_t n, int index, int count, bool builtin, const char *name);
+// "V:240 T:80 G:8 planar:0 curved:8"
+void asset_hud_geometry(char *buf, size_t n, const AssetCounts *c);
+// "MAT:1 flat:0 tex:1  loaded ok", "... ok size:1 miss:0" when materials were
+// left flat (warning), "LOAD FAILED: crc" (warning)
+bool asset_hud_materials(char *buf, size_t n, const AssetCounts *c, bool builtin, bool ok,
+                         const char *status, int tex_missing, int tex_size);
+// "LOAD 1234us  HEAP 4632B  FILE 1979B"; heap -1: a built-in shape
+void asset_hud_load(char *buf, size_t n, uint32_t load_us, int heap_bytes, int file_bytes);
+// "BLOCK 0520-1BD0 5808B >MAX+2736" (warning past MAX), "BLOCK 0520-ALL 8704B ..."
+bool asset_hud_block(char *buf, size_t n, const AssetBlock *b);
+// "DRAW 530 us  FPS 60  CPU 4.7 ms"
+void asset_hud_perf(char *buf, size_t n, float draw_us, float fps, float cpu_ms);
+
+#endif

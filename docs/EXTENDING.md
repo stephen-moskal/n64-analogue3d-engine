@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [texture](#add-a-texture) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [contributing a change](#contributing-a-change)
+**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -180,6 +180,45 @@ Gotchas:
 - Build arrays start at 16 vertices / 48 indices and double while building; `mesh_finalize()` replaces them with the one exact-size block.
 - **Placement:** mesh data that shares D-cache sets with the render stack draws up to ~8 % slower (D26). `mesh_finalize()` places each block (draw header, face groups, materials, vertices, indices) at a fixed colour, packed from the start of a window clear of the stack and the pinned data ([MESH_SYSTEM.md](MESH_SYSTEM.md), "Geometry placement"). Since drawing reads nothing else from the `Mesh`, where the struct itself lives does not matter. Build a scene's meshes in `on_init`, after `scene_init()` has reset the placement, so they take the same colours after every boot and reset. Bench = Layout measures it.
 - UVs are in texels (0–32 for a 32×32 sprite), and the slot of a `MATERIAL_TEXTURED` material must be loaded before the first draw (`texture_upload()` asserts in debug builds).
+
+---
+
+## Add a Blender mesh
+
+**Files:** `assets/blender/<name>.blend`, `assets/meshes/<name>.json` (exported), the PNGs of its textures in `assets/`, and the scene that loads it. Background: [BLENDER_MCP.md](BLENDER_MCP.md#runtime-meshes) (export), [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4) (format, rules, loader).
+
+A runtime mesh is a ROM file, `rom:/meshes/<name>.mesh`, built from committed JSON; Blender is needed to author it, never to build.
+
+1. Model it in Blender (Z up, around the origin at about unit size, front faces outward, Backface Culling on in every material) and save `assets/blender/<name>.blend`. Textures are Image Textures into the Base Color, saved as `assets/<texture>.png` (at most 4 KB of TMEM as RGBA16, each row padded to 8 bytes).
+2. Export it with `tools/blender_mesh_export.py` in JSON mode (`"mode": "json"`, `out_path` = `assets/meshes/<name>.json`) and read its warnings: a group over 32 vertices, culling off, smooth and flat faces mixed.
+3. `libdragon make`. `tools/mesh_build.py` checks the file and builds `filesystem/meshes/<name>.mesh`; there is nothing to register. A mistake stops the build with its place, e.g. `groups[2].triangles[5] [3 7 4]: wound clockwise ...`.
+4. Load it in the scene's `on_init` (after `scene_init()`, which resets the geometry placement) and free it in `on_cleanup`:
+
+   ```c
+   static Mesh crate;
+
+   static int crate_texture(const char *name, int w, int h, void *ctx) {
+       (void)w; (void)h; (void)ctx;
+       return strcmp(name, "face_top") == 0 ? TEX_CUBE_TOP : -1;   // a slot the scene loaded; -1: flat
+   }
+
+   // on_init
+   MeshLoadStatus st = mesh_load(&crate, "rom:/meshes/crate.mesh", crate_texture, NULL);
+   if (st != MESH_LOAD_OK) ENGINE_LOG("crate: %s\n", mesh_load_status_name(st));
+   // ... scene_add_object() with &crate, as for a C mesh
+   // on_cleanup
+   mesh_cleanup(&crate);
+   ```
+5. Check it in ares and on the A3D as for any mesh; Reset Soak must still show a zero heap delta.
+
+Gotchas:
+
+- **A failed load is quiet on screen:** the mesh is left empty and draws nothing. Check the status (the debug log also names the reason: `mesh_parse: checksum mismatch`). A file from an older or newer tool fails with `MESH_LOAD_VERSION`; rebuild it.
+- **Textures are the scene's business.** The file names its textures; the resolver returns slots the scene has loaded. An unresolved texture draws flat in the material's base colour, with a warning in the log, and the load succeeds.
+- **The JSON is generated:** fix the model and export again rather than editing it, except for the four built-in shapes, which the host tests write from `mesh_defs.c` (MESH_SYSTEM.md).
+- `make` rebuilds a `.mesh` when its JSON, the tool or `mesh.h` changes, not when a texture's PNG does: after resizing a texture, `touch` the JSON so the size is checked again.
+- One back-face flag per mesh: materials that disagree fail the build. Split a double-sided part into its own object.
+- `shading: "smooth"` is stored but drawn flat until Gouraud (Phase 3 S5).
 
 ---
 
@@ -419,6 +458,7 @@ The rows a run prints (`bench_init()`, `finish_step()`, `log_layout()`):
 | `BENCH_SETTLE,start` / `BENCH_SETTLE,done` | before the first step, when the run starts less than 15 s after reset (boot-to-benchmark ROMs) | the first step's scene is held, unmeasured, until 15 s after reset (D32) |
 | `BENCH_META` | at the start | build, date, RDRAM size, kind, step count, warm-up and measured frames, `heap_pad` and `layout_pad` |
 | `BENCH_HDR`, `BENCH_PRESENT_HDR`, `BENCH_PROF_HDR`, `BENCH_RSPSTATE_HDR`, `BENCH_INPUT_HDR` | at the start | column names of the per-step rows |
+| `BENCH_ASSET_LIST`, `BENCH_ASSET_HDR`, `BENCH_ASSET`, `BENCH_ASSET_TEX` | Bench = Assets only: the list once, one `BENCH_ASSET` row per step, one `BENCH_ASSET_TEX` row per texture request | the step's mesh: file size, load status and time, heap, counts, geometry block size and colours ([VIEWER.md](VIEWER.md#bench--assets)); an example of a kind printing its own rows from `finish_step` |
 | `BENCH_RDPLOG,<kind>,<index>,<param>` | every step, 30 frames into its warm-up, in `make BENCH_RDPLOG=1` builds only | followed by that frame's RDP capture (`RDPLOG_BEGIN` … `RDPLOG_END`; golden captures, [DEBUGGING.md](DEBUGGING.md)) |
 | `BENCH_LAYOUT` | once per run, before the first step's `BENCH` row | row 1: `bench_draw()`'s stack frame, the pillar's vertex and index data (addresses and sizes), its `Mesh` struct and its draw header (D26); row 2: the RDRAM buffers: libdragon's command-queue write pointer, the RDP's two command buffers, the Z-buffer and the framebuffers (D37); Bench = Layout adds one row per copy (`variant`, vertices, indices, `Mesh`, `reversed`) |
 | `BENCH_PLAYLIST,END` | once, after the last kind of a `make BENCH=1` ROM (also when it has one kind) | kinds started, kinds planned, their CSV names. Fewer started than planned: Start aborted the run or the Debug tab took over |
@@ -467,7 +507,7 @@ Gotchas:
    `CHECK(cond)` and `CHECK_NEAR(a, b, eps)` print `FAIL <test> (<file>:<line>): <expression>` and let the run continue.
 2. There is nothing to register. The Makefile compiles every `tests/host/test_*.c` and writes the suite list `build/suites.inc`, one `SUITE(<name>)` line per file; `test_main.c` declares and calls every `run_<name>_tests()` from it, in file-name order. `test_main.c` and `test.h` need no edit.
 3. If the code under test is not built for the host yet, add its source to `ENGINE_SRCS` in `tests/host/Makefile`: one line, `$(SRC)/<dir>/<file>.c \`, in alphabetical order (so two branches that add modules rarely touch the same line).
-4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (1,402 checks at Phase 3 S3b) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
+4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (1,904 checks at Phase 3 S4) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
 
 The shim (`tests/host/shim/libdragon.h` and `shim.c`) stands in for `<libdragon.h>`: `color_t` and `RGBA32`, `debugf` (a no-op), `assertf` (plain `assert`) and `TICKS_READ()` (always 0). There is no joypad: the action layer takes `PadState` snapshots, which a test fills in directly (`test_action.c`). Rendering, display, RSP/RDP, audio and filesystem calls are deliberately missing: code that needs them isn't host-testable. Move the pure logic into its own file instead, as `mesh_build.c` was split from `mesh.c` and `particle.c` from `particle_draw.c`, and as the sound module keeps its voice and gain logic in `snd_mix.c`. The `ENGINE_HOT*` macros and `ENGINE_NOINIT` expand to nothing on the host.
 

@@ -1,0 +1,36 @@
+{
+  "format": "n64mesh",
+  "version": 1,
+  "name": "test_textured",
+  "source": {"exporter": "hand-written fixture", "used_by": "tests/host/test_mesh_load.c"},
+  "materials": [
+    {"name": "wide", "type": "textured", "texture": "test_tex_wide", "texture_size": [16, 8], "base_color": [255, 200, 100], "shading": "smooth", "alpha_cutout": true, "backface_cull": true},
+    {"name": "plain", "type": "flat", "base_color": [10, 20, 30], "shading": "flat", "alpha_cutout": false, "backface_cull": true},
+    {"name": "small", "type": "textured", "texture": "test_tex_small", "texture_size": [8, 8], "base_color": [40, 50, 60], "shading": "flat", "alpha_cutout": true, "backface_cull": true}
+  ],
+  "groups": [
+    {"material": 0,
+     "vertices": [
+      [0, 0, 0, 0, 1, 0, 0, 0],
+      [0, 0, 1, 0, 1, 0, 0, 8],
+      [1, 0, 1, 0, 1, 0, 16, 8],
+      [1, 0, 0, 0, 1, 0, 16, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 1,
+     "vertices": [
+      [0, 1, 0, 0, 1, 0, 0, 0],
+      [0, 1, 1, 0, 1, 0, 0, 0],
+      [1, 1, 1, 0, 1, 0, 0, 0],
+      [1, 1, 0, 0, 1, 0, 0, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 2,
+     "vertices": [
+      [0, 2, 0, 0, 1, 0, 0, 0],
+      [0, 2, 1, 0, 1, 0, 0, 8],
+      [1, 2, 1, 0, 1, 0, 8, 8]
+     ],
+     "triangles": [[0, 1, 2]]}
+  ]
+}

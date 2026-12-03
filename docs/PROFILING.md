@@ -129,6 +129,8 @@ BENCH_META                               the run: build, date, RDRAM, kind, step
 BENCH_HDR / BENCH,...                    per step: frames, fps, CPU, RDP busy, tris, uploads, heap (BENCHMARKS.md)
 BENCH_PRESENT_HDR / BENCH_PRESENT,...    per step: presented frames: vblanks 1/2/3/4+, late, average, torn, worst torn half-line, input lag
 BENCH_PROF_HDR / BENCH_PROF,...          per step: CPU breakdown, µs per slot (profiler on)
+BENCH_ASSET_HDR / BENCH_ASSET,...        per step of Bench = Assets: the mesh (file bytes, load status and µs, heap, counts, block size and colours); BENCH_ASSET_LIST once, BENCH_ASSET_TEX per texture request (Phase 3 S4, VIEWER.md)
+VIEWER_HDR / VIEWER,...                  the mesh viewer: one row per selection; VIEWER_DRAW (frames shown, average draw µs) when a mesh is left; VIEWER_TEX per texture request
 BENCH_RSPSTATE_HDR / BENCH_RSPSTATE,...  per step: the RSP and RDP state at each sound poll (RSP running, RDP busy, RDP commands pending) and the step's audio gaps (Phase 3 S2)
 BENCH_INPUT_HDR / BENCH_INPUT,...        per step: input sync and pacing, fresh reads, read and wait times, timeouts, auto skips (input.h)
 BENCH_LAYOUT,...                         once per run: render stack, pillar geometry, its Mesh struct and draw header, one row per Layout copy (D26); RDRAM buffers: command queue, RDP buffers, Z-buffer, framebuffers (D37)

@@ -33,7 +33,7 @@
  * its bench_<kind>.c (docs/EXTENDING.md, "Add a benchmark kind").
  *
  * Not in All: Overload (D18), Layout (D26), Audio, UI, Latency (S9), Mesh
- * (Phase 3 S1, S3) and RSP (Phase 3 S2, D38).
+ * (Phase 3 S1, S3), RSP (Phase 3 S2, D38) and Assets (Phase 3 S4).
  */
 #define BENCH_KINDS(X)                                                                                  \
     X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
@@ -50,6 +50,7 @@
     X(LATENCY,   "latency",   "Latency",   NO_OPS,              "%d: latency*100+burn ms (0 classic, 1 low, 2 lowest)") \
     X(MESH,      "mesh",      "Mesh",      OPS(bench_mesh_ops), "%d: variant*1000+objects")             \
     X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
+    X(ASSETS,    "assets",    "Assets",    OPS(bench_assets_ops), "%d: variant*1000+objects (0 C pillar, 1 pillar.mesh, 2+ files)") \
     /* new kinds go above this line */
 
 typedef enum {

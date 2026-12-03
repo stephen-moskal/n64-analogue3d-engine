@@ -112,6 +112,7 @@ Sources live in `assets/`; `make` converts them with the container's tools into 
 | `assets/audio/music/demo.wav` (debug builds) | `audioconv64 --wav-compress 0` / `3` | `build/<variant>/fs-debug/audio/bench/*.wav64` | the audio benchmark's other encodings; debug ROMs only (AUDIO.md) |
 | `assets/fonts/*.ttf` | `mkfont --monochrome --range 20-7F` | `filesystem/fonts/*.font64` | UI fonts for cached text (docs/UI.md) |
 | `assets/dialog/*.json` | `tools/dialog_build.py` | `filesystem/dialog/*.dlg` | `dialog_bank_load("rom:/dialog/name.dlg")` (docs/DIALOG.md) |
+| `assets/meshes/*.json` (exported from Blender) | `tools/mesh_build.py` (the mesh rules; limits from `mesh.h`) | `filesystem/meshes/*.mesh` | `mesh_load(&mesh, "rom:/meshes/name.mesh", resolver, ctx)` (docs/MESH_SYSTEM.md, "Runtime meshes") |
 | `assets/audio/music/*.xm` | `audioconv64` | `filesystem/audio/music/*.xm64` | converted, but not playable yet: the audio module has no XM player |
 
 Generated outputs are ignored by git. Placeholder WAVs can be regenerated with `py tools/gen_placeholder_audio.py` (or `python3` on macOS). Models (`*.t3dm` via Tiny3D) arrive in ROADMAP_v2 Phase 4.
