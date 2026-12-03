@@ -21,6 +21,7 @@
 #include "../engine/engine_config.h"
 #include "../engine/engine.h"
 #include "../engine/hot.h"
+#include "../engine/instance_table.h"
 #include "../engine/util.h"
 #include "../debug/stats.h"
 #include "../debug/profiler.h"
@@ -109,7 +110,9 @@ typedef struct {
 _Static_assert(sizeof(BenchInstance) == 32, "BenchInstance is two D-cache lines (hot_data.ld sizes the group)");
 static Mesh       tex_boxes[NUM_TEX_BOXES];
 static int        instance_count;
-static BenchInstance bench_instances[MAX_INSTANCES];
+// The table lives in the engine's pinned per-object block (engine/instance_table.h)
+#define bench_instances ((BenchInstance *)engine_instance_table)
+_Static_assert(sizeof(BenchInstance) * MAX_INSTANCES <= ENGINE_INSTANCE_TABLE_BYTES, "the instance table holds every instance");
 static int        emitters[4] = {-1, -1, -1, -1};
 static int        fill_layers;
 static FogConfig  saved_fog;
