@@ -1461,3 +1461,53 @@ The fourth package of the engine/game boundary (ROADMAP_v2 §7.8: F1, F2, F7, F9
 - **Against WC3:** object, light and shadow steps −0.1 to +0.7 %, textures −0.7 to −2.5 %, fill rate +1.0 to +2.0 %, particles −0.3 to +1.9 %, the empty scene +2.0 % (0.02 ms).
 - **The Showcase's +2 % is code placement, and it is explained.** The stage adds no work to drawing (the scene calls `menu_driver_*` where it called `game_menu_*`). The smooth-shaded views draw their objects 3.2 % slower (hero 6,340 → 6,543 µs), the flat view does not (6,702 → 6,740 µs). Five more runs settle what it is: each ROM repeats within 0.01 ms; a `LAYOUT_PAD=448` twin and two `HEAP_PAD` twins (2,048 and 4,096) measure the same as the plain WC5 ROM, so it is neither the heap nor a general shift. The two cold functions that run once per smooth draw, `lighting_vertex_setup` (1,220 B) and `shade_records_cold` (1,960 B), moved with the 5.4 KB of new code: in the WC3 ROM they lie on I-cache lines 0x0420–0x10A8 (over the matrix helpers, the flat lighting and the head of `shade_records`), in the WC5 ROM on 0x0DE0–0x1A68 (over all of `shade_records`, `light_material`, `fill_records` and the first kilobyte of `mesh_draw`), so every smooth draw evicts the vertex and triangle code it is about to run: about 9 µs per draw, 22 draws. Padding by 448 bytes leaves them on `fill_records` and `mesh_draw`. The mesh phase leaves about 2 KB of I-cache lines free and these helpers need 3.2 KB, so some overlap is unavoidable, but which lines they take should not depend on the build: pinning the per-draw cold helpers (these two, `set_mode_special`, the texture bind path) at fixed, measured colours is part of WC8.
 - **What a game gets:** its options are its own table (`settings_init(menu, &table)`; the demo's is `src/scenes/game_settings.c`), the Start menu runs through the engine's `menu_driver` with a callback for its events, the Debug tab takes the game's scenes and items by registration, `engine_options_apply()` applies the system options a game names, and `tools/check_boundary.sh` (CI) fails when an engine directory includes, declares or links a game symbol.
+
+## Wave 5 · WC6 `EngineConfig`, `make GAME=`, the minimal example game (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The fifth package of the engine/game boundary (ROADMAP_v2 §7.8: F3, F34), hot-neutral. One unattended chain after the WC5 ROM of the same sitting: WC6 with `BENCH_KIND="ALL AUDIO RSP UI"`, the `make SHOWCASE=1` tour, the `make TOUR=1` tour, then `minimal-debug.z64` (`make GAME=examples/minimal`). Files `2026-12-03-w5-wc6-{all,audio,rsp,ui}-...`.
+
+| | WC5 | WC6 |
+|---|---|---|
+| Bench = All, Audio, RSP, UI against WC5 | | 0 regressions in all four |
+| 64 pillars | 14.72 ms | 14.77 ms |
+| 16 textured boxes, 1 / 8 textures | 3.45 / 4.23 ms | 3.42 / 4.13 ms |
+| Bench = UI and Audio steps | | −0.1 to +0.5 % |
+| Showcase tour, ten views | 8.25–11.18 ms | 8.21–11.11 ms, 60 FPS |
+| Menu Sweep, Reset Soak (the tour ROM) | 34 items, 153 options; 0 B | the same |
+
+- **The demo is unchanged** (`engine_init()` is `engine_init_ex()` with the defaults): the same boot rows (bank, `Audio initialized`), object, light, shadow and particle steps −0.0 to +1.0 %.
+- **The minimal example game on the console** (158 lines of C; audio off): it boots to its scene in 4.3 ms of scene init and runs at 60 FPS with 1.5 ms of CPU per frame (update 0.04 ms, draw 1.45 ms, audio 0.01 ms) once the first seconds are over (D32). Its log shows the title, `Audio: off (EngineConfig.audio)`, no limit log and no assert. ROM 384 KB (release) / 432 KB (debug) against the demo's 624 / 864 KB; static RAM 558 KB against 818 KB. Not looked at by hand yet (a picture needs someone at the TV; its menu and Debug tab were shown in ares).
+- **What a game gets:** `make GAME=<dir>` builds a game that lives in its own directory, with its own assets and ROM name, against the engine; `engine_init_ex(&ENGINE_CONFIG(...))` chooses audio, fonts, title, bank and the boot display state; CI builds `examples/minimal` in both variants, so the engine linking without the demo is checked on every change, and checks that `docs/GETTING_STARTED.md` quotes the example's real code.
+
+## Wave 5 · WC7 textures, cube and floor without demo knowledge; engine state resets with the scene (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The sixth package (ROADMAP_v2 §7.8: F14, F15, F16, F23, F37), hot-neutral. One unattended chain: an anchor of the WC6 tree with `BENCH_KIND="ALL TMEM ASSETS SHADE"`, WC7 with the same playlist, its `LAYOUT_PAD=448` twin, the `make SHOWCASE=1` tour and the `make TOUR=1` tour. Files `2026-12-03-w5-wc7anchor-{all,tmem,assets,shade}-...`, `2026-12-03-w5-wc7-{all,tmem,assets,shade}-...`, `2026-12-03-w5-wc7-pad448-{all,tmem}-...`.
+
+| | Anchor (WC6) | WC7 | WC7 pad448 |
+|---|---|---|---|
+| Bench = All, Assets, Shade against the anchor | | 0 regressions | 0 regressions |
+| Bench = TMEM against the anchor | | +1.6 to +5.2 % (three steps at the gate: +5.0, +5.1, +5.2 %) | +0.8 to +4.1 %, 0 regressions |
+| 64 pillars | 14.77 ms | 14.79 ms | 14.82 ms |
+| 16 textured boxes, 1 / 8 textures (Bench = All) | 3.42 / 4.13 ms | 3.53 / 4.24 ms | 3.48 / 4.20 ms |
+| `BENCH_TMEM` uploads, bytes, hits, misses | | equal in every step | |
+| Showcase tour, ten views | 8.21–11.11 ms | 8.24–11.16 ms, 60 FPS | |
+| Menu Sweep, Reset Soak (the tour ROM) | 34 items, 153 options; 0 B | the same; every `SCENE` row `tex_early=0` | |
+
+- **Accepted by the rule for a hot-neutral stage** (the padded twin is inside the gate), and the texture steps' cost is explained: `texture_bind()` is the same code in all three ROMs (756 bytes, its source untouched) but it is not pinned, and removing `texture_init()` above it moved it. In the anchor it lies on I-cache lines 0x27E0–0x2AD4 (mostly lines the mesh phase leaves free), in the WC7 ROM on 0x37C0–0x3AB4 and in the twin on 0x3980–0x3C74 (libdragon's mode-change code, which every draw runs), and `tmem_bind()` moved onto the flat lighting's tail. About 5 µs per bind. The same lottery moved the Showcase by 2 % in WC5; WC8 pins the per-draw cold helpers (below).
+- **Object, light, shadow and particle steps** +0.0 to +0.4 %; smooth steps ±0.4 % (the two world-space steps −4.3 and −4.5 %: the same cold-code lottery, in their favour).
+- **Behaviour:** the Legacy scene now applies its options before its first frame after a reset (its scene init 49.2 → 52.8 ms with the panorama on: the load moved from the first update into init); the Showcase's `SHOW_HEAP` rows count its sprites (the wait before the row now comes after every free is queued).
+
+### The per-draw cold helpers: where they lie decides 2–5 % (measured for WC8)
+
+Five layouts of a "warm" block, a group of cold functions that run once per draw or per material change, linked at a fixed I-cache colour right after the hot block (scratch branch `stage/wc8a`, on the WC5 tree; each against the WC5 ROM of the same sitting; `BENCH_KIND="SHADE ALPHA TMEM MESH"` and the Showcase tour):
+
+| Layout | Showcase hero view | Smooth steps | TMEM steps | Alpha steps | Flat mesh steps |
+|---|---|---|---|---|---|
+| WC5 as built (helpers wherever the linker put them) | 10.21 ms | | | | |
+| 1: light setup and `shade_records_cold` on the buffer-switch code's lines | 9.95 ms | −1.8 to −3.2 % | +0 to +5.2 % | ±1 % | +0.2 to +0.5 % |
+| 2: + the bind path before them, `set_mode_special` between | 9.93 ms | −1.6 to −3.1 %, one world-space step +2.9 % | +0 to +2.0 % | +0 to +1.6 % | +0.0 % |
+| 3: `shade_records_cold` before the zone, light setup in it, the bind path over the free camera lines | 9.89 ms | −1.3 to −3.7 % | −5.1 to +3.2 % | −1.8 to +1.0 % | −1.6 to +0.2 % |
+| 4: the bind path in the zone, the light setup after it | 10.06 ms | −0.9 to −3.1 % | −4.7 to −0.6 % | −2.0 to +3.6 % | −1.7 to +0.2 % |
+| **5: `set_mode_special` and `shade_records_cold` before the zone, the light setup in it, the bind path right after** | **9.83 ms** | **−1.6 to −3.7 %** | **−2.3 to +1.7 %** | **−1.8 to +1.0 %** | **−1.1 to +0.3 %** |
+
+The zone is the I-cache lines of libdragon's buffer-switch code (`rspq_next_buffer`, `__rspq_deferred_poll`, `memset`: about 1.6 KB that the mesh phase holds but, with the frame queue, hardly ever runs). Layout 5 is the one WC8 adopts: no step is more than 1.7 % slower than the best position the linker happened to find, and the Showcase is 3.7 % faster than in the WC5 ROM (1.9 % faster than in the WC3 ROM, where the helpers lay well by chance).
