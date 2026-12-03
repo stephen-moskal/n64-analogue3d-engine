@@ -6,6 +6,7 @@
 #include "../render/mesh.h"
 #include "../render/atmosphere.h"
 #include "../render/postfx_grade.h"
+#include "../engine/display_opts.h"
 #include "../engine/util.h"
 
 // The game's options (settings.h). Each option's choices and the values they
@@ -68,6 +69,19 @@ CHOICE_TABLE(latency_names, latency_values);
 static const char *const lod_names[] = {"Off", "On", "Tint"};
 static const int lod_values[] = {0, 1, 2};         // scenes/demo_lod.c: DEMO_LOD_*
 CHOICE_TABLE(lod_names, lod_values);
+
+// Choice i is option i, so the defaults below are the engine's boot defaults
+static const char *const vi_filter_names[] = {"Off", "Bilinear", "AA", "AA+Dedither"};
+static const int vi_filter_values[] = {
+    DISPLAY_FILTER_OFF, DISPLAY_FILTER_BILINEAR, DISPLAY_FILTER_AA, DISPLAY_FILTER_AA_DEDITHER,
+};
+CHOICE_TABLE(vi_filter_names, vi_filter_values);
+_Static_assert(ARRAY_LEN(vi_filter_names) == DISPLAY_FILTER_COUNT, "one choice per VI filter");
+
+static const char *const gamma_names[] = {"Off", "On", "On+Dither"};
+static const int gamma_values[] = {DISPLAY_GAMMA_OFF, DISPLAY_GAMMA_ON, DISPLAY_GAMMA_DITHER};
+CHOICE_TABLE(gamma_names, gamma_values);
+_Static_assert(ARRAY_LEN(gamma_names) == DISPLAY_GAMMA_COUNT, "one choice per gamma mode");
 
 // --- Sound tab ---
 
@@ -205,6 +219,8 @@ static const SettingDef defs[SETTING_BINDING_FIRST] = {
     [SETTING_LATENCY]         = { G, "Latency",      CHOICES(latency_names),    1, VALUES(SETTING_TYPE_INT, latency_values) },  // Low
     [SETTING_RUMBLE]          = { G, "Rumble",       CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
     [SETTING_LOD]             = { G, "LOD",          CHOICES(lod_names),        1, VALUES(SETTING_TYPE_INT, lod_values) },    // On
+    [SETTING_VI_FILTER]       = { G, "VI Filter",    CHOICES(vi_filter_names),  DISPLAY_FILTER_DEFAULT, VALUES(SETTING_TYPE_INT, vi_filter_values) },  // Bilinear
+    [SETTING_GAMMA]           = { G, "Gamma",        CHOICES(gamma_names),      DISPLAY_GAMMA_DEFAULT, VALUES(SETTING_TYPE_INT, gamma_values) },       // Off
 
     [SETTING_SOUND]           = { S, "Master",       CHOICES(on_off),           1, VALUES(SETTING_TYPE_BOOL, on_off_values) },   // Off
     [SETTING_SFX_VOLUME]      = { S, "SFX Vol",      CHOICES(volume_names),     8, VALUES(SETTING_TYPE_FLOAT, volume_values) },  // 80%

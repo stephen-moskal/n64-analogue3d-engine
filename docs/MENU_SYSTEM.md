@@ -184,7 +184,7 @@ Driving it is the scene's job, through the driver the scenes share, `src/scenes/
 
 - `game_menu_begin(scope, count)` in the scene's `on_init` sets the scene's **scope**, the options it applies (`settings_set_scope()`; `NULL` for all of them, as the Legacy scene passes): every option outside it is greyed out while the scene runs, on top of what the game greys out itself, and a tab left without an enabled item has no cursor. It also marks every option changed (`settings_invalidate()`), so the scene's first update applies them all, whatever the scene before left behind.
 - `game_menu_update(action, may_open)` in `on_update` opens the menu when any player presses the scene's menu action (Start in both scenes) and pushes the engine's UI context on that player's stack, so only that player drives it. While it is open it calls `menu_update(&start_menu, &ui)` with that player's `action_ui()`, closes it on Start, and pops the context when it closes. It returns whether the menu is open: the scene rests its own controls meanwhile.
-- `game_menu_apply_system()` applies the options no scene owns when they change (`settings_take()`): the frame rate limit, the latency mode, rumble, the Sound tab and the UI style. A scene applies its own options the same way, live while the menu is open: Cancel reverts the menu and so the scene. The Legacy scene applies every option; the Showcase offers the system options, Debug Text (its HUD) and Reset Scene, and sets its time of day, shading and level tint with its own buttons.
+- `game_menu_apply_system()` applies the options no scene owns when they change (`settings_take()`): the frame rate limit, the latency mode, rumble, the Sound tab, the UI style, and the display's VI filter and gamma (Phase 3 S11a, [DISPLAY.md](DISPLAY.md)). A scene applies its own options the same way, live while the menu is open: Cancel reverts the menu and so the scene. The Legacy scene applies every option; the Showcase offers the system options, Debug Text (its HUD) and Reset Scene, and sets its time of day, shading and level tint with its own buttons.
 - `game_menu_draw()`, last in `on_post_draw`, calls `menu_draw(&start_menu, &view)` after the HUD. The view (style and text slots) is created on first use and kept across scene resets; its text cache, a ~98 KB surface, exists only while the menu is open (Phase 3 S12b; ROADMAP_v2 §6.3). The first draw after the menu opens allocates it and renders the tab's text; the first draw after the menu closes, whoever closed it (the player or the tour; Menu Sweep waits while it is open), releases it with `menu_view_free()`, and so does `game_menu_end()` in the scene's cleanup, for the two cases no such draw follows: a reset or scene switch in the frame the menu closed, and a cleanup while the menu is still open (below). Before S12b the demo kept it for the rest of the session once the menu had been opened. See [UI.md](UI.md#menuview) for what the opening frame costs.
 - `game_menu_end()`, in the scene's `on_cleanup`, closes a menu that is still open, as Cancel and without a sound (S12b), and clears the scope. Start pressed during a Reset Soak or during the fade-out of a scene switch used to leave the menu open after the reset with no player driving it, a soft lock. Cancel, not Apply, so that the Debug tab's unconfirmed one-shots (Crash Test, Scene, Reset Soak, ...) do not fire; the next `game_menu_begin()` then makes every option count as changed, so the reverted ones are applied again.
 - `debug_menu_update()`, called from the engine loop (`engine.c`), applies the Debug tab while the menu is closed. The debug overlay page is hidden while the menu is open.
@@ -193,7 +193,7 @@ The benchmark scene and the mesh viewer have no menu (Start aborts the run, or l
 
 Game code addresses options by `SettingId` (`settings.h`), never by tab and item number; the Debug tab by the `DebugMenuItem` enum (`debug_menu.h`), whose order `debug_menu_init()` follows. Values live in the global menu, so they survive scene switches and Reset Scene.
 
-**Capacity:** all 6 tabs are used; Settings 10, Sound 3, Lighting 12, Environ 8, Controls 11 (one per remappable demo action) and Debug 12 of 12 items. The settings module asserts the limits at compile time. A seventh tab needs `MENU_MAX_TABS` raised.
+**Capacity:** all 6 tabs are used; Settings 12 (full since Phase 3 S11a), Sound 3, Lighting 12, Environ 8, Controls 11 (one per remappable demo action) and Debug 12 of 12 items. The settings module asserts the limits at compile time. A seventh tab needs `MENU_MAX_TABS` raised.
 
 ## Settings
 
@@ -223,7 +223,6 @@ for (int a = DEMO_REMAP_FIRST; a < DEMO_REMAP_FIRST + DEMO_REMAP_COUNT; a++) {
 ```
 
 - **Settings tab, S9:** Latency (Classic / Low / Lowest: input sync and frame pacing, [ENGINE.md](ENGINE.md#input-and-latency-s9)) and Rumble (On / Off).
-
 ## Extending the Menu
 
 A new game option is a new `SettingId`, its choices and values, and a table row in `settings.c`, then code that applies it when it changes. The Debug tab has its own recipe. Both are in [EXTENDING.md](EXTENDING.md).

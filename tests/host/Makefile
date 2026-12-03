@@ -24,6 +24,7 @@ ENGINE_SRCS := \
 	$(SRC)/debug/frametime.c \
 	$(SRC)/debug/stats.c \
 	$(SRC)/dialog/dialog.c \
+	$(SRC)/engine/display_opts.c \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
 	$(SRC)/physics/physics.c \

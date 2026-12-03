@@ -1265,3 +1265,29 @@ Asked for by the owner before Wave 3: the Showcase is the scene the game boots i
 - **The Showcase with the menu's driver in its update** costs what it cost without it: the driver is two tests per frame while the menu is closed. The system options (frame rate, latency, rumble, sound, UI style) are now applied by the Showcase's first update, with the defaults the engine boots with.
 - **Seen in the console's own pictures** (`build\shots\w3-base-tour`): the Legacy scene's menu and dialog as before; the Showcase with the Start menu on the Debug tab (Scene = Showcase, the bottom HUD panel resting under the menu's key line). After the boot benchmark the log shows `Scene loaded: Showcase`.
 - **Comparison point for Wave 3:** `2026-12-03-p3-w3-base-all-bootbench-debug-a3d.csv`.
+
+## Phase 3 · S11a display options: VI filter and gamma (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Settings → VI Filter and Gamma, applied through libdragon's `display_change()` at a frame boundary ([DISPLAY.md](DISPLAY.md)). One ROM, `make BENCH=1 BENCH_KIND="ALL DISPLAY DISPLAY DISPLAY"`, after the sitting's anchor (the Wave 3 base ROM again: 64 pillars 14.57 ms, as in the morning): Bench = All, then every one of the twelve modes for 60 s over 16 pillars, the floor and a sky gradient. Files `2026-12-03-p3-w3-anchor2-all-...`, `2026-12-03-p3-s11a-{all,display}-...` (the display file holds the `BENCH_DISPLAY` and `DISPLAY` rows of the three runs).
+
+| Filter | Gamma | VI_CTRL (libdragon's copy = the register) | X_SCALE | Flips in 60 s | Late / torn | CPU avg ms | RDP busy ms |
+|---|---|---|---|---|---|---|---|
+| Bilinear (boot default) | Off | 0x03202 | 0x200 | 3,589 | 0 / 0 | 5.99 | 3.58 |
+| Off | Off | 0x03302 | 0x201 | 3,600 | 0 / 0 | 6.01 | 3.59 |
+| AA | Off | 0x03012 | 0x200 | 3,600 | 0 / 0 | 6.01 | 3.63 |
+| AA+Dedither | Off | 0x13012 | 0x200 | 3,600 | 0 / 0 | 6.03 | 3.66 |
+| Bilinear | On | 0x0320A | 0x200 | 3,589 | 0 / 0 | 5.99 | 3.57 |
+| Off | On | 0x0330A | 0x201 | 3,600 | 0 / 0 | 6.01 | 3.60 |
+| AA | On | 0x0301A | 0x200 | 3,600 | 0 / 0 | 6.00 | 3.61 |
+| AA+Dedither | On | 0x1301A | 0x200 | 3,600 | 0 / 0 | 6.03 | 3.66 |
+| Bilinear | On+Dither | 0x0320E | 0x200 | 3,589 | 0 / 0 | 6.01 | 3.60 |
+| Off | On+Dither | 0x0330E | 0x201 | 3,600 | 0 / 0 | 6.04 | 3.62 |
+| AA | On+Dither | 0x0301E | 0x200 | 3,600 | 0 / 0 | 6.02 | 3.65 |
+| AA+Dedither | On+Dither | 0x1301E | 0x200 | 3,600 | 0 / 0 | 6.05 | 3.68 |
+
+- **Acceptance (each mode stable for 60 s; a cost table):** met in the log. 60.0 FPS, no late and no torn flip in any mode, no libdragon VI warning in the whole run. (The first mode of a run counts 3,589 flips: the run's first ten frames, its scene load, are left out.)
+- **The console sets what is asked.** The VI_CTRL register read back from the hardware equals libdragon's copy in all twelve modes, the de-dither bit (bit 16, which ares does not read back) included; a change is on the VI three frames after the request.
+- **Cost:** CPU within 1 % of the default in every mode (5.99–6.05 ms). RDP busy time rises with the VI's fetches: +0.05 ms with AA, +0.08 ms with AA+Dedither (3.58 → 3.66), nothing for Off or gamma.
+- **Bench = All against the anchor:** 0 regressions (64 pillars 14.57 → 14.56 ms; the empty scene 0.97 → 0.96 ms). Hot-neutral. Benchmarks now force the boot display mode and name it in `BENCH_META` (`vi_filter=bilinear,gamma=off`).
+- **What the log cannot say:** how each mode looks. Pictures from the console are the framebuffer before the VI. The owner's verdict at the TV (which modes differ visibly on the Analogue 3D, whether the outlined debug text smears in the AA modes) is recorded in DISPLAY.md when given.
+- **libdragon at this pin:** `GAMMA_CORRECT` sets the gamma-dither bit, not the gamma bit (commit ce46e61e0); the engine passes bit 3 itself and a static assert watches the constant. An upstream report is the owner's call, as for D18 and D31.

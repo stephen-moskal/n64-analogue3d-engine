@@ -46,12 +46,17 @@ BENCH_KINDS(BENCH_KIND_OPS_DECL)
 #undef NO_OPS
 
 // Every step's warm-up frames before the measured ones: an update hook's
-// step_frame from this one on is measured
-#define BENCH_WARMUP_FRAMES 60
+// step_frame from this one on is measured; then the measured frames. A step
+// is 300 frames, 5 s at the 60 FPS the benchmark runs at.
+#define BENCH_WARMUP_FRAMES  60
+#define BENCH_MEASURE_FRAMES 240
+
+// Steps per run, every kind of the run together
+#define BENCH_MAX_STEPS      48
 
 // A step of `kind` with `param`; params must be unique within the kind
-// (bench_compare.py matches steps by kind and param). Asserts past the limit
-// of 48 steps per run.
+// (bench_compare.py matches steps by kind and param). Asserts past
+// BENCH_MAX_STEPS steps per run.
 void bench_add_step(BenchKind kind, int param);
 
 // The instance table: what the scene's object loop draws every frame, one

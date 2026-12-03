@@ -36,8 +36,8 @@
 // ------------------------------------------------------------------------
 
 #define WARMUP_FRAMES    BENCH_WARMUP_FRAMES     // bench_kind.h
-#define MEASURE_FRAMES  240
-#define MAX_STEPS        48
+#define MEASURE_FRAMES   BENCH_MEASURE_FRAMES
+#define MAX_STEPS        BENCH_MAX_STEPS
 #define MAX_INSTANCES    64
 #define GRID_SPACING    110.0f
 #define NUM_TEX_BOXES   BENCH_TEX_BOXES   // one single-texture box mesh per texture slot 0..7
@@ -733,6 +733,8 @@ static const ActionBinding bench_bindings[] = { BIND(ACTION_UI_START, BTN_START)
 static ActionContext bench_ctx;
 static InputSync     saved_sync;
 static EnginePacing  saved_pacing;
+static DisplayFilter saved_vi_filter;
+static DisplayGamma  saved_gamma;
 
 static void bench_init(Scene *scene) {
     finished = false;
@@ -785,6 +787,12 @@ static void bench_init(Scene *scene) {
     saved_queue = engine_frame_queue();
     input_set_sync(INPUT_SYNC_AUTO);
     engine_set_pacing(ENGINE_PACING_THROUGHPUT);
+    // The boot display (docs/DISPLAY.md), whatever the player chose; Bench =
+    // Display sets its modes over it and puts it back in its teardown
+    saved_vi_filter = engine_vi_filter();
+    saved_gamma = engine_gamma();
+    engine_set_vi_filter(DISPLAY_FILTER_DEFAULT);
+    engine_set_gamma(DISPLAY_GAMMA_DEFAULT);
 
     action_context_init(&bench_ctx, "Benchmark", 0, CTX_CONSUME, bench_bindings, ARRAY_LEN(bench_bindings));
     for (int p = 0; p < ACTION_PLAYERS; p++) action_push_context(p, &bench_ctx);
@@ -801,10 +809,11 @@ static void bench_init(Scene *scene) {
         debugf("BENCH_SETTLE,start,%.1f s after reset,measuring from %d s\n",
                (float)run_start_ticks / TICKS_PER_SECOND, BOOT_SETTLE_S);
     debugf("BENCH_META,build=%s,date=%s %s,rdram=%d,benchmark=%s,steps=%d,warmup=%d,measure=%d,"
-           "heap_pad=%lu,layout_pad=%d\n",
+           "heap_pad=%lu,layout_pad=%d,vi_filter=%s,gamma=%s\n",
            ENGINE_BUILD_NAME, __DATE__, __TIME__, get_memory_size(),
            kind_names[configured_kind], step_count, WARMUP_FRAMES, MEASURE_FRAMES,
-           (unsigned long)engine_heap_pad(), ENGINE_LAYOUT_PAD);
+           (unsigned long)engine_heap_pad(), ENGINE_LAYOUT_PAD,
+           display_filter_name(engine_vi_filter()), display_gamma_name(engine_gamma()));
     debugf("BENCH_HDR,kind,step,param,frames,fps,avg_ms,p99_ms,low1_fps,cpu_avg_ms,cpu_max_ms,"
            "rdp_busy_ms,rdp_busy_pct,tris,tex_uploads,heap_kb\n");
     debugf("BENCH_PRESENT_HDR,kind,step,param,presents,vb1,vb2,vb3,vb4plus,late,avg_vblanks,torn,torn_worst_halfline,"
@@ -1114,6 +1123,8 @@ static void bench_cleanup(Scene *scene) {
     engine_set_pacing(saved_pacing);
     snd_set_mix_mode(saved_mix);
     engine_set_frame_queue(saved_queue);
+    engine_set_vi_filter(saved_vi_filter);          // after leave_kind(): Bench = Display's teardown
+    engine_set_gamma(saved_gamma);
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &bench_ctx);
     if (!aborted && !finished) debugf("BENCH,ABORTED,%d\n", step_index);
 }

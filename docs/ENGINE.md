@@ -5,7 +5,8 @@
 | File | Role |
 |---|---|
 | `engine_config.h` | build constants: screen size, framebuffer count, max dt, guard band |
-| `engine.c/h` | `engine_init()` (hardware and subsystems), `engine_run()` (the frame loop), frame-rate cap, frame pacing (throughput or low latency), shared Z-buffer, presented-frame and input-lag tracking |
+| `engine.c/h` | `engine_init()` (hardware and subsystems), `engine_run()` (the frame loop), frame-rate cap, frame pacing (throughput or low latency), display options (VI filter and gamma), shared Z-buffer, presented-frame and input-lag tracking |
+| `display_opts.c/h` | the display options' choices, the libdragon preset and VI_CTRL bits of each, and the tracker that follows a change to the VI (pure, host-tested; [DISPLAY.md](DISPLAY.md)) |
 | `hot.h`, `hot_text.ld` | I-cache placement of the render hot path (`ENGINE_HOT`, `ENGINE_HOT_LOOP` / `_HEAD` / `_FLOOR`), `ENGINE_NOINIT`, and the D-cache colour window for mesh geometry (`ENGINE_GEOMETRY_COLOUR_*`) ([HARDWARE.md](HARDWARE.md)) |
 | `hot_data.ld` | D-cache placement of the render path's static data: fixed colours away from the stack (D34) |
 | `engine_ld.awk` | builds `build/<variant>/engine.ld` from libdragon's `n64.ld` with both fragments |
@@ -57,6 +58,7 @@ engine_run():
   publish last frame's profiler / frame-time / stats, start this frame's
   pacing: LOW_LATENCY waits until the last frame is on screen (profiler: pace)
   audio (poll point: before display_get)
+  display options: a change goes to display_change(); a pending one is checked in VI_CTRL
   display_get()                             wait for a free framebuffer (profiler: wait_display)
   audio (default poll point: right after display_get; AUDIO.md)
   input_poll(dt)                            the controllers as of this vblank (profiler: wait_input, input)
@@ -95,8 +97,9 @@ Until S9 the update ran before `display_get()`, so a frame acted on input read b
 - **Z-buffer** from `display_get_zbuf()`: allocated from the top of RDRAM, in a different memory bank from the framebuffers (libdragon notes a speed gain for the RDP).
 - **Presented frames.** A vblank handler (`on_vblank`, installed after the display's own) watches the VI origin and reports how many vblanks each frame stayed on screen (`frametime_record_present`). It reads the origin with `vi_read(VI_ORIGIN)`: libdragon writes the VI registers only after every vblank handler has run, so the hardware register still holds the old framebuffer when the handlers run, and until S9 each flip was seen one vblank late (the counts were right, the timing and the torn half-line were a vblank off). At a steady 60 every frame shows for 1 vblank; a frame shown longer than the target (1 at 60, 2 at 30) is **late**, a hitch the player can see. The handler also reads the VI's current half-line: a flip after the start of the active picture (`VI_V_VIDEO`) is **torn**, the lines below it from the new frame (D18: only with the RDP validator on, see DEBUGGING.md). Frame overlay page: "Shown late N of M" and the 1/2/3+ vblank counts; CSV: `FTP` rows with the dump, `BENCH_PRESENT` rows per benchmark step.
 - **Boot log** (D32): debug builds print a `BOOT` row per second for the first 20 s (frame, wait_display, update, draw, audio and RDP busy ms, averaged over that second). It showed that on the A3D every reset is followed by ~7.5 s of slower CPU, RSP and RDP (HARDWARE.md), so boot-to-benchmark ROMs wait 15 s before their first step.
+- **Display options** (Phase 3 S11a, [DISPLAY.md](DISPLAY.md)): `engine_set_vi_filter()` (Off, Bilinear, AA, AA+Dedither) and `engine_set_gamma()` (Off, On, On+Dither) choose the VI's output processing; the boot default is Bilinear without gamma, what `display_init()` always set. A change is handed to libdragon's `display_change()` at the top of the next frame, before `display_get()`, with the same resolution, depth and buffers: the display is never closed, so the vblank handlers keep their order (D36) and the frame queue its framebuffers. The first frame drawn after it shows in the new mode; the engine prints `DISPLAY` rows when it requests a change and when VI_CTRL shows it (2–3 frames later), and `engine_display_status()` reads the VI registers back. Idle, it costs three compares per frame. The Settings tab's VI Filter and Gamma rows set them (system options, `game_menu_apply_system()`); Bench = Display measures every combination.
 
-The display and VI APIs above are still marked preview in libdragon; `engine.c` is the only file that uses them, with the deprecation warning silenced there.
+The display and VI APIs above are still marked preview in libdragon (`display_change` and `vi_read` among them); `engine.c` is the only file that uses them, with the deprecation warning silenced there.
 
 ## Input and latency (S9)
 
@@ -127,5 +130,6 @@ Input lag here is the time from the controller read a frame used to the vblank t
 | [src/engine/engine_config.h](../src/engine/engine_config.h) | build constants |
 | [src/engine/engine.h](../src/engine/engine.h), [src/engine/engine.c](../src/engine/engine.c) | init, the frame loop and the frame queue |
 | [src/engine/frame_queue.h](../src/engine/frame_queue.h) | `engine_frame_queue_release()` |
+| [src/engine/display_opts.h](../src/engine/display_opts.h), [src/engine/display_opts.c](../src/engine/display_opts.c) | display options: mapping to libdragon and VI_CTRL, change tracker ([DISPLAY.md](DISPLAY.md)) |
 | [src/engine/hot.h](../src/engine/hot.h), [src/engine/hot_text.ld](../src/engine/hot_text.ld), [src/engine/hot_data.ld](../src/engine/hot_data.ld) | cache placement of the render path ([HARDWARE.md](HARDWARE.md)) |
 | [src/main.c](../src/main.c) | the demo game: Start menu, scenes, scene switches |

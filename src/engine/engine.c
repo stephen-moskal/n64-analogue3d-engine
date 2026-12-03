@@ -17,7 +17,7 @@
 
 // libdragon display APIs still marked preview at 39d0d6096, used here only:
 // display_set_fps_limit, display_get_delta_time, display_get_zbuf,
-// vi_install_vblank_handler, vi_get_scanline and vi_read; rspq's queues
+// display_change, vi_install_vblank_handler, vi_get_scanline and vi_read; rspq's queues
 // (rspq_queue_*, the frame queue) and rdpq_call_deferred. With
 // LIBDRAGON_PREVIEW=1 each use warns
 // (deprecated); the warnings are silenced for this file alone, so a new
@@ -29,6 +29,93 @@
 static int          fps_limit = 0;     // 0 = display rate
 static EnginePacing pacing = ENGINE_PACING_THROUGHPUT;
 static surface_t   *zbuf;
+
+// The display's format, fixed (engine_config.h): display_change() gets the
+// same one and only another filter or gamma
+static const resolution_t screen_res = {
+    .width = ENGINE_SCREEN_W, .height = ENGINE_SCREEN_H, .interlaced = INTERLACE_OFF,
+};
+
+// display_opts.h mirrors these so that it builds without libdragon
+_Static_assert(DISPLAY_LD_FILTERS_DISABLED == FILTERS_DISABLED &&
+               DISPLAY_LD_FILTERS_RESAMPLE == FILTERS_RESAMPLE &&
+               DISPLAY_LD_FILTERS_DEDITHER == FILTERS_DEDITHER &&
+               DISPLAY_LD_FILTERS_RESAMPLE_ANTIALIAS == FILTERS_RESAMPLE_ANTIALIAS &&
+               DISPLAY_LD_FILTERS_RESAMPLE_ANTIALIAS_DEDITHER == FILTERS_RESAMPLE_ANTIALIAS_DEDITHER,
+               "display_opts.h: filter_options_t differs");
+_Static_assert(GAMMA_NONE == 0 && DISPLAY_CTRL_GAMMA_BITS == (uint32_t)GAMMA_CORRECT_DITHER &&
+               DISPLAY_CTRL_GAMMA_BITS == (uint32_t)VI_GAMMA_DITHER_ENABLE &&
+               DISPLAY_CTRL_DIVOT == VI_DIVOT_ENABLE && DISPLAY_CTRL_AA_MASK == VI_AA_MODE_MASK &&
+               DISPLAY_CTRL_AA_FETCH_ALWAYS == (uint32_t)VI_AA_MODE_RESAMPLE_FETCH_ALWAYS &&
+               DISPLAY_CTRL_AA_FETCH_NEEDED == (uint32_t)VI_AA_MODE_RESAMPLE_FETCH_NEEDED &&
+               DISPLAY_CTRL_AA_RESAMPLE == (uint32_t)VI_AA_MODE_RESAMPLE &&
+               DISPLAY_CTRL_AA_NONE == (uint32_t)VI_AA_MODE_NONE &&
+               DISPLAY_CTRL_DEDITHER == VI_DEDITHER_FILTER_ENABLE,
+               "display_opts.h: VI_CTRL bits differ");
+// libdragon's GAMMA_CORRECT is the gamma-dither bit alone at this pin (since
+// its ce46e61e0; the hardware's gamma bit is bit 3), so Gamma = On passes bit
+// 3 itself. Fails when libdragon changes it: check docs/DISPLAY.md, "Gamma".
+_Static_assert((uint32_t)GAMMA_CORRECT == DISPLAY_CTRL_GAMMA_DITHER,
+               "libdragon's GAMMA_CORRECT changed: revisit DISPLAY_GAMMA_ON");
+
+// Display options (display_opts.h, docs/DISPLAY.md): the setters change what
+// is wanted; the frame loop hands a change to libdragon before the next
+// display_get() and follows it until VI_CTRL shows it
+static DisplayTracker display_opts;
+
+void engine_set_vi_filter(DisplayFilter f) {
+    assertf(f >= 0 && f < DISPLAY_FILTER_COUNT, "engine_set_vi_filter(%d)", (int)f);
+    if (f >= 0 && f < DISPLAY_FILTER_COUNT) display_opts.filter = f;
+}
+
+void engine_set_gamma(DisplayGamma g) {
+    assertf(g >= 0 && g < DISPLAY_GAMMA_COUNT, "engine_set_gamma(%d)", (int)g);
+    if (g >= 0 && g < DISPLAY_GAMMA_COUNT) display_opts.gamma = g;
+}
+
+DisplayFilter engine_vi_filter(void) { return display_opts.filter; }
+DisplayGamma  engine_gamma(void) { return display_opts.gamma; }
+
+void engine_display_status(EngineDisplayStatus *out) {
+    *out = (EngineDisplayStatus){
+        .filter = display_opts.req_filter, .gamma = display_opts.req_gamma,
+        .settled = !display_tracker_busy(&display_opts),
+        .applied_after = display_opts.applied_after,
+        .vi_ctrl = vi_read(VI_CTRL), .vi_ctrl_hw = *VI_CTRL, .vi_x_scale = vi_read(VI_X_SCALE),
+    };
+}
+
+// One DISPLAY row: the options last requested, the frames since, and the VI
+// registers. vi_ctrl and vi_x_scale are libdragon's copies (vi_read), which
+// its vblank interrupt writes to the VI after the handlers ran; vi_ctrl_hw is
+// the register itself (at boot still the state before the first vblank)
+static void display_log(const char *event) {
+    uint32_t ctrl = vi_read(VI_CTRL);
+    uint32_t hw = *VI_CTRL;
+    uint32_t xs = vi_read(VI_X_SCALE);
+    uint32_t want = display_ctrl_bits(display_opts.req_filter, display_opts.req_gamma);
+    (void)event; (void)ctrl; (void)hw; (void)xs; (void)want;   // debugf is compiled out in release
+    debugf("DISPLAY,%s,%s,%s,%d,0x%05lx,0x%05lx,0x%03lx,0x%05lx,%d\n", event,
+           display_filter_name(display_opts.req_filter), display_gamma_name(display_opts.req_gamma),
+           display_opts.wait, (unsigned long)ctrl, (unsigned long)hw, (unsigned long)(xs & 0xFFF),
+           (unsigned long)want, (ctrl & DISPLAY_CTRL_MASK) == want);
+}
+
+// Not while the frame queue records: a frame boundary, before display_get().
+// The first frame drawn after display_change() shows in the new mode.
+static void display_update(void) {
+    DisplayEvent ev = display_tracker_step(&display_opts, vi_read(VI_CTRL));
+    if (ev == DISPLAY_EV_REQUEST) {
+        display_change(screen_res, DEPTH_16_BPP, ENGINE_FB_COUNT,
+                       (gamma_t)display_gamma_bits(display_opts.req_gamma),
+                       (filter_options_t)display_filter_preset(display_opts.req_filter));
+        display_log("request");
+    } else if (ev == DISPLAY_EV_APPLIED) {
+        display_log("applied");
+    } else if (ev == DISPLAY_EV_TIMEOUT) {
+        display_log("timeout");
+    }
+}
 
 void engine_set_fps_limit(int fps) {
     if (fps == fps_limit) return;
@@ -223,8 +310,13 @@ void engine_init(void) {
     debug_init_usblog();
     remote_init();      // debug ROMs on an SC64: restart from the PC (debug/remote.h)
 
-    display_init((resolution_t){ .width = ENGINE_SCREEN_W, .height = ENGINE_SCREEN_H, .interlaced = INTERLACE_OFF },
-                 DEPTH_16_BPP, ENGINE_FB_COUNT, GAMMA_NONE, FILTERS_RESAMPLE);
+    // Bilinear, no gamma (DISPLAY_*_DEFAULT): GAMMA_NONE, FILTERS_RESAMPLE
+    display_tracker_init(&display_opts, DISPLAY_FILTER_DEFAULT, DISPLAY_GAMMA_DEFAULT);
+    display_init(screen_res, DEPTH_16_BPP, ENGINE_FB_COUNT,
+                 (gamma_t)display_gamma_bits(DISPLAY_GAMMA_DEFAULT),
+                 (filter_options_t)display_filter_preset(DISPLAY_FILTER_DEFAULT));
+    debugf("DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok\n");
+    display_log("boot");
 
     // Memory stats: RDRAM size, heap, stack high-water mark (paints the stack now)
     memstats_init(ENGINE_FB_COUNT, ENGINE_SCREEN_W, ENGINE_SCREEN_H);
@@ -348,6 +440,9 @@ void engine_run(const EngineApp *app) {
         pace_wait(last_fb);
 
         audio_poll(SND_POLL_BEFORE_DISPLAY, dt);
+
+        // A display option the last frame changed goes to libdragon here
+        if (display_tracker_busy(&display_opts)) display_update();
 
         // Time blocked waiting for a free framebuffer is always measured
         uint32_t t_wait = TICKS_READ();

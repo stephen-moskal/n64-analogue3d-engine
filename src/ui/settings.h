@@ -40,6 +40,8 @@ typedef enum {
     SETTING_LATENCY,            // int: LatencyChoice
     SETTING_RUMBLE,             // bool
     SETTING_LOD,                // int: 0 off, 1 on, 2 on with each level tinted (scenes/demo_lod.c)
+    SETTING_VI_FILTER,          // int: DisplayFilter (engine/display_opts.h)
+    SETTING_GAMMA,              // int: DisplayGamma
     // Sound tab
     SETTING_SOUND,              // bool: master on/off
     SETTING_SFX_VOLUME,         // float 0..1

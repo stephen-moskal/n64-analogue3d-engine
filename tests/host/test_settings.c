@@ -3,6 +3,7 @@
 #include "render/camera.h"
 #include "render/lighting.h"
 #include "render/atmosphere.h"
+#include "engine/display_opts.h"
 #include <string.h>
 
 // The game's options (src/ui/settings.c): the table, the menu built from it,
@@ -87,6 +88,9 @@ static void test_values(void) {
     CHECK(settings_int(SETTING_CAMERA_MODE) == CAMERA_MODE_ORBITAL);
     CHECK(settings_int(SETTING_LATENCY) == LATENCY_LOW);
     CHECK(settings_bool(SETTING_RUMBLE));
+    CHECK(settings_int(SETTING_VI_FILTER) == DISPLAY_FILTER_DEFAULT);   // the engine's boot display
+    CHECK(settings_int(SETTING_GAMMA) == DISPLAY_GAMMA_DEFAULT);
+    CHECK(settings_def(SETTING_GAMMA)->tab == SETTINGS_TAB_GENERAL);
     CHECK_NEAR(settings_float(SETTING_SFX_VOLUME), 0.8, 1e-6);
     CHECK_NEAR(settings_float(SETTING_AMBIENT), 0.20, 1e-6);    // D27: the menu's 20 %
     CHECK_NEAR(settings_float(SETTING_POINT_RADIUS), 300.0, 1e-6);

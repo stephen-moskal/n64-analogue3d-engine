@@ -11,6 +11,7 @@
 
 #include <libdragon.h>
 #include "engine_config.h"
+#include "display_opts.h"
 #include "frame_queue.h"
 #include "../scene/scene.h"
 #include "../ui/menu.h"
@@ -27,8 +28,8 @@ typedef struct {
 // atmosphere and the shared Z-buffer. Call once, first.
 void engine_init(void);
 
-// The frame loop. Does not return. Each frame: (pacing), a framebuffer
-// (display_get), the audio mix, input as of that vblank (input_poll), the
+// The frame loop. Does not return. Each frame: (pacing), (a display option
+// change), a framebuffer (display_get), the audio mix, input as of that vblank (input_poll), the
 // scene update, debug tooling, the app's on_frame, rumble out, render,
 // present. Input is read after the framebuffer wait, not before it, so the
 // frame acts on the newest controller read (docs/ENGINE.md, "Frame loop").
@@ -58,6 +59,30 @@ EnginePacing engine_pacing(void);
 
 // Frame budget in ms for the current cap (16.67 or 33.33)
 float engine_frame_budget_ms(void);
+
+// Display options (docs/DISPLAY.md): the VI's output filter and gamma. The
+// setters take effect at the next frame boundary (display_change(), with the
+// first frame drawn after it); a DISPLAY row is logged when the change is
+// handed over and when VI_CTRL shows it. The getters return what was last
+// set. Boot: DISPLAY_FILTER_DEFAULT, DISPLAY_GAMMA_DEFAULT.
+void          engine_set_vi_filter(DisplayFilter filter);
+void          engine_set_gamma(DisplayGamma gamma);
+DisplayFilter engine_vi_filter(void);
+DisplayGamma  engine_gamma(void);
+
+typedef struct {
+    DisplayFilter filter;          // the options last handed to libdragon
+    DisplayGamma  gamma;
+    bool          settled;         // nothing to request or wait for. Not proof the VI shows the options: a
+                                   // timed-out change is no longer followed either; compare vi_ctrl with
+                                   // display_ctrl_bits() for that (Bench = Display's ctrl_ok)
+    int           applied_after;   // frames the last change took to reach VI_CTRL; -1: pending or timed out
+    uint32_t      vi_ctrl;         // libdragon's copy of VI_CTRL (vi_read), written to the VI every vblank it changes
+    uint32_t      vi_ctrl_hw;      // the VI_CTRL register itself
+    uint32_t      vi_x_scale;      // libdragon's copy of VI_X_SCALE (0x201 unfiltered: display_x_scale)
+} EngineDisplayStatus;
+
+void engine_display_status(EngineDisplayStatus *out);
 
 // The Z-buffer shared by all scenes (ENGINE_SCREEN_W x ENGINE_SCREEN_H, RGBA16),
 // from display_get_zbuf(): allocated at the top of RDRAM, away from the

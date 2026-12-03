@@ -55,6 +55,7 @@
     X(SKY,       "sky",       "Sky",       OPS(bench_sky_ops),  "%d: variant*1000+objects (0 gradient, 1 ci4, 2 +grade, 3 fade, 4 ci8, 5 rgba16, 6 32 rows, 7 2x)") \
     X(LOD,       "lod",       "LOD",       OPS(bench_lod_ops),  "%d: variant*1000+objects (0 off, 1 on, 2 bias, 3-4 lights, 5-6 barrels, 7 pick, 8 warm)") \
     X(SHADE,     "shade",     "Shade",     OPS(bench_shade_ops), "%d: variant*1000+objects (flat/smooth pairs)") \
+    X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
     /* new kinds go above this line */
 
 typedef enum {

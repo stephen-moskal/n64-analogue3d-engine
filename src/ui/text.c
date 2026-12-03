@@ -1,10 +1,14 @@
 #include "text.h"
 #include <stdarg.h>
 
-// display_init() uses FILTERS_RESAMPLE (no VI anti-aliasing), so rdpq_text's
+// The display boots with FILTERS_RESAMPLE (no VI anti-aliasing), so rdpq_text's
 // default "AA fix" (a transparent rectangle drawn behind every print, with its
-// own mode change) protects against nothing: turn it off for every call. Set
-// to 1 if the display ever enables FILTERS_RESAMPLE_ANTIALIAS*.
+// own mode change) protects against nothing: off for every call. Since Phase 3
+// S11a the player can select the VI's AA modes (Settings > VI Filter,
+// docs/DISPLAY.md). The UI fonts (FONT_UI_*) are drawn without coverage and
+// need no fix there; the outlined debug fonts carry edge coverage the VI may
+// filter. If the console shows their edges smeared in the AA modes, make this
+// follow the display's filter instead of turning it on everywhere.
 #define TEXT_AA_FIX 0
 
 static rdpq_font_t *font_mono = NULL;

@@ -31,10 +31,12 @@
 #include "../ui/ui_style.h"
 
 // The options no scene owns: the frame rate limit, the latency mode, rumble,
-// the UI style and the Sound tab. game_menu_apply_system() applies them when
-// they change; a scene's scope lists them with the options of its own.
+// the UI style, the display's VI filter and gamma, and the Sound tab.
+// game_menu_apply_system() applies them when they change; a scene's scope
+// lists them with the options of its own.
 #define GAME_MENU_SYSTEM_OPTIONS \
     SETTING_FRAME_RATE, SETTING_UI_STYLE, SETTING_LATENCY, SETTING_RUMBLE, \
+    SETTING_VI_FILTER, SETTING_GAMMA, \
     SETTING_SOUND, SETTING_SFX_VOLUME, SETTING_MUSIC_VOLUME
 
 void game_menu_begin(const SettingId *scope, int count);

@@ -77,6 +77,13 @@ void game_menu_apply_system(void) {
     }
     if (settings_take(SETTING_RUMBLE))
         input_rumble_enable(settings_bool(SETTING_RUMBLE));
+    // The VI's filter and gamma: the engine hands a change to libdragon at
+    // the next frame boundary, and the VI shows it a few frames later
+    // (docs/DISPLAY.md). Live while the menu is open, like every option here
+    if (settings_take_range(SETTING_VI_FILTER, SETTING_GAMMA)) {
+        engine_set_vi_filter((DisplayFilter)settings_int(SETTING_VI_FILTER));
+        engine_set_gamma((DisplayGamma)settings_int(SETTING_GAMMA));
+    }
     // Sound tab -> sound module volumes. Master Off fades everything out, and
     // silent music stops decoding (docs/AUDIO.md)
     if (settings_take_range(SETTING_SOUND, SETTING_MUSIC_VOLUME)) {
