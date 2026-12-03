@@ -1340,3 +1340,21 @@ Bench = TMEM (16 boxes, CPU ms; uploads per frame in brackets):
 - **The rest of Bench = All against the S7a ROM:** +0.3 to +2.2 %, 0 regressions (64 pillars 14.53 → 14.63 ms; the anchor 14.57; the empty scene 0.93 → 0.95 ms). `mesh_draw` is the same 1,002 instructions; the stats block grew by 8 bytes (`tex_hits`, `tex_misses`) and the static data moved the render stack down by 32 bytes. **Plain against the padded twin:** objects, lights and shadows −0.4 to +0.2 %, particles +0.6 to +1.9 %, textures +1.9 to +2.1 % (the bind path and libdragon's load path are unpinned), TMEM steps alike.
 - **Reset Soak in the Showcase (ten resets, the tour ROM):** 0 B.
 - **Comparison point for Wave 4:** `2026-12-03-p3-s6-all-bootbench-debug-a3d.csv` (the wave's final tree).
+
+## Phase 3 · S12c defects D42, D43, D44 and the Start menu in the mesh viewer (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The first stage of Wave 4, hot-neutral. One unattended chain: the wave's anchor (the Wave 3 final code, `BENCH_KIND="ALL UI TMEM"`), this stage with the same playlist, and its `make TOUR=1` ROM. Files `2026-12-03-p3-w4-anchor-{all,ui,tmem}-...`, `2026-12-03-p3-s12c-{all,ui,tmem}-...`.
+
+| | Anchor | This stage |
+|---|---|---|
+| Bench = All, 28 steps | | 0 regressions: −0.3 to +2.1 % (64 pillars 14.63 → 14.64 ms, 16 textured boxes 3.38 → 3.40 ms, the empty scene 0.95 → 0.97 ms) |
+| Bench = UI, 16 steps | | 0 regressions: −0.4 to +0.8 %; the dialog steps 6.06 → 6.11 and 6.16 → 6.21 ms |
+| Bench = TMEM, 16 steps | | 0 regressions |
+| `SCENE` rows (every switch and reset of the three ROMs) | none before | `tex_early=0` in all 18 |
+| Reset Soak in the Showcase (the tour ROM) | 0 B | 0 B |
+
+- **D42 (fixed).** The RDP validator's errors on the dialog box's reveal were its own: it misreads a one-row last strip of a copy-mode blit. UiLayer blits are now split so that no such strip is sent (`src/ui/ui_blit.c`, host-tested against a model of the RDP's reads and of the validator's). In ares Bench = UI goes from 9 errors to 0. The dialog steps cost 0.05 ms more on the console (one more texture-image and tile command on the frames that split; within the gate).
+- **D43 (fixed).** A texture slot hands its sprite to `engine_call_after_rdp()` when it is freed or replaced, so scene switches, soft resets and the benchmark's slot swaps need no wait and no order. Debug builds poison a freed sprite's texels with magenta and count frees that ran before the frames recorded ahead of them (`tex_early`, 0 everywhere on the console; in ares an A/B with the old immediate free turned a crate magenta and counted 599). The limit of calls per recorded frame (`ENGINE_AFTER_RDP_PER_FRAME`, 32) now holds in release builds: a call past it is dropped and counted, never written past the list.
+- **D44 (explained, no fix).** With VI Filter = Off the VI point-samples at libdragon's X_SCALE 0x201: pixels left of x ≈ 256 sit half an output dot right of where the filtered modes put them, pixels right of it half a dot left ([DISPLAY.md](DISPLAY.md)). Nothing in the VI's registers corrects half a dot. The owner's check at the TV (direction and size, in the mesh viewer) is open.
+- **The mesh viewer** offers the Start menu through the same four `game_menu` calls as the Showcase and is left through Debug → Scene.
+- Review: one must-fix, in the new debug check itself (the poison assumed full palettes and wrote past a sprite with a short one), fixed and shown in ares with an 8-colour CI4 sprite.
