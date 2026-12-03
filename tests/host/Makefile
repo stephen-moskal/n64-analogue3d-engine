@@ -28,6 +28,7 @@ ENGINE_SRCS := \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
 	$(SRC)/physics/physics.c \
+	$(SRC)/render/anim_sprite.c \
 	$(SRC)/render/camera.c \
 	$(SRC)/render/light_anim.c \
 	$(SRC)/render/lighting.c \
@@ -97,7 +98,22 @@ $(MESH_FIXTURES): $(BUILD)/mesh/%.mesh: data/%.json $(MESH_DEPS) $(wildcard data
 $(MESH_DUMP):
 	mkdir -p $@
 
-run: $(BUILD)/run_tests $(DIALOG_BANK) $(MESH_SHAPES) $(MESH_FIXTURES) | $(MESH_DUMP)
+# The sprite animation tests load ANM1 sheets built by the real tool: the
+# placeholder sheet from the committed assets/anim/flipbook.json, and the
+# fixtures data/test_anim_*.json, which cut the placeholder's image into other
+# grids (their image from assets/ too)
+ANIM_TOOL     := ../../tools/anim_build.py
+ANIM_DEPS     := $(ANIM_TOOL) $(SRC)/render/anim_sprite.h ../../assets/flipbook.png ../../assets/flipbook.mksprite
+ANIM_SHEETS   := $(BUILD)/anim/flipbook.anim
+ANIM_FIXTURES := $(patsubst data/%.json,$(BUILD)/anim/%.anim,$(wildcard data/test_anim_*.json))
+$(ANIM_SHEETS): $(BUILD)/anim/%.anim: ../../assets/anim/%.json $(ANIM_DEPS)
+	@mkdir -p $(dir $@)
+	python3 $(ANIM_TOOL) $< -o $@
+$(ANIM_FIXTURES): $(BUILD)/anim/%.anim: data/%.json $(ANIM_DEPS)
+	@mkdir -p $(dir $@)
+	python3 $(ANIM_TOOL) --assets ../../assets $< -o $@
+
+run: $(BUILD)/run_tests $(DIALOG_BANK) $(MESH_SHAPES) $(MESH_FIXTURES) $(ANIM_SHEETS) $(ANIM_FIXTURES) | $(MESH_DUMP)
 	./$(BUILD)/run_tests
 
 clean:

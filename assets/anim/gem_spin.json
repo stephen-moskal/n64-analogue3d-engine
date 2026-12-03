@@ -1,0 +1,13 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "gem_spin",
+  "source": {"blend": "assets/blender/sprites.blend", "scene": "SpriteGem"},
+  "image": "gem_spin",
+  "frame_size": [32, 32],
+  "events": ["turn"],
+  "clips": [
+    {"name": "spin", "mode": "loop", "range": [0, 7], "fps": 12,
+     "events": [{"at": 0, "event": "turn"}]}
+  ]
+}

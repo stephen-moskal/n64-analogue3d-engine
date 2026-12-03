@@ -1,0 +1,20 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "flipbook",
+  "source": {"generator": "tools/gen_placeholder_sheet.py"},
+  "image": "flipbook",
+  "frame_size": [32, 32],
+  "events": ["wrap", "half", "done", "turn"],
+  "clips": [
+    {"name": "count", "mode": "loop", "range": [0, 7], "fps": 8,
+     "events": [{"at": 0, "event": "wrap"}, {"at": 4, "event": "half"}]},
+    {"name": "fill", "mode": "once", "range": [0, 7], "ms": 100,
+     "events": [{"at": 7, "event": "done"}]},
+    {"name": "bounce", "mode": "pingpong", "range": [0, 3], "durations_ms": [250, 125, 125, 250],
+     "events": [{"at": 0, "event": "turn"}, {"at": 3, "event": "turn"}, {"at": 1, "event": "half"}]},
+    {"name": "countdown", "mode": "loop", "range": [7, 0], "fps": 16,
+     "events": [{"at": 7, "event": "wrap"}]},
+    {"name": "blink", "mode": "loop", "frames": [0, 7], "durations_ms": [750, 250]}
+  ]
+}

@@ -34,7 +34,8 @@
  *
  * Not in All: Overload (D18), Layout (D26), Audio, UI, Latency (S9), Mesh
  * (Phase 3 S1, S3), RSP (Phase 3 S2, D38), Assets (Phase 3 S4), Sky
- * (Phase 3 S9), LOD (Phase 3 S10) and Shade (Phase 3 S5).
+ * (Phase 3 S9), LOD (Phase 3 S10), Shade (Phase 3 S5), Display (Phase 3
+ * S11a) and Anim (Phase 3 S7a).
  */
 #define BENCH_KINDS(X)                                                                                  \
     X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
@@ -56,6 +57,7 @@
     X(LOD,       "lod",       "LOD",       OPS(bench_lod_ops),  "%d: variant*1000+objects (0 off, 1 on, 2 bias, 3-4 lights, 5-6 barrels, 7 pick, 8 warm)") \
     X(SHADE,     "shade",     "Shade",     OPS(bench_shade_ops), "%d: variant*1000+objects (flat/smooth pairs)") \
     X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
+    X(ANIM,      "anim",      "Anim",      OPS(bench_anim_ops), "%d: variant*1000+players (0 one update, 1 two halves warm, 2 finished)") \
     /* new kinds go above this line */
 
 typedef enum {

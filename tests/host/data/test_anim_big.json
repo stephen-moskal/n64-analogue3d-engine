@@ -1,0 +1,11 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "test_anim_big",
+  "image": "flipbook",
+  "frame_size": [64, 64],
+  "events": ["only"],
+  "clips": [
+    {"name": "two", "mode": "pingpong", "frames": [0, 1], "fps": 4, "events": [{"at": 1, "event": "only"}]}
+  ]
+}

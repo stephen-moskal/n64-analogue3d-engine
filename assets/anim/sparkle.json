@@ -1,0 +1,14 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "sparkle",
+  "source": {"blend": "assets/blender/sprites.blend", "scene": "SpriteSparkle"},
+  "image": "sparkle",
+  "frame_size": [32, 32],
+  "events": ["peak"],
+  "clips": [
+    {"name": "twinkle", "mode": "once", "range": [0, 7], "fps": 16,
+     "events": [{"at": 3, "event": "peak"}]},
+    {"name": "idle", "mode": "pingpong", "range": [0, 3], "fps": 12}
+  ]
+}

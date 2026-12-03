@@ -1291,3 +1291,22 @@ Settings → VI Filter and Gamma, applied through libdragon's `display_change()`
 - **Bench = All against the anchor:** 0 regressions (64 pillars 14.57 → 14.56 ms; the empty scene 0.97 → 0.96 ms). Hot-neutral. Benchmarks now force the boot display mode and name it in `BENCH_META` (`vi_filter=bilinear,gamma=off`).
 - **What the log cannot say:** how each mode looks. Pictures from the console are the framebuffer before the VI. The owner's verdict at the TV (which modes differ visibly on the Analogue 3D, whether the outlined debug text smears in the AA modes) is recorded in DISPLAY.md when given.
 - **libdragon at this pin:** `GAMMA_CORRECT` sets the gamma-dither bit, not the gamma bit (commit ce46e61e0); the engine passes bit 3 itself and a static assert watches the constant. An upstream report is the owner's call, as for D18 and D31.
+
+## Phase 3 · S7a sprite animation: logic and assets (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Sheets and players without a renderer ([SPRITE_ANIM.md](SPRITE_ANIM.md)); the renderer is S7b. One ROM, `make BENCH=1 BENCH_KIND="ALL ANIM"`, after the S11a ROM in the same sitting. Bench = Anim loads `rom:/anim/flipbook.anim` in every step and updates the players without drawing them. Files `2026-12-03-p3-s7a-{all,anim}-...`.
+
+| Step | Players | Update µs per frame | µs per player | ares (÷ console) | Events fired = defined |
+|---|---|---|---|---|---|
+| 0 | 0 | 0.75 | – | | 0 = 0 |
+| 1 | 16 | 25.4 | 1.59 | 2.19 (1.38) | 200 = 200 |
+| 2 | 64 | 62.8 | 0.98 | 1.43 (1.46) | 820 = 820 |
+| 3 | 128 | 118.0 | **0.92** | 1.65 (1.79) | 1,644 = 1,644 |
+| 4 | 128, updated in two halves | 91.1 | 0.71; the warm half 0.50 | 1.28; 0.84 | 1,644 = 1,644 |
+| 5 | 128, once-clips finished | 47.0 | 0.37 | 0.77 (2.1) | 0 = 0, 128 finished |
+
+- **Acceptance (≤ 1 µs per player per update):** 0.92 µs at 128 players, 0.98 at 64. At 16 players the once-per-frame fetch of the out-of-line code weighs most (1.59 µs each, 25 µs in all). A finished or paused player costs 0.37 µs, nearly all of it its cache line.
+- **Timing on hardware is exact:** in every step the events fired equal the count the clips define (50, 205 and 411 per second of animation time).
+- **Load:** a sheet is one allocation of the file's size (404 B for the placeholder, 408 B of heap) and loads in 0.42–0.44 ms; the four sheets in the ROM (the placeholder and the three rendered in Blender: gem_spin, flame, sparkle) load with status ok, CI4, 128×64, their 16 palette entries equal to the PNGs' and entry 0 transparent.
+- **Bench = All against the S11a ROM:** 0 regressions (64 pillars 14.56 → 14.53 ms). Hot-neutral. Release ROM 576 → 592 KB (the player and the loader 5.6 KB, the benchmark kind 2.6 KB, the sheets 4.8 KB).
+- **Found on the way:** with libdragon's `-ffast-math` GCC may run an FPU float-to-integer conversion ahead of the range check that guards it, and the VR4300 traps on converting NaN, infinity or an overflow. The player converts times and speeds from the float's bits with integer code.

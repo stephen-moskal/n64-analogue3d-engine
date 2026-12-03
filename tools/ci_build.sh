@@ -25,6 +25,7 @@ build_rom() {
 echo "::group::Tools (self-tests)"
 python3 tools/dialog_build.py --selftest
 python3 tools/mesh_build.py --selftest
+python3 tools/anim_build.py --selftest
 echo "::endgroup::"
 
 echo "::group::Debug ROM"

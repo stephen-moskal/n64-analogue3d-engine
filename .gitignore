@@ -17,6 +17,7 @@ filesystem/audio/
 filesystem/fonts/
 filesystem/dialog/
 filesystem/meshes/
+filesystem/anim/
 
 # libdragon submodule working tree (the gitlink itself stays tracked)
 libdragon/

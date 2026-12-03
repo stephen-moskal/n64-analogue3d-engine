@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [contributing a change](#contributing-a-change)
+**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -256,6 +256,65 @@ Gotchas:
 - One format for all sprites (`MKSPRITE_FLAGS`); CI4 and TMEM residency are planned (P3.3). RGBA16 keeps one bit of alpha, which is all `Material.alpha_cutout` needs.
 - The engine's quads assume 32×32 textures (UVs 0–32 in `cube.c`, `BB_TEX_SIZE` in `billboard.c`).
 - Generated `.sprite` files are git-ignored and tied to the libdragon version: run `libdragon make clean` after a submodule change.
+
+---
+
+## Add an animated sprite sheet
+
+**Files:** `assets/<image>.png` and `assets/<image>.mksprite` (the sheet image and its format), `assets/anim/<name>.json` (frames, clips, events), and the code that plays it. Background: [SPRITE_ANIM.md](SPRITE_ANIM.md) (format, rules, player, timing).
+
+A sheet is a grid of equal frames in one sprite, numbered row by row from the top left, plus named clips. The build compiles the JSON into `rom:/anim/<name>.anim` (ANM1); the image is packed as an ordinary sprite, `rom:/<image>.sprite`. Blender or a generator makes the PNG; neither runs in the build.
+
+1. Put the PNG in `assets/` with a sidecar holding its format, usually `--format CI4` (an indexed PNG of at most 16 colours, entry 0 transparent: mksprite keeps its palette and indices). Each frame must fit TMEM on its own in that format with room for the palette: up to 64×64 in CI4 (2 KB), 64×32 in CI8, 32×64 in RGBA16 (4 KB); a 4-bit sheet needs an even frame width.
+2. Write `assets/anim/<name>.json`:
+
+   ```json
+   {
+     "format": "n64anim", "version": 1, "name": "torch",
+     "image": "torch", "frame_size": [32, 32],
+     "events": ["crackle"],
+     "clips": [
+       {"name": "burn", "mode": "loop", "range": [0, 7], "fps": 12,
+        "events": [{"at": 0, "event": "crackle"}]},
+       {"name": "flare", "mode": "once", "frames": [8, 9, 10, 9], "durations_ms": [50, 50, 100, 200]}
+     ]
+   }
+   ```
+
+   `range` is inclusive and may run backwards; `frames` is any list (repeats allowed). Timing is one of `fps`, `ms` (every frame) or `durations_ms` (one per frame). An event's `at` is the entry of the clip (0 = its first frame), not a sheet frame; events are declared once in `events` (their place is their id, at most 16).
+3. `libdragon make`. `tools/anim_build.py` checks the grid against the PNG, the format against TMEM, every frame, duration and event, with the limits from `anim_sprite.h`, and stops at the first mistake with its place (`clips[1] ('flare'): frame 10 (entry 2) does not exist: the sheet has frames 0..7`). Nothing to register.
+4. Load and play it; the struct and its players belong to the scene:
+
+   ```c
+   #include "../render/anim_sprite.h"
+
+   static AnimSheet torch_sheet;                   // outlives its players
+   static AnimSprite torch;
+   static int EV_CRACKLE;
+
+   // on_init
+   AnimLoadStatus st = anim_sheet_load(&torch_sheet, "rom:/anim/torch.anim");
+   if (st != ANIM_LOAD_OK) ENGINE_LOG("torch: %s\n", anim_load_status_name(st));   // empty: frame 0, no events
+   EV_CRACKLE = anim_sheet_event_id(&torch_sheet, "crackle");
+   anim_sprite_init(&torch, &torch_sheet);
+   anim_sprite_play_name(&torch, "burn");
+   // on_update
+   if (anim_sprite_update(&torch, dt) && anim_sprite_fired(&torch, EV_CRACKLE)) snd_play(...);
+   AnimRect r = anim_sprite_rect(&torch);          // the texels to draw this frame (S7b)
+   // on_cleanup
+   anim_sheet_free(&torch_sheet);
+   ```
+5. Test the logic on the host if it matters (a fixture JSON in `tests/host/data/test_anim_*.json` is built by the host Makefile; `test_anim.c` shows how), and run Bench = Anim: every `rom:/anim/*.anim` gets a `BENCH_ANIM_SHEET` row checking its sprite's format, size and palette.
+
+Gotchas:
+
+- **Look clips and events up once** (in `on_init`): `anim_sheet_clip_index()` and `anim_sheet_event_id()` compare strings.
+- **Events fire on entering a frame**, in either direction: an inner frame of a ping-pong fires on the way there and back. `play()` enters the first frame; the next update reports its events, also while paused.
+- **A failed load is quiet**: the sheet is empty and its players show frame 0 (a zero-size rectangle). Check the status.
+- Freeing a sheet leaves it empty under its players (they show frame 0); play its players again after loading another file into the same struct. A player started before its sheet was loaded keeps the pointer: `play()` after the load works.
+- **A heap array of players comes from `memalign(16, ...)`**: an update touches one 16-byte D-cache line per player only when the player is 16-byte aligned, and newlib's `malloc` aligns to 8.
+- Durations are stored in 1/65536 s: 1/8, 1/16 or 1/4 s are exact, 100 ms becomes 100.006 ms. Speeds keep frame-rate independence exact from dt × |speed| = 2 ms up.
+- `make` rebuilds a sheet when any `assets/*.png` or `.mksprite` changes (the grid is checked against its image).
 
 ---
 

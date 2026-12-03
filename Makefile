@@ -164,6 +164,15 @@ assets_dialog      = $(addprefix filesystem/dialog/,$(notdir $(assets_dialog_jso
 assets_mesh_json = $(wildcard assets/meshes/*.json)
 assets_mesh      = $(addprefix filesystem/meshes/,$(notdir $(assets_mesh_json:%.json=%.mesh)))
 
+# Animated sprite sheets: assets/anim/*.json -> filesystem/anim/*.anim
+# (tools/anim_build.py, the ANM1 format; docs/SPRITE_ANIM.md), loaded with
+# anim_sheet_load("rom:/anim/<name>.anim"). The sheet's image is an ordinary
+# sprite (assets/<image>.png and its .mksprite sidecar); the tool checks the
+# frame grid against it and the clips against the limits in anim_sprite.h, so
+# a sheet is rebuilt when any sprite source changes.
+assets_anim_json = $(wildcard assets/anim/*.json)
+assets_anim      = $(addprefix filesystem/anim/,$(notdir $(assets_anim_json:%.json=%.anim)))
+
 # Debug-only data, built under $(DEBUG_FS)/ instead of filesystem/: a debug ROM
 # packs a staging copy of filesystem/ plus these files, a release ROM packs
 # filesystem/ alone. Now: the demo track in the other encodings the audio
@@ -236,6 +245,11 @@ filesystem/meshes/%.mesh: assets/meshes/%.json tools/mesh_build.py src/render/me
 	@echo "    [MESH] $@"
 	@python3 tools/mesh_build.py "$<" -o $@
 
+filesystem/anim/%.anim: assets/anim/%.json tools/anim_build.py src/render/anim_sprite.h $(assets_png) $(assets_mksprite)
+	@mkdir -p $(dir $@)
+	@echo "    [ANIM] $@"
+	@python3 tools/anim_build.py "$<" -o $@
+
 filesystem/audio/music/%.xm64: assets/audio/music/%.xm
 	@mkdir -p $(dir $@)
 	@echo "    [XM64] $@"
@@ -263,7 +277,7 @@ $(ENGINE_LD): $(N64_LIBDIR)/n64.ld $(HOT_TEXT_LD) $(HOT_DATA_LD) $(ENGINE_LD_AWK
 
 $(ROM_NAME).z64: $(BUILD_DIR)/$(ROM_NAME).dfs
 
-$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) \
+$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) $(assets_anim) \
                               $(debug_assets) $(OPTIONS_STAMP)
 ifeq ($(BUILD),debug)
 	@mkdir -p $(dir $@)
@@ -280,6 +294,6 @@ $(BUILD_DIR)/$(ROM_NAME).elf: $(OBJS) $(ENGINE_LD)
 -include $(wildcard $(BUILD_DIR)/*.d $(BUILD_DIR)/*/*.d)
 
 clean:
-	rm -rf build *.z64 *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes
+	rm -rf build *.z64 *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim
 
 .PHONY: all clean
