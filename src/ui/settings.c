@@ -1,317 +1,166 @@
 #include "settings.h"
 #include <string.h>
-#include "ui_style.h"
-#include "../render/camera.h"
-#include "../render/lighting.h"
-#include "../render/mesh.h"
-#include "../render/atmosphere.h"
-#include "../render/postfx_grade.h"
-#include "../engine/display_opts.h"
-#include "../engine/util.h"
+#include "../input/pad.h"
 
-// The game's options (settings.h). Each option's choices and the values they
-// stand for are declared side by side and checked to have the same length;
-// the table below ties them to a label, a tab and a default. To add an
-// option: docs/EXTENDING.md, "Add a Start menu item".
+// Options in a menu (settings.h): the game's table, the Controls rows built
+// from its controls description, and per option the menu row it sits in,
+// the choice last taken and whether it is greyed out. The table itself is
+// read where it is (static storage, never copied).
+//
+// A table the menu cannot hold asserts in debug builds; release builds keep
+// what fits (a log says what was cut) and never write past these arrays.
 
-// Choice names and their values: the same length, and no more choices than
-// a menu item holds (extra ones would be dropped silently)
-#define CHOICE_TABLE(names, values)                                                    \
-    _Static_assert(ARRAY_LEN(names) == ARRAY_LEN(values),                              \
-                   #names " and " #values " differ in length");                        \
-    _Static_assert(ARRAY_LEN(names) <= MENU_MAX_OPTIONS,                               \
-                   #names " has more choices than a menu item holds")
+#define NO_ITEM 0xFF                            // item_of[] of an option the menu could not take
 
-#define CHOICES(names)        .choices = names, .count = ARRAY_LEN(names)
-#define VALUES(type_, vals)   .type = type_, .values = vals, .value_count = ARRAY_LEN(vals)
+static Menu                *menu;
+static const SettingsTable *table;
+static int                  tab_base;           // the menu tab of the table's tab 0
+static int                  option_count;       // the table's options; the Controls rows follow
+static int                  total;              // options and Controls rows
 
-// --- Shared choices ---
+static SettingDef  control_defs[MENU_MAX_ITEMS];             // the Controls rows (settings_init)
+static const char *button_names[MENU_MAX_OPTIONS];           // pad_button_name() of each bindable button
 
-static const char *const off_on[] = {"Off", "On"};
-static const bool off_on_values[] = {false, true};
-CHOICE_TABLE(off_on, off_on_values);
+static uint8_t item_of[SETTINGS_MAX];           // the option's row in its tab, NO_ITEM: not in the menu
+static int8_t  taken[SETTINGS_MAX];             // choice last taken, -1 = changed
+static bool    greyed[SETTINGS_MAX];            // settings_set_disabled
+static bool    unoffered[SETTINGS_MAX];         // outside the running scene's scope
 
-static const char *const on_off[] = {"On", "Off"};
-static const bool on_off_values[] = {true, false};
-CHOICE_TABLE(on_off, on_off_values);
+static const char *const type_names[] = {"action", "bool", "int", "float", "vec3", "color"};   // SettingType
 
-// --- Settings tab ---
-
-static const char *const bg_names[] = {
-    "Dark Blue", "Black", "Dark Red", "Dark Green", "Dark Purple", "Light Blue", "White",
-};
-static const color_t bg_values[] = {
-    {0x10, 0x10, 0x30, 0xFF}, {0x00, 0x00, 0x00, 0xFF}, {0x30, 0x10, 0x10, 0xFF},
-    {0x10, 0x30, 0x10, 0xFF}, {0x20, 0x10, 0x30, 0xFF}, {0x60, 0x80, 0xD0, 0xFF},
-    {0xFF, 0xFF, 0xFF, 0xFF},
-};
-CHOICE_TABLE(bg_names, bg_values);
-
-static const char *const camera_names[] = {"Orbital", "Fixed", "Follow"};
-static const int camera_values[] = {CAMERA_MODE_ORBITAL, CAMERA_MODE_FIXED, CAMERA_MODE_FOLLOW};
-CHOICE_TABLE(camera_names, camera_values);
-
-static const char *const fps_names[] = {"30", "60"};
-static const int fps_values[] = {30, 0};           // 0: no limit, the display's rate
-CHOICE_TABLE(fps_names, fps_values);
-
-static const char *const reset_names[] = {"---", "Reset!"};
-
-static const char *const ui_style_names[] = {"Debug", "Classic", "Minimal"};
-static const int ui_style_values[] = {0, 1, 2};    // index into ui_styles[]
-CHOICE_TABLE(ui_style_names, ui_style_values);
-_Static_assert(ARRAY_LEN(ui_style_names) == UI_STYLE_COUNT, "one choice per built-in UI style");
-
-static const char *const latency_names[] = {"Classic", "Low", "Lowest"};
-static const int latency_values[] = {LATENCY_CLASSIC, LATENCY_LOW, LATENCY_LOWEST};
-CHOICE_TABLE(latency_names, latency_values);
-
-static const char *const lod_names[] = {"Off", "On", "Tint"};
-static const int lod_values[] = {0, 1, 2};         // scenes/demo_lod.c: DEMO_LOD_*
-CHOICE_TABLE(lod_names, lod_values);
-
-// Choice i is option i, so the defaults below are the engine's boot defaults
-static const char *const vi_filter_names[] = {"Off", "Bilinear", "AA", "AA+Dedither"};
-static const int vi_filter_values[] = {
-    DISPLAY_FILTER_OFF, DISPLAY_FILTER_BILINEAR, DISPLAY_FILTER_AA, DISPLAY_FILTER_AA_DEDITHER,
-};
-CHOICE_TABLE(vi_filter_names, vi_filter_values);
-_Static_assert(ARRAY_LEN(vi_filter_names) == DISPLAY_FILTER_COUNT, "one choice per VI filter");
-
-static const char *const gamma_names[] = {"Off", "On", "On+Dither"};
-static const int gamma_values[] = {DISPLAY_GAMMA_OFF, DISPLAY_GAMMA_ON, DISPLAY_GAMMA_DITHER};
-CHOICE_TABLE(gamma_names, gamma_values);
-_Static_assert(ARRAY_LEN(gamma_names) == DISPLAY_GAMMA_COUNT, "one choice per gamma mode");
-
-// --- Sound tab ---
-
-static const char *const volume_names[] = {
-    "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%",
-};
-static const float volume_values[] = {
-    0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f,
-};
-CHOICE_TABLE(volume_names, volume_values);
-
-// --- Lighting tab ---
-
-static const char *const sun_dir_names[] = {"Front", "Side", "Top", "Sunset", "Dawn"};
-static const float sun_dir_values[][3] = {
-    { 0.577f, 0.577f,  0.577f},     // Front
-    {-0.707f, 0.707f,  0.000f},     // Side: from the left, 45 degrees
-    { 0.000f, 1.000f,  0.000f},     // Top: straight down
-    { 0.866f, 0.200f,  0.458f},     // Sunset: low
-    {-0.866f, 0.200f, -0.458f},     // Dawn: opposite the sunset
-};
-CHOICE_TABLE(sun_dir_names, sun_dir_values);
-
-static const char *const sun_color_names[] = {"Warm", "Cool", "Neutral", "Golden"};
-static const float sun_color_values[][3] = {
-    {0.85f, 0.80f, 0.70f}, {0.70f, 0.80f, 0.90f}, {0.85f, 0.85f, 0.85f}, {1.00f, 0.75f, 0.40f},
-};
-CHOICE_TABLE(sun_color_names, sun_color_values);
-
-static const char *const brightness_names[] = {"20%", "40%", "60%", "80%", "100%"};
-static const float brightness_values[] = {0.20f, 0.40f, 0.60f, 0.80f, 1.00f};
-CHOICE_TABLE(brightness_names, brightness_values);
-
-static const char *const ambient_names[] = {"10%", "20%", "30%", "40%", "50%"};
-static const float ambient_values[] = {0.10f, 0.20f, 0.30f, 0.40f, 0.50f};
-CHOICE_TABLE(ambient_names, ambient_values);
-
-static const char *const shadow_names[] = {"Off", "Blob", "Projected"};
-static const int shadow_values[] = {SHADOW_OFF, SHADOW_BLOB, SHADOW_PROJECTED};
-CHOICE_TABLE(shadow_names, shadow_values);
-
-static const char *const shadow_dark_names[] = {"Light", "Medium", "Dark"};
-static const float shadow_dark_values[] = {0.3f, 0.6f, 0.9f};
-CHOICE_TABLE(shadow_dark_names, shadow_dark_values);
-
-static const char *const shading_names[] = {"Smooth", "Flat"};
-static const int shading_values[] = {MESH_SHADING_MATERIAL, MESH_SHADING_FLAT};
-CHOICE_TABLE(shading_names, shading_values);
-
-static const char *const point_color_names[] = {"Warm", "Cool", "Red", "Green", "Blue", "White"};
-static const float point_color_values[][3] = {
-    {1.0f, 0.7f, 0.3f}, {0.5f, 0.7f, 1.0f}, {1.0f, 0.3f, 0.2f},
-    {0.3f, 1.0f, 0.3f}, {0.3f, 0.3f, 1.0f}, {1.0f, 1.0f, 1.0f},
-};
-CHOICE_TABLE(point_color_names, point_color_values);
-
-static const char *const point_intensity_names[] = {
-    "0.4", "0.8", "1.2", "2.0", "3.0", "5.0", "8.0", "12", "16", "24",
-};
-static const float point_intensity_values[] = {
-    0.4f, 0.8f, 1.2f, 2.0f, 3.0f, 5.0f, 8.0f, 12.0f, 16.0f, 24.0f,
-};
-CHOICE_TABLE(point_intensity_names, point_intensity_values);
-
-static const char *const point_radius_names[] = {
-    "100", "200", "300", "400", "600", "800", "1000", "1200", "1500", "2000",
-};
-static const float point_radius_values[] = {
-    100.0f, 200.0f, 300.0f, 400.0f, 600.0f, 800.0f, 1000.0f, 1200.0f, 1500.0f, 2000.0f,
-};
-CHOICE_TABLE(point_radius_names, point_radius_values);
-
-// --- Environ tab ---
-
-static const char *const atmosphere_names[] = {
-    "Custom", "Clear Day", "Overcast", "Foggy", "Dense Fog", "Sunset", "Dusk", "Night",
-};
-static const int atmosphere_values[] = {
-    -1, ATMOSPHERE_CLEAR_DAY, ATMOSPHERE_OVERCAST, ATMOSPHERE_FOGGY, ATMOSPHERE_DENSE_FOG,
-    ATMOSPHERE_SUNSET, ATMOSPHERE_DUSK, ATMOSPHERE_NIGHT,
-};
-CHOICE_TABLE(atmosphere_names, atmosphere_values);
-_Static_assert(ARRAY_LEN(atmosphere_names) == ATMOSPHERE_PRESET_COUNT + 1, "Custom, then every preset");
-
-static const char *const fog_near_names[] = {"50", "100", "150", "200", "300", "400"};
-static const float fog_near_values[] = {50, 100, 150, 200, 300, 400};
-CHOICE_TABLE(fog_near_names, fog_near_values);
-
-static const char *const fog_far_names[] = {"400", "600", "800", "1000", "1200", "1400"};
-static const float fog_far_values[] = {400, 600, 800, 1000, 1200, 1400};
-CHOICE_TABLE(fog_far_names, fog_far_values);
-
-static const char *const fog_color_names[] = {"Grey", "Blue", "White", "Warm", "Purple", "Dark"};
-static const color_t fog_color_values[] = {
-    {0x80, 0x80, 0x90, 0xFF}, {0x60, 0x80, 0xD0, 0xFF}, {0xC0, 0xC0, 0xC0, 0xFF},
-    {0xD0, 0x80, 0x40, 0xFF}, {0x50, 0x30, 0x60, 0xFF}, {0x10, 0x10, 0x20, 0xFF},
-};
-CHOICE_TABLE(fog_color_names, fog_color_values);
-
-static const char *const grade_names[] = {"Auto", "Off", "Warm", "Cool", "Dusk", "Night"};
-static const int grade_values[] = {GRADE_AUTO, GRADE_OFF, GRADE_WARM, GRADE_COOL, GRADE_DUSK, GRADE_NIGHT};
-CHOICE_TABLE(grade_names, grade_values);
-_Static_assert(ARRAY_LEN(grade_names) == GRADE_COUNT + 1, "Auto, then every grade");
-
-// --- Controls tab: built by settings_init() from the demo's actions ---
-
-// The buttons an action can be bound to, in the order the tab cycles through
-// them (Start opens the menu; X and Y exist on a GameCube controller only)
-static const int button_values[] = {
-    BTN_A, BTN_B, BTN_Z, BTN_L, BTN_R, BTN_D_UP, BTN_D_DOWN, BTN_D_LEFT, BTN_D_RIGHT,
-    BTN_C_UP, BTN_C_DOWN, BTN_C_LEFT, BTN_C_RIGHT,
-};
-static const char *button_names[ARRAY_LEN(button_values)];   // pad_button_name()
-_Static_assert(ARRAY_LEN(button_values) <= MENU_MAX_OPTIONS, "every button fits in a menu item");
-
-// --- The table ---
-
-const char *const settings_tab_labels[SETTINGS_TAB_COUNT] = {
-    "Settings", "Sound", "Lighting", "Environ", "Controls",
-};
-
-#define G SETTINGS_TAB_GENERAL
-#define S SETTINGS_TAB_SOUND
-#define L SETTINGS_TAB_LIGHTING
-#define E SETTINGS_TAB_ENVIRON
-
-static const SettingDef defs[SETTING_BINDING_FIRST] = {
-    [SETTING_BG_COLOR]        = { G, "BG Color",     CHOICES(bg_names),         5, VALUES(SETTING_TYPE_COLOR, bg_values) },   // Light Blue
-    [SETTING_DEBUG_TEXT]      = { G, "Debug Text",   CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
-    [SETTING_CAMERA_MODE]     = { G, "Camera",       CHOICES(camera_names),     0, VALUES(SETTING_TYPE_INT, camera_values) },
-    [SETTING_CAMERA_COLLIDE]  = { G, "Cam Collide",  CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
-    [SETTING_FRAME_RATE]      = { G, "Frame Rate",   CHOICES(fps_names),        1, VALUES(SETTING_TYPE_INT, fps_values) },    // 60
-    [SETTING_RESET_SCENE]     = { G, "Reset Scene",  CHOICES(reset_names),      0, .type = SETTING_TYPE_ACTION },
-    [SETTING_UI_STYLE]        = { G, "UI Style",     CHOICES(ui_style_names),   0, VALUES(SETTING_TYPE_INT, ui_style_values) },
-    [SETTING_LATENCY]         = { G, "Latency",      CHOICES(latency_names),    1, VALUES(SETTING_TYPE_INT, latency_values) },  // Low
-    [SETTING_RUMBLE]          = { G, "Rumble",       CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
-    [SETTING_LOD]             = { G, "LOD",          CHOICES(lod_names),        1, VALUES(SETTING_TYPE_INT, lod_values) },    // On
-    [SETTING_VI_FILTER]       = { G, "VI Filter",    CHOICES(vi_filter_names),  DISPLAY_FILTER_DEFAULT, VALUES(SETTING_TYPE_INT, vi_filter_values) },  // Bilinear
-    [SETTING_GAMMA]           = { G, "Gamma",        CHOICES(gamma_names),      DISPLAY_GAMMA_DEFAULT, VALUES(SETTING_TYPE_INT, gamma_values) },       // Off
-
-    [SETTING_SOUND]           = { S, "Master",       CHOICES(on_off),           1, VALUES(SETTING_TYPE_BOOL, on_off_values) },   // Off
-    [SETTING_SFX_VOLUME]      = { S, "SFX Vol",      CHOICES(volume_names),     8, VALUES(SETTING_TYPE_FLOAT, volume_values) },  // 80%
-    [SETTING_MUSIC_VOLUME]    = { S, "BGM Vol",      CHOICES(volume_names),     6, VALUES(SETTING_TYPE_FLOAT, volume_values) },  // 60%
-
-    [SETTING_SUN_DIR]         = { L, "Sun Dir",      CHOICES(sun_dir_names),    0, VALUES(SETTING_TYPE_VEC3, sun_dir_values) },
-    [SETTING_SUN_COLOR]       = { L, "Sun Color",    CHOICES(sun_color_names),  0, VALUES(SETTING_TYPE_VEC3, sun_color_values) },
-    [SETTING_BRIGHTNESS]      = { L, "Brightness",   CHOICES(brightness_names), 4, VALUES(SETTING_TYPE_FLOAT, brightness_values) },  // 100%
-    [SETTING_AMBIENT]         = { L, "Ambient",      CHOICES(ambient_names),    1, VALUES(SETTING_TYPE_FLOAT, ambient_values) },     // 20%
-    [SETTING_SHADOWS]         = { L, "Shadows",      CHOICES(shadow_names),     0, VALUES(SETTING_TYPE_INT, shadow_values) },
-    [SETTING_SHADOW_DARKNESS] = { L, "Shadow Dark",  CHOICES(shadow_dark_names), 1, VALUES(SETTING_TYPE_FLOAT, shadow_dark_values) }, // Medium
-    [SETTING_SHADING]         = { L, "Shading",      CHOICES(shading_names),    0, VALUES(SETTING_TYPE_INT, shading_values) },       // Smooth
-    [SETTING_POINT_LIGHTS]    = { L, "Pt Lights",    CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
-    [SETTING_POINT_COLOR]     = { L, "Pt Color",     CHOICES(point_color_names), 0, VALUES(SETTING_TYPE_VEC3, point_color_values) },
-    [SETTING_POINT_INTENSITY] = { L, "Pt Intensity", CHOICES(point_intensity_names), 2, VALUES(SETTING_TYPE_FLOAT, point_intensity_values) }, // 1.2
-    [SETTING_POINT_RADIUS]    = { L, "Pt Radius",    CHOICES(point_radius_names), 2, VALUES(SETTING_TYPE_FLOAT, point_radius_values) },       // 300
-    [SETTING_LIGHT_ANIM]      = { L, "Light Anim",   CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
-
-    [SETTING_ATMOSPHERE]      = { E, "Preset",       CHOICES(atmosphere_names), 0, VALUES(SETTING_TYPE_INT, atmosphere_values) },  // Custom
-    [SETTING_FOG]             = { E, "Fog",          CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
-    [SETTING_FOG_NEAR]        = { E, "Fog Near",     CHOICES(fog_near_names),   3, VALUES(SETTING_TYPE_FLOAT, fog_near_values) },   // 200
-    [SETTING_FOG_FAR]         = { E, "Fog Far",      CHOICES(fog_far_names),    4, VALUES(SETTING_TYPE_FLOAT, fog_far_values) },    // 1200
-    [SETTING_FOG_COLOR]       = { E, "Fog Color",    CHOICES(fog_color_names),  0, VALUES(SETTING_TYPE_COLOR, fog_color_values) },
-    [SETTING_SKY]             = { E, "Sky",          CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
-    [SETTING_PANORAMA]        = { E, "Panorama",     CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
-    [SETTING_GRADE]           = { E, "Grade",        CHOICES(grade_names),      1, VALUES(SETTING_TYPE_INT, grade_values) },   // Off (opt-in; Auto: the preset's)
-};
-
-#undef G
-#undef S
-#undef L
-#undef E
-
-// Each tab fits in a menu tab, and the Debug tab after them in the menu
-_Static_assert(SETTING_SOUND - SETTING_BG_COLOR <= MENU_MAX_ITEMS, "Settings tab too long");
-_Static_assert(SETTING_SUN_DIR - SETTING_SOUND <= MENU_MAX_ITEMS, "Sound tab too long");
-_Static_assert(SETTING_ATMOSPHERE - SETTING_SUN_DIR <= MENU_MAX_ITEMS, "Lighting tab too long");
-_Static_assert(SETTING_BINDING_FIRST - SETTING_ATMOSPHERE <= MENU_MAX_ITEMS, "Environ tab too long");
-_Static_assert(DEMO_REMAP_COUNT <= MENU_MAX_ITEMS, "one Controls item per remappable action");
-_Static_assert(SETTINGS_TAB_COUNT + 1 <= MENU_MAX_TABS, "the settings tabs and the Debug tab");
-
-static SettingDef binding_defs[DEMO_REMAP_COUNT];  // Controls tab (settings_init)
-
-// --- State ---
-
-static Menu   *menu;
-static uint8_t item_of[SETTING_COUNT];              // the option's row in its tab
-static int8_t  taken[SETTING_COUNT];                // choice last taken, -1 = changed
-static bool    greyed[SETTING_COUNT];               // settings_set_disabled
-static bool    unoffered[SETTING_COUNT];            // outside the running scene's scope
-
-const SettingDef *settings_def(SettingId id) {
-    assertf(id >= 0 && id < SETTING_COUNT, "no setting %d", id);
-    return id < SETTING_BINDING_FIRST ? &defs[id] : &binding_defs[id - SETTING_BINDING_FIRST];
+static inline const char *type_name(SettingType type) {   // asserts only
+    return (type >= 0 && type < (int)(sizeof(type_names) / sizeof(type_names[0]))) ? type_names[type] : "?";
 }
 
-// The Controls choice for a button (0 if it is not one of them)
-static int button_choice(PadButton btn) {
-    for (int c = 0; c < (int)ARRAY_LEN(button_values); c++)
-        if (button_values[c] == btn) return c;
+const SettingDef *settings_def(SettingId id) {
+    assertf(id >= 0 && id < total, "no setting %d (the table has %d, settings_init() first)", id, total);
+    return id < option_count ? &table->options[id] : &control_defs[id - option_count];
+}
+
+int settings_count(void) { return total; }
+
+int settings_menu_tab(int tab) {
+    bool ok = table && tab >= 0 && tab < table->tab_count;
+    assertf(ok, "settings_menu_tab: tab %d, the table's tabs are 0..%d", tab, table ? table->tab_count - 1 : -1);
+    return ok ? tab_base + tab : -1;
+}
+
+// The default of a Controls row: the action's first button binding
+static PadButton default_button(const SettingsControls *c, ActionId action) {
+    for (int i = 0; i < c->default_count; i++) {
+        const ActionBinding *b = &c->defaults[i];
+        if (b->action == action && b->source == SRC_BUTTON) return (PadButton)b->code;
+    }
+    return BTN_NONE;
+}
+
+// The row's choice for a button (0 if it is not a bindable one)
+static int button_choice(const SettingsControls *c, int buttons, PadButton btn) {
+    for (int i = 0; i < buttons; i++)
+        if (c->buttons[i] == btn) return i;
     return 0;
 }
 
-void settings_init(Menu *m) {
-    assertf(m->tab_count == 0, "settings_init: the settings tabs come first");
-    menu = m;
-
-    // Controls: one option per remappable demo action, its choices the
-    // bindable buttons, its default the action's default button
-    for (int c = 0; c < (int)ARRAY_LEN(button_values); c++)
-        button_names[c] = pad_button_name((PadButton)button_values[c]);
-    for (int i = 0; i < DEMO_REMAP_COUNT; i++) {
-        ActionId a = (ActionId)(DEMO_REMAP_FIRST + i);
-        binding_defs[i] = (SettingDef){
-            .tab = SETTINGS_TAB_CONTROLS, .label = demo_action_names[a - ACTION_GAME_FIRST],
-            .choices = button_names, .count = ARRAY_LEN(button_values),
-            .default_choice = button_choice(demo_default_button(a)),
-            VALUES(SETTING_TYPE_INT, button_values),
+// The Controls rows, at most `room`; returns how many it built
+static int build_controls(const SettingsControls *c, int room) {
+    assertf(c->names && c->buttons, "settings_init: Controls rows need names and buttons");
+    if (!c->names || !c->buttons) return 0;
+    int rows = c->count, buttons = c->button_count;
+    assertf(rows >= 1 && rows <= MENU_MAX_ITEMS, "settings_init: %d Controls rows, a tab holds 1..%d (MENU_MAX_ITEMS)",
+            rows, MENU_MAX_ITEMS);
+    assertf(buttons >= 1 && buttons <= MENU_MAX_OPTIONS,
+            "settings_init: %d bindable buttons, a menu item holds 1..%d (MENU_MAX_OPTIONS)", buttons, MENU_MAX_OPTIONS);
+    if (rows > MENU_MAX_ITEMS) rows = MENU_MAX_ITEMS;
+    if (rows > room) rows = room;
+    if (buttons > MENU_MAX_OPTIONS) buttons = MENU_MAX_OPTIONS;
+    if (rows < 0 || buttons < 1) rows = 0;
+    if (rows != c->count || buttons != c->button_count)
+        debugf("settings_init: kept %d of %d Controls rows, %d of %d buttons\n", rows, c->count, buttons, c->button_count);
+    for (int b = 0; b < buttons; b++)
+        button_names[b] = pad_button_name((PadButton)c->buttons[b]);
+    for (int i = 0; i < rows; i++) {
+        ActionId a = (ActionId)(c->first_action + i);
+        control_defs[i] = (SettingDef){
+            .tab = c->tab, .label = c->names[i],
+            .choices = button_names, .count = buttons,
+            .default_choice = button_choice(c, buttons, default_button(c, a)),
+            .type = SETTING_TYPE_INT, .values = c->buttons, .value_count = buttons,
+            .flags = SETTING_NO_SWEEP,        // a sweep would rebind the player's buttons
         };
     }
+    return rows;
+}
 
-    for (int t = 0; t < SETTINGS_TAB_COUNT; t++) {
-        int tab = menu_add_tab(menu, settings_tab_labels[t]);
-        assertf(tab == t, "settings_init: tab %d came out as %d", t, tab);
-        (void)tab;   // release builds compile the assert out
+// What the menu could not show, or would show wrongly (cut choices, a
+// default past the end, a value table of another length). False: the option
+// stays out of the menu (release builds; debug builds assert)
+static bool check_def(SettingId id, const SettingDef *d) {
+    bool tab_ok = d->tab >= 0 && d->tab < table->tab_count;
+    assertf(tab_ok, "setting %d (%s): tab %d, the table's tabs are 0..%d", id, d->label ? d->label : "?",
+            d->tab, table->tab_count - 1);
+    assertf(d->label && d->choices, "setting %d: no label or choices", id);
+    assertf(d->count >= 1 && d->count <= MENU_MAX_OPTIONS, "setting %s: %d choices, a menu item holds 1..%d (MENU_MAX_OPTIONS)",
+            d->label, d->count, MENU_MAX_OPTIONS);
+    assertf(d->default_choice >= 0 && d->default_choice < d->count, "setting %s: default choice %d of 0..%d",
+            d->label, d->default_choice, d->count - 1);
+    if (d->type == SETTING_TYPE_ACTION)
+        assertf(d->values == NULL, "setting %s: an action has no values", d->label);
+    else
+        assertf(d->values && d->value_count == d->count, "setting %s: %d values for %d choices",
+                d->label, d->value_count, d->count);
+    bool ok = tab_ok && d->label && d->choices && d->count >= 1;
+    if (!ok) debugf("settings_init: setting %d left out of the menu\n", id);
+    return ok;
+}
+
+void settings_init(Menu *m, const SettingsTable *t) {
+    assertf(m && t, "settings_init: no menu or table");
+    if (!m || !t) return;
+    // Called again on the same menu, the tabs of the first call would be
+    // there twice: menu_init() first
+    assertf(!(m == menu && table && table->tab_count > 0 && m->tab_count >= tab_base + table->tab_count &&
+              m->tabs[tab_base].label == table->tabs[0]),
+            "settings_init: the menu still has the tabs of the last settings_init(): menu_init() it first");
+    assertf(t->tab_count >= 1 && t->tabs, "settings_init: the table has no tabs");
+    assertf(m->tab_count + t->tab_count <= MENU_MAX_TABS,
+            "settings_init: %d tabs after the menu's %d, a menu holds %d (MENU_MAX_TABS)",
+            t->tab_count, m->tab_count, MENU_MAX_TABS);
+    menu = m;
+    table = t;
+    option_count = t->count < 0 ? 0 : t->count;
+    int rows_asked = t->controls ? t->controls->count : 0;
+    assertf(option_count + rows_asked <= SETTINGS_MAX,
+            "settings_init: %d options and %d Controls rows, a table holds %d (SETTINGS_MAX)",
+            option_count, rows_asked, SETTINGS_MAX);
+    (void)rows_asked;
+    if (option_count > SETTINGS_MAX) {
+        debugf("settings_init: kept %d of %d options (SETTINGS_MAX)\n", SETTINGS_MAX, option_count);
+        option_count = SETTINGS_MAX;
     }
-    for (int id = 0; id < SETTING_COUNT; id++) {
-        const SettingDef *d = settings_def((SettingId)id);
-        int item = menu_add_item(menu, d->tab, d->label, d->choices, d->count, d->default_choice);
-        assertf(item >= 0, "settings_init: no room for %s", d->label);
+    int rows = 0;
+    if (t->controls) {
+        bool tab_ok = t->controls->tab >= 0 && t->controls->tab < t->tab_count;
+        assertf(tab_ok, "settings_init: Controls tab %d, the table's tabs are 0..%d", t->controls->tab, t->tab_count - 1);
+        if (tab_ok) rows = build_controls(t->controls, SETTINGS_MAX - option_count);
+    }
+    total = option_count + rows;
+
+    tab_base = m->tab_count;
+    for (int i = 0; t->tabs && i < t->tab_count; i++) {
+        int tab = menu_add_tab(m, t->tabs[i]);   // -1 past MENU_MAX_TABS: logged, its items left out
+        (void)tab;
+    }
+    for (int id = 0; id < total; id++) {
+        const SettingDef *d = settings_def(id);
+        item_of[id] = NO_ITEM;
+        if (id < option_count && !check_def(id, d)) continue;
+        int item = menu_add_item(m, tab_base + d->tab, d->label, d->choices, d->count, d->default_choice);
+        assertf(item >= 0, "settings_init: no room for %s in tab %d (%s): a tab holds %d items (MENU_MAX_ITEMS)",
+                d->label, d->tab, t->tabs[d->tab], MENU_MAX_ITEMS);
+        if (item < 0) continue;
         item_of[id] = (uint8_t)item;
+        if (d->type == SETTING_TYPE_ACTION || (d->flags & SETTING_NO_SWEEP))
+            menu_item_set_no_sweep(m, tab_base + d->tab, item, true);
     }
     memset(greyed, 0, sizeof(greyed));
     memset(unoffered, 0, sizeof(unoffered));
@@ -322,18 +171,24 @@ void settings_init(Menu *m) {
 
 int settings_choice(SettingId id) {
     const SettingDef *d = settings_def(id);
-    int c = menu_get_value(menu, d->tab, item_of[id]);
-    return (c >= 0 && c < d->count) ? c : d->default_choice;
+    int c = menu_get_value(menu, tab_base + d->tab, item_of[id]);
+    if (c >= 0 && c < d->count) return c;
+    return (d->default_choice >= 0 && d->default_choice < d->count) ? d->default_choice : 0;
 }
 
 const char *settings_choice_name(SettingId id) {
     return settings_def(id)->choices[settings_choice(id)];
 }
 
+// The selected choice's value; zeros for a value the table does not have
+// (asserted in debug builds)
 static const void *value_of(SettingId id, SettingType type, int size) {
+    static const float zeros[4];
     const SettingDef *d = settings_def(id);
-    assertf(d->type == type, "setting %s is not of type %d", d->label, (int)type);
-    return (const char *)d->values + settings_choice(id) * size;
+    assertf(d->type == type, "setting %s is a %s option, read as %s", d->label, type_name(d->type), type_name(type));
+    int c = settings_choice(id);
+    if (d->type != type || !d->values || c >= d->value_count) return zeros;
+    return (const char *)d->values + c * size;
 }
 
 bool settings_bool(SettingId id) {
@@ -360,18 +215,20 @@ color_t settings_color(SettingId id) {
 
 void settings_set_choice(SettingId id, int choice) {
     const SettingDef *d = settings_def(id);
-    menu_set_value(menu, d->tab, item_of[id], choice);   // ignores a choice out of range
+    menu_set_value(menu, tab_base + d->tab, item_of[id], choice);   // ignores a choice out of range
 }
 
 void settings_step_choice(SettingId id, int dir) {
     int n = settings_def(id)->count;
+    if (n < 1) return;
     settings_set_choice(id, ((settings_choice(id) + dir) % n + n) % n);
 }
 
 void settings_set_bool(SettingId id, bool on) {
     const SettingDef *d = settings_def(id);
-    assertf(d->type == SETTING_TYPE_BOOL, "setting %s is not a bool", d->label);
-    for (int c = 0; c < d->count; c++) {
+    assertf(d->type == SETTING_TYPE_BOOL, "setting %s is a %s option, set as bool", d->label, type_name(d->type));
+    if (d->type != SETTING_TYPE_BOOL || !d->values) return;
+    for (int c = 0; c < d->count && c < d->value_count; c++) {
         if (((const bool *)d->values)[c] == on) {
             settings_set_choice(id, c);
             return;
@@ -379,11 +236,24 @@ void settings_set_bool(SettingId id, bool on) {
     }
 }
 
+bool settings_set_int(SettingId id, int value) {
+    const SettingDef *d = settings_def(id);
+    assertf(d->type == SETTING_TYPE_INT, "setting %s is a %s option, set as int", d->label, type_name(d->type));
+    if (d->type != SETTING_TYPE_INT || !d->values) return false;
+    for (int c = 0; c < d->count && c < d->value_count; c++) {
+        if (((const int *)d->values)[c] == value) {
+            settings_set_choice(id, c);
+            return true;
+        }
+    }
+    return false;
+}
+
 // An option is greyed out in the menu when the game greyed it or the running
 // scene does not offer it
 static void show_disabled(SettingId id) {
     const SettingDef *d = settings_def(id);
-    menu_item_set_disabled(menu, d->tab, item_of[id], greyed[id] || unoffered[id]);
+    menu_item_set_disabled(menu, tab_base + d->tab, item_of[id], greyed[id] || unoffered[id]);
 }
 
 void settings_set_disabled(SettingId id, bool disabled) {
@@ -393,12 +263,12 @@ void settings_set_disabled(SettingId id, bool disabled) {
 }
 
 void settings_set_scope(const SettingId *offered, int count) {
-    for (int id = 0; id < SETTING_COUNT; id++) unoffered[id] = (offered != NULL);
+    for (int id = 0; id < total; id++) unoffered[id] = (offered != NULL);
     for (int i = 0; offered && i < count; i++) {
         (void)settings_def(offered[i]);
-        unoffered[offered[i]] = false;
+        if (offered[i] >= 0 && offered[i] < total) unoffered[offered[i]] = false;
     }
-    for (int id = 0; id < SETTING_COUNT; id++) show_disabled((SettingId)id);
+    for (int id = 0; id < total; id++) show_disabled(id);
 }
 
 bool settings_offered(SettingId id) {
@@ -407,7 +277,9 @@ bool settings_offered(SettingId id) {
 }
 
 bool settings_trigger(SettingId id) {
-    assertf(settings_def(id)->type == SETTING_TYPE_ACTION, "setting %d is not an action", id);
+    const SettingDef *d = settings_def(id);
+    assertf(d->type == SETTING_TYPE_ACTION, "setting %s is a %s option, not an action", d->label, type_name(d->type));
+    (void)d;
     if (settings_choice(id) == 0) return false;
     settings_set_choice(id, 0);
     return true;
@@ -425,10 +297,36 @@ bool settings_take(SettingId id) {
 bool settings_take_range(SettingId first, SettingId last) {
     bool changed = false;
     for (int id = first; id <= last; id++)
-        changed |= settings_take((SettingId)id);   // takes every one, no short cut
+        changed |= settings_take(id);              // takes every one, no short cut
     return changed;
 }
 
 void settings_invalidate(void) {
     memset(taken, -1, sizeof(taken));
+}
+
+// --- Controls ---
+
+bool settings_take_controls(void) {
+    if (total == option_count) return false;       // no Controls rows
+    return settings_take_range(option_count, total - 1);
+}
+
+void settings_apply_controls(ActionContext *ctx) {
+    const SettingsControls *c = table ? table->controls : NULL;
+    if (!c || !ctx) return;
+    for (int i = 0; i < total - option_count; i++) {
+        ActionId a = (ActionId)(c->first_action + i);
+        // Only a binding the context has: set_button would add one, and a
+        // consuming context would then take that button from the ones below
+        if (action_context_button(ctx, a, 0) == BTN_NONE) continue;
+        action_context_set_button(ctx, a, 0, (PadButton)settings_int(option_count + i));
+    }
+}
+
+SettingId settings_control_id(ActionId action) {
+    const SettingsControls *c = table ? table->controls : NULL;
+    int rows = total - option_count;
+    if (!c || action < c->first_action || action >= c->first_action + rows) return -1;
+    return option_count + (action - c->first_action);
 }

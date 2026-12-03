@@ -367,6 +367,108 @@ static void test_menu_close_closed(void) {
     CHECK(menu_get_value(&m, 0, 0) == 2);
 }
 
+// A row inserted above others: they move down with their values, their
+// snapshot (Cancel still reverts each to its own) and the cursor's row
+static void test_menu_insert(void) {
+    Menu m;
+    build(&m, 3);                                  // tab 0: Item x3
+    menu_set_value(&m, 0, 1, 2);
+    menu_open(&m);
+    menu_move_cursor(&m, 1);
+    menu_move_cursor(&m, 1);                       // on row 2
+    menu_change_value(&m, 1);                      // row 2: 0 -> 1 (snapshot 0)
+    CHECK(menu_insert_item(&m, 0, 1, "New", opts3, 3, 2) == 1);
+    CHECK(m.tabs[0].item_count == 4);
+    CHECK(strcmp(m.tabs[0].items[1].label, "New") == 0 && menu_get_value(&m, 0, 1) == 2);
+    CHECK(menu_get_value(&m, 0, 2) == 2);          // the old row 1
+    CHECK(menu_get_value(&m, 0, 3) == 1);          // the old row 2
+    CHECK(m.tabs[0].cursor == 3);                  // still on the old row 2
+    CHECK(!m.tabs[0].items[1].disabled && !m.tabs[0].items[1].no_sweep);
+    menu_close(&m, false);
+    CHECK(menu_get_value(&m, 0, 3) == 0);          // reverted to its own snapshot
+    CHECK(menu_get_value(&m, 0, 2) == 2 && menu_get_value(&m, 0, 1) == 2);
+
+    CHECK(menu_insert_item(&m, 0, 0, "Top", opts3, 3, 0) == 0);
+    CHECK(menu_insert_item(&m, 0, 5, "Bottom", opts3, 3, 0) == 5);   // = item_count: appends
+    CHECK(menu_insert_item(&m, 0, 7, "Past", opts3, 3, 0) == -1);    // past the end
+    CHECK(menu_insert_item(&m, 0, -1, "Neg", opts3, 3, 0) == -1);
+    CHECK(menu_insert_item(&m, 5, 0, "Tab", opts3, 3, 0) == -1);
+    CHECK(strcmp(m.tabs[0].items[5].label, "Bottom") == 0 && m.tabs[0].item_count == 6);
+    for (int i = 6; i < MENU_MAX_ITEMS; i++) menu_add_item(&m, 0, "Fill", opts3, 3, 0);
+    CHECK(menu_insert_item(&m, 0, 0, "Full", opts3, 3, 0) == -1);
+    CHECK(tab_consistent(&m.tabs[0]));
+}
+
+// The Menu Sweep flags (src/debug/testbed.c reads them, never labels: F13)
+static void test_menu_no_sweep(void) {
+    Menu m;
+    build(&m, 3);
+    CHECK(menu_item_sweepable(&m, 0, 0) && menu_item_sweepable(&m, 1, 0));
+    menu_item_set_no_sweep(&m, 0, 1, true);
+    CHECK(menu_item_sweepable(&m, 0, 0) && !menu_item_sweepable(&m, 0, 1));
+    m.tabs[1].label = "Debug";                     // a label means nothing
+    CHECK(menu_item_sweepable(&m, 1, 0));
+    menu_tab_set_no_sweep(&m, 1, true);
+    m.tabs[1].label = "Renamed";
+    CHECK(!menu_item_sweepable(&m, 1, 0));
+    menu_tab_set_no_sweep(&m, 1, false);
+    CHECK(menu_item_sweepable(&m, 1, 0));
+    CHECK(!menu_item_sweepable(&m, 0, 3) && !menu_item_sweepable(&m, 2, 0));   // no such rows
+    menu_item_set_no_sweep(&m, 0, 9, true);        // ignored
+    menu_tab_set_no_sweep(&m, 4, true);
+}
+
+// The event the menu driver reports for a frame (src/ui/menu_driver.c): the
+// state before and after the frame's input, as the driver takes them
+static bool frame(Menu *m, const UiInput *in, MenuEvent *e) {
+    MenuState before = menu_state(m);
+    if (in && in->start) menu_close(m, true);         // the driver's own Start
+    else if (in)         menu_update(m, in);
+    MenuState after = menu_state(m);
+    return menu_event(&before, &after, in, e);
+}
+
+static void test_menu_events(void) {
+    Menu m;
+    MenuEvent e = MENU_EVENT_CANCEL;
+    build(&m, 3);
+    MenuState before = menu_state(&m);
+    menu_open(&m);
+    MenuState after = menu_state(&m);
+    CHECK(menu_event(&before, &after, NULL, &e) && e == MENU_EVENT_OPEN);
+    CHECK(after.open && after.tab == 0 && after.cursor == 0 && after.value == 0);
+
+    UiInput none = {0};
+    CHECK(!frame(&m, &none, &e));                     // nothing happened
+    UiInput down = { .down = true };
+    CHECK(frame(&m, &down, &e) && e == MENU_EVENT_MOVE);
+    UiInput right = { .right = true };
+    CHECK(frame(&m, &right, &e) && e == MENU_EVENT_CHANGE);
+    UiInput both = { .down = true, .right = true };   // a move and a change: the move
+    CHECK(frame(&m, &both, &e) && e == MENU_EVENT_MOVE);
+    UiInput tab = { .next_tab = true };
+    CHECK(frame(&m, &tab, &e) && e == MENU_EVENT_MOVE);
+    UiInput confirm = { .confirm = true };
+    CHECK(frame(&m, &confirm, &e) && e == MENU_EVENT_CONFIRM && !m.is_open);
+    CHECK(!frame(&m, &none, &e));                     // closed: nothing
+
+    menu_open(&m);
+    UiInput cancel = { .cancel = true };
+    CHECK(frame(&m, &cancel, &e) && e == MENU_EVENT_CANCEL && !m.is_open);
+    menu_open(&m);
+    UiInput start = { .start = true };
+    CHECK(frame(&m, &start, &e) && e == MENU_EVENT_CLOSE && !m.is_open);
+
+    // A tab without a cursor: no value, and a disabled item does not change
+    build(&m, 2);
+    menu_item_set_disabled(&m, 0, 0, true);
+    menu_item_set_disabled(&m, 0, 1, true);
+    menu_open(&m);
+    CHECK(menu_state(&m).cursor == MENU_NO_CURSOR && menu_state(&m).value == -1);
+    CHECK(!frame(&m, &right, &e));
+    CHECK(menu_event(&before, &before, NULL, NULL) == false);   // closed before and after
+}
+
 void run_menu_tests(void) {
     RUN_TEST(test_menu_cursor);
     RUN_TEST(test_menu_scroll);
@@ -382,4 +484,7 @@ void run_menu_tests(void) {
     RUN_TEST(test_menu_disable_other_tab);
     RUN_TEST(test_menu_cancel_all_tabs);
     RUN_TEST(test_menu_close_closed);
+    RUN_TEST(test_menu_insert);
+    RUN_TEST(test_menu_no_sweep);
+    RUN_TEST(test_menu_events);
 }

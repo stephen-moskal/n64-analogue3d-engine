@@ -18,6 +18,7 @@
 #include "showcase_view.h"
 #include "viewer_scene.h"
 #include "game_menu.h"
+#include "game_settings.h"
 #include "../render/mesh_lod.h"
 #include "../render/floor.h"
 #include "../render/shadow.h"
@@ -30,7 +31,7 @@
 #include "../input/action.h"
 #include "../ui/text.h"
 #include "../ui/menu.h"
-#include "../ui/settings.h"
+#include "../ui/menu_driver.h"
 #include "../ui/ui_hud.h"
 #include "../ui/ui_layer.h"
 #include "../ui/ui_style.h"
@@ -142,11 +143,10 @@ static const char *const show_action_names[SHOW_ACTION_COUNT] = {
 static const char *saved_names[SHOW_ACTION_COUNT];
 static ActionContext show_ctx;
 
-// The Start menu here (main.c's): the options this scene applies. The rest
+// The Start menu here (ui/menu_driver.h): the options this scene applies. The rest
 // (camera, lighting, atmosphere, the Legacy scene's controls) is greyed out
 // while it runs: the scene's own buttons set its time of day, shading and
 // level tint
-extern Menu start_menu;
 static const SettingId show_options[] = {
     GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE,
 };
@@ -807,7 +807,7 @@ static void showcase_init(Scene *scene) {
     action_set_names(ACTION_GAME_FIRST, show_action_names, SHOW_ACTION_COUNT);
     // The Start menu with this scene's options; every one of them is applied
     // by the first update (the scene before may have been a benchmark)
-    game_menu_begin(show_options, ARRAY_LEN(show_options));
+    menu_driver_begin(show_options, ARRAY_LEN(show_options));
 
     // Fog, sky, the grade and the shading override are global: the times of
     // day and C-Right change them, cleanup puts them back. The particles are
@@ -871,8 +871,8 @@ static void showcase_update(Scene *scene, float dt) {
     // The Start menu: any player's Start opens it. A running tour ends first
     // (a menu over a measured view would be measured with it). Under the open
     // menu the courtyard keeps moving, the scene's buttons rest
-    bool was_open = start_menu.is_open;
-    bool menu_open = game_menu_update(SACT_MENU, true);
+    bool was_open = menu_driver_is_open();
+    bool menu_open = menu_driver_update(SACT_MENU, true);
     if (menu_open && !was_open && show_tour_on(&tour)) {
         debugf("SHOW,ABORTED,%d\n", tour.view);
         tour_end_by_player();
@@ -1023,17 +1023,17 @@ static void showcase_post_draw(Scene *scene) {
         hud_setup();
         hud_update();
         hud_panel_draw(&hud_top, &ui_style_debug);
-        if (!start_menu.is_open) hud_panel_draw(&hud_bot, &ui_style_debug);
+        if (!menu_driver_is_open()) hud_panel_draw(&hud_bot, &ui_style_debug);
         PROF_END(PROF_HUD);
     }
-    game_menu_draw();
+    menu_driver_draw();
 }
 
 static void showcase_cleanup(Scene *scene) {
     int heap0 = heap_used();
     if (tour.phase != SHOW_TOUR_OFF) debugf("SHOW,ABORTED,%d\n", tour.view);
     show_tour_stop(&tour);
-    game_menu_end();                                        // an open menu closes as Cancel
+    menu_driver_end();                                      // an open menu closes as Cancel
     hud_free();
     particle_cleanup();
     skybox_unload();

@@ -9,11 +9,13 @@
  *   30 frames). Logs "SOAK,resets=10,heap_before=..,heap_after=..,delta=..".
  *   A leak-free scene reports delta=0.
  *
- * Menu Sweep: with the menu closed, steps every item of every tab except
- *   Controls and Debug (and "Reset Scene") through all its options, holding
- *   each for 15 frames so the scene applies it, then restores the original
- *   values. Logs one "SWEEP,<tab>,<item>,<options>" line per item and
- *   "SWEEP,END,...". Run it with RDP Check on to validate every combination.
+ * Menu Sweep: with the menu closed, steps every item of every tab through
+ *   all its options, holding each for 15 frames so the scene applies it, then
+ *   restores the original values. It leaves alone what the menu marks as
+ *   not sweepable (menu_item_sweepable(): the Debug tab, the Controls rows,
+ *   action options such as Reset Scene, anything a game marks). Logs one
+ *   "SWEEP,<tab>,<item>,<options>" line per item and "SWEEP,END,...". Run it
+ *   with RDP Check on to validate every combination.
  */
 
 #include <stdbool.h>

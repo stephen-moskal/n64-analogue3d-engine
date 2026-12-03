@@ -19,7 +19,8 @@ The menu model and its API are in [MENU_SYSTEM.md](MENU_SYSTEM.md), the dialog f
 | `textbox.c/h` | `TextBox`: shows a dialog conversation (name plate, pages, typewriter reveal, choices); [DIALOG.md](DIALOG.md) |
 | `menu.c/h` | The menu model and what a frame of `UiInput` does to it ([MENU_SYSTEM.md](MENU_SYSTEM.md)) |
 | `ui_input.h` | `UiInput`: one frame of UI input (up/down/left/right, confirm, cancel, tabs, start), filled by `action_ui()` ([INPUT.md](INPUT.md)) |
-| `settings.c/h` | The game's options: the Start menu's first five tabs as one table of choices and values ([MENU_SYSTEM.md](MENU_SYSTEM.md), "Settings") |
+| `settings.c/h` | Options from a game's table (the demo's: `src/scenes/game_settings.c`, the Start menu's first five tabs): tabs, typed values, change tracking ([MENU_SYSTEM.md](MENU_SYSTEM.md), "Settings") |
+| `menu_driver.c/h` | The Start menu in a scene: open, drive, draw, close; events for the game's sounds; the style ([MENU_SYSTEM.md](MENU_SYSTEM.md#the-menu-driver)) |
 
 ## Why text is cached
 
@@ -181,7 +182,7 @@ Styles also carry the HUD colours (`hud_title`, `hud_text`, `hud_accent`, `hud_s
 
 `ui_styles[UI_STYLE_COUNT]` lists them for a picker. The demo's **Settings → UI Style** item switches the menu and the HUD live, even while the menu is open (`menu_view_set_style()` re-lays out and re-renders the menu).
 
-To add a style: copy one of the definitions in `ui_style.c` (`MENU_LAYOUT` holds the shared metrics), change what you need, add it to `ui_styles[]` and raise `UI_STYLE_COUNT`, and add its name and value to `ui_style_names[]` / `ui_style_values[]` in `src/ui/settings.c` (a static assert checks them against `UI_STYLE_COUNT`). Keep text slots apart when changing metrics: slot boxes must not overlap.
+To add a style: copy one of the definitions in `ui_style.c` (`MENU_LAYOUT` holds the shared metrics), change what you need, add it to `ui_styles[]` and raise `UI_STYLE_COUNT`, and add its name and value to `ui_style_names[]` / `ui_style_values[]` in the demo's options table, `src/scenes/game_settings.c` (a static assert checks them against `UI_STYLE_COUNT`; the demo hands the choice to `menu_driver_set_style()`). Keep text slots apart when changing metrics: slot boxes must not overlap.
 
 ## Primitives (`ui_draw.h`)
 

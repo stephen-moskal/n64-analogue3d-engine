@@ -1,5 +1,6 @@
 #include "menu.h"
 #include <string.h>
+#include <libdragon.h>
 
 void menu_init(Menu *menu, const char *title) {
     memset(menu, 0, sizeof(Menu));
@@ -53,7 +54,10 @@ static void settle_cursor(MenuTab *tab) {
 }
 
 int menu_add_tab(Menu *menu, const char *label) {
-    if (menu->tab_count >= MENU_MAX_TABS) return -1;
+    if (menu->tab_count >= MENU_MAX_TABS) {
+        debugf("menu_add_tab(%s): no room, a menu holds MENU_MAX_TABS (%d) tabs\n", label, MENU_MAX_TABS);
+        return -1;
+    }
     int idx = menu->tab_count++;
     MenuTab *tab = &menu->tabs[idx];
     memset(tab, 0, sizeof(MenuTab));
@@ -65,19 +69,37 @@ int menu_add_tab(Menu *menu, const char *label) {
 int menu_add_item(Menu *menu, int tab, const char *label,
                   const char *const *options, int count, int default_idx) {
     if (tab < 0 || tab >= menu->tab_count) return -1;
+    return menu_insert_item(menu, tab, menu->tabs[tab].item_count, label, options, count, default_idx);
+}
+
+int menu_insert_item(Menu *menu, int tab, int index, const char *label,
+                     const char *const *options, int count, int default_idx) {
+    if (tab < 0 || tab >= menu->tab_count) return -1;
     MenuTab *t = &menu->tabs[tab];
-    if (t->item_count >= MENU_MAX_ITEMS) return -1;
-    int idx = t->item_count++;
-    MenuItem *item = &t->items[idx];
+    if (t->item_count >= MENU_MAX_ITEMS) {
+        debugf("menu_add_item(%s): no room in tab %s, a tab holds MENU_MAX_ITEMS (%d) items\n",
+               label, t->label, MENU_MAX_ITEMS);
+        return -1;
+    }
+    if (index < 0 || index > t->item_count) return -1;
+    // The rows below move down with their values and their snapshot (an
+    // open menu still reverts each to its own), and the cursor with its row
+    int below = t->item_count - index;
+    memmove(&t->items[index + 1], &t->items[index], below * sizeof(MenuItem));
+    memmove(&menu->snapshot[tab][index + 1], &menu->snapshot[tab][index], below * sizeof(int));
+    menu->snapshot[tab][index] = default_idx;
+    if (t->cursor >= index) t->cursor++;     // MENU_NO_CURSOR is negative: stays
+    t->item_count++;
+    MenuItem *item = &t->items[index];
+    memset(item, 0, sizeof(*item));          // enabled, swept
     item->label = label;
     item->option_count = (count > MENU_MAX_OPTIONS) ? MENU_MAX_OPTIONS : count;
     for (int i = 0; i < item->option_count; i++) {
         item->options[i] = options[i];
     }
     item->selected = default_idx;
-    item->disabled = false;
     settle_cursor(t);
-    return idx;
+    return index;
 }
 
 void menu_open(Menu *menu) {
@@ -182,4 +204,46 @@ void menu_item_set_disabled(Menu *menu, int tab, int item, bool disabled) {
     if (item < 0 || item >= menu->tabs[tab].item_count) return;
     menu->tabs[tab].items[item].disabled = disabled;
     settle_cursor(&menu->tabs[tab]);
+}
+
+void menu_tab_set_no_sweep(Menu *menu, int tab, bool no_sweep) {
+    if (tab < 0 || tab >= menu->tab_count) return;
+    menu->tabs[tab].no_sweep = no_sweep;
+}
+
+void menu_item_set_no_sweep(Menu *menu, int tab, int item, bool no_sweep) {
+    if (tab < 0 || tab >= menu->tab_count) return;
+    if (item < 0 || item >= menu->tabs[tab].item_count) return;
+    menu->tabs[tab].items[item].no_sweep = no_sweep;
+}
+
+bool menu_item_sweepable(const Menu *menu, int tab, int item) {
+    if (tab < 0 || tab >= menu->tab_count) return false;
+    if (item < 0 || item >= menu->tabs[tab].item_count) return false;
+    return !menu->tabs[tab].no_sweep && !menu->tabs[tab].items[item].no_sweep;
+}
+
+// --- Events ---
+
+MenuState menu_state(const Menu *menu) {
+    MenuState st = { .open = menu->is_open, .tab = menu->active_tab, .cursor = -1, .value = -1 };
+    if (menu->tab_count > 0 && menu->active_tab >= 0 && menu->active_tab < menu->tab_count) {
+        const MenuTab *tab = &menu->tabs[menu->active_tab];
+        st.cursor = tab->cursor;
+        if (cursor_on_item(tab)) st.value = tab->items[tab->cursor].selected;
+    }
+    return st;
+}
+
+bool menu_event(const MenuState *before, const MenuState *after, const UiInput *in, MenuEvent *event) {
+    MenuEvent e;
+    if (!before->open && after->open)                       e = MENU_EVENT_OPEN;
+    else if (before->open && !after->open)
+        e = (in && in->start) ? MENU_EVENT_CLOSE : (in && in->confirm) ? MENU_EVENT_CONFIRM : MENU_EVENT_CANCEL;
+    else if (!after->open)                                  return false;
+    else if (before->tab != after->tab || before->cursor != after->cursor) e = MENU_EVENT_MOVE;
+    else if (before->value != after->value)                 e = MENU_EVENT_CHANGE;
+    else                                                    return false;
+    if (event) *event = e;
+    return true;
 }

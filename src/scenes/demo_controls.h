@@ -2,9 +2,10 @@
 #define DEMO_CONTROLS_H
 
 // The demo's actions and their default bindings (src/input/action.h). Every
-// player gets a context built from demo_bindings; the Controls tab
-// (ui/settings.c) remaps player 1's, one row per action from
-// DEMO_REMAP_FIRST, by the name in demo_action_names.
+// player gets a context built from demo_bindings; the Controls tab remaps
+// player 1's, one row per action from DEMO_REMAP_FIRST, by the name in
+// demo_action_names (game_settings.c describes the rows to the engine's
+// settings module, which builds them).
 
 #include "../input/action.h"
 
@@ -28,6 +29,7 @@ enum {
 #define DEMO_REMAP_FIRST  ACT_CONFIRM
 #define DEMO_REMAP_COUNT  (ACT_MENU - ACT_CONFIRM)      // the Controls tab rows
 #define DEMO_ACTION_COUNT (ACT_DEMO_END - ACTION_GAME_FIRST)
+#define DEMO_BINDING_COUNT 14                           // demo_bindings (asserted in demo_controls.c)
 
 extern const ActionBinding demo_bindings[];
 extern const int           demo_binding_count;

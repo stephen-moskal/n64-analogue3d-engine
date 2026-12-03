@@ -1,7 +1,7 @@
 #include "demo_light_anim.h"
 #include <libdragon.h>
 #include "../render/light_anim.h"
-#include "../ui/settings.h"
+#include "game_settings.h"
 
 // The demo's animated point lights (demo_light_anim.h, docs/LIGHT_ANIM.md).
 // The rebase and restore logic is light_anim_track_update's (host-tested);

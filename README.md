@@ -62,8 +62,8 @@ The scene the game boots into: a courtyard of meshes made in Blender around the 
 | **Collision** | Sphere and AABB colliders, raycasting, layers, camera pushout | [COLLISION.md](docs/COLLISION.md) |
 | **Scene** | Objects that own their collider and physics body, flags, update/draw callbacks, transitions, soft reset | [SCENE_SYSTEM.md](docs/SCENE_SYSTEM.md) |
 | **Input & Actions** | 4 players on any port; layered action contexts (consume, modal); buttons, chords, stick directions and analog axes with deadzones and curves; repeat, held time, rumble, hot-plug; input read at the lowest-latency point of the frame and measured | [INPUT.md](docs/INPUT.md) |
-| **UI** | Three styles, cached text layers, HUD panels, tabbed menu (model + view), text box; the Start-menu driver the menu scenes share (`src/scenes/game_menu.c`) | [UI.md](docs/UI.md), [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
-| **Settings** | Options as one table: choices and values side by side, typed accessors, change tracking (the table in the tree is the demo's) | [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
+| **UI** | Three styles, cached text layers, HUD panels, tabbed menu (model + view), text box; the Start-menu driver every menu scene uses (`src/ui/menu_driver.c`: the game passes its menu and its sounds) | [UI.md](docs/UI.md), [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
+| **Settings** | Options from a game's own table: choices and values side by side, typed accessors, change tracking, remappable controls; the engine's own options (frame rate, latency, display, volumes) in one call (the demo's table is `src/scenes/game_settings.c`) | [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Dialog** | Conversations in JSON compiled at build time; events, conditions, variables, choices | [DIALOG.md](docs/DIALOG.md) |
 | **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene (20 kinds + All); mesh viewer; screenshot tour; remote restart and pictures from the console (SC64, debug ROMs); host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md), [VIEWER.md](docs/VIEWER.md) |
 
@@ -189,9 +189,9 @@ n64-analogue3d-engine/
 │   │   │   demo_light_anim, demo_sky, demo_tour       #   sky options and the screenshot tour (make TOUR=1)
 │   │   ├── viewer_scene.c/h, asset_view.c/h           # the mesh viewer and its pure logic
 │   │   ├── benchmark_scene.c/h, bench_kind.h, bench_*.c   # the benchmark and its kinds
-│   │   └── game_menu.c/h                               # the Start-menu driver the menu scenes share
+│   │   └── game_menu.c/h, game_settings.c/h            # the demo's Start menu: building it, sounds, Debug items; its options
 │   ├── audio/                 # Sound module (snd_*), voice mixing (host-tested), sound bank
-│   ├── ui/                    # text, menu (model) + menu_view, settings (the options table), ui_input,
+│   ├── ui/                    # text, menu (model) + menu_view, menu_driver, settings (options from a table), ui_input,
 │   │                          # ui_layer (cached text), ui_hud, ui_style, ui_draw, textbox
 │   ├── dialog/                # Dialog runner (host-tested)
 │   └── debug/                 # Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture,

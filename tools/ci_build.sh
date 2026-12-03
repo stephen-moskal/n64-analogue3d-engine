@@ -26,6 +26,8 @@ echo "::group::Tools (self-tests)"
 python3 tools/dialog_build.py --selftest
 python3 tools/mesh_build.py --selftest
 python3 tools/anim_build.py --selftest
+bash tools/check_boundary.sh --selftest
+bash tools/check_boundary.sh                  # no engine file includes the game's code
 echo "::endgroup::"
 
 echo "::group::Debug ROM"
@@ -34,6 +36,10 @@ echo "::endgroup::"
 
 echo "::group::Release ROM"
 build_rom BUILD=release
+echo "::endgroup::"
+
+echo "::group::Engine/game boundary (objects)"
+bash tools/check_boundary.sh build/debug      # nor uses or names its symbols
 echo "::endgroup::"
 
 echo "::group::Host unit tests"

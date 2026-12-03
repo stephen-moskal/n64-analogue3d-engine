@@ -14,7 +14,7 @@ Sources:
 
 ## Entering and leaving
 
-The Showcase is the scene the game boots into, and the one it comes back to when a benchmark ends (`main.c`, since 2026-12-03; before that the game booted into the original demo, which is now the Legacy scene). **Start** opens the Start menu ([MENU_SYSTEM.md](MENU_SYSTEM.md); the driver is `src/scenes/game_menu.c`): its Debug tab switches to the other scenes (Scene = Benchmark / Viewer / Legacy) and back (Scene = Showcase). Of the game's options the scene applies the system ones (frame rate, UI style of the menu, latency, rumble, VI filter and gamma, the Sound tab), **Debug Text** (its HUD) and **Reset Scene**; the others belong to the Legacy scene and are greyed out here, because the scene's own buttons set its time of day, shading and level tint. While the menu is open the courtyard keeps moving and the scene's buttons rest; a running tour ends when the menu opens (`SHOW,ABORTED`). The Debug tab's D-Up (overlay pages) and D-Down (CSV dump) work as everywhere, and Reset Soak resets this scene (0 B over ten resets). `make SHOWCASE=1` adds the measured tour at boot (below).
+The Showcase is the scene the game boots into, and the one it comes back to when a benchmark ends (`main.c`, since 2026-12-03; before that the game booted into the original demo, which is now the Legacy scene). **Start** opens the Start menu ([MENU_SYSTEM.md](MENU_SYSTEM.md); the engine's driver, `src/ui/menu_driver.c`): its Debug tab switches to the other scenes (Scene = Benchmark / Viewer / Legacy) and back (Scene = Showcase). Of the game's options the scene applies the system ones (frame rate, UI style of the menu, latency, rumble, VI filter and gamma, the Sound tab), **Debug Text** (its HUD) and **Reset Scene**; the others belong to the Legacy scene and are greyed out here, because the scene's own buttons set its time of day, shading and level tint. While the menu is open the courtyard keeps moving and the scene's buttons rest; a running tour ends when the menu opens (`SHOW,ABORTED`). The Debug tab's D-Up (overlay pages) and D-Down (CSV dump) work as everywhere, and Reset Soak resets this scene (0 B over ten resets). `make SHOWCASE=1` adds the measured tour at boot (below).
 
 The scene starts at the first view, by day, every time it is entered, with the materials' own shading: the Legacy scene's cleanup resets the shading override, and so does every boot. The scene saves the override it finds and puts it back when it ends.
 
@@ -203,11 +203,12 @@ A scene binds its own actions in a context of its own ([INPUT.md](INPUT.md)). Pr
 #include "../input/action.h"
 #include "../ui/text.h"
 #include "../ui/ui_hud.h"
-#include "../ui/settings.h"
+#include "../ui/menu_driver.h"
 #include "../engine/engine_config.h"
 #include "../engine/util.h"
 #include "viewer_scene.h"       // the mesh texture resolver: it lives with the viewer today (F15)
-#include "game_menu.h"          // the Start menu driver: in src/scenes today (F35)
+#include "game_menu.h"          // the demo's Start menu: game_menu_apply_system()
+#include "game_settings.h"      // the demo's options: SETTING_*, GAME_MENU_SYSTEM_OPTIONS
 
 enum { COURT_ORBIT_X = ACTION_GAME_FIRST, COURT_ORBIT_Y, COURT_ZOOM_IN, COURT_ZOOM_OUT, COURT_TIME, COURT_MENU };
 
@@ -222,7 +223,7 @@ static const ActionBinding court_bindings[] = {
 static ActionContext court_ctx;     // pushed for every player in on_init, popped in on_cleanup
 ```
 
-Give the actions a prefix of the scene's own (the showcase's are `SACT_*`): `ui/settings.h`, and through it `game_menu.h`, includes the Legacy scene's action names (`ACT_ZOOM_IN`, `ACT_MENU`, `ACT_LOOK_X` ... in `src/scenes/demo_controls.h`; F1), so an `ACT_MENU` of your own does not compile next to them. The showcase also names its actions for the Input overlay page (`action_set_names()`) and puts the previous names back in its cleanup.
+Give the actions a prefix of the scene's own (the showcase's are `SACT_*`): the demo's `game_settings.h` includes the Legacy scene's action names (`ACT_ZOOM_IN`, `ACT_MENU`, `ACT_LOOK_X` ... in `src/scenes/demo_controls.h`, from which its Controls tab is built), so an `ACT_MENU` of your own does not compile next to them. A game of its own with its own options table has no such clash. The showcase also names its actions for the Input overlay page (`action_set_names()`) and puts the previous names back in its cleanup.
 
 ### 3. Meshes and their levels of detail
 
@@ -455,7 +456,7 @@ static void court_hud_free(void) {             // on_cleanup: the surface goes o
 
 ### 10. The Start menu
 
-The game's Start menu is driven by `game_menu.h` in every scene that offers it ([MENU_SYSTEM.md](MENU_SYSTEM.md)). A scene names the options it applies (its scope); the others are greyed out while it runs. `GAME_MENU_SYSTEM_OPTIONS` are the ones no scene owns (frame rate, UI style, latency, rumble, VI filter and gamma, the Sound tab), which `game_menu_apply_system()` applies. After `game_menu_begin()` every option counts as changed, so the scene's first update applies them all, whatever the scene before left in the engine (D27).
+The game's Start menu is driven by the engine's menu driver (`ui/menu_driver.h`) in every scene that offers it ([MENU_SYSTEM.md](MENU_SYSTEM.md#the-menu-driver)). A scene names the options it applies (its scope); the others are greyed out while it runs. The demo's `GAME_MENU_SYSTEM_OPTIONS` are the ones no scene owns (frame rate, UI style, latency, rumble, VI filter and gamma, the Sound tab), which its `game_menu_apply_system()` applies. After `menu_driver_begin()` every option counts as changed, so the scene's first update applies them all, whatever the scene before left in the engine (D27).
 
 ```c
 static const SettingId court_options[] = {
@@ -475,7 +476,7 @@ static const struct { float x, z, yaw; } court_columns[] = {      // the showcas
 static void court_init(Scene *scene) {
     action_context_init(&court_ctx, "Court", 0, CTX_CONSUME, court_bindings, ARRAY_LEN(court_bindings));
     for (int p = 0; p < ACTION_PLAYERS; p++) action_push_context(p, &court_ctx);
-    game_menu_begin(court_options, ARRAY_LEN(court_options));
+    menu_driver_begin(court_options, ARRAY_LEN(court_options));
 
     court_sky_begin();
     court_load_meshes();
@@ -496,7 +497,7 @@ static void court_init(Scene *scene) {
 }
 
 static void court_update(Scene *scene, float dt) {
-    bool menu_open = game_menu_update(COURT_MENU, true);         // any player's Start opens it
+    bool menu_open = menu_driver_update(COURT_MENU, true);       // any player's Start opens it
     if (!menu_open && settings_trigger(SETTING_RESET_SCENE)) {
         scene->reset_requested = true;                         // cleanup and init before the next frame
         return;
@@ -525,11 +526,11 @@ static void court_post_draw(Scene *scene) {
     particle_draw(scene_view_camera());                        // after the opaque geometry
     postfx_draw_grade();                                       // deferred: over the particles
     if (settings_bool(SETTING_DEBUG_TEXT)) court_hud_draw();
-    game_menu_draw();                                          // last: the menu covers the HUD
+    menu_driver_draw();                                        // last: the menu covers the HUD
 }
 
 static void court_cleanup(Scene *scene) {
-    game_menu_end();                                           // an open menu closes as Cancel
+    menu_driver_end();                                         // an open menu closes as Cancel
     court_hud_free();
     particle_cleanup();
     court_free_meshes();

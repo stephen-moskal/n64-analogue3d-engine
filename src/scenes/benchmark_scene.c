@@ -15,6 +15,7 @@
 #include "../ui/text.h"
 #include "../ui/menu.h"
 #include "../ui/menu_view.h"
+#include "../ui/menu_driver.h"
 #include "../ui/ui_hud.h"
 #include "../ui/textbox.h"
 #include "../dialog/dialog.h"
@@ -156,7 +157,6 @@ static SndPollPoint saved_poll_point;
 // changed (mode 1). Input is scripted: none, a cursor move every 8 frames, a
 // value change every 2 frames, a tab switch every 30 frames, or closing
 // for 30 frames and reopening (the cached text must survive it).
-extern Menu start_menu;
 static Menu     ui_menu;
 static MenuView ui_view[2];
 static bool     ui_views_ready;
@@ -562,7 +562,7 @@ static void setup_step(Scene *scene) {
         break;
     }
     case BENCH_LATENCY: {
-        // The demo's Latency choices (settings.h, LatencyChoice)
+        // The Latency choices (LatencyChoice, engine/engine_options.h)
         int l = st->param / 100;
         bench_layout_grid(16);
         draw_floor = true;
@@ -580,7 +580,7 @@ static void setup_step(Scene *scene) {
         ui_hud_active = st->param >= 40;
         ui_hud_cached = st->param == 41;
         if (ui_hud_active) break;
-        ui_menu = start_menu;                 // a copy: the real settings stay untouched
+        ui_menu = *menu_driver_menu();        // a copy of the game's Start menu: the real settings stay untouched
         menu_open(&ui_menu);
         ui_mode = st->param / 10;
         ui_input = st->param % 10;

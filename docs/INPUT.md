@@ -75,7 +75,7 @@ static void play_cleanup(Scene *scene) {            // on_cleanup: the next scen
 }
 ```
 
-**Names.** A scene that includes `ui/settings.h` or `scenes/game_menu.h` (the Start menu) also gets the Legacy scene's action names, `ACT_CONFIRM` ... `ACT_LOOK_Y` from `src/scenes/demo_controls.h`, because the option table includes them today (F1 in [ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)). Names like `ACT_MENU` or `ACT_ZOOM_IN` of your own then do not compile: give each scene's actions a prefix of its own, as the Showcase does (`SACT_*`). The ids may overlap between scenes, since only one scene's contexts are on the stacks at a time.
+**Names.** A scene of the demo that includes `scenes/game_settings.h` (the demo's options: `SETTING_*`) also gets the Legacy scene's action names, `ACT_CONFIRM` ... `ACT_LOOK_Y` from `src/scenes/demo_controls.h`, because the demo's Controls tab is built from them. The engine's `ui/settings.h` and `ui/menu_driver.h` bring in no game names (since Wave 5). Names like `ACT_MENU` or `ACT_ZOOM_IN` of your own then do not compile: give each scene's actions a prefix of its own, as the Showcase does (`SACT_*`). The ids may overlap between scenes, since only one scene's contexts are on the stacks at a time.
 
 Scenes never poll: the engine calls `input_poll()` once per frame before `scene_manager_update()`. **Never call `joypad_poll()` or `joypad_get_*()`**: the input core samples the joypad module from the vblank interrupt as well, so direct calls would race with it. Use `input_pad()` for raw state.
 
@@ -166,7 +166,7 @@ Because the debug context sits below every game context, a game binding on D-Up 
 
 Patterns:
 - **Per-player remapping**: one context per player, built from the same table (above).
-- **Whoever pauses drives the menu**: `action_any_pressed(ACT_PAUSE, &p)`, push `action_ctx_ui` for `p`, read `action_ui(p)`, pop it when the menu closes. The game's Start menu driver does this (`game_menu_update()` in `src/scenes/game_menu.c`, used by the Showcase, the mesh viewer and the Legacy scene).
+- **Whoever pauses drives the menu**: `action_any_pressed(ACT_PAUSE, &p)`, push `action_ctx_ui` for `p`, read `action_ui(p)`, pop it when the menu closes. The engine's Start menu driver does this (`menu_driver_update()` in `src/ui/menu_driver.c`, used by the Showcase, the mesh viewer and the Legacy scene).
 - **Join screen**: `input_port_pressed(BTN_START)`, then `action_set_port(next_player, port)`.
 
 ## Analog
@@ -193,7 +193,7 @@ Menus, text boxes and dialogs take a `UiInput` (`src/ui/ui_input.h`): `up/down/l
 | `input_rumble(port, on)` | on until turned off |
 | `input_rumble_pulse(port, seconds)` | on for a while; a longer pulse wins |
 | `input_rumble_player(p, seconds)` | a pulse on the player's port |
-| `input_rumble_stop_all()`, `input_rumble_enable(on)` | stop everything; master switch (the game's Settings → Rumble, applied by `game_menu_apply_system()`) |
+| `input_rumble_stop_all()`, `input_rumble_enable(on)` | stop everything; master switch (the game's Settings → Rumble, applied by `engine_options_apply()` from the demo's `game_menu_apply_system()`) |
 
 Changes reach the pads at the end of the frame (`input_end_frame`), while the SI is idle, and only when the motor state changes: a Rumble Pak write is a joybus message, and libdragon's queue holds 8. A Rumble Pak motor is on or off (no strength). A new controller starts with its motor off.
 

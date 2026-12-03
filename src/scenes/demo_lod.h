@@ -18,7 +18,7 @@
 #include "../scene/scene.h"
 #include "../render/mesh.h"
 
-// The LOD option's values (ui/settings.c)
+// The LOD option's values (game_settings.c)
 enum { DEMO_LOD_OFF, DEMO_LOD_ON, DEMO_LOD_TINT };
 
 // The demo's spawn_object(): a selectable, shadow-casting mesh object;

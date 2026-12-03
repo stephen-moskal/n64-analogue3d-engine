@@ -9,13 +9,13 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [contributing a change](#contributing-a-change)
+**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [contributing a change](#contributing-a-change)
 
 ---
 
 ## Add a scene
 
-**Files:** `src/scenes/<name>_scene.c/.h` (new), `src/main.c`, and `src/debug/debug_menu.c` to reach the scene from the Debug tab. Background: [SCENE_SYSTEM.md](SCENE_SYSTEM.md).
+**Files:** `src/scenes/<name>_scene.c/.h` (new), `src/main.c`, and `src/scenes/game_menu.c/h` to reach the scene from the Debug tab (the demo's scene list; no engine file). Background: [SCENE_SYSTEM.md](SCENE_SYSTEM.md).
 
 A scene is a static `Scene` (`src/scene/scene.h`) whose callbacks the scene manager calls:
 
@@ -32,9 +32,10 @@ A scene is a static `Scene` (`src/scene/scene.h`) whose callbacks the scene mana
 A minimal scene (compare `src/scenes/benchmark_scene.c`):
 
 ```c
-#include "my_scene.h"
+#include "my_scene.h"                  // Scene *my_scene_get(void); with ../scene/scene.h
 #include "../render/mesh_defs.h"
 #include "../input/action.h"
+#include "../engine/util.h"             // ARRAY_LEN
 
 enum { ACT_RESET = ACTION_GAME_FIRST };
 static const ActionBinding my_bindings[] = { BIND(ACT_RESET, BTN_B) };
@@ -87,48 +88,49 @@ Steps:
 3. Draw 3D geometry in `on_draw`, but don't clear the screen or draw the sky: `scene_draw()` already did. Particles, text and the menu go in `on_post_draw`. Pass the renderers `scene_view_camera()` and `scene_view_light()`, not `&scene->camera` / `&scene->lighting`: `scene_draw()` copies the scene's camera and lighting there each frame, at a pinned D-cache colour (D35).
 4. Free in `on_cleanup` everything `on_init` created: meshes, emitters, hand-loaded textures, the BGM. Free them at once: frames still queued for the RDP may read a texture or a `UiLayer` surface, and the engine keeps that memory until the RDP is past them (`texture_free_slot()`, `ui_layer_free()`, D43). Memory of your own that the RDP reads (a `sprite_t` you loaded yourself, a surface) goes through `engine_call_after_rdp()` ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)).
 5. In `main.c` (at boot, or in `app_frame()`), include the header and switch with `scene_manager_switch(&scene_mgr, my_scene_get(), TRANSITION_FADE_BLACK, 3.0f)` (the speed is fade progress per second; `TRANSITION_CUT` switches at once).
-6. To pick the scene from Debug → Scene: add a value to `DebugScene` in `debug_menu.h` and its name to `scene_options[]` in `debug_menu.c` (a static assert keeps them the same length), and handle the value where `main.c` calls `debug_consume_scene_request()` (anything unhandled goes to the Showcase, the scene the game boots into). When `main.c` changes scene by itself, call `debug_menu_set_active_scene()` so the item follows, as `go_home()` does when a benchmark ends.
+6. To pick the scene from Debug → Scene: add a value to `GameScene` in `src/scenes/game_menu.h` (before `GAME_SCENE_COUNT`) and its name to `scene_names[]` in `game_menu.c` (a static assert keeps them the same length; `game_menu_init()` registers them with `debug_menu_set_scenes()`), and handle the value where `main.c`'s `app_frame()` calls `debug_consume_scene_request()` (it returns the chosen index once, -1 otherwise; anything unhandled goes to the Showcase, the scene the game boots into). When `main.c` changes scene by itself, call `debug_menu_set_active_scene()` so the item follows, as `go_home()` does when a benchmark ends.
 7. Check for leaks with Debug → Reset Soak: one warm-up reset and 10 measured soft resets of the current scene, then a `SOAK,...,delta=` log line that should read 0.
 
 Gotchas:
 
-- **The Start menu.** A scene offers it with the shared driver, `src/scenes/game_menu.h`: four call sites and a scope, nothing scene-specific in the driver or the engine. The Showcase, the Legacy scene and the mesh viewer do; the viewer's is the shortest copy (`src/scenes/viewer_scene.c`). The scope is the list of options (`SettingId`, `src/ui/settings.h`) the scene applies: every other option is greyed out while it runs. `GAME_MENU_SYSTEM_OPTIONS` are the ones no scene owns (frame rate, UI style, latency, rumble, VI filter, gamma, the Sound tab), applied by `game_menu_apply_system()`; add the ones your scene reads itself (here Debug Text and Reset Scene), or pass `NULL, 0` to offer every option, as the Legacy scene does.
+- **The Start menu.** A scene offers it with the engine's menu driver, `src/ui/menu_driver.h`: four call sites and a scope, nothing scene-specific in the driver. The game set the driver up once at boot with its menu and its sounds (the demo in `game_menu_init()`, `src/scenes/game_menu.c`). The Showcase, the Legacy scene and the mesh viewer offer the menu; the viewer's is the shortest copy (`src/scenes/viewer_scene.c`). The scope is the list of options (`SettingId`; the demo's `SETTING_*` are in `src/scenes/game_settings.h`) the scene applies: every other option is greyed out while it runs. The demo's `GAME_MENU_SYSTEM_OPTIONS` are the ones no scene owns (frame rate, UI style, latency, rumble, VI filter, gamma, the Sound tab), applied by its `game_menu_apply_system()`; add the ones your scene reads itself (here Debug Text and Reset Scene), or pass `NULL, 0` to offer every option, as the Legacy scene does.
 
   ```c
-  #include "game_menu.h"
+  #include "game_menu.h"                                // the demo's: game_menu_apply_system()
+  #include "game_settings.h"                            // the demo's options: SETTING_*
   #include "../engine/util.h"                            // ARRAY_LEN
   #include "../ui/menu.h"
-  #include "../ui/settings.h"
+  #include "../ui/menu_driver.h"
 
-  enum { ACT_MENU = ACTION_GAME_FIRST, /* ... */ };
-  static const ActionBinding my_bindings[] = { BIND(ACT_MENU, BTN_START), /* ... */ };
+  // The scene's actions, prefixed: game_settings.h brings in the Legacy scene's ACT_*
+  enum { MY_MENU = ACTION_GAME_FIRST, /* ... */ };
+  static const ActionBinding my_bindings[] = { BIND(MY_MENU, BTN_START), /* ... */ };
 
-  extern Menu start_menu;                                // main.c's: one menu for the whole game
   static const SettingId my_options[] = {                // what this scene applies
       GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE,
   };
 
   // on_init, after pushing the scene's controls
-  game_menu_begin(my_options, ARRAY_LEN(my_options));   // every option counts as changed: the first update applies them
+  menu_driver_begin(my_options, ARRAY_LEN(my_options)); // every option counts as changed: the first update applies them
 
   // on_update, first
-  bool menu_open = game_menu_update(ACT_MENU, true);    // any player's Start opens it; that player drives it
+  bool menu_open = menu_driver_update(MY_MENU, true);   // any player's Start opens it; that player drives it
   if (!menu_open && settings_trigger(SETTING_RESET_SCENE)) {
       scene->reset_requested = true;                     // Settings > Reset Scene
       return;
   }
-  game_menu_apply_system();
+  game_menu_apply_system();                              // the demo's system options (frame rate, sound, ...)
   if (menu_open) return;                                 // the scene's own buttons rest (animate on before this line if you like)
 
   // on_post_draw, last
-  if (settings_bool(SETTING_DEBUG_TEXT)) { /* the scene's HUD */ }
-  game_menu_draw();                                      // the menu over the HUD; frees its text cache once it closed
+  if (settings_bool(SETTING_DEBUG_TEXT) && !menu_driver_is_open()) { /* the scene's HUD (it rests under the menu) */ }
+  menu_driver_draw();                                    // the menu over the HUD; frees its text cache once it closed
 
   // on_cleanup, first
-  game_menu_end();                                       // an open menu closes as Cancel
+  menu_driver_end();                                     // an open menu closes as Cancel
   ```
 
-  A scene with the menu needs no exit of its own: the player leaves it through Debug → Scene, which `app_frame()` in `main.c` handles for every scene (the viewer had a Start-to-leave exit until S12c, `viewer_scene_finished()`; it is gone). A scene that keeps Start for itself has no menu, so the Debug tab (Scene, Reset Soak, RDP Check) is out of reach there, and it needs an exit the way `benchmark_scene_finished()` gives one (`main.c` polls it and returns to the Showcase). Read the menu's options by `SettingId` with the typed accessors and apply them when they change (`settings_take()`), live while the menu is open: Cancel reverts the menu and so the scene ([MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine)).
+  A scene with the menu needs no exit of its own: the player leaves it through Debug → Scene, which `app_frame()` in `main.c` handles for every scene (the viewer had a Start-to-leave exit until S12c, `viewer_scene_finished()`; it is gone). A scene that keeps Start for itself has no menu, so the Debug tab (Scene, Reset Soak, RDP Check) is out of reach there, and it needs an exit the way `benchmark_scene_finished()` gives one (`main.c` polls it and returns to the Showcase). Read the menu's options by `SettingId` with the typed accessors and apply them when they change (`settings_take()`), live while the menu is open: Cancel reverts the menu and so the scene ([MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine)). A game of your own replaces the two demo headers with its own (its options table and its system options): [Give your game its own options and Debug items](#give-your-game-its-own-options-and-debug-items).
 - **Soft reset:** `scene->reset_requested = true` makes the next `scene_manager_update()` run `scene_cleanup()` and `scene_init()` and skip that frame's update. The menu keeps its values across the reset (the demo's Settings → Reset Scene uses this).
 - **Camera dirty flag:** `camera_update()` rebuilds the matrices only when `camera.dirty` is set (every `camera_*` setter sets it) or in follow mode with a target. Code that writes `Camera` fields directly (`azimuth`, `fixed_position`, `follow_offset`) must set `scene->camera.dirty = true`, as `demo_update()` and `bench_update()` do.
 - **Drawing is recorded, not sent.** The draw callbacks run as usual, but the engine records their RDP commands into a frame queue and hands it to the RSP whole at the end of the frame ([ENGINE.md](ENGINE.md), "Frame queue"). While `on_draw`, the objects' draws and `on_post_draw` run, don't call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); free a surface the RDP may still read with `engine_call_after_rdp(fn, arg)`. Freeing or replacing a texture slot needs no wait anywhere (it defers itself); a wait, if a scene still needs one, belongs in `on_update`.
@@ -405,47 +407,114 @@ Gotchas:
 
 ## Add a Start menu item
 
-**Files:** `src/ui/settings.h` and `src/ui/settings.c` (the option), and the code that applies it (`src/scenes/demo_scene.c`). Background: [MENU_SYSTEM.md](MENU_SYSTEM.md), "Settings".
+**Files:** `src/scenes/game_settings.h` and `src/scenes/game_settings.c` (the demo's options: the id and the table row), and the code that applies it (a scene, or `game_menu_apply_system()` in `src/scenes/game_menu.c` for an option every scene honours). No engine file changes: the engine's settings module (`src/ui/settings.h`) builds the menu from the table. Background: [MENU_SYSTEM.md](MENU_SYSTEM.md#settings). A game of your own: [Give your game its own options and Debug items](#give-your-game-its-own-options-and-debug-items).
 
-| Limit (`menu.h`) | Value | In use today |
+| Limit (`menu.h`) | Value | In use in the demo |
 |---|---|---|
 | `MENU_MAX_TABS` | 6 | 6: Settings, Sound, Lighting, Environ, Controls, Debug |
-| `MENU_MAX_ITEMS` (per tab) | 12 | 9, 3, 10, 6, 11, 12 |
+| `MENU_MAX_ITEMS` (per tab) | 12 | Settings 12 (full), Sound 3, Lighting 12 (full), Environ 8, Controls 11, Debug 12 (full) |
 | `MENU_MAX_OPTIONS` (per item) | 24 | a longer choice list doesn't compile (`CHOICE_TABLE`) |
 | `MENU_VISIBLE_ITEMS` | 7 | longer tabs scroll |
 
-1. In `settings.h`, add `SETTING_<NAME>` to `SettingId` in its tab's block, where it should appear: the menu shows the options in enum order. Note its value type in the comment.
-2. In `settings.c`, declare its choices and their values side by side, and check them:
+1. In `game_settings.h`, add `SETTING_<NAME>` to the ids in its tab's block, where it should appear: the menu shows a tab's options in id order. Note its value type in the comment. Settings and Lighting are full: put it in Sound or Environ, or move another option out.
+2. In `game_settings.c`, declare its choices and their values side by side, and check them:
 
    ```c
-   static const char *const speed_names[] = {"Slow", "Normal", "Fast"};
-   static const float speed_values[] = {0.5f, 1.0f, 2.0f};
-   CHOICE_TABLE(speed_names, speed_values);
+   static const char *const wind_names[] = {"Calm", "Breeze", "Storm"};
+   static const float wind_values[] = {0.0f, 0.4f, 1.0f};
+   CHOICE_TABLE(wind_names, wind_values);
    ```
 
    then add its row to `defs[]`: tab, label, choices, default choice, value type and values:
 
    ```c
-   [SETTING_GAME_SPEED] = { G, "Game Speed", CHOICES(speed_names), 1, VALUES(SETTING_TYPE_FLOAT, speed_values) },
+   [SETTING_WIND] = { E, "Wind", CHOICES(wind_names), 1, VALUES(SETTING_TYPE_FLOAT, wind_values) },
    ```
 
-   Toggles reuse `off_on` / `on_off` with their bool tables; an action ("---" / "Go!") is `.type = SETTING_TYPE_ACTION` with no values. A full tab, a choice list longer than 24 or two tables of different lengths stop the build; `tests/host/test_settings.c` checks the rest of the table.
+   Toggles reuse `off_on` / `on_off` with their bool tables; an action ("---" / "Go!") is `.type = SETTING_TYPE_ACTION` with no values. A full tab, a choice list longer than 24 or two tables of different lengths stop the build (static asserts in `game_settings.c`; `settings_init()` asserts the same at boot for any table); `tests/host/test_settings.c` checks the rest of the table.
 3. Apply it where the game uses it, when it changes:
 
    ```c
-   if (settings_take(SETTING_GAME_SPEED))
-       game_speed = settings_float(SETTING_GAME_SPEED);
+   if (settings_take(SETTING_WIND))
+       wind = settings_float(SETTING_WIND);
    ```
 
-   Options that feed one piece of state are applied together: `settings_take_range(first, last)` takes a group and answers whether any of it changed (the demo's lighting, point lights and sound). Don't take an option in two places: the first take consumes the change. The demo calls `settings_invalidate()` in `demo_init()`, so every option is applied again after Reset Scene and the scene always matches the menu (D27).
+   Options that feed one piece of state are applied together: `settings_take_range(first, last)` takes a group and answers whether any of it changed (the demo's lighting, point lights and sound). Don't take an option in two places: the first take consumes the change. `menu_driver_begin()` in each scene's init marks every option changed, so every option is applied again after Reset Scene and after a scene switch, and the scene always matches the menu (D27).
 4. Grey an option out with `settings_set_disabled()` (the cursor visits it; its value can't change), and change it from code with `settings_set_choice()`, `settings_step_choice()` or `settings_set_bool()`. An action option fires through `settings_trigger()`, which also resets it.
-5. Test: `libdragon exec make -C tests/host run`, then Debug → Menu Sweep on the A3D, which steps every option of every item (except the Controls and Debug tabs and Reset Scene), holding each for 15 frames. Run it with RDP Check on.
+5. Add it to the scope of each scene that applies it (`menu_driver_begin()`'s list; the Legacy scene offers every option). An option every scene should honour goes into `GAME_MENU_SYSTEM_OPTIONS` (`game_settings.h`) and `game_menu_apply_system()` (`game_menu.c`).
+6. Test: `libdragon exec make -C tests/host run`, then Debug → Menu Sweep on the A3D, which steps every option of every item, holding each for 15 frames (it leaves alone the Debug tab, the Controls rows and action options). Run it with RDP Check on.
 
 Gotchas:
 
 - Options apply while the menu is still open. B reverts every tab to the snapshot taken by `menu_open()`; the reverted options count as changed and are applied again. Reset Scene is acted on only after the menu closes.
-- The Controls tab is generated from the demo's actions (`src/scenes/demo_controls.c`): a new remappable action (inserted before `ACT_MENU`) gets its option automatically, and the tab has one slot left. Non-remappable actions go after `ACT_MENU`.
-- A scene offers the Start menu through `scenes/game_menu.h` and greys out the options outside its scope (see [Add a scene](#add-a-scene)). An option every scene should honour goes into `GAME_MENU_SYSTEM_OPTIONS` and `game_menu_apply_system()`.
+- An option whose choices do something drastic (reload a language, erase a save) gets `.flags = SETTING_NO_SWEEP`, or Menu Sweep will step through them.
+- The Controls tab is generated from the demo's actions (`src/scenes/demo_controls.c`, described to the engine by `controls` in `game_settings.c`): a new remappable action (inserted before `ACT_MENU`) gets its row automatically, and the tab has one slot left. Non-remappable actions go after `ACT_MENU`.
+
+---
+
+## Give your game its own options and Debug items
+
+**Files:** your game's own copies of the demo's `src/scenes/game_settings.c/h` (the options table) and `src/scenes/game_menu.c/h` (building the menu, its sounds, its system options, its Debug items), your `main.c`, your scenes. No engine file changes; `tools/check_boundary.sh` (CI) fails if an engine directory includes your `scenes/` code or uses its symbols. Background: [MENU_SYSTEM.md](MENU_SYSTEM.md#engine-and-game-who-supplies-what).
+
+1. **The options table** (about 40 lines for two tabs): ids in an enum, choices and values side by side, one `SettingDef` row per option, the tab labels, and optionally the remappable actions (`SettingsControls`: the first action and how many, their names, your binding table, the bindable buttons). The complete two-tab example is in [MENU_SYSTEM.md](MENU_SYSTEM.md#your-own-options); the demo's 35-option table is `game_settings.c`.
+2. **Build the menu at boot** (about 15 lines), after `engine_init()`:
+
+   ```c
+   static Menu my_menu;                                   // one for the whole game
+   static const char *const scene_names[] = {"Title", "Field", "Battle"};
+   static const char *const spawn_options[] = {"---", "Spawn!"};
+   DebugGameItem spawn_item;                              // the scenes read it
+
+   static void my_menu_event(MenuEvent event) {           // your sounds; NULL for none
+       if (event == MENU_EVENT_OPEN) snd_play(MY_SFX_OPEN);
+       else if (event == MENU_EVENT_MOVE) snd_play(MY_SFX_TICK);
+   }
+
+   void my_menu_init(void) {
+       menu_init(&my_menu, "Pause");
+       settings_init(&my_menu, &my_settings);             // your option tabs
+       debug_menu_init(&my_menu, menu_add_tab(&my_menu, "Debug"));   // the engine's tools
+       debug_menu_set_scenes(scene_names, 3, 0);          // Debug > Scene, scene 0 running
+       spawn_item = debug_menu_add_game_item("Spawn", spawn_options, 2, 0);
+       menu_driver_setup(&my_menu, my_menu_event);
+   }
+   ```
+
+   Hand the menu to the engine's other users too: `testbed_init(&mgr, &my_menu)` (Reset Soak and Menu Sweep) and `engine_run(&(EngineApp){ .scenes = &mgr, .menu = &my_menu, .on_frame = my_frame })` (the debug overlay hides while the menu is open). A game without a Debug tab skips `debug_menu_init()` and the registrations.
+3. **Scene requests** in your `on_frame` (the engine calls it after the scene update):
+
+   ```c
+   static void my_frame(float dt) {
+       (void)dt;
+       int req = debug_consume_scene_request();          // -1: none
+       if (req == 1) scene_manager_switch(&mgr, field_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+   }
+   ```
+
+   Call `debug_menu_set_active_scene(i)` when you switch by yourself, so the item follows.
+4. **In each scene that offers the menu**, the four driver calls with the scene's scope ([Add a scene](#add-a-scene)), your options applied when they change (`settings_take()`), and your Debug items read through their handles: `debug_menu_game_item_value(h)`, or for a "--- / Go!" item `if (debug_menu_game_item_fired(spawn_item)) spawn_enemy();`. A scene that owns an item greys it out while it does not run (`debug_menu_game_item_set_disabled()`), as the demo's Legacy scene does with Dialog. Rebind players by taking the Controls rows once and writing them into every context that should follow them: `if (settings_take_controls()) { settings_apply_controls(&ctx[0]); settings_apply_controls(&ctx[1]); }`.
+5. **System options** (frame rate, latency, rumble, VI filter, gamma, sound): name their rows once and let the engine apply them, in one function every scene calls in its update (the demo's `game_menu_apply_system()`); a UI style option is yours to apply:
+
+   ```c
+   static const EngineOptionIds my_engine_options = {    // ENGINE_OPTION_NONE: an option you do not have
+       .frame_rate = OPT_FPS, .latency = ENGINE_OPTION_NONE, .rumble = ENGINE_OPTION_NONE,
+       .vi_filter = ENGINE_OPTION_NONE, .gamma = ENGINE_OPTION_NONE,
+       .sound = OPT_MUSIC, .sfx_volume = ENGINE_OPTION_NONE, .music_volume = ENGINE_OPTION_NONE,
+   };
+
+   void my_apply_system(void) {
+       engine_options_apply(&my_engine_options);          // each option when it changed
+   }
+   ```
+
+   Each option must have the value type the helper reads (`src/engine/engine_options.h`: the frame rate an int, FPS or 0; latency an int `LatencyChoice`; the toggles bools; the volumes floats 0..1), which the typed accessors assert. Or apply any of them by hand: `if (settings_take(OPT_FPS)) engine_set_fps_limit(settings_int(OPT_FPS));`.
+
+Gotchas:
+
+- The Debug tab holds 12 rows: the engine's nine, the Scene item and two items of yours (three without scenes). Your items form one block right after the Scene item, in the order you register them (at the end of the tab without scenes): register the scenes first (asserted). A full tab returns -1 and logs `MENU_MAX_ITEMS`.
+- Register Debug items once, at boot, never in a scene's init: rows cannot be removed. A scene's own item is registered at boot and enabled by the scene.
+- The table and the option and scene name arrays must have static storage: the engine keeps the pointers.
+- One table at a time: `settings_init()` again, on the same menu after `menu_init()` or on another menu, starts over (the host tests do); on a menu that still has its tabs it asserts.
 
 ---
 
@@ -458,7 +527,7 @@ Gotchas:
 3. In the scene's `on_init`, build a context from it (`action_context_init(&ctx, name, priority, CTX_CONSUME, table, n)`) and push it for each player (one context per player if they remap separately); pop them in `on_cleanup`.
 4. Read actions in `on_update`: `action_pressed / held / released / repeat(p, a)`, `action_value(p, a)` (-1..1) and `action_held_time(p, a)`; `action_any_pressed(a, &p)` for "whoever pressed".
 5. A menu or dialog: push `action_ctx_ui` for the player driving it and read `action_ui(p)`; pop it when it closes.
-6. Remapping from a menu: `action_context_set_button(ctx, a, n, btn)`. The demo's Controls tab (`src/ui/settings.c`) turns a menu option into a button.
+6. Remapping from a menu: `action_context_set_button(ctx, a, n, btn)`. Or let the settings module build a Controls tab from the actions (`SettingsControls` in the game's options table: the demo's in `src/scenes/game_settings.c`) and write it into the contexts you choose: `if (settings_take_controls()) settings_apply_controls(&ctx);` ([MENU_SYSTEM.md](MENU_SYSTEM.md#settings)).
 7. Test: host tests for the logic (feed `PadState` snapshots to `action_update()` as `tests/host/test_action.c` does); on the A3D the Input overlay page shows the pads, each player's port and context stack, and player 1's held actions.
 
 Gotchas:
@@ -472,28 +541,42 @@ Gotchas:
 
 ## Add a Debug tab item
 
-**Files:** `src/debug/debug_menu.h`, `src/debug/debug_menu.c`, and `src/engine/engine.c` (tooling) or `src/main.c` (game logic, `app_frame()`) if the loop acts on the item. Background: [DEBUGGING.md](DEBUGGING.md).
+Two kinds: an item of the **game's** (it means something only to your game: a scene's conversation, a benchmark kind, a cheat) is registered by the game and needs no engine file; an item of the **engine's** (tooling every game gets) goes into `src/debug/`. Background: [DEBUGGING.md](DEBUGGING.md#the-debug-tab), [MENU_SYSTEM.md](MENU_SYSTEM.md#the-debug-tab).
 
-1. Add `DBG_ITEM_<NAME>` to `DebugMenuItem` in `debug_menu.h`, at the end, before `DBG_ITEM_COUNT`.
-2. At the end of `debug_menu_init()`, add a static options array and the `menu_add_item()` call. The order of the calls must match the enum: items are read by enum index and nothing checks it. The tab is full (12 of 12, `MENU_MAX_ITEMS`; a static assert on `DBG_ITEM_COUNT` stops the build past it): a new item needs a slot freed or a second debug tab.
-3. Handle the item in `debug_menu_update()`. The engine loop calls it every frame after the scene update, and it returns early while the menu is open, so values take effect when the menu closes with A (B reverts). Actions use the self-resetting `--- / Run!` pattern:
+**A game's item.** **Files:** the game's menu setup (the demo's `src/scenes/game_menu.c/h`) and the code that reads it.
+
+1. Register it once at boot, after `debug_menu_init()`, and keep the handle where the code that reads it can reach it (the demo exports `game_menu_bench` and `game_menu_dialog` from `game_menu.h`):
 
    ```c
-   if (item_value(DBG_ITEM_RESET_SOAK) == 1) {
-       item_set(DBG_ITEM_RESET_SOAK, 0);
+   static const char *const spawn_options[] = {"---", "Spawn!"};
+   spawn_item = debug_menu_add_game_item("Spawn", spawn_options, 2, 0);   // after the Scene item and your items before it
+   ```
+
+   Your items form one block right after the Scene item, in registration order (at the end of the tab without scenes; register the scenes first). It returns -1 and logs `MENU_MAX_ITEMS` when the tab is full.
+2. Read it where the game uses it: `debug_menu_game_item_value(h)` for a choice, `debug_menu_game_item_fired(h)` for a "--- / Go!" item (true once, the frame after the menu closed on it; it puts itself back and logs `[debug] <label> requested`; Cancel reverts it and nothing fires). `debug_menu_game_item_set_value()` sets it from code (a scripted tour), `debug_menu_game_item_set_disabled()` greys it out.
+3. An item only one scene acts on is greyed out everywhere else: the scene enables it in `on_init`, and in `on_cleanup` puts it back to its first choice and greys it out (the Legacy scene's Dialog), so a request nobody consumes does not wait for the next visit.
+
+**An engine item.** **Files:** `src/debug/debug_menu.h`, `src/debug/debug_menu_items.c`, `src/debug/debug_menu.c`, and `src/engine/engine.c` if the loop acts on it.
+
+1. Add `DBG_ITEM_<NAME>` to `DebugMenuItem` in `debug_menu.h`, at the end, before `DBG_ITEM_COUNT`.
+2. Add its row to `engine_items[]` in `debug_menu_items.c`, where it should appear (label, options, initial choice): the engine's items are found by `DebugMenuItem` through the row table, not by position, and a static assert keeps the two lists the same length. The tab holds 12 rows and the demo uses all of them: a new engine item takes a row from a game, so check the game's registrations still fit (they assert at boot).
+3. Handle it in `debug_menu_update()` (`debug_menu.c`). The engine loop calls it every frame after the scene update, and it returns early while the menu is open, so values take effect when the menu closes with A (B reverts). Actions use the self-resetting `--- / Run!` pattern:
+
+   ```c
+   if (one_shot(DBG_ITEM_RESET_SOAK)) {
        testbed_request_reset_soak();
        ENGINE_LOG("[debug] reset soak requested\n");
    }
    ```
 
-   When the main loop must do the work (a CSV dump, a scene switch), set a flag and add a `debug_consume_<name>_request()` for the loop to call: tooling in `engine_run()` (like `debug_consume_dump_request()`), game logic in `app_frame()` in `main.c` (like `debug_consume_scene_request()`).
-4. For release builds, put debug-only code under `#if ENGINE_DEBUG`, and grey the item out with `menu_item_set_disabled()` in the `#if !ENGINE_DEBUG` block of `debug_menu_init()`, as RDP Check, Profiler, RDP Log and Crash Test are. The item stays in the tab so the enum indices stay valid; `ENGINE_LOG` compiles to nothing.
+   When the main loop must do the work (a CSV dump), set a flag and add a `debug_consume_<name>_request()` for `engine_run()` to call, like `debug_consume_dump_request()`.
+4. For release builds, put debug-only code under `#if ENGINE_DEBUG`, and grey the item out in the `#if !ENGINE_DEBUG` block of `debug_menu_init()`, as RDP Check, Profiler, RDP Log and Crash Test are. The item stays in the tab; `ENGINE_LOG` compiles to nothing.
 
 Gotchas:
 
-- Menu Sweep skips the Debug tab: test a new item by hand, in both variants.
+- Menu Sweep skips the Debug tab (it is marked `menu_tab_set_no_sweep()`): test a new item by hand, in both variants.
 - Shortcuts are actions of the engine's debug context (`action_ctx_debug`, priority -100): a new one is an `ACTION_DEBUG_*` id below `ACTION_GAME_FIRST` plus a binding in `debug_defaults` (`action.c`). Game contexts above it and a modal menu or dialog take the button first.
-- Option lists that mirror an enum must stay in step with it. Overlay mirrors `OverlayPage`: its count is checked by a `_Static_assert` in `debug_menu.c`, the order is not. Bench is generated from the `BENCH_KINDS` list together with `BenchKind`, so it cannot drift.
+- Option lists that mirror an enum must stay in step with it. Overlay mirrors `OverlayPage`: its count is checked by a `_Static_assert` in `debug_menu_items.c`, the order is not. The demo's Bench is generated from the `BENCH_KINDS` list together with `BenchKind` (`game_menu.c`), so it cannot drift.
 
 ---
 

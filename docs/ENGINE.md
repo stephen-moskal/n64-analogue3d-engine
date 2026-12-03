@@ -22,7 +22,7 @@ int main(void) {
     engine_init();                       // display, rdpq, DFS, input, text, audio, atmosphere, Z-buffer
 
     // the game's own setup: the Start menu, the scene manager, the first scene
-    menu_init(&start_menu, "Start Menu");
+    game_menu_init(&start_menu);         // the demo's: options, Debug tab, menu driver (MENU_SYSTEM.md)
     ...
     scene_manager_init(&scene_mgr);
     scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);

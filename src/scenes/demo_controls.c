@@ -18,6 +18,7 @@ const ActionBinding demo_bindings[] = {
     BIND_AXIS(ACT_LOOK_Y, AXIS_STICK_Y, 1),
 };
 const int demo_binding_count = ARRAY_LEN(demo_bindings);
+_Static_assert(ARRAY_LEN(demo_bindings) == DEMO_BINDING_COUNT, "DEMO_BINDING_COUNT counts demo_bindings (game_settings.c sizes the Controls defaults with it)");
 _Static_assert(ARRAY_LEN(demo_bindings) <= ACTION_MAX_BINDINGS, "the demo's bindings fit a context");
 _Static_assert(ACT_DEMO_END <= ACTION_MAX, "the demo's actions fit");
 

@@ -31,7 +31,8 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | play a sound or music | [AUDIO.md](AUDIO.md#api-audioh), [AUDIO.md](AUDIO.md#the-sound-bank) | [Add a sound](EXTENDING.md#add-a-sound) |
 | read the controller | [INPUT.md](INPUT.md#quick-start) (actions, contexts, players) | [Add controls](EXTENDING.md#add-controls) |
 | add a Start menu option | [MENU_SYSTEM.md](MENU_SYSTEM.md#settings) (the settings table) | [Add a Start menu item](EXTENDING.md#add-a-start-menu-item) |
-| offer the Start menu in my scene | [MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine), `src/scenes/game_menu.h` | no recipe yet: `game_menu.h` |
+| give my game its own options, menu sounds and Debug items | [MENU_SYSTEM.md](MENU_SYSTEM.md#engine-and-game-who-supplies-what) (what the engine does, what the game supplies), [MENU_SYSTEM.md](MENU_SYSTEM.md#your-own-options) (a two-tab table) | [Give your game its own options and Debug items](EXTENDING.md#give-your-game-its-own-options-and-debug-items) |
+| offer the Start menu in my scene | [MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine) (the menu driver, `src/ui/menu_driver.h`) | [Add a scene](EXTENDING.md#add-a-scene) (the Start menu) |
 | show text, a HUD, dialog | [UI.md](UI.md) ([HudPanel](UI.md#hudpanel), [UiLayer](UI.md#uilayer)), [DIALOG.md](DIALOG.md#quick-start) | [Add dialog](EXTENDING.md#add-dialog) |
 | change the VI filter or gamma | [DISPLAY.md](DISPLAY.md#the-options) | — |
 | change a limit, a build option or a runtime option | [CONFIG.md](CONFIG.md) (every limit and option: its value, where it is set, whether it is safe to change) | — |
@@ -47,9 +48,9 @@ Where to read for a task, which parts of the source tree are the engine and whic
 
 The engine is meant to be the part a developer builds a game on, and the demo one game made with it. **Today the two are not separable**, and the honest summary of the 2026-12-03 audit ([ROADMAP_v2.md §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)) is that the tree is still the demo with an engine inside it:
 
-- The engine does not build without the demo: the Makefile compiles every `src/*.c` and `src/*/*.c`, and several engine files include or name the demo's code (table below).
+- The engine does not build without the demo: the Makefile compiles every `src/*.c` and `src/*/*.c` into one ROM (F34). Since Wave 5 (WC5) no engine file includes the demo's code or uses its symbols, and CI keeps it so (`tools/check_boundary.sh`); engine files still hold demo data and assumptions (table below).
 - `engine_init()` takes no configuration: it always starts audio, loads the demo's fonts and opens every sound effect of the demo's sound bank, asserting when a file is missing (F3).
-- The demo's option table, sound bank, scene list and cube textures live in engine directories (F1, F2, F4, F14).
+- The demo's cube textures live in an engine directory (F14). Its option table, scene list, Debug items and menu sounds (WC5) and its sound bank (WC2) moved to `src/scenes/` in Wave 5: the engine takes them from the game (F1, F2, F4, F35, F36).
 - Nothing can be switched off: every ROM links the benchmark, the mesh viewer and the Showcase (F34).
 - The layout checkers in CI require the demo's, the benchmark's and the Showcase's pinned functions (F5).
 - The engine's own pinned loop, `scene_draw_objects()`, calls each object's unpinned `on_draw` and holds at most 32 objects; there is no engine-owned pinned mesh-object draw, shadow-caster pass or instance-table loop (F6).
@@ -63,13 +64,13 @@ What works today: write your scenes in `src/scenes/` beside the demo's, use the 
 | `src/scene/` | **engine**: scenes, objects, the scene manager, transitions |
 | `src/input/` | **engine**: pads, players, action contexts, bindings |
 | `src/audio/` | **engine**: the sound module; the game registers its own sound bank with `snd_set_bank()` (the demo's is `src/scenes/game_sounds.c/h`) |
-| `src/ui/` | **engine**: text, the menu model and view, UI layers, styles, HUD panels, the text box; but `settings.c/h` is the demo's option table (F1) |
+| `src/ui/` | **engine**: text, the menu model and view, the settings module (options from a game's table), the menu driver (the Start menu in a scene), UI layers, styles, HUD panels, the text box |
 | `src/dialog/` | **engine**: the dialog runner |
 | `src/physics/`, `src/collision/` | **engine**: bodies, colliders, raycasts |
 | `src/math/` | **engine**: `vec3.h` |
-| `src/debug/` | **engine tooling**: Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture, Reset Soak and Menu Sweep, remote restart; compiled out of release builds where marked. `debug_menu.c` names the demo's scenes (F2) |
+| `src/debug/` | **engine tooling**: Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture, Reset Soak and Menu Sweep, remote restart; compiled out of release builds where marked. The Debug tab takes the game's scenes and items by registration |
 | `src/main.c` | **game**: the demo's `main()`: the Start menu, the scene manager, the scene switches |
-| `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and `game_menu.c/h`, the Start-menu driver every menu scene uses, an engine component that lives here and reads `main.c`'s menu (F35) |
+| `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and the demo's Start menu: `game_settings.c/h` (its options table), `game_menu.c/h` (building the menu, its sounds, its system options, its scenes and Debug items) |
 | `assets/` | **game**: the demo's textures, sounds, fonts, dialog, meshes, sprite sheets and `.blend` sources |
 | `tools/`, `tests/host/` | **engine tooling**: asset builders (`mesh_build.py`, `anim_build.py`, `dialog_build.py`), the Blender exporter, CI, layout checkers, benchmark and console scripts; host unit tests |
 
@@ -77,13 +78,9 @@ Engine files that still hold game data or game assumptions (each with its findin
 
 | Finding | File | What is the game's |
 |---|---|---|
-| F1, F36 | `src/ui/settings.c/h` | the demo's options (tabs Settings, Sound, Lighting, Environ, Controls) and its action ids (`#include "../scenes/demo_controls.h"`); only the Legacy scene's player-1 actions can be remapped |
-| F2 | `src/debug/debug_menu.c` | the Debug tab's Scene list (Showcase, Benchmark, Viewer, Legacy) and the benchmark kinds; its Dialog item is the Legacy scene's |
 | F3 | `src/engine/engine.c`, `src/ui/text.c`, `src/audio/audio.c` | `engine_init()` always starts audio and loads two fixed TTF fonts and every sound in the bank; `engine_run()` prints a fixed banner |
-| F4 | `src/scenes/game_menu.c` | the menu's sounds are hardwired `SFX_MENU_*` from the demo's bank (the bank itself is game data since Wave 5: `snd_set_bank()`, [AUDIO.md](AUDIO.md#the-sound-bank)) |
 | F5 | `tools/hot_text.py`, `tools/hot_data.py`, `src/engine/hot_data.ld` | the layout checkers' roots are demo, benchmark and Showcase functions |
 | F6 | `src/scenes/demo_scene.c`, `showcase_scene.c`, `benchmark_scene.c` | no engine-owned pinned draw loop for mesh objects, shadow casters or the instance table |
-| F13 | `src/debug/testbed.c` | Menu Sweep skips the demo's Controls and Debug tabs and its Reset Scene item by their label strings |
 | F14, F37 | `src/render/texture.c`, `cube.c`, `billboard.c` | `texture_init()` loads the demo's six cube faces; `TEX_CUBE_*` slots; billboards and the cube assume 32×32 textures |
 | F15 | `src/scenes/viewer_scene.c`, `asset_view.c` | the reusable mesh texture resolver lives in the viewer, and the Showcase borrows it |
 | F16 | `src/render/floor.c/h`, `lighting.c` | one fixed floor (y −100, ±500, 10×10, two greys); `lighting_init()` repeats −100 and 80 ([LIGHTING.md](LIGHTING.md#the-floor)) |

@@ -114,8 +114,8 @@ main.c                       [the demo game: the Start menu, the scene manager, 
 │   ├── render/atmosphere    [fog, sky gradient, presets: LIGHTING.md]
 │   └── debug/*              [debug_menu, profiler, stats, memstats, frametime, overlay, rdp_debug,
 │                             testbed, remote: DEBUGGING.md, PROFILING.md]
-├── ui/menu                  [the Start menu's model (6 tabs), built here]
-│   └── ui/settings          [the demo's options, tabs 0-4: one table of choices and values]
+├── ui/menu                  [the Start menu's model (6 tabs), built by scenes/game_menu]
+│   └── ui/settings          [options from the game's table (scenes/game_settings): tabs 0-4]
 ├── scene/scene              [scene manager, lifecycle, view copies, background, transitions: SCENE_SYSTEM.md]
 │   ├── scene/scene_objects  [objects that own a collider and a physics body]
 │   ├── render/atmosphere    [sky_draw() as the frame's background]
@@ -124,7 +124,8 @@ main.c                       [the demo game: the Start menu, the scene manager, 
 │   ├── render/texture       [declared textures] ── render/tmem (the TMEM owner, pure: TEXTURES.md)
 │   ├── render/lighting      [lighting_init() per scene: LIGHTING.md]
 │   └── collision/collision, physics/physics
-├── scenes/game_menu         [the Start-menu driver the menu scenes share: ui/menu_view, ui/ui_style, ui/ui_layer]
+├── scenes/game_menu         [the demo's Start menu: builds it, its sounds, its system options (engine/engine_options)]
+│   └── ui/menu_driver       [the Start menu in a scene: ui/menu_view, ui/ui_style, ui/ui_layer]
 ├── scenes/showcase_scene    [the Showcase, the boot scene: SHOWCASE.md]
 │   ├── scenes/showcase_view [its layout, times of day, views, tour, rows (pure)]
 │   ├── render/mesh_load, render/mesh_lod, render/light_anim, render/floor, render/shadow,
@@ -172,8 +173,9 @@ engine_init()
 
 main() continues (the game)
   action_set_names(...)             the Legacy scene's action names (Input overlay page)
-  menu_init(&start_menu), settings_init(&start_menu)          tabs 0-4: the options (ui/settings.c)
-  debug_menu_init(&start_menu, menu_add_tab(..., "Debug"))    tab 5
+  game_menu_init(&start_menu)       menu_init(), settings_init(menu, &game_settings_table): tabs 0-4;
+                                    debug_menu_init() on tab 5, the demo's scenes and Debug items;
+                                    menu_driver_setup(menu, the demo's sounds)
   scene_manager_init(), testbed_init()                        Reset Soak, Menu Sweep
   scene_manager_switch(showcase)    the Showcase; the benchmark in a BENCH=1 build, the Legacy
                                     scene in a TOUR=1 build
@@ -204,7 +206,7 @@ engine_run(app), every frame:
     scene_update(current, dt)
       per-object on_update(dt)
       scene->on_update(dt)                     game logic on this frame's actions; the Start menu
-                                               (game_menu_update() in the scenes that offer it)
+                                               (menu_driver_update() in the scenes that offer it)
       physics_world_update(), objects follow their bodies
       camera_update(), colliders follow their objects, collision_test_all()
   debug_menu_update(), testbed_update()        Debug tab, D-Up/D-Down shortcuts, Reset Soak, Menu Sweep
@@ -229,7 +231,7 @@ engine_run(app), every frame:
 
 - **Input first.** The update runs after `display_get()`, so the frame acts on the controller read that started at the vblank `display_get()` woke on: one vblank less input lag than updating before the wait ([ENGINE.md](ENGINE.md#input-and-latency-s9)).
 - **Frame queue.** The frame's drawing is recorded into an rspq queue (a pool of four, usually two in flight) and handed to the RSP at `frame_record_end()`, so the CPU records the next frame while the RSP and RDP finish this one instead of stalling behind libdragon's per-frame `SYNC_FULL` hold (D38: 48 pillars went from 40.6 to 60 FPS). While a frame records, drawing code must not call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); a surface the RDP may still use is freed with `engine_call_after_rdp()`. Where the CPU keeps up with 60 FPS, frames queue ahead in the triple buffer and add about a vblank of input lag, which Latency = Lowest avoids ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)).
-- **The Start menu** is one menu for the whole game (`start_menu` in `main.c`). The scenes that offer it (the Showcase, the Legacy scene and, since Phase 3 S12c, the mesh viewer) drive it through `src/scenes/game_menu.c`: `game_menu_begin()` in `on_init` with the list of options the scene applies (the others are greyed out), `game_menu_update()` and `game_menu_apply_system()` in `on_update`, `game_menu_draw()` last in `on_post_draw`, `game_menu_end()` in `on_cleanup`. The benchmark has none; a scene with the menu is left through its Debug → Scene item ([MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine)).
+- **The Start menu** is one menu for the whole game (a static `Menu` in `main.c`, built by `game_menu_init()` in `src/scenes/game_menu.c`). The scenes that offer it (the Showcase, the Legacy scene and, since Phase 3 S12c, the mesh viewer) drive it through the engine's menu driver (`src/ui/menu_driver.c`): `menu_driver_begin()` in `on_init` with the list of options the scene applies (the others are greyed out), `menu_driver_update()` and the demo's `game_menu_apply_system()` in `on_update`, `menu_driver_draw()` last in `on_post_draw`, `menu_driver_end()` in `on_cleanup`; elsewhere a scene asks `menu_driver_is_open()`. The benchmark has none; a scene with the menu is left through its Debug → Scene item ([MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine)).
 - **Audio.** `snd_update()` queues the mix as high-priority RSP work and returns without waiting for it (see [Audio](#audio)).
 - **Timing.** With triple buffering, `display_get()` waits for a free framebuffer rather than for vsync, so loop times alternate short and long (about 12.5 / 21 ms) at a steady 60 FPS. `dt` therefore comes from the display, not from the loop's own time, which carried that jitter into every animation until S6.2 (D19); a vblank handler measures how long each frame actually stays on screen ([ENGINE.md](ENGINE.md#pacing-and-time-s62)).
 
@@ -374,7 +376,7 @@ See [SCENE_SYSTEM.md](SCENE_SYSTEM.md) for full documentation.
 - Per-object update/draw callbacks via SceneObject
 - Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (floor, shadows) → per-object on_draw → the colour grade (unless the scene defers it) → on_post_draw (particles → HUD → dialog box → menu)
 - `scene_init()` restarts the mesh geometry placement, so a scene's meshes take the same D-cache colours after every boot and reset
-- The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. The scenes that offer the Start menu (the Showcase, the Legacy scene and the mesh viewer) drive it through `scenes/game_menu.c`
+- The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. The scenes that offer the Start menu (the Showcase, the Legacy scene and the mesh viewer) drive it through the menu driver (`ui/menu_driver.c`)
 - Engine-wide state a scene changes (fog, sky, grade, panorama, the shading override) survives a scene switch: each scene puts back what it changed in `on_cleanup` ([LIGHTING.md](LIGHTING.md#where-the-state-lives))
 - Support for both independent and shared-coordinate scenes
 - The ROM's scenes: the Showcase (boots first), the Legacy scene, the benchmark and the mesh viewer, switched from Start → Debug → Scene
@@ -494,9 +496,10 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 
 | File | Purpose |
 |------|---------|
-| `src/main.c` | The demo game: builds the Start menu (`settings_init()`, then the Debug tab) and the scene manager, boots into the Showcase, switches scenes (`app_frame`, the engine's `on_frame`) |
+| `src/main.c` | The demo game: the Start menu (built by `game_menu_init()`) and the scene manager, boots into the Showcase, switches scenes (`app_frame`, the engine's `on_frame`) |
 | **Engine core** | ([ENGINE.md](ENGINE.md)) |
 | `src/engine/engine.c/h` | Hardware and subsystem init, the variable-timestep frame loop, the frame queue (`engine_call_after_rdp()`), frame-rate cap and pacing, display options (`engine_set_vi_filter()`, `engine_set_gamma()`), presented-frame and input-lag tracking, `make HEAP_PAD=N` |
+| `src/engine/engine_options.c/h` | The engine's own options from a game's table in one call (`engine_options_apply()`): frame rate, latency (`LatencyChoice`), rumble, VI filter, gamma, volumes ([MENU_SYSTEM.md](MENU_SYSTEM.md#system-options)) |
 | `src/engine/display_opts.c/h` | The display options' choices, libdragon presets and VI_CTRL bits, the change tracker (pure, host-tested; [DISPLAY.md](DISPLAY.md)) |
 | `src/engine/engine_config.h` | Build constants: screen size, framebuffer count, max dt, guard band |
 | `src/engine/frame_queue.h` | `engine_frame_queue_release()`: gives back the frame queues' memory (the scene manager calls it on scene switches) |
@@ -544,7 +547,8 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | **UI and dialog** | ([UI.md](UI.md), [MENU_SYSTEM.md](MENU_SYSTEM.md), [DIALOG.md](DIALOG.md)) |
 | `src/ui/text.c/h` | Fonts, `text_draw()`, `text_render_paragraph()` |
 | `src/ui/menu.c/h`, `ui_input.h` | Tabbed menu model and its input (`UiInput`): scrolling, disabled items, cancel/revert (host-tested) |
-| `src/ui/settings.c/h` | The demo's options (Start menu tabs 0–4): one table of labels, choices and values, typed accessors, change tracking (host-tested) |
+| `src/ui/settings.c/h` | Options from a game's table (the demo's: Start menu tabs 0–4, `src/scenes/game_settings.c`): the tabs built from it, typed accessors, change tracking, scope, Controls rows and remapping (host-tested) |
+| `src/ui/menu_driver.c/h` | The Start menu in a scene: a player's button opens it, that player drives it, drawing, closing, events for the game's sounds, the style |
 | `src/ui/menu_view.c/h`, `ui_layer.c/h`, `ui_style.c/h`, `ui_draw.c/h` | Menu drawing in a style; cached UI text; the Debug/Classic/Minimal styles; rectangles, gradients and gauges |
 | `src/ui/ui_hud.c/h` | HUD panels: cached text blocks refreshed at a fixed rate |
 | `src/ui/textbox.c/h` | Dialog box: pages, typewriter reveal, choices |
@@ -555,14 +559,14 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/audio/sound_bank.c/h` | Sound event definitions and path mapping (the demo's sounds) |
 | **Developer tools** | ([DEBUGGING.md](DEBUGGING.md), [PROFILING.md](PROFILING.md)) |
 | `src/debug/engine_debug.h` | Build switches (`ENGINE_DEBUG`, `ENGINE_PROFILE`, `ENGINE_STATS`), `ENGINE_LOG()` / `ENGINE_ASSERT()` (compiled out of release builds) |
-| `src/debug/debug_menu.c/h` | The Debug tab and the D-Up/D-Down shortcuts: overlay, profiler, the RDP validator toggle, CSV dump, the Scene and Bench items |
+| `src/debug/debug_menu.c/h`, `debug_menu_items.c` | The Debug tab and the D-Up/D-Down shortcuts: overlay, profiler, the RDP validator toggle, CSV dump; the Scene item and the game's items, registered by the game (`debug_menu_items.c` is host-tested) |
 | `src/debug/profiler.c/h`, `stats.c/h`, `memstats.c/h`, `frametime.c/h` | CPU profiler slots and RDP counters, per-frame counters, memory, frame time and presented frames |
 | `src/debug/overlay.c/h` | The overlay pages |
 | `src/debug/rdp_debug.c/h` | One-frame RDP captures and the crash test |
 | `src/debug/testbed.c/h` | Reset Soak and Menu Sweep |
 | `src/debug/remote.c/h` | SummerCart64: restart into an uploaded ROM on the PC's request, pictures of the screen over USB (debug ROMs) |
 | **The demo game's scenes** | |
-| `src/scenes/game_menu.c/h` | The Start-menu driver the Showcase, the Legacy scene and the mesh viewer share: opening, the opener's input, the scope of options, drawing, closing |
+| `src/scenes/game_menu.c/h`, `game_settings.c/h` | The demo's Start menu: building it, its sounds, its system options, its scenes and Debug items (Bench, Dialog); the demo's options table (`SETTING_*`) |
 | `src/scenes/showcase_scene.c/h` | The Showcase, the scene the game boots into: the courtyard, lights, particles, LOD, controls, HUD, the measured tour ([SHOWCASE.md](SHOWCASE.md)) |
 | `src/scenes/showcase_view.c/h` | Its pure logic: layout, times of day, views, the tour's sequencing, HUD lines and log rows (host-tested) |
 | `src/scenes/demo_scene.c/h` | The Legacy scene (the original demo): mesh objects, billboards, selection, menu semantics, HUD, dialog |

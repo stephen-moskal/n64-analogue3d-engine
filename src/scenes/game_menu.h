@@ -2,58 +2,58 @@
 #define GAME_MENU_H
 
 /*
- * The Start menu in a scene: the driver shared by every scene that offers
- * the menu (docs/EXTENDING.md, "Add a scene"). The menu itself is main.c's
- * `start_menu`, one for the whole game; its text cache (~98 KB of heap)
- * exists only while it is open (docs/MENU_SYSTEM.md).
+ * The demo's Start menu: main.c's `start_menu`, one for the whole game. At
+ * boot game_menu_init() builds it from the engine's parts: the demo's options
+ * (game_settings.c, through ui/settings.h), the engine's Debug tab with the
+ * demo's scenes and its two Debug items (debug/debug_menu.h), and the menu
+ * driver every scene shares, with the demo's sounds (ui/menu_driver.h).
  *
- *   on_init       game_menu_begin(scope, count)
- *   on_update     open = game_menu_update(MY_MENU_ACTION, may_open);
+ * A scene that offers the menu makes the driver's four calls and applies the
+ * system options (docs/EXTENDING.md, "Add a scene"):
+ *
+ *   on_init       menu_driver_begin(scope, count);
+ *   on_update     open = menu_driver_update(MY_MENU_ACTION, may_open);
  *                 game_menu_apply_system();
- *   on_post_draw  game_menu_draw();            last: the menu covers the HUD
- *   on_cleanup    game_menu_end();
+ *   on_post_draw  menu_driver_draw();            last: the menu covers the HUD
+ *   on_cleanup    menu_driver_end();
  *
- * Any player's press of the scene's menu action opens the menu, and that
- * player drives it: the engine's UI context (modal) is on their stack while
- * it is open, so the scene's own actions do not reach them. The scene skips
- * its controls for the other players while game_menu_update() says open.
+ * Elsewhere a scene asks menu_driver_is_open(); no scene needs the Menu.
  *
- * The scope is the list of options the scene applies (ui/settings.h): the
- * rest is greyed out while the scene runs. NULL: every option. Every option
- * counts as changed after game_menu_begin(), so the scene's first update
- * applies them all (D27): whatever the scene before left in the engine (the
- * benchmark's pacing and volumes) is put right.
+ * A game of its own writes its own version of this file and of
+ * game_settings.c; the engine needs neither (docs/MENU_SYSTEM.md).
  */
 
-#include <stdbool.h>
-#include "../input/action.h"
-#include "../ui/settings.h"
-#include "../ui/ui_style.h"
+#include "../ui/menu.h"
+#include "../debug/debug_menu.h"
 
-// The options no scene owns: the frame rate limit, the latency mode, rumble,
-// the UI style, the display's VI filter and gamma, and the Sound tab.
-// game_menu_apply_system() applies them when they change; a scene's scope
-// lists them with the options of its own.
-#define GAME_MENU_SYSTEM_OPTIONS \
-    SETTING_FRAME_RATE, SETTING_UI_STYLE, SETTING_LATENCY, SETTING_RUMBLE, \
-    SETTING_VI_FILTER, SETTING_GAMMA, \
-    SETTING_SOUND, SETTING_SFX_VOLUME, SETTING_MUSIC_VOLUME
+// The scenes of Debug > Scene, in its order: the first is the scene the game
+// boots into and comes back to (main.c). Legacy is the original demo
+// (demo_scene.c)
+typedef enum {
+    GAME_SCENE_SHOWCASE,
+    GAME_SCENE_BENCHMARK,
+    GAME_SCENE_VIEWER,
+    GAME_SCENE_LEGACY,
+    GAME_SCENE_COUNT
+} GameScene;
 
-void game_menu_begin(const SettingId *scope, int count);
+// The demo's own Debug items. Bench: which benchmark kind Scene = Benchmark
+// runs (BenchKind; main.c reads it with the scene request). Dialog ("---" /
+// "Talk!"): the Legacy scene's conversation, greyed out unless that scene
+// runs (it enables it in its init: a request nobody consumes would wait for
+// the next scene that does)
+extern DebugGameItem game_menu_bench;
+extern DebugGameItem game_menu_dialog;
 
-// Drives the menu for this frame: the opener's input while it is open, else
-// `open_action` from any player when `may_open`. True while the menu is open.
-bool game_menu_update(ActionId open_action, bool may_open);
+// Builds `menu` (main.c's start_menu): tabs 0-4 the demo's options, tab 5
+// Debug; hands it to the menu driver. Once, after engine_init().
+void game_menu_init(Menu *menu);
 
+// The options no scene owns (GAME_MENU_SYSTEM_OPTIONS, game_settings.h): the
+// frame rate limit, the latency mode, rumble, the Sound tab and the display's
+// VI filter and gamma (engine_options_apply(), engine/engine_options.h), and
+// the UI style (menu_driver_set_style()). Applied when they change; every
+// scene that offers the menu calls it in its update.
 void game_menu_apply_system(void);
-const UiStyle *game_menu_style(void);       // the UI Style option, as last applied
-
-// Draws the open menu; the first call after it closed frees its text cache.
-void game_menu_draw(void);
-
-// Closes an open menu as Cancel (Apply would fire the Debug tab's
-// unconfirmed one-shots), takes the UI context off every stack, frees the
-// text cache and clears the scope.
-void game_menu_end(void);
 
 #endif

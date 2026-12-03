@@ -21,6 +21,7 @@ LDLIBS  := -lm
 ENGINE_SRCS := \
 	$(SRC)/audio/snd_mix.c \
 	$(SRC)/collision/collision.c \
+	$(SRC)/debug/debug_menu_items.c \
 	$(SRC)/debug/frametime.c \
 	$(SRC)/debug/stats.c \
 	$(SRC)/dialog/dialog.c \
@@ -45,6 +46,7 @@ ENGINE_SRCS := \
 	$(SRC)/scene/scene_objects.c \
 	$(SRC)/scenes/asset_view.c \
 	$(SRC)/scenes/demo_controls.c \
+	$(SRC)/scenes/game_settings.c \
 	$(SRC)/scenes/showcase_view.c \
 	$(SRC)/ui/menu.c \
 	$(SRC)/ui/settings.c \

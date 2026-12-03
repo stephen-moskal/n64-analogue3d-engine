@@ -1,7 +1,6 @@
 #include "testbed.h"
 #include <libdragon.h>
 #include <stdio.h>
-#include <string.h>
 #include "engine_debug.h"
 #include "memstats.h"
 
@@ -57,21 +56,14 @@ static int heap_now(void) {
     return hs.used;
 }
 
-// Tabs/items the sweep must not touch
-static bool sweep_skip_tab(int t) {
-    const char *l = tb_menu->tabs[t].label;
-    return !strcmp(l, "Controls") || !strcmp(l, "Debug");
-}
-static bool sweep_skip_item(int t, int i) {
-    return !strcmp(tb_menu->tabs[t].items[i].label, "Reset Scene");
-}
-
-// Advance to the next sweepable (tab, item), starting at the current one
+// Advance to the next sweepable (tab, item), starting at the current one.
+// What the sweep must not touch is marked in the menu by whoever built it
+// (menu_tab_set_no_sweep / menu_item_set_no_sweep: the Debug tab, the
+// Controls rows, action options), never recognised by its label (F13)
 static bool sweep_seek(void) {
     for (; sw_tab < tb_menu->tab_count; sw_tab++, sw_item = 0) {
-        if (sweep_skip_tab(sw_tab)) continue;
         for (; sw_item < tb_menu->tabs[sw_tab].item_count; sw_item++) {
-            if (!sweep_skip_item(sw_tab, sw_item)) return true;
+            if (menu_item_sweepable(tb_menu, sw_tab, sw_item)) return true;
         }
     }
     return false;

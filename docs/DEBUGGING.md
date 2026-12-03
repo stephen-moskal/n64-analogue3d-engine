@@ -20,26 +20,30 @@ Two more debug variants build into their own directory and ROM: `make BENCH=1` b
 
 ## The Debug tab
 
-Start → L/R to the **Debug** tab (the Start menu exists in the demo scene). Values apply when the menu closes with A; B reverts. One-shot items (`Dump!`, `Reset!`, `Capture!`, `Assert!`, `Run!`, `Talk!`) fire once and reset to `---`.
+Start → L/R to the **Debug** tab (the Start menu exists in every scene that offers it: the Showcase, the mesh viewer and the Legacy scene). Values apply when the menu closes with A; B reverts. One-shot items (`Dump!`, `Reset!`, `Capture!`, `Assert!`, `Run!`, `Talk!`) fire once and reset to `---`.
 
-| Item | Options | What it does |
-|---|---|---|
-| Overlay | Off / Stats / Profiler / Memory / Frame / RSP / Input | on-screen page (see PROFILING.md; Input: INPUT.md, "Debugging"); hidden while the menu is open. Text is cached per row (docs/UI.md); ~120 KB while a page is shown |
-| Profiler | On / Off | CPU scope timing (debug) |
-| RDP Check | Off / On | runtime RDP validator (debug) |
-| Dump CSV | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
-| Reset Peaks | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
-| Scene | Showcase / Benchmark / Viewer / Legacy | switches scene with a fade (Showcase: the scene the game boots into, [SHOWCASE.md](SHOWCASE.md); Viewer: the mesh viewer, below; Legacy: the original demo with every option) |
-| Bench | All / Objects / Particles / Lights / Textures / Shadows / Fillrate / Overload / Layout / Audio / UI / Latency / Mesh / RSP / Assets | which benchmark the Benchmark scene runs (BENCHMARKS.md) |
-| RDP Log | --- / Capture! | logs two frames of RDP commands (debug) |
-| Crash Test | --- / Assert! | triggers `assertf()` (debug) |
-| Reset Soak | --- / Run! | one warm-up and 10 measured scene resets, logs the heap delta (see below) |
-| Menu Sweep | --- / Run! | steps every menu option, restores the originals (see below) |
-| Dialog | --- / Talk! | starts the conversation in the text box once the menu has closed; greyed out except in the Legacy scene, which runs it ([DIALOG.md](DIALOG.md)) |
+The tab is the engine's (`src/debug/debug_menu.h`), and a game fills part of it: the engine's tooling items, then the **Scene** item with the scenes the game registers and the game's own items right after it, then the engine's tools. In the demo:
+
+| Row | Item | Owner | Options | What it does |
+|---|---|---|---|---|
+| 1 | Overlay | engine | Off / Stats / Profiler / Memory / Frame / RSP / Input | on-screen page (see PROFILING.md; Input: INPUT.md, "Debugging"); hidden while the menu is open. Text is cached per row (docs/UI.md); ~120 KB while a page is shown |
+| 2 | Profiler | engine | On / Off | CPU scope timing (debug) |
+| 3 | RDP Check | engine | Off / On | runtime RDP validator (debug) |
+| 4 | Dump CSV | engine | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
+| 5 | Reset Peaks | engine | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
+| 6 | Scene | engine item, the game's scenes | Showcase / Benchmark / Viewer / Legacy | switches scene with a fade (Showcase: the scene the game boots into, [SHOWCASE.md](SHOWCASE.md); Viewer: the mesh viewer, below; Legacy: the original demo with every option). The demo registers the names (`debug_menu_set_scenes()`, `src/scenes/game_menu.c`) and `main.c` turns a request into a switch (`debug_consume_scene_request()`) |
+| 7 | Bench | game | every benchmark kind (`BENCH_KINDS`, `benchmark_scene.h`): All, Objects, Particles, ... | which benchmark Scene = Benchmark runs (BENCHMARKS.md); `main.c` reads it with the scene request |
+| 8 | Dialog | game | --- / Talk! | starts the conversation in the text box once the menu has closed (`[debug] Dialog requested`); greyed out except in the Legacy scene, which enables it and asks `debug_menu_game_item_fired()` ([DIALOG.md](DIALOG.md)) |
+| 9 | RDP Log | engine | --- / Capture! | logs two frames of RDP commands (debug) |
+| 10 | Crash Test | engine | --- / Assert! | triggers `assertf()` (debug) |
+| 11 | Reset Soak | engine | --- / Run! | one warm-up and 10 measured scene resets, logs the heap delta (see below) |
+| 12 | Menu Sweep | engine | --- / Run! | steps every menu option, restores the originals (see below) |
+
+A game's items form one block right after the Scene item, in registration order (until Wave 5 the demo's Dialog was the last row); a game without scenes to register has no Scene item, and its items go at the end. The tab holds 12 rows (`MENU_MAX_ITEMS`), so with the engine's nine and the Scene item a game has two rows of its own (the demo uses both), three without the Scene item. How a game registers them: [MENU_SYSTEM.md](MENU_SYSTEM.md#the-debug-tab).
 
 Shortcuts with the menu closed: **D-Up** cycles overlay pages, **D-Down** dumps CSV (with the same ~2 s delay). They are the engine's debug context (`action_ctx_debug`, [INPUT.md](INPUT.md)), which the Debug tab pushes for player 1 below every game context. A game binding on D-Up or D-Down (the Controls tab) therefore takes the button first, and so do a menu or a dialog, whose UI context is modal. They work in every scene, the benchmark's included.
 
-The tab is built by `debug_menu_init()` and applied by `debug_menu_update()` (`src/debug/debug_menu.c`), whose item order is the `DebugMenuItem` enum; how to add an item is in [EXTENDING.md](EXTENDING.md).
+The tab is built by `debug_menu_init()` and the registration calls (`src/debug/debug_menu_items.c`, host-tested in `tests/host/test_debug_menu.c`) and applied by `debug_menu_update()` (`src/debug/debug_menu.c`); the engine's items are named by the `DebugMenuItem` enum, read and set with `debug_menu_item_value()` / `debug_menu_set_item()` whatever their row. How to add an item, the engine's or a game's: [EXTENDING.md](EXTENDING.md#add-a-debug-tab-item).
 
 ## Reset Soak and Menu Sweep
 
@@ -55,7 +59,7 @@ SCENE,reset,Showcase,cleanup_us=5526,release_us=0,init_us=120223,tex_freed=93,te
 ```
 
 `cleanup_us` is the old scene's `scene_cleanup()`, `release_us` the frame-queue release with its wait for the RDP (0 on a reset and on a switch of a scene to itself), `init_us` the new scene's `scene_init()`; the name is the scene entered. The `tex_` counts run from boot: sprites freed from texture slots, how many of those while frames that could still read them were queued (the D43 case), how many have gone back to the heap, and how many went back before those frames had run. **`tex_early` must be 0**; a freed sprite is also painted magenta just before it goes back, so a frame that still read it would show a magenta texture.
-- **Menu Sweep** runs with the menu closed (it pauses while the menu is open). It steps every item of every tab except Controls and Debug (and skips Reset Scene) through all its options, holding each for 15 frames so the scene applies it, restores each item's original value, and logs one `SWEEP,<tab>,<item>,<options>` line per item and `SWEEP,END,items=…,options=…`. Run it with RDP Check on to validate every menu combination.
+- **Menu Sweep** runs with the menu closed (it pauses while the menu is open). It steps every item of every tab through all its options, holding each for 15 frames so the scene applies it, restores each item's original value, and logs one `SWEEP,<tab>,<item>,<options>` line per item and `SWEEP,END,items=…,options=…`. It leaves alone what the menu marks as not sweepable (`menu_item_sweepable()`): the Debug tab (its tools would run), the Controls rows (they would rebind the player's buttons), every action option (Reset Scene) and any option a game marks `SETTING_NO_SWEEP`. Until Wave 5 it recognised them by their labels, so a renamed Debug tab would have been swept, Crash Test included (F13). In the demo it logs 34 items and 153 options. Run it with RDP Check on to validate every menu combination.
 
 ## Mesh viewer
 
@@ -79,7 +83,7 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 | showcase_menu | 91–96 | the Start menu in the Showcase, on the Debug tab |
 | showcase_soak | 96–116 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
 
-The README images are ares window captures taken in the middle of each state and cropped to the picture. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `menu_set_value`), so it also checks that those paths still reach the scene.
+The README images are ares window captures taken in the middle of each state and cropped to the picture. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `debug_menu_set_item`, `debug_menu_game_item_set_value`), so it also checks that those paths still reach the scene.
 
 **Showcase tour.** `libdragon make SHOWCASE=1` builds `engine-debug-showcase.z64`, which boots into the Showcase scene ([SHOWCASE.md](SHOWCASE.md)) and runs its auto tour once: it holds the first view until 15 s after reset (`SHOW_SETTLE` rows, D32), then shows each of its ten named views for one second, measures 240 frames and prints one `SHOW,<index>,<name>,…` row (columns in `SHOW_HDR`; a `SHOW_DETAIL` row splits the triangles and the CPU time), then sends a picture of the view labelled with its name (`remote_screenshot`). `SHOW,END,<views>` ends the run; the scene then stays interactive. On the console: `tools\a3d_run.ps1 -Roms engine-debug-showcase.z64 -Until "^SHOW,END"`, then `tools\a3d_shots.ps1` names the pictures. Z in the scene runs the same tour by hand, looping.
 

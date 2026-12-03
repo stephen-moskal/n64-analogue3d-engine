@@ -3,7 +3,7 @@
 #include "../render/atmosphere.h"
 #include "../render/skybox.h"
 #include "../render/postfx.h"
-#include "../ui/settings.h"
+#include "game_settings.h"
 
 #define DEMO_PANORAMA  "rom:/sky_panorama.sprite"
 

@@ -1,6 +1,7 @@
 #include "demo_tour.h"
 #include <libdragon.h>
-#include "../ui/settings.h"
+#include "game_settings.h"
+#include "game_menu.h"
 #include "../debug/debug_menu.h"
 #include "../debug/engine_debug.h"
 #include "../debug/remote.h"
@@ -10,7 +11,6 @@
 
 static SceneManager *mgr;
 static Menu         *menu;
-static int           dbg_tab;
 static int           step = -1;
 static uint64_t      step_start;          // get_ticks(): 64 bits, no wrap
 
@@ -22,10 +22,6 @@ static void camera_at(float azimuth, float elevation, float distance) {
     s->camera.elevation = elevation;
     s->camera.distance = distance;
     s->camera.dirty = true;
-}
-
-static void debug_item(DebugMenuItem item, int value) {
-    menu_set_value(menu, dbg_tab, item, value);
 }
 
 // Atmosphere choices: Custom, Clear Day, Overcast, Foggy, Dense Fog, Sunset, Dusk, Night
@@ -46,7 +42,7 @@ static void menu_settings(void) {
 
 static void menu_lighting_classic(void) {
     settings_set_choice(SETTING_UI_STYLE, 1);                 // Classic
-    menu->active_tab = SETTINGS_TAB_LIGHTING;
+    menu->active_tab = settings_menu_tab(SETTINGS_TAB_LIGHTING);
 }
 
 static void sunset(void) {
@@ -69,46 +65,46 @@ static void profiler_page(void) {
     settings_set_choice(SETTING_POINT_LIGHTS, 0);
     settings_set_choice(SETTING_DEBUG_TEXT, 1);               // HUD off: the page is tall
     camera_at(0.0f, 0.32f, 850.0f);
-    debug_item(DBG_ITEM_OVERLAY, OVERLAY_PROFILER);
+    debug_menu_set_item(DBG_ITEM_OVERLAY, OVERLAY_PROFILER);
 }
 
 static void frame_page(void) {
     settings_set_choice(SETTING_DEBUG_TEXT, 0);               // HUD on
-    debug_item(DBG_ITEM_OVERLAY, OVERLAY_FRAMETIME);
+    debug_menu_set_item(DBG_ITEM_OVERLAY, OVERLAY_FRAMETIME);
 }
 
 static void input_page(void) {
-    debug_item(DBG_ITEM_OVERLAY, OVERLAY_INPUT);
+    debug_menu_set_item(DBG_ITEM_OVERLAY, OVERLAY_INPUT);
 }
 
 static void dialog(void) {
-    debug_item(DBG_ITEM_OVERLAY, OVERLAY_OFF);
+    debug_menu_set_item(DBG_ITEM_OVERLAY, OVERLAY_OFF);
     settings_set_choice(SETTING_ATMOSPHERE, ATM_OVERCAST);
     camera_at(0.2f, 0.25f, 600.0f);
-    debug_item(DBG_ITEM_DIALOG, 1);                           // the demo opens "intro"
+    debug_menu_game_item_set_value(game_menu_dialog, 1);      // the demo opens "intro"
 }
 
 static void benchmark(void) {
-    debug_item(DBG_ITEM_BENCH, BENCH_OBJECTS);                // 8 .. 64 pillars, 5 s each
-    debug_item(DBG_ITEM_SCENE, DBG_SCENE_BENCHMARK);
+    debug_menu_game_item_set_value(game_menu_bench, BENCH_OBJECTS);   // 8 .. 64 pillars, 5 s each
+    debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_BENCHMARK);
 }
 
 // The scene the game boots into (the tour starts in the Legacy scene): the
 // Debug tab's request cuts the benchmark short
 static void showcase(void) {
-    debug_item(DBG_ITEM_SCENE, DBG_SCENE_SHOWCASE);
+    debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_SHOWCASE);
 }
 
 // Its Start menu on the Debug tab: Scene and Bench, and Dialog greyed out
 static void showcase_menu(void) {
     menu_open(menu);
-    menu->active_tab = dbg_tab;
+    menu->active_tab = debug_menu_tab();
 }
 
 // Ten resets of the Showcase with the menu closed: SOAK rows (heap)
 static void showcase_soak(void) {
     menu_close(menu, false);
-    debug_item(DBG_ITEM_RESET_SOAK, 1);
+    debug_menu_set_item(DBG_ITEM_RESET_SOAK, 1);
 }
 
 static void done(void) { }
@@ -134,10 +130,9 @@ static const struct {
     {"end",            1.0f, done},
 };
 
-void demo_tour_init(SceneManager *scenes, Menu *m, int debug_tab) {
+void demo_tour_init(SceneManager *scenes, Menu *m) {
     mgr = scenes;
     menu = m;
-    dbg_tab = debug_tab;
     step = -1;
 }
 

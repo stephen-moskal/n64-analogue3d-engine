@@ -1,6 +1,7 @@
 #include "demo_scene.h"
 #include "demo_controls.h"
 #include "game_menu.h"
+#include "game_settings.h"
 #include "demo_sky.h"
 #include "demo_lod.h"
 #include "demo_light_anim.h"
@@ -14,7 +15,7 @@
 #include "../input/input.h"
 #include "../ui/text.h"
 #include "../ui/menu.h"
-#include "../ui/settings.h"
+#include "../ui/menu_driver.h"
 #include "../ui/ui_hud.h"
 #include "../ui/ui_draw.h"
 #include "../ui/textbox.h"
@@ -227,9 +228,6 @@ static int ball_object = -1;    // object index, -1 until the first launch
 #define BALL_SPAWN_Z    -300.0f
 #define BALL_RELAUNCH_VY  400.0f
 
-// External references (owned by main.c)
-extern Menu start_menu;
-
 // ============================================================
 // HUD: two panels of cached text (ui_hud.h) in the current UI style
 // ============================================================
@@ -259,7 +257,7 @@ static void hud_setup(void) {
     hud_ready = true;
 }
 
-// The Start menu's options and what each choice means are in ui/settings.c;
+// The Start menu's options and what each choice means are in game_settings.c;
 // the groups are applied in demo_update() when they change (settings_take).
 
 // HUD names, in CameraMode order
@@ -551,11 +549,11 @@ static void demo_init(Scene *scene) {
     // no torches): every option counts as changed, so the next update applies
     // them all and the scene matches the menu (D27). This scene offers every
     // option
-    game_menu_begin(NULL, 0);
-    debug_menu_set_dialog_enabled(true);
+    menu_driver_begin(NULL, 0);
+    debug_menu_game_item_set_disabled(game_menu_dialog, false);   // Debug > Dialog: this scene's
 
     // Controls: every player's context from the defaults; the Controls tab's
-    // bindings reach player 1's with the options (game_menu_begin above)
+    // bindings reach player 1's with the options (menu_driver_begin above)
     for (int p = 0; p < ACTION_PLAYERS; p++) {
         action_context_init(&demo_ctx[p], "Demo", 0, CTX_CONSUME, demo_bindings, demo_binding_count);
         action_push_context(p, &demo_ctx[p]);
@@ -682,7 +680,7 @@ static void demo_init(Scene *scene) {
     // Background music: the Sound tab first (with the other system options),
     // so a muted start never decodes
     game_menu_apply_system();
-    ui_style_cur = game_menu_style();
+    ui_style_cur = menu_driver_style();
     snd_music_play(BGM_DEMO, 1.0f);
 
     // Dialog bank; the text box lays itself out on its first draw
@@ -863,18 +861,18 @@ static void demo_update(Scene *scene, float dt) {
     bool in_dialog = textbox_active(&dialog_box);
 
     // --- Start menu: any player's Start opens it and that player drives it
-    //     (game_menu.h) ---
-    game_menu_update(ACT_MENU, !in_dialog);
+    //     (ui/menu_driver.h) ---
+    menu_driver_update(ACT_MENU, !in_dialog);
 
     // --- Reset Scene acts once the menu is closed with it on "Reset!" ---
-    if (!start_menu.is_open && settings_trigger(SETTING_RESET_SCENE)) {
+    if (!menu_driver_is_open() && settings_trigger(SETTING_RESET_SCENE)) {
         scene->reset_requested = true;
         return;
     }
 
     // --- Dialog: modal while open (the UI context holds player 1's pad) ---
 
-    if (!start_menu.is_open && !in_dialog && debug_consume_dialog_request()) {
+    if (!menu_driver_is_open() && !in_dialog && debug_menu_game_item_fired(game_menu_dialog)) {
         dialog_open(scene, "intro");
         in_dialog = textbox_active(&dialog_box);
     } else if (in_dialog) {
@@ -887,7 +885,7 @@ static void demo_update(Scene *scene, float dt) {
 
     // --- Interaction mode handling (player 1; the ball for any player) ---
 
-    if (!start_menu.is_open && !in_dialog) {
+    if (!menu_driver_is_open() && !in_dialog) {
         // Cancel: spawn / re-launch the physics ball (normal mode)
         int launcher;
         if (interaction_mode == MODE_NORMAL && action_any_pressed(ACT_CANCEL, &launcher)) {
@@ -956,7 +954,7 @@ static void demo_update(Scene *scene, float dt) {
 
     // --- Camera controls (player 1; not while transforming an object) ---
 
-    if (!start_menu.is_open && interaction_mode != MODE_OBJECT_TRANSFORM && !in_dialog) {
+    if (!menu_driver_is_open() && interaction_mode != MODE_OBJECT_TRANSFORM && !in_dialog) {
         // Camera mode cycling: steps the Camera option (applied below)
         if (action_pressed(0, ACT_CAM_PREV)) settings_step_choice(SETTING_CAMERA_MODE, -1);
         if (action_pressed(0, ACT_CAM_NEXT)) settings_step_choice(SETTING_CAMERA_MODE, 1);
@@ -988,7 +986,7 @@ static void demo_update(Scene *scene, float dt) {
         }
     }
 
-    // --- Options (ui/settings.c) ---
+    // --- Options (game_settings.c) ---
     // Each group is applied when one of its options changes, and every group
     // after demo_init (settings_invalidate), so the scene always matches the
     // menu (D27). They apply live while the menu is open; Cancel reverts the
@@ -1005,7 +1003,7 @@ static void demo_update(Scene *scene, float dt) {
     // The system options (frame rate, latency, rumble, sound, UI style): the
     // menu and the HUD restyle live, even while the menu is open
     game_menu_apply_system();
-    ui_style_cur = game_menu_style();
+    ui_style_cur = menu_driver_style();
 
     // Environ tab, then the lighting it overrides, then the point lights
     bool preset_changed = settings_take(SETTING_ATMOSPHERE);
@@ -1023,10 +1021,8 @@ static void demo_update(Scene *scene, float dt) {
         mesh_set_shading_override((MeshShadingOverride)settings_int(SETTING_SHADING));
 
     // Controls tab: player 1's button for each remappable action
-    for (int a = DEMO_REMAP_FIRST; a < DEMO_REMAP_FIRST + DEMO_REMAP_COUNT; a++) {
-        if (settings_take(SETTING_BINDING(a)))
-            action_context_set_button(&demo_ctx[0], (ActionId)a, 0, (PadButton)settings_int(SETTING_BINDING(a)));
-    }
+    if (settings_take_controls())
+        settings_apply_controls(&demo_ctx[0]);
 
     // Background: the preset's; under custom fog, the fog colour (the far
     // geometry fades into it); else BG Color
@@ -1239,7 +1235,7 @@ static void demo_post_draw(Scene *scene) {
     }
 
     // Menu overlay, over the HUD and the dialog
-    game_menu_draw();
+    menu_driver_draw();
 }
 
 // ============================================================
@@ -1254,8 +1250,9 @@ static void demo_cleanup(Scene *scene) {
     dialog_bank = NULL;
     // Closes a Start menu still open (as Cancel), takes the UI context of a
     // menu or dialog off every stack and frees the menu's text cache
-    game_menu_end();
-    debug_menu_set_dialog_enabled(false);       // Debug > Dialog is this scene's
+    menu_driver_end();
+    debug_menu_game_item_set_value(game_menu_dialog, 0);       // an unconsumed "Talk!" goes with the scene
+    debug_menu_game_item_set_disabled(game_menu_dialog, true); // Debug > Dialog is this scene's
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &demo_ctx[p]);
     dialog_ui = false;
     input_rumble_stop_all();

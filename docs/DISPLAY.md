@@ -150,6 +150,6 @@ ares, no validator, 5-s steps (indicative only): all twelve modes 59.8 FPS, CPU 
 |---|---|
 | [src/engine/display_opts.h](../src/engine/display_opts.h), [src/engine/display_opts.c](../src/engine/display_opts.c) | the choices, libdragon's preset and the VI_CTRL bits of each, the change tracker (pure, host-tested) |
 | [src/engine/engine.c](../src/engine/engine.c) | `display_init`, the setters, `display_change()` at the frame boundary, `DISPLAY` rows |
-| [src/ui/settings.c](../src/ui/settings.c), [src/scenes/game_menu.c](../src/scenes/game_menu.c) | the two Settings rows; applied as system options by every scene with the menu |
+| [src/scenes/game_settings.c](../src/scenes/game_settings.c), [src/engine/engine_options.c](../src/engine/engine_options.c), [src/scenes/game_menu.c](../src/scenes/game_menu.c) | the demo's two Settings rows; applied as system options by `engine_options_apply()` (from `game_menu_apply_system()`) in every scene with the menu |
 | [src/scenes/bench_display.c](../src/scenes/bench_display.c) | Bench = Display |
 | [tests/host/test_display_opts.c](../tests/host/test_display_opts.c) | host tests |

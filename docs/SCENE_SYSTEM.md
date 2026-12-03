@@ -25,7 +25,7 @@ SceneManager
 |-----------|-------|----------|
 | Display, Z-buffer | `engine_init()` (`src/engine/engine.c`) | Application |
 | Input, fonts, audio | `engine_init()` (initialized once) | Application |
-| Start menu (global) | built in `main.c`, driven by `scenes/game_menu.c` for the scenes that offer it (Showcase, Legacy) | Application |
+| Start menu (global) | the game's (the demo's: built by `game_menu_init()`, `scenes/game_menu.c`), driven by the engine's menu driver (`ui/menu_driver.c`) in the scenes that offer it (Showcase, Legacy, viewer) | Application |
 | Camera, lighting, collision, physics | Scene | Scene load/unload |
 | Objects, textures | Scene | Scene load/unload |
 
@@ -123,7 +123,7 @@ Scene *my_scene_get(void) {
 Two things a new scene must do itself:
 
 - **Push its controls.** Input is polled by the engine before every scene update (since S9), but a scene's actions only fire once it has pushed its contexts (`action_push_context`, usually in `on_init`, popped in `on_cleanup`; [INPUT.md](INPUT.md)). The Debug tab's D-Up/D-Down shortcuts work in every scene.
-- **Drive the Start menu, if it wants one.** The global menu is opened, updated and drawn through the shared driver `src/scenes/game_menu.c` (four call sites and a scope list; [MENU_SYSTEM.md](MENU_SYSTEM.md), [EXTENDING.md](EXTENDING.md#add-a-scene)). The Showcase, the Legacy scene and the mesh viewer offer it; the benchmark scene keeps Start to abort a run.
+- **Drive the Start menu, if it wants one.** The game's menu is opened, updated and drawn through the engine's menu driver `src/ui/menu_driver.h` (four call sites and a scope list; elsewhere `menu_driver_is_open()`; [MENU_SYSTEM.md](MENU_SYSTEM.md), [EXTENDING.md](EXTENDING.md#add-a-scene)). The Showcase, the Legacy scene and the mesh viewer offer it; the benchmark scene keeps Start to abort a run.
 
 A scene becomes active through `scene_manager_switch()`: `main.c` starts the Showcase and switches to the benchmark, the mesh viewer or the Legacy scene from the Debug tab's Scene item (Showcase / Benchmark / Viewer / Legacy). Every scene with the Start menu is left the same way, through Debug → Scene. The benchmark, which has no menu, reports that it is done (`benchmark_scene_finished()`), and `app_frame()` in `main.c` then fades back to the Showcase and sets the Debug tab's Scene item with it. (Until Phase 3 S12c the viewer had no menu and reported Start the same way, `viewer_scene_finished()`.) The full recipe for adding and registering a scene is in [EXTENDING.md](EXTENDING.md).
 
@@ -518,7 +518,7 @@ The Legacy scene (`src/scenes/demo_scene.c`; its code keeps the `demo_` names) w
 - B spawns (then re-launches) a physics ball, a scene object with a body and a sphere collider that casts a shadow and can be selected, and fires particle bursts on the pillar tops; torch flames burn while point lights are on
 - Object selection (Z, D-Left/Right) and move/rotate/scale (A cycles the mode, stick and C-buttons manipulate). Colliders move with their objects: the platform's collider is its box, so the ball lands on the platform wherever it is moved. A ball being transformed is held in place (kinematic) and drops when the mode ends
 - The Start menu with every option in effect (the scene's scope is all of them): background, lighting, shadows, point lights, atmosphere presets, camera mode and collision, frame rate, sound, control remapping, Reset Scene, and the Debug tab, whose Dialog item only this scene enables
-- Its options (`src/ui/settings.c`) are applied when they change, and all of them after every (re)init, so the scene always matches the menu (D27)
+- Its options (the demo's table, `src/scenes/game_settings.c`) are applied when they change, and all of them after every (re)init, so the scene always matches the menu (D27)
 - HUD: title, object counts, triangles/uploads/collisions/raycast distance, FPS and CPU time, camera mode and position
 
 The benchmark scene (`src/scenes/benchmark_scene.c`) is a second, menu-less scene; see [BENCHMARKS.md](BENCHMARKS.md).

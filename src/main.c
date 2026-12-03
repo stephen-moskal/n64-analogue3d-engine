@@ -11,7 +11,6 @@
 #include "engine/frame_queue.h"
 #include "input/action.h"
 #include "ui/menu.h"
-#include "ui/settings.h"
 #include "scene/scene.h"
 #include "scenes/demo_scene.h"
 #include "scenes/demo_controls.h"
@@ -20,13 +19,14 @@
 #include "scenes/viewer_scene.h"
 #include "scenes/showcase_scene.h"
 #include "scenes/game_sounds.h"
+#include "scenes/game_menu.h"
 #include "debug/debug_menu.h"
 #include "debug/testbed.h"
 #include "engine/util.h"
 
-// Global menu (accessible by scenes via extern): the game's options
-// (ui/settings.c) and the Debug tab
-Menu start_menu;
+// The Start menu, one for the whole game: the demo's options and the Debug
+// tab, built by game_menu_init(); the scenes reach it through the menu driver
+static Menu start_menu;
 
 static SceneManager scene_mgr;
 
@@ -77,7 +77,7 @@ static bool boot_playlist_next(void) {
 
 // The scene the game boots into and comes back to
 static void go_home(void) {
-    debug_menu_set_active_scene(DBG_SCENE_SHOWCASE);
+    debug_menu_set_active_scene(GAME_SCENE_SHOWCASE);
     scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
 }
 
@@ -89,19 +89,18 @@ static void app_frame(float dt) {
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
     demo_tour_frame();                    // make TOUR=1: the scripted screenshot tour
 #endif
-    DebugScene req_scene;
-    int req_bench;
-    if (debug_consume_scene_request(&req_scene, &req_bench)) {
+    int req_scene = debug_consume_scene_request();    // a GameScene, -1: none
+    if (req_scene >= 0) {
 #if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
         if (boot_kind >= 0) boot_playlist_end();     // the Debug tab took over
 #endif
         Scene *next = showcase_scene_get();
-        if (req_scene == DBG_SCENE_BENCHMARK) {
-            benchmark_scene_configure((BenchKind)req_bench);
+        if (req_scene == GAME_SCENE_BENCHMARK) {
+            benchmark_scene_configure((BenchKind)debug_menu_game_item_value(game_menu_bench));
             next = benchmark_scene_get();
-        } else if (req_scene == DBG_SCENE_VIEWER) {
+        } else if (req_scene == GAME_SCENE_VIEWER) {
             next = viewer_scene_get();
-        } else if (req_scene == DBG_SCENE_LEGACY) {
+        } else if (req_scene == GAME_SCENE_LEGACY) {
             next = demo_scene_get();
         }
         scene_manager_switch(&scene_mgr, next, TRANSITION_FADE_BLACK, 3.0f);
@@ -123,14 +122,11 @@ int main(void) {
     // the other scenes register their own while they run)
     action_set_names(ACTION_GAME_FIRST, demo_action_names, DEMO_ACTION_COUNT);
 
-    // The Start menu (a global overlay, kept across scenes): the game's
-    // options, tabs 0-4 (ui/settings.c), then the Debug tab
-    menu_init(&start_menu, "Start Menu");
-    settings_init(&start_menu);
-
-    // Tab 5: Debug (Phase 1 tooling toggles: see src/debug/debug_menu.h)
-    int tab_d = menu_add_tab(&start_menu, "Debug");
-    debug_menu_init(&start_menu, tab_d);
+    // The Start menu (a global overlay, kept across scenes): the demo's
+    // options, tabs 0-4 (scenes/game_settings.c), then the engine's Debug tab
+    // with the demo's scenes and items, and the driver the scenes share
+    // (scenes/game_menu.c)
+    game_menu_init(&start_menu);
 
     // Scene manager and the first scene
     scene_manager_init(&scene_mgr);
@@ -143,14 +139,14 @@ int main(void) {
 #if defined(ENGINE_BOOT_VALIDATOR) && ENGINE_BOOT_VALIDATOR
     // make BENCH=1 BENCH_VALIDATOR=1: Debug > RDP Check on; the Debug tab starts
     // the validator at the first frame boundary, as when toggled by hand
-    menu_set_value(&start_menu, tab_d, DBG_ITEM_RDP_CHECK, 1);
+    debug_menu_set_item(DBG_ITEM_RDP_CHECK, 1);
 #endif
-    debug_menu_set_active_scene(DBG_SCENE_BENCHMARK);
+    debug_menu_set_active_scene(GAME_SCENE_BENCHMARK);
     scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_CUT, 0);
 #elif defined(ENGINE_TOUR) && ENGINE_TOUR
     // make TOUR=1: the scripted tour starts in the Legacy scene, whose
     // options and menu its first stops show (scenes/demo_tour.c)
-    debug_menu_set_active_scene(DBG_SCENE_LEGACY);
+    debug_menu_set_active_scene(GAME_SCENE_LEGACY);
     scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);
 #else
 #if defined(ENGINE_SHOWCASE) && ENGINE_SHOWCASE
@@ -162,7 +158,7 @@ int main(void) {
     scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_CUT, 0);
 #endif
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
-    demo_tour_init(&scene_mgr, &start_menu, tab_d);
+    demo_tour_init(&scene_mgr, &start_menu);
 #endif
 
     engine_run(&(EngineApp){ .scenes = &scene_mgr, .menu = &start_menu, .on_frame = app_frame });

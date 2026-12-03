@@ -13,7 +13,7 @@
 #include "../scene/scene.h"
 #include "../ui/menu.h"
 
-void demo_tour_init(SceneManager *scenes, Menu *menu, int debug_tab);
+void demo_tour_init(SceneManager *scenes, Menu *menu);   // the Debug tab: debug_menu_tab()
 void demo_tour_frame(void);      // app_frame, once per frame
 
 #endif

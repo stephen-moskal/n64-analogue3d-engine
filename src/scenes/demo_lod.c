@@ -4,7 +4,7 @@
 #include "../render/mesh_lod.h"
 #include "../render/mesh_defs.h"
 #include "../render/floor.h"
-#include "../ui/settings.h"
+#include "game_settings.h"
 #include "../debug/engine_debug.h"
 
 // The demo's levels of detail (demo_lod.h, docs/LOD.md)

@@ -4,6 +4,7 @@
 
 #include "viewer_scene.h"
 #include "game_menu.h"
+#include "game_settings.h"
 #include <libdragon.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,7 +18,7 @@
 #include "../render/atmosphere.h"
 #include "../input/action.h"
 #include "../ui/menu.h"
-#include "../ui/settings.h"
+#include "../ui/menu_driver.h"
 #include "../ui/text.h"
 #include "../ui/ui_hud.h"
 #include "../ui/ui_layer.h"
@@ -239,10 +240,9 @@ static const char *const viewer_action_names[VIEWER_ACTION_COUNT] = {
 static const char *saved_names[VIEWER_ACTION_COUNT];
 static ActionContext viewer_ctx;
 
-// The Start menu here (main.c's), as in every scene that offers it: the
+// The Start menu here (the game's), as in every scene that offers it: the
 // system options, Debug Text (the HUD) and Reset Scene; the rest is greyed
 // out while the viewer runs. The scene is left through Debug > Scene
-extern Menu start_menu;
 static const SettingId viewer_options[] = {
     GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE,
 };
@@ -534,7 +534,7 @@ static void viewer_init(Scene *scene) {
     action_set_names(ACTION_GAME_FIRST, viewer_action_names, VIEWER_ACTION_COUNT);
     // The Start menu with the viewer's options; the first update applies
     // every one of them (the scene before may have been a benchmark)
-    game_menu_begin(viewer_options, ARRAY_LEN(viewer_options));
+    menu_driver_begin(viewer_options, ARRAY_LEN(viewer_options));
 
     // Fog and sky are global: the viewer's presets change them, cleanup puts
     // them back
@@ -565,7 +565,7 @@ static void viewer_init(Scene *scene) {
 static void viewer_update(Scene *scene, float dt) {
     // The Start menu: any player's Start opens it. Under the open menu the
     // turntable keeps turning; the viewer's buttons rest
-    bool menu_open = game_menu_update(VACT_MENU, true);
+    bool menu_open = menu_driver_update(VACT_MENU, true);
     if (!menu_open && settings_trigger(SETTING_RESET_SCENE)) {
         scene->reset_requested = true;
         return;
@@ -651,15 +651,15 @@ static void viewer_post_draw(Scene *scene) {
         hud_setup();
         hud_update();
         hud_panel_draw(&hud_top, &ui_style_debug);
-        if (!start_menu.is_open) hud_panel_draw(&hud_bot, &ui_style_debug);
+        if (!menu_driver_is_open()) hud_panel_draw(&hud_bot, &ui_style_debug);
         PROF_END(PROF_HUD);
     }
-    game_menu_draw();
+    menu_driver_draw();
 }
 
 static void viewer_cleanup(Scene *scene) {
     (void)scene;
-    game_menu_end();                            // an open menu closes as Cancel
+    menu_driver_end();                          // an open menu closes as Cancel
     release_loaded();
     cube_cleanup();
     mesh_defs_cleanup();

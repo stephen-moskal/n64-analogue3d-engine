@@ -329,7 +329,7 @@ Setting one in a single source file (`#define` before the `#include`) is a mista
 
 ### The demo's bank
 
-`src/scenes/game_sounds.h` holds the demo's `SoundId` enum and `src/scenes/game_sounds.c` its table `game_sounds[]`, registered by `src/main.c` with `snd_set_bank(game_sounds, SOUND_COUNT)` before `engine_init()`. The demo's Start menu driver (`src/scenes/game_menu.c`) plays `SFX_MENU_OPEN`, `SFX_MENU_CLOSE`, `SFX_MENU_NAV` and `SFX_MENU_SELECT` by name. Bench = Audio plays every effect from `SFX_MENU_OPEN` to `SFX_COLLISION` in turn, so the demo keeps its effects together in the enum.
+`src/scenes/game_sounds.h` holds the demo's `SoundId` enum and `src/scenes/game_sounds.c` its table `game_sounds[]`, registered by `src/main.c` with `snd_set_bank(game_sounds, SOUND_COUNT)` before `engine_init()`. The demo's menu event callback (`menu_sound()` in `src/scenes/game_menu.c`, given to the engine's menu driver with `menu_driver_setup()`) plays `SFX_MENU_OPEN`, `SFX_MENU_CLOSE`, `SFX_MENU_NAV` and `SFX_MENU_SELECT`; the driver itself knows no sound ([MENU_SYSTEM.md](MENU_SYSTEM.md#the-menu-driver)). Bench = Audio plays every effect from `SFX_MENU_OPEN` to `SFX_COLLISION` in turn, so the demo keeps its effects together in the enum.
 
 ```c
 [SFX_MENU_NAV]  = { "rom:/audio/sfx/menu_nav.wav64",  SND_BUS_SFX,   0.60f, PRIO_UI,    0,      0 },
@@ -339,7 +339,7 @@ Setting one in a single source file (`#define` before the `#include`) is a mista
 
 | Id | File (`assets/audio/…`) | Volume | Priority | Played when (default bindings) |
 |---|---|---|---|---|
-| `SFX_MENU_OPEN` | `sfx/menu_open.wav` | 0.80 | UI | Start opens the Start menu, in every scene that offers it (`game_menu.c`) |
+| `SFX_MENU_OPEN` | `sfx/menu_open.wav` | 0.80 | UI | Start opens the Start menu, in every scene that offers it (the demo's menu callback, `game_menu.c`) |
 | `SFX_MENU_CLOSE` | `sfx/menu_close.wav` | 0.80 | UI | Start closes the menu (`game_menu.c`) |
 | `SFX_MENU_NAV` | `sfx/menu_nav.wav` | 0.60 | UI | the menu cursor or tab moves (`game_menu.c`); in the Legacy scene, also cycling objects in select mode |
 | `SFX_MENU_SELECT` | `sfx/menu_select.wav` | 0.80 | UI | the menu closes with A or B (`game_menu.c`) |
@@ -354,7 +354,7 @@ The Legacy scene's dialog box reuses the menu sounds: `SFX_MENU_OPEN` when it op
 
 ## The Sound tab
 
-The game's Start menu has a Sound tab (the option table in `src/ui/settings.c`):
+The game's Start menu has a Sound tab (the demo's option table, `src/scenes/game_settings.c`):
 
 | Item | Options | Default | Effect |
 |---|---|---|---|
@@ -362,7 +362,7 @@ The game's Start menu has a Sound tab (the option table in `src/ui/settings.c`):
 | SFX Vol | 0–100 % in 10 % steps | 80 % | `SND_VOL_SFX` = index / 10 |
 | BGM Vol | 0–100 % in 10 % steps | 60 % | `SND_VOL_MUSIC` = index / 10 |
 
-`game_menu_apply_system()` (`src/scenes/game_menu.c`) applies the tab to the sound module, together with the other options no scene owns, in every scene that offers the Start menu (the Showcase, the mesh viewer and the Legacy scene call it in their update): when a value changes, and once after each scene's `game_menu_begin()`, which marks every option as changed (D27), so the volumes are right again after a benchmark set them to 1. The Legacy scene also calls it in its init, before it starts its music, so a muted start never decodes. Master defaults to Off, so **the game boots silent**: the music is opened, but it doesn't decode until Master is switched On, and it then starts from the beginning. A game with other options calls `snd_set_volume()` itself.
+`game_menu_apply_system()` (`src/scenes/game_menu.c`) applies the tab to the sound module through the engine's `engine_options_apply()` (`src/engine/engine_options.h`: Master, SFX and BGM are its `sound`, `sfx_volume` and `music_volume`), together with the other options no scene owns, in every scene that offers the Start menu (the Showcase, the mesh viewer and the Legacy scene call it in their update): when a value changes, and once after each scene's `menu_driver_begin()`, which marks every option as changed (D27), so the volumes are right again after a benchmark set them to 1. The Legacy scene also calls it in its init, before it starts its music, so a muted start never decodes. Master defaults to Off, so **the game boots silent**: the music is opened, but it doesn't decode until Master is switched On, and it then starts from the beginning. A game with other options names its own rows in an `EngineOptionIds`, or calls `snd_set_volume()` itself.
 
 The benchmark scene plays no sound, except in two kinds:
 - **Bench = Audio** sets every volume to 1 and plays its tracks and effects (below).
