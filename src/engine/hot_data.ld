@@ -45,11 +45,13 @@
  *           drawn triangle cost 10.1 us, clear of them 9.0 (Phase 3 Wave 2
  *           sweep). Two parts: from 0x1C00 the files whose pinned loops run
  *           once per object (the upper stack frames' colours, which those
- *           loops own anyway); from 0x1E00 to 0x1FFF, above every render
- *           stack frame and below the common group, the files with
- *           per-triangle and per-vertex code. A whole file's block is
+ *           loops own anyway); from 0x1E40 to 0x1FFF, above every render
+ *           stack frame (the release build's reach 0x1E1F at Wave 2; they
+ *           move with the frames above the scene's draw call, and
+ *           hot_data.py checks the gap) and below the common group, the
+ *           files with per-triangle and per-vertex code. A whole file's block is
  *           pinned, cold constants included (they cannot be told apart);
- *           the link fails when the first part outgrows 512 bytes, and
+ *           the link fails when the first part outgrows 576 bytes, and
  *           hot_data.py when the second does or when pinned code reads an
  *           unnamed constant outside both.
  * The floor and shadow colours follow the end of small data (~0x0700) and of
@@ -86,7 +88,7 @@
         *scenes/benchmark_scene.o(.sdata)
         *scenes/demo_scene.o(.sdata)
         *render/camera.o(.sdata)
-        . = 0x200;      /* relative to .sdata, which starts at colour 0x1C00: colour 0x1E00 */
+        . = 0x240;      /* relative to .sdata, which starts at colour 0x1C00: colour 0x1E40 */
         __engine_hot_sdata_start = .;
         *libdragon.a:rdpq_tri.o(.sdata)
         *libm.a:libm_a-sf_floor.o(.sdata)

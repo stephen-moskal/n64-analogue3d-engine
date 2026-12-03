@@ -70,6 +70,9 @@ REACHED = {
     "shadow": ["view_camera", "view_light"],
 }
 
+# Where the per-triangle part of the pinned constants starts (below, D37)
+SDATA_COLOUR = 0x1E40
+
 # Pinned groups of src/engine/hot_data.ld: (start symbol, end symbol, colour,
 # the data symbols the group must hold)
 GROUPS = [
@@ -86,16 +89,16 @@ GROUPS = [
     ("__engine_hot_bss_vcache", "__engine_hot_bss_particle", 0x1120, ["mesh_vcache", "mesh_vflag"]),
     ("__engine_hot_bss_particle", "__engine_hot_bss_end", 0x0300, ["particle_pool"]),
     # Unnamed constants of the files with per-triangle and per-vertex code (D37)
-    ("__engine_hot_sdata_start", "__engine_hot_sdata_end", 0x1E00, []),
+    ("__engine_hot_sdata_start", "__engine_hot_sdata_end", SDATA_COLOUR, []),
 ]
 # The unnamed constants (D37): the compiler keeps each source file's float
 # constants in that file's .sdata block and loads them $gp-relative; they have
 # no symbols, so the scan below cannot name them. hot_data.ld pins the blocks
 # of the files with pinned code: from SDATA_PRE (colour 0x1C00) the files whose
-# loops run once per object, from the group above (0x1E00) to the top of the
+# loops run once per object, from the group above (SDATA_COLOUR) to the top of the
 # cache colours the per-triangle ones. Pinned code must read no unnamed
 # small-data word outside the two, and the second part must end at 0x2000,
-# where the common group's colours begin.
+# where the common group's colours begin, and start above every phase's stack.
 SDATA_PRE = "__engine_hot_sdata_pre"
 SDATA_START, SDATA_END = "__engine_hot_sdata_start", "__engine_hot_sdata_end"
 GP_REF_RE = re.compile(r"^\s*[0-9a-f]+:\s+\S+\s+[^,]+,(-?\d+)\(gp\)\s*$")
@@ -197,11 +200,21 @@ def frame_size(text):
 def data_refs(text, gp):
     """Absolute addresses the code reads, writes or takes the address of."""
     val, refs = {}, set()
+    forget = 0      # after an unconditional jump's delay slot the next instruction is reached from
+                    # elsewhere: what the registers held on the way to the jump says nothing about it
+                    # (S5: a lui before a `b` made a later load look like an access to the vertex cache)
     for line in text.splitlines():
         m = INSN_RE.match(line)
         if not m:
             continue
+        if forget:
+            forget -= 1
+            if not forget:
+                val.clear()
         op, args = m.group(2), [a.strip() for a in m.group(3).split(",")] if m.group(3) else []
+        if op in ("b", "j", "jr"):
+            forget = 2      # the delay slot still runs with the old values
+            continue
         if op in ("jal", "jalr", "bal"):
             for r in CLOBBERED_BY_CALL:
                 val.pop(r, None)
@@ -305,7 +318,7 @@ def main():
     sdata_lo, sdata_hi = marks.get(SDATA_PRE), marks.get(SDATA_END)
     if SDATA_START in marks and sdata_hi is not None:
         size = sdata_hi - marks[SDATA_START]
-        room = DCACHE_BYTES - 0x1E00
+        room = DCACHE_BYTES - SDATA_COLOUR
         if size > room:
             errors.append(f"the pinned constants ({SDATA_START}) are {size} bytes: {size - room} past "
                           f"colour 0x2000, onto the common group (move a file's .sdata out, hot_data.ld)")
@@ -345,6 +358,11 @@ def main():
             continue
         stack_lo, stack_hi = min(lows), caller_sp
         stack_sets = sets_of(stack_lo, stack_hi)
+        if SDATA_START in marks and sdata_hi is not None:
+            shared = sets_of(marks[SDATA_START], sdata_hi) & stack_sets
+            if shared:
+                errors.append(f"{phase}: the pinned constants share {len(shared)} D-cache lines with the stack "
+                              f"(stack to {colour(stack_hi - 1):#06x}, constants from {SDATA_COLOUR:#06x})")
 
         # Static data the phase touches: named in its code, or reached
         # through the pointers the scenes pass (REACHED)

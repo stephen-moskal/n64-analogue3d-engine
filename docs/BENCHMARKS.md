@@ -1127,7 +1127,7 @@ Before Wave 2's stages were measured, the sitting itself was automated, and the 
 | **constants pinned** | 0 / 32 / 64 / 128 / 448 | **8.98 in all five** | 14.45 / 14.44 / 14.41 / 14.40 / 14.51 | 3.10 / 3.09 / 3.09 / 3.09 / 3.10 |
 
 - **The cause** is in HARDWARE.md ("Unnamed constants"): the float constants libdragon's triangle routine and the engine's vertex and lighting code load for every triangle live in unnamed, unpinned `.sdata` blocks, and in the slow builds they shared D-cache lines with the pinned triangle formats.
-- **The fix** pins those blocks (`hot_data.ld`, colours 0x1C00 and 0x1E00) and makes `hot_data.py` check unnamed constants. Cost: up to 8 KB more static RAM (one more pad), no code.
+- **The fix** pins those blocks (`hot_data.ld`, colours 0x1C00 and 0x1E40; the five verification builds had the second part at 0x1E00, moved up 64 bytes afterwards to stay clear of the release build's stack) and makes `hot_data.py` check unnamed constants. Cost: up to 8 KB more static RAM (one more pad), no code.
 - **What it explains:** the particle and mesh shifts of S9 to S10 in Phase 2, the ±1.5 % of hot-neutral stages in Wave 1, and the first Wave 2 anchor, which measured +6.7 % on objects 64 against S4 (15.61 against 14.63 ms) with nothing but a debug module added.
 - **What it leaves:** objects 64 still spreads 0.8 % across the five pinned builds (per-object work outside the triangle loop), and cold per-frame code such as the benchmark HUD's text moves as before.
 
