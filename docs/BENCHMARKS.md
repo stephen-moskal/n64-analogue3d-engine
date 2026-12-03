@@ -1424,3 +1424,21 @@ The first packages of the engine/game boundary (ROADMAP_v2 §7.8), both hot-neut
 - **WC2 (F4).** The engine's sound module holds no sound: the game registers its bank (`snd_set_bank()`, `SND_BANK(table)`); the demo's ids and table are `src/scenes/game_sounds.c/h`, unchanged. The boot log shows the bank loading (`Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing`: the Opus benchmark track is only built with `SND_OPUS=1`, and a missing file is now a log line and silence where a debug ROM used to stop). Per-sound state is allocated to fit the bank: static RAM −564 B against the tree before. In ares: an empty bank boots to the Showcase silently; 33 bank switches with the music playing and every voice busy, across raw, VADPCM and Opus effects and two rates, without an assert, a starved buffer or a leaked byte (5–8 ms a switch there).
 - **WC4 (F5).** `tools/hot_text.py` and `tools/hot_data.py` check the engine's phases from the engine's functions; the demo's scene loops and stack chains are listed in `tools/hot_game.py`, where a name missing from the ELF is a note. Same numbers on the shipped ELF; with an empty game file the checks pass on the engine's roots alone.
 - **Found (D46):** libdragon reads an Opus `.wav64` as one stream through its single open file, so an Opus effect that overlaps itself on two voices asserts in the decoder ("opus decode error"). Effects stay VADPCM (the default); Opus is for music (AUDIO.md).
+
+## Wave 5 · WC3 cold engine APIs: presets and fonts a game defines, defaults, limits that log (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The third package of the engine/game boundary (ROADMAP_v2 §7.8: F18, F19, F21, F22, F24, F33, F38). No pinned function changed, but the render path's stack sits 16 bytes higher (`engine_run`'s frame grew by a saved register), so the stage ran with a `LAYOUT_PAD=448` twin. One unattended chain after the WC2 ROM of the same sitting: WC3 and its pad448 twin (`BENCH_KIND="ALL AUDIO RSP UI"`), the `make SHOWCASE=1` tour, the `make TOUR=1` tour. Files `2026-12-03-w5-wc3-{all,audio,rsp,ui}-...`, `2026-12-03-w5-wc3-pad448-all-...`.
+
+| | WC2 | WC3 | WC3 pad448 |
+|---|---|---|---|
+| Bench = All, Audio, RSP, UI against WC2 | | 0 regressions in all four | |
+| 64 pillars | 14.77 ms | 14.73 ms | 14.82 ms |
+| Empty scene | 0.96 ms | 0.98 ms | 0.99 ms |
+| 16 textured boxes, 1 / 8 textures | 3.49 / 4.21 ms | 3.54 / 4.26 ms | 3.49 / 4.11 ms |
+| Showcase tour, ten views | | 8.13–10.94 ms, 60 FPS | |
+| Reset Soak in the Showcase (the tour ROM) | 0 B | 0 B | |
+
+- **Against WC2:** object, light, shadow and particle steps −0.5 to +0.0 %; the texture steps +1.2 to +1.6 % and the fill-rate steps +1.0 % (the unpinned bind path and cold per-frame code, as in earlier stages); the empty scene +2.1 % (0.02 ms).
+- **Plain against pad448:** +0.5 to +1.9 % on every step but the texture ones (−1.4 to −3.5 %). The 16-byte move of the render stack costs nothing that can be measured.
+- **The new limit logs stay silent:** no "(logged once)" line and no refused frame-rate cap in any of the five logs. The demo stays inside every limit it is given.
+- **What a game gets:** its own atmosphere presets (`atmosphere_apply()`, `scene_apply_atmosphere()`), its own fonts (`text_load_font()`, `FONT_GAME(n)`), initialisers with the engine's defaults (`SCENE_OBJECT()`, `POINT_LIGHT()`, `PARTICLE_EMITTER_DEF()`, `PHYSICS_BODY_DEF()`), any divisor of the display's rate as a frame-rate cap, and a log line in place of a silent drop when a pool runs out.
