@@ -65,8 +65,14 @@ not this exporter, enforces the engine's rules when `make` builds it. Arguments:
   material's Backface Culling setting (off by default in Blender: a warning, since the
   engine then draws both sides). Custom properties on the material override both:
   n64_alpha_cutout, n64_backface_cull (0 or 1); n64_alpha_cutout on a material without
-  a texture is a warning and exports false. Alpha blending (surface_render_method
-  Blended, or blend_method Blend before 4.2) is a warning: drawn opaque.
+  a texture is a warning and exports false.
+- alpha (Phase 3 S8): a Blended material (surface_render_method Blended, or blend_method
+  Blend before 4.2) exports the Principled BSDF's Alpha value as "alpha" 0..255; the custom
+  property n64_alpha (0..255) overrides it on any material. An Alpha driven by a texture
+  is a warning and exports opaque (the engine blends one opacity per material). The key
+  is written only below 255.
+- decal (Phase 3 S8): the custom property n64_decal = 1 on a material exports "decal": true
+  (a group drawn in the decal Z mode on the surface before it, in the same plane).
 - "source" records the .blend (from assets/ when it is inside the repo), the object and
   this exporter.
 `result` holds "json" (the text, or "(written to <path>)"), "stats", "warnings", "errors".
@@ -382,12 +388,33 @@ def _blender_cutout(mat):
 
 
 def _blender_blended(mat):
-    """Whether the material uses alpha blending (which the engine does not do)."""
+    """Whether the material uses alpha blending."""
     if mat is None:
         return False
     if hasattr(mat, "surface_render_method"):                   # Blender 4.2+
         return mat.surface_render_method == "BLENDED"
     return getattr(mat, "blend_method", "OPAQUE") == "BLEND"
+
+
+def _blender_alpha(mat):
+    """(opacity 0..255, from_texture) for the JSON's "alpha" (Phase 3 S8): the custom property
+    n64_alpha (0..255) when set, else for a Blended material the Principled BSDF's Alpha value,
+    else 255. The engine blends a material's constant opacity: an Alpha driven by a texture
+    gives (255, True), exported opaque with a warning."""
+    if mat is None:
+        return 255, False
+    if mat.get("n64_alpha") is not None:
+        return max(0, min(255, int(round(float(mat.get("n64_alpha")))))), False
+    if not _blender_blended(mat):
+        return 255, False
+    tree = getattr(mat, "node_tree", None)
+    bsdf = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if tree else None
+    alpha = bsdf.inputs.get("Alpha") if bsdf is not None else None
+    if alpha is None:
+        return 255, False
+    if alpha.is_linked:
+        return 255, True
+    return max(0, min(255, int(round(float(alpha.default_value) * 255.0)))), False
 
 
 def _json_num(x):
@@ -546,8 +573,11 @@ def _export_json(object_name, name, scale, out_path):
             warnings.append("material {!r}: Backface Culling is off, so the engine draws both sides of every face "
                             "(slower); turn it on in the material's settings, or set the custom property "
                             "n64_backface_cull = 1".format(mname))
-        if _blender_blended(mat):
-            warnings.append("material {!r} uses alpha blending: the engine draws it opaque".format(mname))
+        opacity, from_texture = _blender_alpha(mat)
+        if from_texture:
+            warnings.append("material {!r} blends by a texture's alpha: the engine blends a constant opacity "
+                            "per material, so it is exported opaque; set the custom property n64_alpha "
+                            "(0..255) for a translucent material".format(mname))
         cutout = _custom_flag(mat, "n64_alpha_cutout", _blender_cutout(mat))
         if cutout and entry["type"] != "textured":
             # A cut-out needs a texture; mesh_build.py would drop it anyway
@@ -555,8 +585,13 @@ def _export_json(object_name, name, scale, out_path):
                 warnings.append("material {!r}: n64_alpha_cutout is set, but the material has no texture: "
                                 "exported without a cut-out".format(mname))
             cutout = False
-        entry.update({"base_color": list(rgb), "shading": "smooth" if any(smooth) else "flat",
+        entry["base_color"] = list(rgb)
+        if opacity < 255:
+            entry["alpha"] = opacity                # only when translucent: opaque exports stay as they were
+        entry.update({"shading": "smooth" if any(smooth) else "flat",
                       "alpha_cutout": cutout, "backface_cull": cull})
+        if _custom_flag(mat, "n64_decal", False):
+            entry["decal"] = True                   # only when set: other exports stay as they were
         materials.append(entry)
         tex_sizes.append(size)
     if len({m["backface_cull"] for m in materials}) > 1:

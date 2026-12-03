@@ -22,15 +22,23 @@ static LightConfig view_light;
 const Camera *scene_view_camera(void) { return &view_camera; }
 const LightConfig *scene_view_light(void) { return &view_light; }
 
+// The objects scene_draw_objects() draws, in drawing order (Phase 3 S8):
+// rebuilt every frame by scene_order_objects() (scene_objects.c) before the
+// pinned loop runs; the loop reads it once per object. Its time goes to
+// scene_order_ticks().
+static SceneDrawList scene_draw_list;
+static uint32_t      scene_order_time;
+
+uint32_t scene_order_ticks(void) { return scene_order_time; }
+
 // Runs between every two mesh_draw calls, so it is pinned with the mesh phase
 // (ENGINE_HOT_LOOP, hot_text.ld): unpinned it can share mesh_draw's I-cache
 // lines (D35)
 static ENGINE_HOT_LOOP void scene_draw_objects(Scene *scene) {
-    for (int i = 0; i < scene->object_count; i++) {
-        SceneObject *obj = &scene->objects[i];
-        if (obj->visible && obj->on_draw) {
-            obj->on_draw(obj, &view_camera, &view_light);
-        }
+    const int n = scene_draw_list.count;
+    for (int k = 0; k < n; k++) {
+        SceneObject *obj = &scene->objects[scene_draw_list.index[k]];
+        obj->on_draw(obj, &view_camera, &view_light);
     }
 }
 
@@ -124,9 +132,19 @@ void scene_draw(Scene *scene) {
         scene->on_draw(scene);
     }
 
-    // Draw objects with per-object callbacks
+    // Draw objects with per-object callbacks: the opaque ones, then the
+    // translucent ones back to front (the order is prepared here, cold). The
+    // debug order check trusts this list (its keys include sort_offset), and
+    // removing an object from a callback is unsupported while it draws.
     PROF_BEGIN(PROF_OBJECTS);
+    uint32_t t0 = TICKS_READ();
+    scene_order_objects(scene, &view_camera, &scene_draw_list);
+    scene_order_time = (uint32_t)TICKS_DISTANCE(t0, TICKS_READ());
+    scene->drawing_objects = true;
+    mesh_debug_set_ordered(true);
     scene_draw_objects(scene);
+    mesh_debug_set_ordered(false);
+    scene->drawing_objects = false;
     PROF_END(PROF_OBJECTS);
 
     // The colour grade over the 3-D picture, under the HUD (postfx.h); a

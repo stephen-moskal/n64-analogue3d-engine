@@ -18,6 +18,7 @@
 #define MSH1_HDR_CULL         0x0001    // header flags
 #define MSH1_MAT_CUTOUT       0x01      // material flags
 #define MSH1_MAT_CULL         0x02
+#define MSH1_MAT_DECAL        0x04      // Phase 3 S8
 #define MSH1_TYPE_FLAT        0
 #define MSH1_TYPE_TEXTURED    1
 #define MSH1_SHADING_SMOOTH   1
@@ -117,8 +118,9 @@ static MeshLoadStatus msh1_check(Msh1 *f, const uint8_t *d, size_t size) {
         const uint8_t *r = f->materials + m * MSH1_MATERIAL_BYTES;
         uint8_t type = r[0], shading = r[1], mflags = r[2];
         uint16_t name = rd16(r + 6);
+        // Byte 10 is the transparency (Phase 3 S8): any value; byte 11 reserved
         if (type > MSH1_TYPE_TEXTURED || shading > MSH1_SHADING_SMOOTH ||
-            (mflags & ~(MSH1_MAT_CUTOUT | MSH1_MAT_CULL)) || rd16(r + 10) != 0)
+            (mflags & ~(MSH1_MAT_CUTOUT | MSH1_MAT_CULL | MSH1_MAT_DECAL)) || r[11] != 0)
             REJECT(MESH_LOAD_FORMAT, "bad material record (type, shading, flags or reserved bytes)");
         if (type == MSH1_TYPE_TEXTURED) {
             if (name >= f->string_bytes || f->strings[name] == '\0')
@@ -199,9 +201,13 @@ MeshLoadStatus mesh_parse(Mesh *out, const void *data, size_t size,
         // A cut-out only on a textured material: on a flat one mesh_draw()
         // would still switch to alpha compare, which discards fully fogged
         // pixels
+        // Transparency is 255 - alpha, so files written before S8 (a zero
+        // there) load opaque
         Material mat = {
             .type = MATERIAL_FLAT_COLOR, .texture_slot = -1,
             .shading = r[1] == MSH1_SHADING_SMOOTH ? MATERIAL_SHADE_SMOOTH : MATERIAL_SHADE_FLAT,
+            .transparency = r[10],
+            .flags = (r[2] & MSH1_MAT_DECAL) ? MATERIAL_DECAL : 0,
             .base_color = {r[3], r[4], r[5]},
         };
         if (r[0] == MSH1_TYPE_TEXTURED) {

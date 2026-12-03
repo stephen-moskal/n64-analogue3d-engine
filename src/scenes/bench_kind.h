@@ -34,6 +34,10 @@ typedef struct {
     void (*teardown)(void);                       // optional: the run leaves the kind (next kind, end, abort)
     const char *(*describe)(int param, int *value); // optional: the HUD line, a format with one %d (*value,
                                                   // preset to param); default: the kind's BENCH_KINDS text
+    void (*draw)(Scene *scene);                   // optional: every frame at the start of the scene's draw, with
+                                                  // the frame's camera (scene_view_camera()): CPU work that needs it,
+                                                  // e.g. a back-to-front order (Phase 3 S8). The frame is recording:
+                                                  // no rspq_wait(), no deferred calls
 } BenchKindOps;
 
 // Every OPS(...) object of BENCH_KINDS, declared

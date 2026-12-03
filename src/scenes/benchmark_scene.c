@@ -997,6 +997,8 @@ static void bench_draw(Scene *scene) {
     }
     const Camera *cam = scene_view_camera();
     const LightConfig *L = scene_view_light();
+    const BenchKindOps *draw_ops = step_index < step_count ? kind_ops[steps[step_index].kind] : NULL;
+    if (draw_ops && draw_ops->draw) draw_ops->draw(scene);    // a kind's per-frame order (Phase 3 S8)
 
     if (draw_floor) {
         PROF_BEGIN(PROF_FLOOR);

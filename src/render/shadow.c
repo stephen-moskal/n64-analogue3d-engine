@@ -1,15 +1,57 @@
 #include "shadow.h"
 #include "texture.h"
+#include "floor.h"
 #include "../debug/stats.h"
 #include "../engine/hot.h"
 #include "../engine/engine_config.h"
 #include <math.h>
 #include <string.h>
 
-// Shadow sits slightly above floor to avoid Z-fighting.
-// Floor uses Z_BIAS=0.005 pushing it deeper, so shadow at floor_y + small
-// offset will naturally be in front of floor in the Z-buffer.
-#define SHADOW_Y_OFFSET  0.01f
+// How a shadow meets the surface under it is the scene's choice
+// (ShadowConfig.depth_mode, Phase 3 S8):
+// - SHADOW_DEPTH_OFFSET (lighting_init's default, the only way before S8):
+//   the shadow plane is lifted `offset` above floor_y and tested in the
+//   standard Z mode, so it shows over whatever lies below, the floor or
+//   nothing (past the floor's edge, in a scene without a floor).
+// - SHADOW_DEPTH_DECAL: the shadow lies in the plane and is drawn in the
+//   RDP's decal Z mode, which passes a pixel only where its depth matches what
+//   the Z-buffer holds within the two surfaces' depth slopes: it shows on a
+//   surface drawn in that plane before it, and nowhere else. Its depth takes
+//   `depth_bias`, the surface's own bias, so the two match (floor.c's floor:
+//   FLOOR_Z_BIAS; floor_shadow_decal() sets it all).
+// The drawing code applies `offset` and `depth_bias` as they are set (no
+// branch: the shadow code stays inside its I-cache alignment padding), so
+// each mode's setter sets both: lighting_init() 0.01 and 0, the decal 0 and
+// the surface's bias. The depth formula's constant is 0.5 + depth_bias:
+// exactly x * 0.5 + 0.5, as before S8, while the bias is 0.
+
+// Cold, called by every shadow pass (once per frame): in the decal mode the
+// decal Z mode, and in debug builds a note when the shadows cannot meet
+// floor.c's floor (another plane, a lift), so a scene that has no surface
+// there (no shadow shows) can tell. Nothing in the OFFSET mode, whose command
+// stream stays the one before S8.
+static __attribute__((noinline)) void shadow_begin_depth(const LightConfig *light) {
+    if (light->shadow.depth_mode != SHADOW_DEPTH_DECAL) return;     // OFFSET: the standard Z mode as set
+    // rdpq_mode_zmode() is marked preview at this libdragon pin (each use
+    // warns); the decal Z mode is plain RDP hardware
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    rdpq_mode_zmode(ZMODE_DECAL);
+#pragma GCC diagnostic pop
+#ifndef NDEBUG
+    static bool told;
+    const ShadowConfig *s = &light->shadow;
+    if (!told && (s->floor_y != FLOOR_Y || s->offset != 0.0f || s->depth_bias != FLOOR_Z_BIAS)) {
+        debugf("shadow: decal shadows at y = %.2f + %.3f with depth bias %.4f, floor.c's floor is at %.2f with "
+               "bias %.4f: they show only on a surface drawn in their plane with their bias (floor_shadow_decal(); "
+               "docs/RENDERING.md, \"Shadows: offset or decal\")\n", (double)s->floor_y, (double)s->offset,
+               (double)s->depth_bias, (double)FLOOR_Y, (double)FLOOR_Z_BIAS);
+        told = true;
+    }
+#else
+    (void)light;
+#endif
+}
 
 // Compute shadow color from darkness setting
 static ENGINE_HOT color_t shadow_color_from_darkness(float darkness) {
@@ -24,7 +66,7 @@ ENGINE_HOT void shadow_begin(const Camera *cam, const LightConfig *light) {
     // Set up RDP for shadow rendering:
     // - 1-cycle mode (CRITICAL for hardware — never use fill mode for triangles)
     // - Flat color combiner
-    // - Z-buffer read ON (shadows clip at floor edges)
+    // - Z-buffer read ON (the decal Z mode in SHADOW_DEPTH_DECAL)
     // - Z-buffer write OFF (shadows don't occlude objects drawn later)
     rdpq_set_mode_standard();
     rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
@@ -33,6 +75,10 @@ ENGINE_HOT void shadow_begin(const Camera *cam, const LightConfig *light) {
     // Set shadow color
     color_t col = shadow_color_from_darkness(light->shadow.darkness);
     rdpq_set_prim_color(col);
+
+    // The Z mode of ShadowConfig.depth_mode, after the colour (a colour command
+    // does not care about it): an unconditional call is the fewest bytes here
+    shadow_begin_depth(light);
 }
 
 void shadow_end(void) {
@@ -46,7 +92,8 @@ void shadow_end(void) {
 ENGINE_HOT void shadow_draw_blob(const Camera *cam, const LightConfig *light,
                                  const ShadowCaster *caster) {
     float floor_y = light->shadow.floor_y;
-    float sy = floor_y + SHADOW_Y_OFFSET;
+    float sy = floor_y + light->shadow.offset;          // the plane, lifted in the OFFSET mode
+    const float half = 0.5f + light->shadow.depth_bias; // the depth formula: x * 0.5 + half
 
     // Blob size: use shadow config radius, scaled by object's bound radius ratio
     float r = light->shadow.blob_radius;
@@ -91,7 +138,7 @@ ENGINE_HOT void shadow_draw_blob(const Camera *cam, const LightConfig *light,
             screen[i][1] < ENGINE_GUARD_Y_MIN || screen[i][1] > ENGINE_GUARD_Y_MAX)
             return;  // Guard band — skip
 
-        float depth = clip.z * inv_w * 0.5f + 0.5f;
+        float depth = clip.z * inv_w * 0.5f + half;
         if (depth < 0.0f) depth = 0.0f;
         if (depth > 1.0f) depth = 1.0f;
         screen[i][2] = depth;
@@ -116,7 +163,7 @@ static uint8_t shadow_state[MESH_MAX_VERTICES];    // 0 not yet, 1 on screen, 2 
 
 // Project one vertex through M = VP * S * model; false when it is in front of
 // the near plane or outside the guard band.
-static inline ENGINE_HOT bool shadow_project(const mat4_t *m, const MeshVertex *mv,
+static inline ENGINE_HOT bool shadow_project(const mat4_t *m, const MeshVertex *mv, float half,
                                              float out[3]) {
     vec3_t local = {mv->position[0], mv->position[1], mv->position[2]};
     vec4_t clip;
@@ -129,7 +176,7 @@ static inline ENGINE_HOT bool shadow_project(const mat4_t *m, const MeshVertex *
     if (scr_x < ENGINE_GUARD_X_MIN || scr_x > ENGINE_GUARD_X_MAX ||
         scr_y < ENGINE_GUARD_Y_MIN || scr_y > ENGINE_GUARD_Y_MAX) return false;
 
-    float depth = clip.z * inv_w * 0.5f + 0.5f;
+    float depth = clip.z * inv_w * 0.5f + half;
     if (depth < 0.0f) depth = 0.0f;
     if (depth > 1.0f) depth = 1.0f;
     out[0] = scr_x;
@@ -146,7 +193,8 @@ ENGINE_HOT void shadow_draw_projected(const Camera *cam, const LightConfig *ligh
     if (!d) return;
     const mat4_t *model = caster->model;
     float floor_y = light->shadow.floor_y;
-    float sy = floor_y + SHADOW_Y_OFFSET;
+    float sy = floor_y + light->shadow.offset;
+    const float half = 0.5f + light->shadow.depth_bias;
 
     // Light direction (toward light source)
     float lx = light->direction[0];
@@ -219,7 +267,7 @@ ENGINE_HOT void shadow_draw_projected(const Camera *cam, const LightConfig *ligh
             for (int k = 0; k < 3; k++) {
                 int v = idx[k];
                 if (shadow_state[v] == 0) {
-                    shadow_state[v] = shadow_project(&m, &verts[v], shadow_scr[v]) ? 1 : 2;
+                    shadow_state[v] = shadow_project(&m, &verts[v], half, shadow_scr[v]) ? 1 : 2;
                 }
                 if (shadow_state[v] != 1) ok = false;
             }

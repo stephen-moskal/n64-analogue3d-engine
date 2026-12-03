@@ -112,6 +112,8 @@
         *debug/profiler.o(.sbss.g_prof_on .bss.g_prof_calls .bss.g_prof_ticks)
         *debug/stats.o(.bss.g_stats_cur)
         *render/particle.o(.sbss.particle_initialized .sbss.particle_pool_allocated)
+        /* the scene's draw order: scene_draw_objects() reads an index per object (Phase 3 S8) */
+        *scene/scene.o(.bss.scene_draw_list .sbss.scene_draw_list)
         __engine_hot_bss_common_end = .;
         KEEP(*(.sbss.engine_layout_pad))
 

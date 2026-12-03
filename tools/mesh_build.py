@@ -24,7 +24,8 @@ In short:
       "source": { "blend": "assets/blender/crate.blend", "object": "Crate",
                   "exporter": "tools/blender_mesh_export.py" },
       "materials": [ { "name": "wood", "type": "flat", "base_color": [140, 100, 60],
-                       "shading": "flat", "alpha_cutout": false, "backface_cull": true } ],
+                       "alpha": 255, "shading": "flat", "alpha_cutout": false,
+                       "decal": false, "backface_cull": true } ],
       "groups": [ { "material": 0,
                     "vertices": [[px, py, pz, nx, ny, nz, s, t], ...],
                     "triangles": [[0, 1, 2], ...] } ] }
@@ -60,6 +61,7 @@ MAX_STRING_BYTES = 0xFFFF       # string offsets are u16, 0xFFFF = none
 HEADER_FLAG_CULL = 0x0001
 MAT_FLAG_CUTOUT = 0x01
 MAT_FLAG_CULL = 0x02
+MAT_FLAG_DECAL = 0x04           # Phase 3 S8
 MAT_TYPES = {"flat": 0, "textured": 1}
 SHADINGS = {"flat": 0, "smooth": 1}
 
@@ -85,8 +87,8 @@ FORMAT_LIMITS = {"MESH_MAX_VERTICES": 0xFFFF, "MESH_MAX_INDICES": 0xFFFF, "MESH_
                  "MESH_MAX_GROUPS": 0xFFFF, "MESH_GROUP_MAX_VERTS": 32}
 
 TOP_KEYS = {"format", "version", "name", "source", "materials", "groups"}
-MATERIAL_KEYS = {"name", "type", "texture", "texture_size", "base_color", "shading",
-                 "alpha_cutout", "backface_cull"}
+MATERIAL_KEYS = {"name", "type", "texture", "texture_size", "base_color", "alpha", "shading",
+                 "alpha_cutout", "decal", "backface_cull"}
 GROUP_KEYS = {"material", "vertices", "triangles"}
 
 # The geometry block mesh_finalize() makes of a mesh (draw header, face groups,
@@ -292,6 +294,13 @@ def parse_material(m, where, assets_dir, warnings):
     if not (isinstance(color, list) and len(color) == 3 and all(is_int(c) and 0 <= c <= 255 for c in color)):
         raise MeshError("{}: 'base_color' must be [r, g, b], sRGB bytes 0..255".format(where))
     mat.color = tuple(color)
+    # Opacity (Phase 3 S8): the record stores 255 - alpha, so a file without
+    # it, or written before S8, holds 0 there and loads opaque
+    alpha = m.get("alpha", 255)
+    if not (is_int(alpha) and 0 <= alpha <= 255):
+        raise MeshError("{}: 'alpha' must be an opacity 0..255 (255 opaque)".format(where))
+    mat.alpha = alpha
+    mat.decal = get_bool(m, "decal", False, where)
     shading = m.get("shading", "flat")
     if shading not in SHADINGS:
         raise MeshError("{}: 'shading' must be one of {}".format(where, ", ".join(sorted(SHADINGS))))
@@ -585,6 +594,22 @@ def build(doc, src, limits, assets_dir, warnings=None, notes=None, layout=None, 
         if i not in used:
             raise MeshError("{}: materials[{}]{} is not used by any group"
                             .format(src, i, " ('{}')".format(m.name) if m.name else ""))
+    # Translucency (Phase 3 S8): what the engine will do differently from
+    # what the file seems to ask for, as notes (the build goes on)
+    for i, m in enumerate(materials):
+        if m.alpha < 255 and m.alpha_cutout:
+            notes.append("{}: materials[{}]{}: alpha_cutout is ignored while the material is translucent "
+                         "(alpha {}): a texel of alpha 0 blends to nothing anyway"
+                         .format(src, i, " ('{}')".format(m.name) if m.name else "", m.alpha))
+    seen_translucent = None
+    for i, g in enumerate(groups):
+        if materials[g.material].alpha < 255:
+            seen_translucent = i if seen_translucent is None else seen_translucent
+        elif seen_translucent is not None:
+            notes.append("{}: groups[{}] is opaque and follows the translucent groups[{}]: the mesh draws its "
+                         "groups in order, so this one paints over that glass where it lies behind it; put "
+                         "opaque groups first (docs/RENDERING.md, \"Transparency\")".format(src, i, seen_translucent))
+            break
     if len({m.cull for m in materials}) > 1:
         raise MeshError("{}: the materials disagree on backface_cull ({}): the engine has one flag per mesh"
                         .format(src, ", ".join("{}={}".format(m.name or i, str(m.cull).lower())
@@ -666,13 +691,14 @@ def pack(name, materials, ranges, vertices, indices, cull):
     add(name)                           # offset 0: the mesh's name
     body = bytearray()
     for m in materials:
-        flags = (MAT_FLAG_CUTOUT if m.alpha_cutout else 0) | (MAT_FLAG_CULL if m.cull else 0)
+        flags = ((MAT_FLAG_CUTOUT if m.alpha_cutout else 0) | (MAT_FLAG_CULL if m.cull else 0) |
+                 (MAT_FLAG_DECAL if m.decal else 0))
         if m.textured:
             tex, w1, h1 = add(m.texture), m.size[0] - 1, m.size[1] - 1
         else:
             tex, w1, h1 = NONE16, 0, 0
-        body += struct.pack(">BBBBBBHBBH", m.type, m.shading, flags, m.color[0], m.color[1], m.color[2],
-                            tex, w1, h1, 0)
+        body += struct.pack(">BBBBBBHBBBB", m.type, m.shading, flags, m.color[0], m.color[1], m.color[2],
+                            tex, w1, h1, 255 - m.alpha, 0)
     for mat, vstart, vcount, istart, icount in ranges:
         body += struct.pack(">BBHHHI", mat, vcount, vstart, istart, icount, 0)
     for v in vertices:
@@ -826,7 +852,7 @@ def _read_msh1(data):
     assert data[:4] == MSH1_MAGIC
     ver, flags, m, g, v, i, s, crc = struct.unpack(">HHHHHHII", data[4:24])
     off = HEADER_BYTES
-    mats = [struct.unpack(">BBBBBBHBBH", data[off + k * 12:off + k * 12 + 12]) for k in range(m)]
+    mats = [struct.unpack(">BBBBBBHBBBB", data[off + k * 12:off + k * 12 + 12]) for k in range(m)]
     off += 12 * m
     grps = [struct.unpack(">BBHHHI", data[off + k * 12:off + k * 12 + 12]) for k in range(g)]
     off += 12 * g
@@ -859,7 +885,7 @@ def selftest():
         assert data == run(doc), "output must be deterministic"
         f = _read_msh1(data)
         assert f["version"] == 1 and f["flags"] == HEADER_FLAG_CULL
-        assert f["materials"] == [(0, 0, MAT_FLAG_CULL, 10, 20, 30, NONE16, 0, 0, 0)], f["materials"]
+        assert f["materials"] == [(0, 0, MAT_FLAG_CULL, 10, 20, 30, NONE16, 0, 0, 0, 0)], f["materials"]
         assert f["groups"] == [(0, 4, 0, 0, 6, 0)], f["groups"]
         assert f["indices"] == [0, 1, 2, 0, 2, 3] and f["strings"] == b"test\0"
         assert len(data) == 24 + 12 + 12 + 4 * 32 + 12 + 5
@@ -874,7 +900,7 @@ def selftest():
         doc = _doc([tex, _flat(backface_cull=False)], [_quad(0), tri], name="leafy")
         f = _read_msh1(run(doc))
         assert f["flags"] == 0
-        assert f["materials"][0] == (1, 1, MAT_FLAG_CUTOUT, 255, 255, 255, 6, 15, 7, 0), f["materials"][0]
+        assert f["materials"][0] == (1, 1, MAT_FLAG_CUTOUT, 255, 255, 255, 6, 15, 7, 0, 0), f["materials"][0]
         assert f["strings"] == b"leafy\0wide\0"
         assert f["groups"][1] == (1, 3, 4, 6, 3, 0) and len(f["indices"]) == 9
 
@@ -990,6 +1016,27 @@ def selftest():
         f = _read_msh1(run(_doc([_flat(alpha_cutout=True)], [_quad()]), warnings))
         assert f["materials"][0][2] == MAT_FLAG_CULL and any("not written" in w for w in warnings), warnings
 
+        # Opacity and decal (Phase 3 S8): byte 10 holds 255 - alpha (0, as
+        # before S8, without the key), flag bit 2 the decal; byte 11 stays 0
+        doc = _doc([_flat(alpha=96, decal=True), _flat("clear", alpha=0), _flat("solid", alpha=255)],
+                   [_quad(0), _quad(1, y=1.0), _quad(2, y=2.0)])
+        f = _read_msh1(run(doc))
+        assert [(r[2], r[9], r[10]) for r in f["materials"]] == [
+            (MAT_FLAG_CULL | MAT_FLAG_DECAL, 159, 0), (MAT_FLAG_CULL, 255, 0), (MAT_FLAG_CULL, 0, 0)], f["materials"]
+        tex_alpha = {"type": "textured", "texture": "wide", "texture_size": [16, 8], "base_color": [1, 2, 3],
+                     "alpha": 128, "alpha_cutout": True}
+        notes = []
+        f = _read_msh1(run(_doc([tex_alpha], [_quad()]), notes=notes))
+        assert f["materials"][0][2] == MAT_FLAG_CUTOUT | MAT_FLAG_CULL and f["materials"][0][9] == 127, f["materials"]
+        assert any("alpha_cutout is ignored while the material is translucent" in n for n in notes), notes
+        # An opaque group after a translucent one is noted (drawn in group order)
+        notes = []
+        run(_doc([_flat("glass", alpha=100), _flat("stone")], [_quad(0), _quad(1, y=1.0)]), notes=notes)
+        assert any("groups[1] is opaque and follows the translucent groups[0]" in n for n in notes), notes
+        notes = []
+        run(_doc([_flat("stone"), _flat("glass", alpha=100)], [_quad(0), _quad(1, y=1.0)]), notes=notes)
+        assert not notes, notes
+
         # TMEM rows are 8 bytes
         assert [tmem_bytes(*s) for s in ((16, 8), (3, 1), (64, 32), (61, 33))] == [256, 8, 4096, 4224]
 
@@ -1051,6 +1098,11 @@ def selftest():
              "not a finite 32-bit float"),
             (_doc([_flat()], [dict(_quad(), material=1)]), "'material' must be a material index"),
             (_doc([dict(_flat(), texture="wide")], [_quad()]), "'texture' is only for a textured material"),
+            (_doc([_flat(alpha=256)], [_quad()]), "'alpha' must be an opacity 0..255"),
+            (_doc([_flat(alpha=-1)], [_quad()]), "'alpha' must be an opacity 0..255"),
+            (_doc([_flat(alpha=0.5)], [_quad()]), "'alpha' must be an opacity 0..255"),
+            (_doc([_flat(alpha=True)], [_quad()]), "'alpha' must be an opacity 0..255"),
+            (_doc([_flat(decal=1)], [_quad()]), "'decal' must be true or false"),
         ]
         for doc, msg in cases:
             try:

@@ -1,4 +1,7 @@
 #include "scene.h"
+#include "../render/draw_order.h"
+#include "../engine/hot.h"
+#include <string.h>
 
 // Scene objects and what is attached to them: colliders in the scene's
 // CollisionWorld and bodies in its PhysicsWorld. No rendering here, so the
@@ -26,6 +29,10 @@ int scene_add_object(Scene *scene, const SceneObject *obj) {
 }
 
 void scene_remove_object(Scene *scene, int index) {
+    // The draw list scene_draw() is walking holds indices: a removal from an
+    // on_draw callback would shift objects under it (Phase 3 S8)
+    assertf(!scene->drawing_objects, "scene_remove_object(%d) from an object's on_draw: unsupported, the scene "
+            "is drawing from its list (remove it in an update)", index);
     if (index < 0 || index >= scene->object_count) return;
     const SceneObject *obj = &scene->objects[index];
     collision_remove(&scene->collision, obj->collider_handle);   // -1: no-op
@@ -115,4 +122,42 @@ void scene_sync_colliders(Scene *scene) {
             collision_update_aabb(&scene->collision, obj->collider_handle, min, max);
         }
     }
+}
+
+// --- Draw order (Phase 3 S8) ---
+
+void scene_order_objects(const Scene *scene, const Camera *cam, SceneDrawList *list) {
+    const int count = scene->object_count < SCENE_MAX_OBJECTS ? scene->object_count : SCENE_MAX_OBJECTS;
+    uint8_t order[SCENE_MAX_OBJECTS] ENGINE_NOINIT;
+    uint8_t translucent[SCENE_MAX_OBJECTS] = {0};   // 1: a translucent object to place, 2: placed
+    float depth[SCENE_MAX_OBJECTS] ENGINE_NOINIT;      // read for translucent objects only
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        const SceneObject *obj = &scene->objects[i];
+        if (!obj->visible || !obj->on_draw) continue;
+        if (scene_object_translucent(obj)) {
+            const float p[3] = {obj->position.x, obj->position.y, obj->position.z};
+            depth[i] = draw_order_depth(cam, p) + obj->sort_offset;
+            translucent[i] = 1;
+        } else {
+            order[n++] = (uint8_t)i;
+        }
+    }
+    const int first = n;
+    // Last call's translucent order first (the sort's starting point), then
+    // the objects that were not in it, in array order
+    for (int k = list->first_translucent; k < list->count && k < SCENE_MAX_OBJECTS; k++) {
+        const int i = list->index[k];
+        if (i < count && translucent[i] == 1) {
+            order[n++] = (uint8_t)i;
+            translucent[i] = 2;
+        }
+    }
+    for (int i = 0; i < count; i++) {
+        if (translucent[i] == 1) order[n++] = (uint8_t)i;
+    }
+    draw_order_sort(order + first, n - first, depth);
+    memcpy(list->index, order, (size_t)n);
+    list->first_translucent = (uint8_t)first;
+    list->count = (uint8_t)n;
 }

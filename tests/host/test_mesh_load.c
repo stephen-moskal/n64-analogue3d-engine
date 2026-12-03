@@ -62,7 +62,8 @@ static bool same_materials(const Material *a, const Material *b, int n) {
     for (int m = 0; m < n; m++) {
         same &= a[m].type == b[m].type && a[m].texture_slot == b[m].texture_slot &&
                 memcmp(a[m].base_color, b[m].base_color, 3) == 0 && a[m].alpha_cutout == b[m].alpha_cutout &&
-                a[m].shading == b[m].shading;
+                a[m].shading == b[m].shading && a[m].transparency == b[m].transparency &&
+                a[m].flags == b[m].flags;
     }
     return same;
 }
@@ -79,7 +80,7 @@ static void check_same_mesh(const Mesh *a, const Mesh *b) {
     CHECK(same_materials(a->materials, b->materials, a->material_count));
     CHECK(memcmp(&a->bound_center, &b->bound_center, sizeof(vec3_t)) == 0 &&
           memcmp(&a->bound_radius, &b->bound_radius, sizeof(float)) == 0);
-    CHECK(a->backface_cull == b->backface_cull);
+    CHECK(a->backface_cull == b->backface_cull && a->translucent == b->translucent);
     // ... and what drawing reads: the draw header and its copies
     const MeshDraw *da = a->draw, *db = b->draw;
     CHECK(da->vertex_count == db->vertex_count && da->group_count == db->group_count &&
@@ -106,18 +107,23 @@ static void put_float(FILE *f, float x) {
 }
 
 // The source format of docs/MESH_SYSTEM.md, one vertex per line
-static bool dump_json(const Mesh *m, const char *name, const char *material, const char *path) {
+static bool dump_json(const Mesh *m, const char *name, const char *material, const char *builder,
+                      const char *path) {
     FILE *f = fopen(path, "w");
     if (!f) return false;
     fprintf(f, "{\n  \"format\": \"n64mesh\",\n  \"version\": 1,\n  \"name\": \"%s\",\n", name);
-    fprintf(f, "  \"source\": {\"builder\": \"src/render/mesh_defs.c\", "
-               "\"exporter\": \"tests/host/test_mesh_load.c\"},\n");
+    fprintf(f, "  \"source\": {\"builder\": \"%s\", "
+               "\"exporter\": \"tests/host/test_mesh_load.c\"},\n", builder);
     fprintf(f, "  \"materials\": [\n");
     for (int i = 0; i < m->material_count; i++) {
         const Material *mat = &m->materials[i];
-        fprintf(f, "    {\"name\": \"%s\", \"type\": \"flat\", \"base_color\": [%d, %d, %d], "
+        // "alpha" and "decal" (Phase 3 S8) only when set, as the exporter writes them
+        char extra[48] = "";
+        if (mat->transparency) snprintf(extra, sizeof(extra), "\"alpha\": %d, ", material_opacity(mat));
+        if (mat->flags & MATERIAL_DECAL) strcat(extra, "\"decal\": true, ");
+        fprintf(f, "    {\"name\": \"%s\", \"type\": \"flat\", \"base_color\": [%d, %d, %d], %s"
                    "\"shading\": \"%s\", \"alpha_cutout\": %s, \"backface_cull\": %s}%s\n",
-                material, mat->base_color[0], mat->base_color[1], mat->base_color[2],
+                material, mat->base_color[0], mat->base_color[1], mat->base_color[2], extra,
                 mat->shading == MATERIAL_SHADE_SMOOTH ? "smooth" : "flat",
                 mat->alpha_cutout ? "true" : "false", m->backface_cull ? "true" : "false",
                 i + 1 < m->material_count ? "," : "");
@@ -162,7 +168,7 @@ static void test_mesh_dump_shapes(void) {
         char dump[64], asset[64];
         snprintf(dump, sizeof(dump), DUMP_DIR "%s.json", shape_names[i]);
         snprintf(asset, sizeof(asset), ASSET_DIR "%s.json", shape_names[i]);
-        CHECK(dump_json(m, shape_names[i], shape_materials[i], dump));
+        CHECK(dump_json(m, shape_names[i], shape_materials[i], "src/render/mesh_defs.c", dump));
         size_t na, nb;
         uint8_t *a = read_file(dump, &na), *b = read_file(asset, &nb);
         bool same = a && b && na == nb && memcmp(a, b, na) == 0;
@@ -175,6 +181,57 @@ static void test_mesh_dump_shapes(void) {
         free(b);
     }
     mesh_defs_cleanup();
+}
+
+// Opacity and the decal flag through the whole round trip (Phase 3 S8): a
+// mesh built in C (an opaque quad, a decal quad on it, a smooth translucent
+// quad above) is dumped as JSON; the committed data/test_mesh_glass.json must
+// be that text, and the tool's build of it must load bitwise equal to the C
+// mesh, transparency, flags and translucency included
+static void build_glass(Mesh *m) {
+    mesh_init(m);
+    const Material mats[3] = {
+        MATERIAL_FLAT(80, 60, 40),
+        MATERIAL_FLAT(200, 30, 30, .flags = MATERIAL_DECAL),
+        MATERIAL_FLAT(100, 180, 255, .shading = MATERIAL_SHADE_SMOOTH, .transparency = MATERIAL_TRANSPARENCY(96)),
+    };
+    static const float y[3] = {0.0f, 0.0f, 1.0f}, inset[3] = {0.0f, 0.25f, 0.0f};
+    for (int g = 0; g < 3; g++) {
+        int mat = mesh_add_material(m, mats[g]);
+        mesh_begin_group(m, mat);
+        int base = m->vertex_count;
+        const float lo = inset[g], hi = 1.0f - inset[g];
+        const float quad[4][2] = {{lo, lo}, {lo, hi}, {hi, hi}, {hi, lo}};
+        for (int v = 0; v < 4; v++) {
+            mesh_add_vertex(m, (MeshVertex){.position = {quad[v][0], y[g], quad[v][1]}, .normal = {0, 1, 0}});
+        }
+        mesh_add_triangle(m, (uint16_t)base, (uint16_t)(base + 1), (uint16_t)(base + 2));
+        mesh_add_triangle(m, (uint16_t)base, (uint16_t)(base + 2), (uint16_t)(base + 3));
+        mesh_end_group(m);
+    }
+    mesh_finalize(m);
+}
+
+static void test_mesh_dump_glass(void) {
+    Mesh ref;
+    build_glass(&ref);
+    CHECK(mesh_is_translucent(&ref) && ref.materials[1].flags == MATERIAL_DECAL);
+    CHECK(dump_json(&ref, "test_mesh_glass", "glass", "tests/host/test_mesh_load.c build_glass()",
+                    DUMP_DIR "test_mesh_glass.json"));
+    size_t na, nb;
+    uint8_t *a = read_file(DUMP_DIR "test_mesh_glass.json", &na), *b = read_file("data/test_mesh_glass.json", &nb);
+    bool same = a && b && na == nb && memcmp(a, b, na) == 0;
+    if (!same) printf("  data/test_mesh_glass.json is not the dump: cp tests/host/%stest_mesh_glass.json "
+                      "tests/host/data/\n", DUMP_DIR);
+    CHECK(same);
+    free(a);
+    free(b);
+    Mesh m;
+    MeshLoadStatus st = mesh_load(&m, MESH_DIR "test_mesh_glass.mesh", NULL, NULL);
+    CHECK(st == MESH_LOAD_OK);
+    if (st == MESH_LOAD_OK) check_same_mesh(&m, &ref);
+    mesh_cleanup(&m);
+    mesh_cleanup(&ref);
 }
 
 // <shape>.mesh, built by the tool from <shape>.json, loads bitwise equal to
@@ -240,6 +297,9 @@ static void test_mesh_load_textures(void) {
     CHECK(m.vertices[2].uv[0] == 16.0f && m.vertices[2].uv[1] == 8.0f);   // texels, as written
     CHECK(m.groups[2].material_index == 2 && m.groups[2].index_count == 3 && m.groups[2].planar);
     CHECK(m.backface_cull);
+    // A file without opacities (as every file written before Phase 3 S8): opaque
+    CHECK(mt[0].transparency == 0 && mt[1].transparency == 0 && mt[2].transparency == 0);
+    CHECK(mt[0].flags == 0 && mt[1].flags == 0 && !mesh_is_translucent(&m));
     mesh_cleanup(&m);
 
     // No resolver: every material flat
@@ -250,6 +310,54 @@ static void test_mesh_load_textures(void) {
     }
     CHECK(flat);
     mesh_cleanup(&m);
+}
+
+// --- Opacity and decals (Phase 3 S8) ---
+
+// data/test_mesh_alpha.json: an opaque quad, a decal quad on it, a smooth
+// textured triangle of alpha 96 with a cut-out
+static void test_mesh_load_alpha(void) {
+    Mesh m;
+    ResolveLog log = {0};
+    CHECK(mesh_load(&m, MESH_DIR "test_mesh_alpha.mesh", resolve_wide, &log) == MESH_LOAD_OK);
+    CHECK(m.material_count == 3 && m.group_count == 3);
+    const Material *mt = m.materials;
+    CHECK(mt[0].transparency == 0 && mt[0].flags == 0 && material_opacity(&mt[0]) == 255);
+    CHECK(mt[1].transparency == 0 && mt[1].flags == MATERIAL_DECAL);
+    // Unresolved texture: flat and without its cut-out, but still translucent
+    CHECK(mt[2].transparency == 255 - 96 && material_opacity(&mt[2]) == 96 && mt[2].flags == 0);
+    CHECK(mt[2].type == MATERIAL_FLAT_COLOR && mt[2].shading == MATERIAL_SHADE_SMOOTH && !mt[2].alpha_cutout);
+    CHECK(m.draw && same_materials(m.draw->materials, m.materials, 3));
+    // One translucent group makes the whole mesh a translucent object
+    CHECK(mesh_is_translucent(&m));
+    // mesh_set_material() keeps the draw header's flag in step, both ways
+    Material glass = mt[2];
+    glass.transparency = 0;
+    mesh_set_material(&m, 2, glass);
+    CHECK(!mesh_is_translucent(&m) && m.draw->materials[2].transparency == 0);
+    glass.transparency = MATERIAL_TRANSPARENCY(1);
+    mesh_set_material(&m, 2, glass);
+    CHECK(mesh_is_translucent(&m) && m.draw->materials[2].transparency == 254);
+    mesh_cleanup(&m);
+    CHECK(!mesh_is_translucent(&m) && !mesh_is_translucent(NULL));
+
+    // A translucent material that no group with triangles uses does not count
+    Mesh c;
+    mesh_init(&c);
+    mesh_add_material(&c, (Material){.type = MATERIAL_FLAT_COLOR, .texture_slot = -1});
+    mesh_add_material(&c, (Material){.type = MATERIAL_FLAT_COLOR, .texture_slot = -1,
+                                     .transparency = MATERIAL_TRANSPARENCY(128)});
+    mesh_begin_group(&c, 0);
+    for (int k = 0; k < 3; k++) {
+        mesh_add_vertex(&c, (MeshVertex){.position = {(float)(k == 1), 0, (float)(k == 2)}, .normal = {0, 1, 0}});
+    }
+    mesh_add_triangle(&c, 0, 2, 1);
+    mesh_end_group(&c);
+    mesh_begin_group(&c, 1);                            // empty
+    mesh_end_group(&c);
+    mesh_finalize(&c);
+    CHECK(c.draw && !c.translucent && !mesh_is_translucent(&c));
+    mesh_cleanup(&c);
 }
 
 // --- Group split ---
@@ -410,8 +518,10 @@ static void c_group_gap(uint8_t *d, const Layout *l) {
     wr16(d + l->group_off + 12 + 2, rd16(d + l->group_off + 12 + 2) + 1); fix_crc(d, l->end);
 }
 static void c_group_reserved(uint8_t *d, const Layout *l) { d[l->group_off + 11] = 1; fix_crc(d, l->end); }
-static void c_material_reserved(uint8_t *d, const Layout *l) { d[l->mat_off + 10] = 1; fix_crc(d, l->end); }
+// Byte 10 is the transparency since Phase 3 S8; byte 11 stays reserved
+static void c_material_reserved(uint8_t *d, const Layout *l) { d[l->mat_off + 11] = 1; fix_crc(d, l->end); }
 static void c_material_flags(uint8_t *d, const Layout *l) { d[l->mat_off + 2] |= 0x80; fix_crc(d, l->end); }
+static void c_material_flag_bit3(uint8_t *d, const Layout *l) { d[l->mat_off + 2] |= 0x08; fix_crc(d, l->end); }
 static void c_material_type(uint8_t *d, const Layout *l) { d[l->mat_off] = 7; fix_crc(d, l->end); }
 static void c_material_shading(uint8_t *d, const Layout *l) { d[l->mat_off + 1] = 2; fix_crc(d, l->end); }
 static void c_flat_with_texture(uint8_t *d, const Layout *l) {
@@ -494,6 +604,7 @@ static void test_mesh_load_corrupt(void) {
         {c_group_reserved, MESH_LOAD_FORMAT, "group reserved byte"},
         {c_material_reserved, MESH_LOAD_FORMAT, "material reserved byte"},
         {c_material_flags, MESH_LOAD_FORMAT, "unknown material flag"},
+        {c_material_flag_bit3, MESH_LOAD_FORMAT, "material flag bit 3 (after the decal bit)"},
         {c_material_type, MESH_LOAD_FORMAT, "unknown material type"},
         {c_material_shading, MESH_LOAD_FORMAT, "unknown shading"},
         {c_flat_with_texture, MESH_LOAD_FORMAT, "flat material with a texture size"},
@@ -538,6 +649,19 @@ static void test_mesh_load_corrupt(void) {
     CHECK(m.materials[1].type == MATERIAL_FLAT_COLOR && !m.materials[1].alpha_cutout &&
           m.draw && !m.draw->materials[1].alpha_cutout);
     mesh_cleanup(&m);
+    // ... and the fields S8 gave the material record: any transparency in
+    // byte 10 (0, the old files' reserved byte, is opaque), the decal bit
+    for (int t = 0; t < 256; t += 85) {
+        memcpy(d, orig, n);
+        d[l.mat_off + 12 + 10] = (uint8_t)t;            // material 1
+        d[l.mat_off + 12 + 2] |= 0x04;
+        fix_crc(d, l.end);
+        CHECK(mesh_parse(&m, d, n, resolve_count, NULL) == MESH_LOAD_OK);
+        CHECK(m.materials[1].transparency == t && m.materials[1].flags == MATERIAL_DECAL &&
+              m.materials[0].transparency == 0 && m.materials[0].flags == 0);
+        CHECK(m.draw && m.draw->materials[1].transparency == t && m.translucent == (t != 0));
+        mesh_cleanup(&m);
+    }
     free(d);
     free(orig);
 
@@ -553,7 +677,9 @@ static void test_mesh_load_corrupt(void) {
 void run_mesh_load_tests(void) {
     RUN_TEST(test_mesh_dump_shapes);
     RUN_TEST(test_mesh_load_shapes);
+    RUN_TEST(test_mesh_dump_glass);
     RUN_TEST(test_mesh_load_textures);
+    RUN_TEST(test_mesh_load_alpha);
     RUN_TEST(test_mesh_load_split);
     RUN_TEST(test_mesh_load_corrupt);
 }

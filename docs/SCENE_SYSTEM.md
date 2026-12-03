@@ -154,7 +154,9 @@ scene_draw(scene)
 │                              otherwise rdpq_clear(bg_color)
 ├── rdpq_clear_z(ZBUF_MAX)   — Clear Z-buffer
 ├── scene->on_draw()         — Scene-level rendering (floor, shadows, 3D)
-├── Per-object on_draw()     — Visible objects with a callback ("objects" profiler slot)
+├── Per-object on_draw()     — Visible objects with a callback ("objects" profiler slot):
+│                              the opaque ones in their order, then the translucent ones
+│                              back to front (Draw order, below)
 ├── postfx_scene_grade()     — The colour grade over the 3D picture, unless the scene
 │                              draws it itself after its own 3D post-draw work
 │                              (grade_set_deferred; SKY.md)
@@ -209,7 +211,10 @@ typedef struct SceneObject {
     void (*on_update)(struct SceneObject *obj, float dt);
     void (*on_draw)(struct SceneObject *obj, const Camera *cam,
                     const LightConfig *light);
-} SceneObject;
+
+    const Mesh *mesh;        // the mesh on_draw draws, if one (Phase 3 S8): orders the object
+    float sort_offset;       // added to its sort key in the translucent pass (world units)
+} SceneObject;               // 80 bytes on the N64 (static assert: the pinned loops index the array)
 ```
 
 ### Object Management
@@ -257,9 +262,38 @@ scene_object_set_body(scene, idx, physics_body_add(&scene->physics, &PHYSICS_DEF
 |------|---------|
 | `SCENE_OBJ_CASTS_SHADOW` | drawn by the scene's shadow pass |
 | `SCENE_OBJ_SELECTABLE` | can be picked (the demo's object mode) |
+| `SCENE_OBJ_TRANSLUCENT` | drawn in the translucent pass (Phase 3 S8): for an object that blends without a translucent `mesh` (one with a translucent `mesh` is there anyway) |
 | `SCENE_OBJ_FLAG_USER` and up | free for game-specific use |
 
 The scene draws shadows itself in `on_draw` (the demo: after the floor, for every visible object with `SCENE_OBJ_CASTS_SHADOW`), and cycles a selection with `scene_find_object()`. Objects added at run time take part as soon as they carry the flag: before S7 the demo drew shadows and cycled selection over the first N objects, so its physics ball, added later, had neither (D20).
+
+### Draw order (Phase 3 S8)
+
+Translucent meshes blend with what is already drawn and write no depth, so they must come after every opaque object and from the farthest to the nearest ([RENDERING.md](RENDERING.md#transparency-phase-3-s8)). The scene does this by itself: give an object the mesh its `on_draw` draws, and nothing else.
+
+```c
+static void draw_mesh_object(SceneObject *obj, const Camera *cam, const LightConfig *light) {
+    mat4_t model;
+    mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
+    mesh_draw(obj->mesh, &model, cam, light);
+}
+
+SceneObject obj = {
+    .position = {0, 0, 0}, .scale = {50, 50, 50},
+    .active = true, .visible = true,
+    .on_draw = draw_mesh_object,
+    .mesh = &glass,             // translucent: drawn after the opaque objects, back to front
+};
+scene_add_object(scene, &obj);
+```
+
+- **Every frame,** right before the objects are drawn, `scene_draw()` builds the draw list with `scene_order_objects(scene, cam, list)` (`scene_objects.c`, pure, host-tested in `tests/host/test_scene.c`): the visible objects with an `on_draw` (`active` is about updates and does not matter here), the opaque ones in their array order, then those for which `scene_object_translucent()` holds (`flags & SCENE_OBJ_TRANSLUCENT`, or `mesh_is_translucent(obj->mesh)`) from the farthest to the nearest. The pinned loop (`scene_draw_objects()`) walks that list. A scene without translucent objects draws in the same order as before S8.
+- **The sort key** is the view depth of `position` (its distance in front of the frame's camera, along the view direction) plus `sort_offset`. Put a mesh's origin at its centre; use `sort_offset` to keep one object in front of another that it overlaps in depth (positive: drawn earlier, as if farther).
+- **The sort** is the insertion sort of `render/draw_order.h`, started from last frame's order of the translucent objects: one comparison per object while the camera moves smoothly. Equal keys keep their order. Entries of last frame's list that are no longer translucent, visible or in range are dropped (an object removed between frames shifts the indices: the list is rebuilt right), new ones are appended in array order before the sort. `scene_order_ticks()` returns the last frame's ordering time (Bench = Alpha's Scene.objects step reports it).
+- **The list** (`SceneDrawList`, `scene_draw_list` in `scene.c`: 34 bytes of static data, the pinned loop reads one byte per object) is rebuilt each frame from the objects as they are then; visibility changed during `on_draw` callbacks takes effect the next frame. Its indices are bytes, so `SCENE_MAX_OBJECTS` can grow up to 255 (static assert in `scene.h`).
+- **Removing an object from an `on_draw` callback is unsupported:** the list holds indices, and a removal shifts the objects under it. `Scene.drawing_objects` is set while the callbacks run, and `scene_remove_object()` asserts on it in debug builds; remove objects in an update. Adding one from a callback is harmless (it is drawn from the next frame).
+- **Debug builds** log, once each, an opaque mesh drawn between two translucent ones within a frame (`mesh_draw: ...`): what an object that blends without `mesh` or the flag produces when a translucent object follows it. While the scene's own list draws, the check's back-to-front comparison is off (`mesh_debug_set_ordered()`): it compares model translations and cannot see `sort_offset`.
+- Scenes that draw from their own table instead of `Scene.objects` call `draw_order_table()` once per frame at the top of their `on_draw`; a table's translucent entries then draw before the scene's opaque objects ([RENDERING.md](RENDERING.md#the-draw-order) has the rule and the ways out).
 
 ## Scene Manager
 
@@ -415,7 +449,7 @@ A ray from the look-at point toward the camera snaps the camera in front of the 
 
 | Limit | Value |
 |-------|-------|
-| Max objects per scene | 32 (`SCENE_MAX_OBJECTS`) |
+| Max objects per scene | 32 (`SCENE_MAX_OBJECTS`; at most 255: the draw list indexes objects in bytes) |
 | Max declared textures per scene | 16 (`SCENE_MAX_TEXTURES`) |
 | Max colliders per scene | 64 |
 | Max physics bodies per scene | 32 (`PHYSICS_MAX_BODIES`) |

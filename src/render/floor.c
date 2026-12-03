@@ -11,12 +11,14 @@
 #define TILE_SIZE        (FLOOR_HALF_SIZE * 2.0f / TILE_COUNT)
 #define VERT_COUNT       (TILE_COUNT + 1)
 
-// Z bias: push floor depth slightly farther to prevent Z-fighting with
-// the cube.  At far orbital distances the cube and floor map to nearly
-// identical Z-buffer values (N64's 16-bit Z has very coarse quantization
-// past ~0.96).  A small additive bias gives several extra Z-buffer steps
-// of clearance without visible artifacts.
-#define Z_BIAS  0.005f
+// Z bias (FLOOR_Z_BIAS, floor.h): push floor depth slightly farther to
+// prevent Z-fighting with objects standing on it. At far orbital distances an
+// object's foot and the floor map to nearly identical Z-buffer values (N64's
+// 16-bit Z has very coarse quantization past ~0.96). A small additive bias
+// gives several extra Z-buffer steps of clearance without visible artifacts.
+// The RDP's decal Z mode cannot replace it: an object's foot meets the floor
+// along a line, it is not coplanar with it. Shadows, which are, add the same
+// bias and draw as decals (shadow.c).
 
 // Checkered tile colors (before lighting)
 #define TILE_LIGHT_R  0xB0
@@ -127,7 +129,7 @@ ENGINE_HOT void floor_draw(const Camera *cam, const LightConfig *light) {
             grid_depth[row][col] = clip.w;
             grid[row][col][0] = sx;
             grid[row][col][1] = sy;
-            float depth = clip.z * inv_w * 0.5f + 0.5f + Z_BIAS;
+            float depth = clip.z * inv_w * 0.5f + 0.5f + FLOOR_Z_BIAS;
             if (depth > 1.0f) depth = 1.0f;
             grid[row][col][2] = depth;
         }

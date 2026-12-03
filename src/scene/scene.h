@@ -7,12 +7,13 @@
 #include "../math/vec3.h"
 #include "../render/camera.h"
 #include "../render/lighting.h"
+#include "../render/mesh.h"
 #include "../collision/collision.h"
 #include "../physics/physics.h"
 
 // --- Limits ---
 
-#define SCENE_MAX_OBJECTS   32
+#define SCENE_MAX_OBJECTS   32      // at most 255: the draw list indexes objects in bytes (SceneDrawList)
 #define SCENE_MAX_TEXTURES  16
 
 // --- Scene Object ---
@@ -21,6 +22,9 @@
 enum {
     SCENE_OBJ_CASTS_SHADOW = 1 << 0,  // drawn by the scene's shadow pass
     SCENE_OBJ_SELECTABLE   = 1 << 1,  // can be picked (the demo's object mode)
+    SCENE_OBJ_TRANSLUCENT  = 1 << 2,  // draws blended (Phase 3 S8): drawn after every opaque object, back to
+                                      // front by the view depth of its position. Implied by a translucent
+                                      // SceneObject.mesh; set it for an object that blends otherwise
     SCENE_OBJ_FLAG_USER    = 1 << 8,  // first bit free for game-specific use
 };
 
@@ -46,7 +50,28 @@ typedef struct SceneObject {
     void *data;           // Type-specific data pointer
     void (*on_update)(struct SceneObject *obj, float dt);
     void (*on_draw)(struct SceneObject *obj, const Camera *cam, const LightConfig *light);
+
+    // The mesh on_draw draws, if one (optional, Phase 3 S8). The scene draws
+    // an object whose mesh is translucent (mesh_is_translucent) after every
+    // opaque object, back to front by the view depth of its position; set
+    // SCENE_OBJ_TRANSLUCENT instead for an object that blends otherwise.
+    const Mesh *mesh;
+    // Added to the view depth the translucent order sorts by (world units,
+    // default 0): positive draws the object earlier, as if it were farther
+    // (a pane that must stay in front of a larger glass object around it)
+    float sort_offset;
 } SceneObject;
+// 80 bytes on the N64: the pinned loops index the object array, and 80 = 64 +
+// 16 costs them the same two shifts as the 72 bytes before S8 (76 cost one
+// more). Host tests have 8-byte pointers.
+_Static_assert(sizeof(void *) != 4 || sizeof(SceneObject) == 80,
+               "SceneObject: keep the size a sum of two powers of two");
+
+// Whether the scene draws the object in its translucent pass (Phase 3 S8):
+// flagged so, or its mesh is translucent
+static inline bool scene_object_translucent(const SceneObject *obj) {
+    return (obj->flags & SCENE_OBJ_TRANSLUCENT) || mesh_is_translucent(obj->mesh);
+}
 
 // --- Scene ---
 
@@ -84,6 +109,8 @@ typedef struct Scene {
     // State
     bool loaded;
     bool reset_requested;  // Set true to trigger cleanup + reinit next frame
+    bool drawing_objects;  // scene_draw() is running the objects' on_draw callbacks (Phase 3 S8):
+                           // removing an object then is unsupported (debug builds assert)
 } Scene;
 
 // --- Transition types ---
@@ -153,6 +180,31 @@ void scene_object_set_body(Scene *scene, int index, int body);
 // Per-frame sync, run by scene_update() after the physics step
 void scene_sync_bodies(Scene *scene);     // object position = its body's
 void scene_sync_colliders(Scene *scene);  // collider centre = position + offset
+
+// --- Draw order (Phase 3 S8, scene_objects.c, host-tested) ---
+
+// The objects scene_draw() draws, in drawing order
+typedef struct {
+    uint8_t count;
+    uint8_t first_translucent;          // index[first_translucent..count): the translucent ones
+    uint8_t index[SCENE_MAX_OBJECTS];
+} SceneDrawList;
+_Static_assert(SCENE_MAX_OBJECTS <= 255, "SceneDrawList indexes objects in bytes");
+
+// Rebuilds `list` for camera `cam` (scene_draw() does it every frame, with
+// the frame's view camera, before the objects draw): the visible objects with
+// an on_draw (`active` is about updates, not drawing), the opaque ones in
+// array order, then those for which scene_object_translucent() holds from the
+// farthest to the nearest by the view depth of `position` plus
+// `sort_offset`; equal keys keep their order. The translucent part of the
+// list it held is the sort's starting point, so a smoothly moving camera
+// costs about one comparison per object; entries no longer translucent,
+// visible or in range are dropped and new ones appended in array order.
+void scene_order_objects(const Scene *scene, const Camera *cam, SceneDrawList *list);
+
+// The last frame's scene_order_objects() call in scene_draw(), in TICKS
+// (libdragon's TICKS_PER_SECOND): what the automatic order costs
+uint32_t scene_order_ticks(void);
 
 // --- Scene manager ---
 void  scene_manager_init(SceneManager *mgr);

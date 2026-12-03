@@ -73,6 +73,8 @@ PHASES = {
 # owner (render/tmem.c) keeps loads to textures that are not resident; a hit
 # runs texture_bind and tmem_bind only (cold, a few hundred bytes).
 COLD_OK = {"shade_records_cold", "shade_records_cold.constprop.0",   # once per smooth draw: the light setup (S5)
+           # once per translucent or decal material change, and once per shadow pass (S8)
+           "set_mode_special", "set_mode_special.isra.0", "shadow_begin_depth", "shadow_begin_depth.isra.0",
            "texture_bind", "__rdpq_block_next_buffer", "__rdpq_block_reserve",
            "__rdpq_block_update", "rdpq_tex_upload_tlut", "rdpq_tex_reuse_sub",
            "rdpq_tex_reuse", "sprite_get_palette", "sprite_get_palette_used_colors",

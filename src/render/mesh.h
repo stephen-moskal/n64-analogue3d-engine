@@ -30,14 +30,61 @@ enum {
     MATERIAL_SHADE_SMOOTH,      // per vertex, interpolated by the RDP (Gouraud): the shade formats
 };
 
+// Material.flags (Phase 3 S8)
+enum {
+    MATERIAL_DECAL = 1 << 0,    // coplanar with what was drawn before it (a poster on a wall, later in the
+                                // same mesh): the RDP's decal Z mode, no Z write (RENDERING.md, "Decals")
+};
+
+// The two bytes after `shading` were padding: transparency and flags take
+// them, so Material keeps its 12 bytes. Transparency counts down from opaque
+// so that a zero-initialised material stays opaque. Build a Material with a
+// designated initialiser (or MATERIAL_FLAT / MATERIAL_TEX below), never
+// field by field on the stack: libdragon builds with
+// -ftrivial-auto-var-init=pattern, which leaves 0xFE in every field not set
+// (opacity 1, unknown flags: mesh_add_material() asserts on the flags).
 typedef struct {
     MaterialType type;
     uint8_t shading;            // MATERIAL_SHADE_FLAT / _SMOOTH
+    uint8_t transparency;       // 255 - opacity (Phase 3 S8): 0 opaque; above 0 drawn blended, without Z write
+    uint8_t flags;              // MATERIAL_DECAL
     int texture_slot;           // Index into texture system (-1 = no texture)
     uint8_t base_color[3];      // RGB base color (modulated by lighting)
-    bool alpha_cutout;          // Discard pixels with alpha=0 (for sprites)
+    bool alpha_cutout;          // Discard pixels with alpha=0 (for sprites); a translucent material ignores it
 } Material;
 _Static_assert(sizeof(Material) == 12, "Material is 12 bytes (draw header copies, MESH_SYSTEM.md)");
+
+// Every Material.flags bit this engine knows; mesh_add_material() and
+// mesh_set_material() assert that no other is set
+#define MATERIAL_FLAGS_KNOWN MATERIAL_DECAL
+
+// Opacity as artists give it (0 invisible .. 255 opaque), for
+// Material.transparency; clamped to 0..255, so 300 is opaque rather than
+// wrapping. A constant expression: usable in static initialisers.
+#define MATERIAL_TRANSPARENCY(opacity) \
+    ((uint8_t)(255 - ((opacity) < 0 ? 0 : (opacity) > 255 ? 255 : (opacity))))
+static inline uint8_t material_opacity(const Material *m) { return (uint8_t)(255 - m->transparency); }
+
+// Initialisers (audit finding F20: MATERIAL_TEXTURED is 0, so a zeroed
+// Material is textured on slot 0). Every field not named is zero: flat
+// shading, opaque, no flags, no cut-out. More fields after the fixed ones:
+//   MATERIAL_FLAT(70, 120, 245, .transparency = MATERIAL_TRANSPARENCY(140))
+//   MATERIAL_TEX(TEX_CUBE_TOP, .alpha_cutout = true)
+#define MATERIAL_FLAT(r, g, b, ...) \
+    ((Material){.type = MATERIAL_FLAT_COLOR, .texture_slot = -1, .base_color = {(r), (g), (b)}, __VA_ARGS__})
+#define MATERIAL_TEX(slot, ...) \
+    ((Material){.type = MATERIAL_TEXTURED, .texture_slot = (slot), .base_color = {255, 255, 255}, __VA_ARGS__})
+
+// How mesh_draw() draws translucent and decal groups (Phase 3 S8, docs/RENDERING.md, "Transparency" and
+// "Decals"). Opaque groups are not affected.
+#define MESH_TRANSLUCENT_BLENDER RDPQ_BLENDER_MULTIPLY  // colour * a + framebuffer * (1 - a), a = opacity (x texel alpha)
+#define MESH_TRANSLUCENT_Z_WRITE false      // tested against the Z-buffer, not written: what lies behind stays drawable
+#define MESH_DECAL_ZMODE         ZMODE_DECAL // passes where the depth matches the Z-buffer within the depth slopes
+#define MESH_DECAL_Z_WRITE       false      // a decal adds nothing to the Z-buffer: it lies on what is there
+// Debug builds log a translucent draw that comes after an opaque one, or more
+// than this many world units nearer than the translucent draw before it
+// (view depth of the model's translation, the sorts' key), once each
+#define MESH_ORDER_CHECK_SLACK   0.5f
 
 // --- Vertex ---
 
@@ -92,6 +139,12 @@ _Static_assert(sizeof(MeshDraw) == 48, "MeshDraw is 48 bytes (geometry block siz
 
 typedef struct {
     MeshDraw *draw;             // set by mesh_finalize(); NULL while building or when empty
+    // A group with triangles has a translucent material (Phase 3 S8, set by
+    // mesh_finalize() and mesh_set_material(); mesh_is_translucent()). Beside
+    // `draw`, on the struct's first D-cache line: the draw-order sorts read it
+    // for every entry, and the draw header would be one dependent line more.
+    bool translucent;
+    bool finalized;             // no vertices or triangles can be added any more
 
     // Geometry (heap-allocated). While a mesh is built the two arrays grow
     // as needed; mesh_finalize() moves them into the mesh's exact-size block
@@ -106,7 +159,6 @@ typedef struct {
     int index_capacity;
     void *block;                // the page holding the block; the mesh holds one reference to it,
                                 // which only mesh_cleanup() releases (NULL while building)
-    bool finalized;             // no vertices or triangles can be added any more
 
     // Materials & face groups (as built; drawing reads the copies in `draw`)
     Material materials[MESH_MAX_MATERIALS];
@@ -154,6 +206,8 @@ void mesh_finalize(Mesh *mesh);
 
 // Replaces a material, before or after mesh_finalize() (billboards change
 // their texture and colour per draw). Out-of-range indices are ignored.
+// After finalizing it also keeps Mesh.translucent in step. Like
+// mesh_add_material(), asserts on unknown Material.flags bits.
 void mesh_set_material(Mesh *mesh, int index, Material mat);
 
 // --- Geometry placement (docs/MESH_SYSTEM.md "Geometry placement") ---
@@ -179,6 +233,15 @@ void mesh_set_material(Mesh *mesh, int index, Material mat);
 #ifndef MESH_BLOCK_ALIGN
 #define MESH_BLOCK_ALIGN          16
 #endif
+
+// Whether a finalized mesh draws blended (Phase 3 S8): one of its groups with
+// triangles has a translucent material. Such a mesh is ordered as one
+// translucent object, after every opaque one, back to front (draw_order.h);
+// its groups, opaque ones included, draw in their own order. Not finalized,
+// empty or NULL: false.
+static inline bool mesh_is_translucent(const Mesh *mesh) {
+    return mesh && mesh->translucent;
+}
 
 // Start packing geometry blocks from the window's first colour again. The
 // scene system calls it at every scene init, so a scene's meshes take the
@@ -284,6 +347,13 @@ void mesh_debug_set_skip_submit(bool skip);
 // three corners transformed as the per-corner renderer before it did, so the
 // difference in mesh_tris is what vertex reuse saves. Debug builds only.
 void mesh_debug_set_no_reuse(bool no_reuse);
+// Debug check of the draw order (Phase 3 S8, mesh.c): while `on`, the draws
+// come from an order the engine made itself (the scene's object list,
+// scene_draw()), whose keys (position + sort_offset) the check cannot see, so
+// it skips its back-to-front comparison and keeps the opaque-between-
+// translucent one. Debug builds only (a no-op in release).
+void mesh_debug_set_ordered(bool on);
+
 // Measurement (Phase 3 S5, Bench = Shade): smooth groups lit in world space
 // whatever the model matrix (each vertex's normal and position transformed),
 // against the object space a uniform scale gets. Debug builds only.

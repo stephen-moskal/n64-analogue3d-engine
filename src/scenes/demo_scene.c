@@ -770,7 +770,7 @@ static void apply_lighting(Scene *scene) {
     if (lc->ambient[2] > 1.0f) lc->ambient[2] = 1.0f;
     lc->shadow.mode = (ShadowMode)settings_int(SETTING_SHADOWS);
     lc->shadow.darkness = settings_float(SETTING_SHADOW_DARKNESS);
-    lc->shadow.floor_y = FLOOR_Y;
+    floor_shadow_decal(lc);          // shadows as decals on the floor (Phase 3 S8)
     lc->shadow.blob_radius = 80.0f;
 
     int preset = settings_int(SETTING_ATMOSPHERE);

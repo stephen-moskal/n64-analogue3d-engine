@@ -844,7 +844,7 @@ static void showcase_init(Scene *scene) {
     LightConfig *L = &scene->lighting;
     L->specular_intensity = 0.3f;                           // stone and bronze, not plastic
     L->shadow.mode = SHADOW_PROJECTED;                      // casters choose blob or projected (draw)
-    L->shadow.floor_y = FLOOR_Y;
+    floor_shadow_decal(L);           // shadows as decals on the floor (Phase 3 S8)
     L->shadow.blob_radius = BLOB_RADIUS;
 
     // The first view, still: its pose is also where a tour's first glide starts

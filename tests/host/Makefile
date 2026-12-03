@@ -30,6 +30,7 @@ ENGINE_SRCS := \
 	$(SRC)/physics/physics.c \
 	$(SRC)/render/anim_sprite.c \
 	$(SRC)/render/camera.c \
+	$(SRC)/render/draw_order.c \
 	$(SRC)/render/light_anim.c \
 	$(SRC)/render/lighting.c \
 	$(SRC)/render/mesh_build.c \

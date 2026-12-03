@@ -130,7 +130,9 @@ The floor (`floor.c`) and the projected shadows (`shadow_project()` in `shadow.c
 
 ### Floor Z-Bias
 
-The floor uses an additive Z-bias (`+0.005`) to push its depth slightly farther, preventing Z-fighting with objects resting on it. At far orbital distances, the floor and objects can map to nearly identical Z-buffer values due to the coarse 16-bit quantization.
+The floor adds `FLOOR_Z_BIAS` (`floor.h`, 0.005) to its depth, preventing Z-fighting with objects resting on it. At far orbital distances, the floor and objects can map to nearly identical Z-buffer values due to the coarse 16-bit quantization. The RDP's decal Z mode cannot replace it: an object's foot meets the floor along a line, it is not coplanar with it ([Decals](#decals-phase-3-s8)). Shadows in the decal mode (`floor_shadow_decal()`), which are coplanar with the floor, add the same bias ([Shadows: offset or decal](#shadows-offset-or-decal)).
+
+Past about 1,340 units from the camera the biased depth reaches 1.0 and is clamped, per vertex: there the floor's depth is no longer exact, which is one of the decal limits below.
 
 ### Known Limitations
 
@@ -313,7 +315,196 @@ rdpq_set_prim_color(color);                      // e.g. RGBA32(0, 0, 0, 160)
 rdpq_fill_rectangle(x0, y0, x1, y1);             // rectangles are safe in any mode
 ```
 
-This blends with the existing framebuffer contents. Opaque rectangles use fill mode instead (faster), and the fade draws two `TRIFMT_FILL` triangles in the blended mode (`scene.c`).
+This blends with the existing framebuffer contents. Opaque rectangles use fill mode instead (faster), and the fade draws two `TRIFMT_FILL` triangles in the blended mode (`scene.c`). Meshes blend through their materials: [Transparency](#transparency-phase-3-s8).
+
+## Transparency (Phase 3 S8)
+
+**What it is for:** glass, water surfaces, ghosts, fading props: a mesh whose material lets what is behind it show through. A material has an opacity; `mesh_draw()` draws a translucent group blended with the framebuffer, tested against the Z-buffer without writing it, and the scene draws translucent objects after every opaque one, from the farthest to the nearest. A scene that uses none of it draws exactly as before: opaque groups make the same rdpq calls in the same order (Bench = Mesh's golden RDP captures check it), and shadows keep their pre-S8 depth treatment unless the scene opts in to decals ([Shadows: offset or decal](#shadows-offset-or-decal)).
+
+### The API
+
+One field makes a material translucent, `Material.transparency`: 255 − opacity, so that a zero-initialised material stays opaque. Write it with `MATERIAL_TRANSPARENCY(opacity)` (`mesh.h`), opacity 0 (invisible) to 255 (opaque), clamped to that range (300 is opaque, not a wrap); read the opacity back with `material_opacity()`.
+
+| Where the material comes from | How to make it translucent |
+|---|---|
+| The builder (`mesh_add_material`) | `MATERIAL_FLAT(r, g, b, .transparency = MATERIAL_TRANSPARENCY(140))`, or the field in any designated initialiser |
+| After `mesh_finalize()` | `mesh_set_material(mesh, i, mat)` with the new transparency (also keeps `Mesh.translucent` in step) |
+| A runtime mesh | `"alpha": 140` in the material of `assets/meshes/<name>.json` ([MESH_SYSTEM.md](MESH_SYSTEM.md#the-source-format-assetsmeshesnamejson)); from Blender: a Blended material's Alpha, or the custom property `n64_alpha` |
+
+`mesh_is_translucent(mesh)` says whether a finalized mesh has a translucent group with triangles; the draw order reads it.
+
+**Build a `Material` with a designated initialiser** (or `MATERIAL_FLAT()` / `MATERIAL_TEX()`), never field by field on the stack: libdragon compiles with `-ftrivial-auto-var-init=pattern`, which fills every field not set with 0xFE, so such a material would draw at opacity 1 with unknown flags. `mesh_add_material()` and `mesh_set_material()` assert on unknown `flags` bits and name the cause.
+
+```c
+#include "../render/mesh.h"
+
+static Mesh glass;
+
+mesh_init(&glass);
+int mat = mesh_add_material(&glass, MATERIAL_FLAT(70, 120, 245,
+                                                  .transparency = MATERIAL_TRANSPARENCY(140)));  // opacity 140 of 255
+// ... groups, vertices, triangles as for any mesh ...
+mesh_finalize(&glass);
+
+// Later: fade it
+Material m = glass.materials[0];
+m.transparency = MATERIAL_TRANSPARENCY(80);
+mesh_set_material(&glass, 0, m);
+```
+
+### The draw order
+
+A translucent group blends with what is already in the framebuffer and writes no depth, so whatever lies behind it must be drawn first. The engine orders per object, by the view depth of the object's position (its distance in front of the camera along the view direction):
+
+| Scene kind | What to do | Where |
+|---|---|---|
+| Objects in `Scene.objects` (`scene_add_object`) | nothing: set `SceneObject.mesh` to the mesh the object's `on_draw` draws. Every frame `scene_draw()` draws the visible opaque objects in their order, then the translucent ones from the farthest to the nearest (`SCENE_OBJ_TRANSLUCENT` marks an object that blends without a mesh; `SceneObject.sort_offset` nudges one's key) | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#draw-order-phase-3-s8) |
+| A table-driven scene (one pinned loop over a per-object table: the benchmark, the showcase) | one call per frame, at the top of the scene's `on_draw`, with the frame's camera, `scene_view_camera()`: `draw_order_table(table, n, sizeof(entry), offsetof(entry, pos), offsetof(entry, mesh), scene_view_camera())` (`draw_order.h`). It moves the translucent entries behind the opaque ones, which keep their order (a grouping by texture survives), and sorts them back to front. It is CPU work only, legal while the frame records, and it is what `scene_draw()` does for scene objects. The pinned loop then draws the table as it stands | `src/render/draw_order.h` |
+
+```c
+#include "../render/draw_order.h"
+
+typedef struct { vec3_t pos; vec3_t scale; const Mesh *mesh; } Prop;
+static Prop props[32];
+static int  prop_count;
+
+// The scene's on_draw, before the loop that draws the props
+static void my_draw(Scene *scene) {
+    draw_order_table(props, prop_count, (int)sizeof(Prop), (int)offsetof(Prop, pos),
+                     (int)offsetof(Prop, mesh), scene_view_camera());
+    // ... floor, shadows, then the props in table order ...
+}
+```
+
+Sort in the draw, not in `on_update`: the view camera is only final once `scene_update()` has run `camera_update()` after `on_update`, and calling `camera_update()` yourself in `on_update` runs a follow camera's smoothing and collision twice in the frame.
+
+**A table and scene objects in one scene.** The table draws in the scene's `on_draw`, which runs before the scene's objects: the table's translucent entries are then drawn before every opaque scene object, and an opaque scene object behind them paints over them (it passes the Z test, since glass writes no depth). Two ways out: make the translucent things scene objects (the scene draws them after all its opaque objects; costs a scene object and an `on_draw` call each, and the objects' loop is pinned, their callbacks are not unless you pin them), or draw the table's translucent tail from `on_post_draw`, which runs after the objects (costs a second, unpinned loop over those entries; the colour grade then needs `grade_set_deferred()`, [SKY.md](SKY.md)).
+
+The sort is an insertion sort, stable (equal depths keep their order), started from last frame's order. `draw_order_table()` first makes one pass over the table, reading each entry's mesh pointer and, for a translucent entry, its position, and stops there when the table is already in order; otherwise it builds and applies the new order. Each entry costs its own cache lines (two for a 32-byte entry whose position and mesh pointer sit in different lines) plus its `Mesh`'s first line, which `Mesh.translucent` shares with `draw` so the scan does not follow `draw` into the geometry block. How often a frame ends after the scan depends on the camera: in Bench = Alpha's slow pan 1 to 2 entries change place on an average frame, in its orbit about 5. `draw_order_back_to_front()` and `draw_order_sort()` are the pure parts, host-tested in `tests/host/test_draw_order.c`; the scene's own order, `scene_order_objects()`, in `tests/host/test_scene.c`. Particles are drawn after every object (post-draw), alpha-blended ones first, and are not sorted against meshes ([PARTICLES.md](PARTICLES.md)).
+
+**A mesh that mixes opaque and translucent groups** (a lantern: a frame and its glass) is one translucent object: it is drawn in the translucent pass, back to front with the others, and its groups in their own order. Put its opaque groups first (`tools/mesh_build.py` notes an opaque group after a translucent one): they write depth, so its glass is then blended over them correctly. Its opaque parts do not hide translucent objects drawn before it that lie behind them, which is right, but they also paint over translucent objects drawn before it that lie *in front of* them where the objects' ordering keys disagree with their geometry (overlapping objects, below).
+
+**Debug check.** Debug builds log, once each, an opaque draw between two translucent ones within a frame (`mesh_draw: an opaque mesh was drawn between two translucent ones`) and a translucent draw nearer than the one before it by more than `MESH_ORDER_CHECK_SLACK` (`mesh_draw: translucent meshes drawn front to back`): a table never given to `draw_order_table()`, an object drawn outside the scene's list, or an order computed once while the camera moves. Its key is the view depth of each draw's model translation. It cannot see an object whose key is not that (`SceneObject.sort_offset`, an `on_draw` that draws away from `obj->position`), so `scene_draw()` turns the depth comparison off while its own ordered list draws (`mesh_debug_set_ordered()`); nor the order of groups within one mesh; nor a translucent object followed only by opaque draws. Bench = Alpha's unsorted orbit step triggers the second message on purpose.
+
+### How it is drawn
+
+`mesh_draw()` keeps its inline mode block for opaque groups; a translucent (or decal) group's mode is set by a cold helper, `set_mode_special()` in `mesh.c`, once per change of material within a draw. Colour comes from the same sources as the opaque combiners; alpha is the material's opacity, carried in the env colour, times the texel's alpha for textures:
+
+| Material | Combiner (colour, alpha) | Blender | Cycle mode |
+|---|---|---|---|
+| flat colour | prim (the lit colour), env | `RDPQ_BLENDER_MULTIPLY` | 1-cycle |
+| smooth (Gouraud) | shade (the per-vertex lit colour), env | multiply | 1-cycle |
+| textured, RGBA16 or CI4 | texel × prim (or shade), texel alpha × env | multiply | 1-cycle |
+| any of these with fog | as above; fog reads shade alpha, never the combiner's | fog, then multiply | **2-cycle**: half the RDP's pixel rate for those triangles |
+
+Bench = Alpha draws every row of this table, the fog one with flat, CI4-textured and smooth meshes, with the RDP validator clean in ares.
+
+- Z is tested, not written (`MESH_TRANSLUCENT_Z_WRITE`): what lies behind a pane can still be drawn, and the sort keeps it from being drawn after it.
+- **Alpha cut-out is ignored on a translucent material:** a texel of alpha 0 blends to nothing anyway (the tree's background, Bench = Alpha's textured steps), no depth is written, and in 2-cycle mode the RDP's alpha compare is unreliable (libdragon's validator flags it). Set the opacity back to 255 and the cut-out applies again; `tools/mesh_build.py` notes the combination.
+- The blend is the standard one (colour × a + framebuffer × (1 − a)). The RDP's additive blend overflows (wraps to black) and is not offered for meshes ([PARTICLES.md](PARTICLES.md), "Known limits").
+- Front faces only, as for opaque meshes: a closed translucent box shows its near faces. A two-sided pane is two culled groups, one per side, ordered so that each side's faces come in back-to-front order for the camera on that side (`assets/meshes/glass_panes.json`: three parallel panes, their fronts far to near, then their backs near to far).
+
+### Limits
+
+- **Sorting is per object, by its position:** two translucent objects that overlap in depth (intersecting, or a small one inside a large one) can be drawn in the wrong order for part of the picture. Put an object's origin at its centre, split large translucent objects, or set `SceneObject.sort_offset`.
+- **Within a mesh the groups draw in their order** (above); a closed translucent mesh is fine because its back faces are culled.
+- **A table and scene objects in one scene:** the table's translucent entries come before the scene's opaque objects (above).
+- **No translucent shadows:** a projected shadow of a translucent mesh is as dark as an opaque one's.
+- **Fog with translucency costs the 2-cycle mode** on the RDP (measured in Bench = Alpha's fog step); smooth and textured translucent materials stay 1-cycle.
+- **Each change of translucent material within a draw is a mode change** through a cold call (the mesh phase of the I-cache has no room for a second inline block, so the call's code is fetched from RDRAM each time): a mesh whose groups alternate between several translucent materials pays it per change (the glass panes: six special mode sets per draw, the decal plate's included).
+
+### What you can configure
+
+| Name | Where | Default | Effect |
+|---|---|---|---|
+| `Material.transparency` (`MATERIAL_TRANSPARENCY(opacity)`) | `mesh.h`; JSON `alpha` | 0 (opaque) | the material's opacity |
+| `SceneObject.mesh` | `scene.h` | NULL | the mesh the object draws: a translucent one puts the object in the sorted pass |
+| `SCENE_OBJ_TRANSLUCENT` | `scene.h` | off | the same for an object that blends without a mesh |
+| `SceneObject.sort_offset` | `scene.h` | 0 | world units added to the object's sort key (positive: drawn earlier) |
+| `draw_order_table(..., pos_offset, mesh_offset, cam)` | `draw_order.h` | — | which field of a table entry is the sort position, and the camera |
+| `MESH_TRANSLUCENT_BLENDER` | `mesh.h` | `RDPQ_BLENDER_MULTIPLY` | the blend formula |
+| `MESH_TRANSLUCENT_Z_WRITE` | `mesh.h` | `false` | whether translucent groups write depth |
+| `MESH_ORDER_CHECK_SLACK` | `mesh.h` | 0.5 | world units of misorder the debug check tolerates |
+
+### Bench = Alpha
+
+Debug → Bench = **Alpha**, or `make BENCH=1 BENCH_KIND=ALPHA` (`src/scenes/bench_alpha.c`, not part of All). 16 steps, `param = variant*1000 + objects`, in this order: the decal views (9016), the orbit pair (7032, 8032), then 8, 16 and 32 boxes as opaque / unsorted / sorted, then variants 3 to 6 at 32.
+
+| Variant | Drawn |
+|---|---|
+| 0 | tinted boxes, opaque (the baseline; the order helper runs and finds nothing to sort) |
+| 1 / 2 | the same boxes translucent (opacity 140), in the grid's order / sorted every frame |
+| 3 | sorted, with fog (2-cycle): flat boxes, CI4-textured tree boxes and smooth icosahedra in turn |
+| 4 | sorted, no fog: tree boxes (CI4, cut-out texels), crate boxes (RGBA16), smooth icosahedra in turn |
+| 5 | the sorted boxes as `Scene.objects` with `SceneObject.mesh` set: the scene's automatic order (`scene_order_objects()`, timed through `scene_order_ticks()`), drawn by an unpinned `on_draw` |
+| 6 | sorted: opaque pillars and `glass_panes.mesh` (a loaded mesh with an opaque base, a decal brass plate on it and translucent panes), alternating |
+| 7 / 8 | 32 boxes with the camera circling once per step (the order changes all the time), sorted / unsorted |
+| 9 | decals: 16 pillars on the floor and their projected shadows in the decal mode (`floor_shadow_decal()`), three held views (far grazing, near grazing, steep and near) |
+
+The kind follows the table recipe above: it keeps its own table and orders it at the start of every frame's draw (the benchmark's `BenchKindOps.draw` hook) with `scene_view_camera()`, timed, then hands the new order to the scene. Each step also prints
+
+```
+BENCH_ALPHA_HDR,kind,step,param,objects,translucent,sorted,fog,orbit,frames,sort_us,sort_max_us,sort_first_us,reordered,reordered_max,objects_us,cpu_avg_ms,rdp_busy_ms
+```
+
+`sort_us` / `sort_max_us`: the order's time per measured frame (average, worst); `sort_first_us`: the first order of the step, from the grid's; `reordered`: entries that changed place per frame (−1 for the scene's order, which does not count them). In ares (indicative only; the console decides), at 32 entries: the scan of an all-opaque table takes 43 µs; with 32 translucent entries the order averages 91 µs on the slow pan (worst 200 µs, on frames that reorder) and 115 µs on the orbit; the scene's own order over 32 `Scene.objects` 130 µs (an object's flags, mesh and position sit on three different lines of its 80-byte `SceneObject`). Almost all of it is D-cache misses: ares charges about 1 µs per entry for each cache line the scan touches. Lay a table entry out so its mesh pointer and position share one 16-byte line (Bench = Alpha's `AlphaEntry`: that took the 32-entry order from 105 to 91 µs and the orbit from 124 to 115 µs); moving the translucency flag from the draw header into `Mesh` beside `draw` changed nothing measurable in ares (the bench's few meshes stay cached). 32 translucent boxes take 0.5–0.65 ms more CPU than opaque ones, in the object loop (the drawing), not in the order. The fog step (flat, CI4 and smooth glass with fog) took 11.8 ms of CPU against 11.7 ms for the textured step without fog and 9.4 ms for flat glass without fog: different content, so it does not isolate fog; the first S8 run, fog on the same flat boxes, measured 1.0 ms. Console figures: [BENCHMARKS.md](BENCHMARKS.md).
+
+## Decals (Phase 3 S8)
+
+**What it is for:** a surface drawn on another one in the same plane: shadows on the floor, a poster on a wall, a scorch mark. Drawn at the same depth, two coplanar surfaces Z-fight: the 16-bit Z-buffer cannot tell which is in front, and the result flickers with the camera. The RDP's **decal Z mode** (`ZMODE_DECAL`) passes a pixel only where its depth matches what the Z-buffer holds, within the two surfaces' depth slopes (about eight times the larger per-pixel depth change), and writes no depth: the decal shows exactly where the surface under it was drawn and nowhere else, without an offset.
+
+### The API
+
+| What | How |
+|---|---|
+| A decal group in a mesh | `.flags = MATERIAL_DECAL` in its `Material` (JSON: `"decal": true`; Blender: the custom property `n64_decal`); draw it after the surface it lies on (later in the same mesh, or a later object) |
+| Shadows | a scene's choice, `LightConfig.shadow.depth_mode` (below): lifted (the default) or decals (`floor_shadow_decal(&scene->lighting)`) |
+
+```c
+Material poster = MATERIAL_TEX(slot, .flags = MATERIAL_DECAL);   // drawn where its depth matches the wall's
+```
+
+A decal can be translucent too (a stain): both apply, the decal Z mode and the blend. Bench = Alpha draws one: the brass plate on `glass_panes.mesh`'s stone base.
+
+### Shadows: offset or decal
+
+Each scene chooses how its blob and projected shadows meet the surface under them, in `ShadowConfig` (`lighting.h`, part of `LightConfig`):
+
+| `depth_mode` | The shadow | Shows | Requires | Set by |
+|---|---|---|---|---|
+| `SHADOW_DEPTH_OFFSET` (default) | lifted `offset` (0.01) above `floor_y`, the standard Z test | over whatever lies below it: the floor, another surface, or nothing (past the floor's edge, a scene without a floor) | nothing; it is the pre-S8 behaviour, bit for bit | `lighting_init()` (`offset` `SHADOW_OFFSET_DEFAULT`, `depth_bias` 0) |
+| `SHADOW_DEPTH_DECAL` | in the plane `floor_y`, its depth plus `depth_bias`, the decal Z mode | only where a surface in that plane, whose depth carries the same bias, was drawn before it: not past the floor's edge, not in the hole the near-plane rejection leaves in the floor | a surface at `floor_y` drawn before the shadows with depth bias `depth_bias`: floor.c's floor (`FLOOR_Y`, `FLOOR_Z_BIAS`) | `floor_shadow_decal(LightConfig *)` (`floor.h`): mode, `floor_y = FLOOR_Y`, `offset` 0, `depth_bias = FLOOR_Z_BIAS` |
+
+The shadow code applies `offset` and `depth_bias` as they are set and takes only the Z mode from `depth_mode` (no branch in the drawing code), so set them together with the setters above. In the decal mode, debug builds log once when the values cannot meet floor.c's floor (another plane, a lift, another bias): a scene whose ground is its own mesh then has to draw it at `floor_y` with that bias, or no shadow shows.
+
+The Showcase, the Legacy scene and the viewer draw floor.c's floor and opt in to decals (one line each); Bench = Alpha's decal step does too. Every other scene, Bench = Shadows included, draws its shadows as before S8.
+
+What the decal mode changes on screen (Bench = Alpha's decal step, the same frames with lifted and with decal shadows, compared pixel by pixel in ares):
+
+| View | Pixels that differ | What they are |
+|---|---|---|
+| steep and near (the depth slope near zero, the decal test's least room) | 0 | — |
+| near and grazing | 1,986 (window pixels, 2× scaled) | shadows that were drawn past the floor's far edge and in the hole the near-plane rejection leaves in the floor near the camera, over the background: gone |
+| far and grazing | 88 | mostly shadow past the floor's far edge (gone); about two RDP pixels at one shadow's edge on the far floor, most likely where the floor's depth is clamped (below) |
+
+No Z-fighting in any view, in either mode.
+
+### Limits
+
+- **Coplanar only.** A decal must lie in the plane of what it is drawn on, with a depth computed the same way: decal shadows add the floor's bias. An object standing on the floor is not coplanar with it (it meets it along a line), so the floor keeps `FLOOR_Z_BIAS` for them.
+- **It needs a surface under it, drawn first.** Where nothing was drawn a decal draws nothing. In a table-driven scene, the grouping by texture (`texture_order_table()`, [TEXTURES.md](TEXTURES.md)) can move a decal object ahead of its surface: keep a decal in the same mesh as its surface (groups draw in their order), or keep decal objects out of the grouping (a tail of the table that is not reordered).
+- **Far away the floor's depth is clamped:** past about 1,340 units its biased depth exceeds 1.0 and each vertex is clamped, so a floor triangle and a shadow triangle across that distance interpolate slightly different depths and a pixel at a shadow's edge can fail the test there.
+
+### What you can configure
+
+| Name | Where | Default | Effect |
+|---|---|---|---|
+| `Material.flags` `MATERIAL_DECAL` | `mesh.h`; JSON `decal` | off | a decal group |
+| `MESH_DECAL_ZMODE`, `MESH_DECAL_Z_WRITE` | `mesh.h` | `ZMODE_DECAL`, `false` | the Z mode of decal groups, and whether they write depth |
+| `ShadowConfig.depth_mode`, `.offset`, `.depth_bias` | `lighting.h` | OFFSET, `SHADOW_OFFSET_DEFAULT` (0.01), `SHADOW_DEPTH_BIAS_DEFAULT` (0) | how shadows meet the surface under them; `floor_shadow_decal()` sets the decal values |
+| `FLOOR_Z_BIAS` | `floor.h` | 0.005 | the floor's depth bias, which decal shadows share |
+
+`rdpq_mode_zmode()` is marked preview at this libdragon pin (each use warns, and CI fails on warnings): its two uses silence the warning locally; the decal Z mode itself is plain RDP hardware.
 
 ## Frame Structure
 
@@ -340,7 +531,7 @@ while (1) {
 
 **Frame queue.** Everything drawn between `frame_record_begin()` and `frame_record_end()` is recorded into an rspq queue (a pool of four, usually two in flight) and run on the RSP when the frame is complete, so the CPU records the next frame while the RSP and RDP finish this one instead of stalling behind libdragon's per-frame `SYNC_FULL` hold. While a frame records, drawing code must not call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue): free a surface the RDP may still use with `engine_call_after_rdp()`. Each queue keeps the size of its largest frame (~100 bytes per triangle) until a scene switch releases it. Details and measurements: [ENGINE.md](ENGINE.md), "Frame queue".
 
-Draw order inside `scene_draw()` for the demo: background (sky gradient or colour clear) → Z clear → floor → shadows (Z-read, no Z-write) → objects (meshes, billboards) → particles (alpha-blended, then additive; Z-read, no Z-write) → HUD text → dialog box → menu.
+Draw order inside `scene_draw()` for the demo: background (sky gradient or colour clear) → Z clear → floor → shadows (decals on the floor: Z read in the decal mode, no Z write) → objects (opaque meshes and billboards in their order, then translucent ones back to front: [Transparency](#transparency-phase-3-s8)) → particles (alpha-blended, then additive; Z-read, no Z-write) → HUD text → dialog box → menu.
 
 ## Performance Notes
 
@@ -378,7 +569,8 @@ Result: ~4x fewer triangles, 200x fewer state changes, less CPU per-triangle. FP
 | [src/render/mesh.h](../src/render/mesh.h) | Mesh types and the `MeshDraw` draw header, `mesh_world_sphere()` (and its `Mesh` wrapper `mesh_world_bounds()`), `mesh_normal_matrix()`, `mesh_screen_area2()`, `mesh_set_material()` |
 | [src/render/mesh_build.c](../src/render/mesh_build.c) | `mesh_finalize()`: face-group vertex ranges, the draw header and the geometry block at a fixed D-cache colour |
 | [src/render/floor.c](../src/render/floor.c) | Checkered floor (Z-bias, per-tile fog and point lights) |
-| [src/render/shadow.c](../src/render/shadow.c) | Blob and projected shadows |
+| [src/render/shadow.c](../src/render/shadow.c) | Blob and projected shadows (decals on the floor) |
+| [src/render/draw_order.c](../src/render/draw_order.c) | Back-to-front order of translucent draws: the sort, `draw_order_table()` (host-tested) |
 | [src/render/particle_draw.c](../src/render/particle_draw.c) | Particle renderer ([PARTICLES.md](PARTICLES.md)) |
 | [src/render/atmosphere.c](../src/render/atmosphere.c) | Fog factor, sky gradient |
 | [src/render/camera.c](../src/render/camera.c) | View/projection matrices, frustum |

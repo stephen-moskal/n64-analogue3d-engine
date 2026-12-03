@@ -242,6 +242,69 @@ Gotchas:
 
 ---
 
+## Add a translucent object
+
+**Files:** the mesh's builder or its JSON, and the scene that draws it. Background: [RENDERING.md](RENDERING.md#transparency-phase-3-s8) (how it is drawn, the order, the limits), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#draw-order-phase-3-s8).
+
+1. Give the material an opacity below 255. In C, `.transparency = MATERIAL_TRANSPARENCY(opacity)` in a designated initialiser or `MATERIAL_FLAT()` / `MATERIAL_TEX()` (`mesh.h`), never a `Material` filled field by field on the stack (libdragon's pattern fill leaves 0xFE in the fields not set; `mesh_add_material()` asserts on the unknown flags that produces); in a runtime mesh, `"alpha": <opacity>` in the material of `assets/meshes/<name>.json`; from Blender, a material set to Blended (its Alpha value is exported) or the custom property `n64_alpha`. To change it at run time (a fade), `mesh_set_material(mesh, i, mat)` with the new transparency.
+
+   ```c
+   int mat = mesh_add_material(&glass, MATERIAL_FLAT(70, 120, 245,
+                                                     .transparency = MATERIAL_TRANSPARENCY(140)));  // opacity 140 of 255
+   ```
+2. Let the scene order it, by the kind of scene:
+   - **Objects in `Scene.objects`:** set `.mesh = &glass` in the `SceneObject` (the mesh its `on_draw` draws). That is all: the scene draws it after every opaque object, back to front. An object that blends without a mesh (a custom draw) sets `SCENE_OBJ_TRANSLUCENT` instead.
+   - **A table-driven scene** (a pinned loop over its own per-object table): call `draw_order_table()` (`draw_order.h`) once per frame at the top of the scene's `on_draw`, before the loop, with the table, its count and stride, the offsets of each entry's position and mesh pointer, and the frame's camera:
+
+     ```c
+     static void my_draw(Scene *scene) {
+         draw_order_table(props, prop_count, (int)sizeof(Prop), (int)offsetof(Prop, pos),
+                          (int)offsetof(Prop, mesh), scene_view_camera());
+         // ... then the loop over props
+     }
+     ```
+
+     Not in `on_update`: the camera is final only after `scene_update()` has run `camera_update()`, and a second `camera_update()` of your own would run a follow camera's smoothing twice.
+3. Look at it from every side in ares (the debug log names a misordered frame: `mesh_draw: translucent meshes drawn front to back ...`), then on the A3D.
+
+Gotchas:
+
+- **The order is per object, by its position.** Put the mesh's origin at its centre. Two translucent objects that overlap in depth can still blend in the wrong order; split one, or nudge it with `SceneObject.sort_offset` (positive: drawn earlier).
+- **A table and scene objects together:** the table draws in `on_draw`, before every scene object, so an opaque scene object behind the table's glass paints over it. Make the translucent things scene objects, or draw the table's translucent tail from `on_post_draw` ([RENDERING.md](RENDERING.md#the-draw-order)).
+- **Mixed meshes** (opaque and translucent groups in one mesh) are one translucent object, drawn in their group order: put the opaque groups first (`tools/mesh_build.py` notes the other way round).
+- **Several panes in one mesh** draw in their group order whatever the camera: for parallel panes seen from both sides, make each pane two culled groups (front and back) and list the fronts far to near, then the backs near to far (`assets/meshes/glass_panes.json`).
+- **Cut-outs are ignored** on a translucent material (a texel of alpha 0 blends to nothing anyway). The blend is standard alpha blending; there is no additive mode for meshes.
+- **Fog** with a translucent material puts its triangles in the RDP's 2-cycle mode (half the pixel rate); flat, smooth and textured ones without fog stay 1-cycle.
+- **Each change between translucent materials within one draw** costs a mode change through a cold call: group a mesh's faces by material where the order allows.
+- **Removing a scene object from an `on_draw`** is unsupported (debug builds assert): remove it in an update.
+- Translucent meshes cast shadows as dark as opaque ones.
+
+---
+
+## Add a decal
+
+**Files:** the mesh's builder or its JSON. Background: [RENDERING.md](RENDERING.md#decals-phase-3-s8).
+
+A decal is a surface drawn on another one in the same plane (a poster on a wall, a scorch mark on the floor): drawn in the RDP's decal Z mode, it shows exactly where the surface under it was drawn, with no offset and no Z-fighting.
+
+1. Put the decal in the plane of the surface, as its own group with its own material, and set the material's `MATERIAL_DECAL` flag (JSON: `"decal": true`; Blender: the custom property `n64_decal`):
+
+   ```c
+   Material poster = MATERIAL_TEX(slot, .flags = MATERIAL_DECAL);   // drawn where its depth matches the wall's
+   ```
+2. Draw it after the surface: a later group of the same mesh (the wall's groups first), or a later object.
+3. Check it at grazing angles, near and far: a decal pixel shows only where its depth matches the surface's within the depth slopes.
+
+Gotchas:
+
+- **Exactly coplanar, same depth formula.** A decal a little above its surface (the pre-S8 shadow trick) fails the test where the gap exceeds the slope tolerance; one on a surface whose depth carries a bias needs the same bias (decal shadows add `FLOOR_Z_BIAS`).
+- **Nothing under it, nothing drawn:** past the surface's edge, or over the background, a decal is invisible.
+- **In a table-driven scene, keep the decal after its surface:** the grouping by texture (`texture_order_table()`) reorders the table by texture and can move a decal object ahead of its surface. Put the decal in the same mesh as its surface (groups draw in their order), or keep decal entries in a tail of the table that the grouping does not touch.
+- A decal writes no depth (`MESH_DECAL_Z_WRITE`) and can be translucent too (a stain).
+- **Shadows as decals** are a scene's choice: a scene that draws floor.c's floor before its shadows calls `floor_shadow_decal(&scene->lighting)` after `lighting_init()` (its shadows then show on the floor only). Without it they are lifted 0.01 above `floor_y` as before S8 and show over anything ([RENDERING.md](RENDERING.md#shadows-offset-or-decal)). A scene whose ground is its own mesh keeps the default, or draws that mesh at `floor_y` with the bias it sets in `depth_bias`.
+
+---
+
 ## Add a texture
 
 **Files:** `assets/<name>.png`, plus the scene's `texture_paths` or its `on_init`/`on_cleanup`. Background: [TEXTURES.md](TEXTURES.md).
@@ -523,12 +586,13 @@ The benchmark scene runs the steps (60 warm-up and 240 measured frames each, on 
 3. Optional hooks in `BenchKindOps`:
    - `teardown()`: runs when the run leaves the kind (the next kind of All or of a playlist, the end, an abort). Restore everything you changed outside the scene's reset: fog, `mesh_debug_*` switches, music; free meshes you built.
    - `describe(param, &value)`: returns a HUD format with one `%d` and sets `*value` (Mesh names its variant). Without it the HUD shows the list's description with the param.
+   - `draw(scene)`: every frame at the start of the scene's draw, with the frame's camera (`scene_view_camera()`): CPU work that needs the final camera, such as the back-to-front order of the instance table (Bench = Alpha). The frame is recording: no `rspq_wait()`, no deferred calls.
    - `finish_step(step, param)`: prints extra CSV rows after the step's own rows. Use a new row type, never extra `BENCH` columns.
    - `in_all = true`: Bench = All also runs the kind's steps, after the built-in kinds (All uses 28 of the 48 steps).
 4. What the scene resets before every step, so a kind needn't: no instances, floor off, default lighting with no point lights and no shadows, no emitters or fill layers, no CPU burn, and the engine's input sync, pacing, audio mix mode and frame queue. Anything else a kind touches, it sets in every step and undoes in `teardown`.
 5. Run it: Start → Debug → Bench = Pyramids, Scene = Benchmark, A. Every step runs 60 warm-up and 240 measured frames, and the scene fades back to the demo at the end (Start aborts). Or build a ROM that boots into it, `libdragon make BENCH=1 BENCH_KIND=PYRAMIDS`, or into several kinds one after another, `BENCH_KIND="ALL PYRAMIDS"`. In ares: `tools\ares_run.ps1 -Rom engine-debug-bench.z64 -Seconds 600 -Until "^BENCH_PLAYLIST,END" -OutDir build\ares`.
 
-Limits of the interface: it covers kinds whose load is meshes in the instance table, plus what the scene's reset list above already drives. A kind with its own per-frame update or drawing needs a new hook in `BenchKindOps`, called from `bench_update()` / `bench_draw()`, never inside `bench_draw_objects()`. The scene's shadow loop casts a pillar's shadow for every instance, whatever its mesh. The kinds that predate the list (Objects … RSP, `NO_OPS`) are still built into `benchmark_scene.c`; new kinds go in their own file.
+Limits of the interface: it covers kinds whose load is meshes in the instance table, plus what the scene's reset list above already drives. Per-frame CPU work goes in the `update` and `draw` hooks; a kind that draws something of its own (beyond the instance table) needs a new hook in `BenchKindOps`, called from `bench_draw()`, never inside `bench_draw_objects()`. The scene's shadow loop casts a pillar's shadow for every instance, whatever its mesh. The kinds that predate the list (Objects … RSP, `NO_OPS`) are still built into `benchmark_scene.c`; new kinds go in their own file.
 
 A kind file has no `ENGINE_HOT*` code, so it leaves the hot map as it is (`tools/hot_map.py`), which keeps a stage that only adds a kind *hot-neutral* ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 

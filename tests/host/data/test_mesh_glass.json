@@ -1,0 +1,37 @@
+{
+  "format": "n64mesh",
+  "version": 1,
+  "name": "test_mesh_glass",
+  "source": {"builder": "tests/host/test_mesh_load.c build_glass()", "exporter": "tests/host/test_mesh_load.c"},
+  "materials": [
+    {"name": "glass", "type": "flat", "base_color": [80, 60, 40], "shading": "flat", "alpha_cutout": false, "backface_cull": true},
+    {"name": "glass", "type": "flat", "base_color": [200, 30, 30], "decal": true, "shading": "flat", "alpha_cutout": false, "backface_cull": true},
+    {"name": "glass", "type": "flat", "base_color": [100, 180, 255], "alpha": 96, "shading": "smooth", "alpha_cutout": false, "backface_cull": true}
+  ],
+  "groups": [
+    {"material": 0,
+     "vertices": [
+      [0, 0, 0, 0, 1, 0, 0, 0],
+      [0, 0, 1, 0, 1, 0, 0, 0],
+      [1, 0, 1, 0, 1, 0, 0, 0],
+      [1, 0, 0, 0, 1, 0, 0, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 1,
+     "vertices": [
+      [0.25, 0, 0.25, 0, 1, 0, 0, 0],
+      [0.25, 0, 0.75, 0, 1, 0, 0, 0],
+      [0.75, 0, 0.75, 0, 1, 0, 0, 0],
+      [0.75, 0, 0.25, 0, 1, 0, 0, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 2,
+     "vertices": [
+      [0, 1, 0, 0, 1, 0, 0, 0],
+      [0, 1, 1, 0, 1, 0, 0, 0],
+      [1, 1, 1, 0, 1, 0, 0, 0],
+      [1, 1, 0, 0, 1, 0, 0, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]}
+  ]
+}

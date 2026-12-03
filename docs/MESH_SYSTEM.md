@@ -56,23 +56,42 @@ typedef enum __attribute__((packed)) {   // one byte
 } MaterialType;
 
 enum { MATERIAL_SHADE_FLAT, MATERIAL_SHADE_SMOOTH };   // Material.shading (Phase 3 S5)
+enum { MATERIAL_DECAL = 1 << 0 };                       // Material.flags (Phase 3 S8)
 
 typedef struct {
     MaterialType type;
     uint8_t shading;        // MATERIAL_SHADE_FLAT / _SMOOTH
+    uint8_t transparency;   // 255 - opacity (Phase 3 S8): 0 opaque
+    uint8_t flags;          // MATERIAL_DECAL
     int texture_slot;       // Index into texture system (-1 = no texture)
     uint8_t base_color[3];  // RGB base color (modulated by lighting)
-    bool alpha_cutout;      // Discard pixels with alpha=0 (for sprites)
+    bool alpha_cutout;      // Discard pixels with alpha=0 (for sprites); a translucent material ignores it
 } Material;                 // 12 bytes (_Static_assert): the draw header copies them
+
+#define MATERIAL_TRANSPARENCY(opacity) ((uint8_t)(255 - (opacity)))
+static inline uint8_t material_opacity(const Material *m);
 ```
 
 | Field | Description |
 |-------|-------------|
 | `type` | Determines RDP combiner mode. `TEXTURED` samples a texture and multiplies by the colour. `FLAT_COLOR` uses only the colour. |
 | `shading` | `MATERIAL_SHADE_FLAT` (0, what a zero-initialised material gets): one colour per planar group or curved triangle. `MATERIAL_SHADE_SMOOTH`: lit per vertex and interpolated by the RDP (Gouraud), in the shade triangle formats ([RENDERING.md](RENDERING.md), "Smooth shading"). It needs per-vertex normals that describe the surface (shared or averaged across faces). `mesh_set_shading_override()` can draw every smooth material flat. |
+| `transparency` | Phase 3 S8: 255 minus the opacity, so 0 (a zero-initialised material) is opaque. Write it as `MATERIAL_TRANSPARENCY(opacity)`, opacity 0..255; read the opacity with `material_opacity()`. Above 0 the material's groups are drawn blended without Z write, and a mesh with such a group is ordered as a translucent object ([RENDERING.md](RENDERING.md#transparency-phase-3-s8)). It took two bytes that were padding before `texture_slot`, with `flags`: `Material` is still 12 bytes. |
+| `flags` | `MATERIAL_DECAL`: the group is drawn in the RDP's decal Z mode, without Z write, on what was drawn before it in the same plane ([RENDERING.md](RENDERING.md#decals-phase-3-s8)). |
 | `texture_slot` | Which slot in the texture system to upload. -1 for untextured materials. |
 | `base_color` | RGB color modulated by lighting. For textured materials, this tints the texture. For flat materials, this is the surface color. |
-| `alpha_cutout` | Enables alpha compare so transparent texels are discarded (the billboard quad). |
+| `alpha_cutout` | Enables alpha compare so transparent texels are discarded (the billboard quad). Ignored while the material is translucent: a texel of alpha 0 blends to nothing anyway. |
+
+**Translucent materials** in short (the whole story, with the draw order and the limits, is [RENDERING.md](RENDERING.md#transparency-phase-3-s8)):
+
+```c
+int mat = mesh_add_material(&glass, MATERIAL_FLAT(70, 120, 245,
+                                                  .transparency = MATERIAL_TRANSPARENCY(140)));  // opacity 140 of 255
+```
+
+After `mesh_finalize()` change it with `mesh_set_material()`, which also updates `Mesh.translucent`; `mesh_is_translucent(mesh)` reads that flag. A mesh with at least one translucent group with triangles is one translucent object, opaque groups included: they draw in their group order, so put them first. `MATERIAL_TRANSPARENCY(opacity)` clamps to 0..255 (300 is opaque, not a wrap) and is a constant expression, usable in static initialisers.
+
+**Build every `Material` with a designated initialiser** (every field not named is zero: flat shading, opaque, no flags, no cut-out), or with the initialisers `MATERIAL_FLAT(r, g, b, ...)` and `MATERIAL_TEX(slot, ...)` (audit finding F20: `MATERIAL_TEXTURED` is 0, so a zeroed material is textured on slot 0; the enum keeps its order for MSH1 and the mode key), which take further fields after the fixed ones (`MATERIAL_TEX(TEX_CUBE_TOP, .alpha_cutout = true)`). Never fill a `Material` field by field on the stack: libdragon compiles with `-ftrivial-auto-var-init=pattern`, which leaves 0xFE in every field not set, so such a material would draw at opacity 1 through the translucent path. `mesh_add_material()` and `mesh_set_material()` assert on `flags` bits outside `MATERIAL_FLAGS_KNOWN` and name that cause.
 
 ### MeshVertex
 
@@ -124,6 +143,9 @@ The core type.
 
 typedef struct {
     MeshDraw *draw;             // After mesh_finalize(): the draw header in the block (below)
+    bool translucent;           // A group with triangles has a translucent material (Phase 3 S8):
+                                //   beside draw, so the draw-order scans read one line per mesh
+    bool finalized;             // No more vertices or triangles can be added
     MeshVertex *vertices;       // Vertex array (heap)
     uint16_t *indices;          // Index array, 3 per triangle (heap)
     int vertex_count;
@@ -131,7 +153,6 @@ typedef struct {
     int vertex_capacity;        // Allocated entries while building
     int index_capacity;
     void *block;                // After mesh_finalize(): the page holding the block (one reference)
-    bool finalized;             // No more vertices or triangles can be added
 
     Material materials[MESH_MAX_MATERIALS];
     int material_count;
@@ -183,7 +204,7 @@ typedef struct __attribute__((aligned(16))) {
 } MeshDraw;
 ```
 
-The block is laid out as the header (48 bytes), the face groups (48 bytes each), the materials, then the vertices (16-byte aligned) and the indices. `mesh_draw()` and `shadow_draw_projected()` read only `mesh->draw` from the `Mesh`. A material changed after finalizing goes through `mesh_set_material()`, which updates both copies (billboards change their texture and colour per draw); set `backface_cull` before `mesh_finalize()`.
+The block is laid out as the header (48 bytes), the face groups (48 bytes each), the materials, then the vertices (16-byte aligned) and the indices. `mesh_draw()` and `shadow_draw_projected()` read only `mesh->draw` from the `Mesh`. A material changed after finalizing goes through `mesh_set_material()`, which updates both copies and `Mesh.translucent` (billboards change their texture and colour per draw); set `backface_cull` before `mesh_finalize()`. `mesh_is_translucent(mesh)` reads `Mesh.translucent` (false for an unfinalized or empty mesh): the draw-order scans read it for every entry, so it sits in the `Mesh` beside `draw`, not in the header, which would cost one more dependent cache line per entry.
 
 ### Building
 
@@ -380,6 +401,7 @@ mesh_cleanup(&crate);
 | On failure | `out` is left empty: no memory held, finalized with no geometry, so `mesh_draw()` draws nothing (no assert) and `mesh_cleanup()` frees nothing. The reason goes to the log in debug builds (`mesh_parse: ...`, `mesh_load: <path>: <status>`). |
 | Resolver | Called once per textured material, in material order, only for a file that passed validation, with the texture's name (valid during the call) and size. A slot ≥ 0 makes the material `MATERIAL_TEXTURED` with that slot. A result < 0, or a NULL resolver, makes it `MATERIAL_FLAT_COLOR` in its base colour without cut-out (a cut-out needs a texture), with a warning in the log; the load still succeeds. |
 | Shading | The material record's shading byte becomes `Material.shading` (Phase 3 S5): `"smooth"` materials are lit per vertex, `"flat"` ones as before. |
+| Opacity, decal | The record's transparency byte becomes `Material.transparency` and its decal bit `MATERIAL_DECAL` (Phase 3 S8). A translucent material stays translucent when its texture does not resolve (drawn flat in its base colour, blended). |
 | Memory | The file buffer while loading (the file's size), the build arrays while building, then the geometry block as for a C mesh (including the alignment in front of its colour). A loaded mesh has the same `vertex_count`, groups and block size as the same mesh built in C. |
 | Statuses | `MESH_LOAD_IO` (cannot open or read), `_FORMAT`, `_VERSION`, `_CRC`, `_LIMIT`, `_NOMEM` (build arrays or the geometry block; `mesh_finalize()` itself asserts on that in debug builds). `MESH_LOAD_TEXTURE` is reserved: an unresolved texture is not an error. |
 
@@ -430,8 +452,10 @@ Material:
 | `texture` | textured: required, flat: not allowed | the sprite's base name, as `name` above: `assets/<texture>.png`, in the ROM as `rom:/<texture>.sprite`. The resolver gets it |
 | `texture_size` | textured: required, flat: not allowed | `[width, height]` in texels: the PNG's size, each side 1–256 |
 | `base_color` | required | `[r, g, b]`, sRGB bytes 0–255, multiplied by the lighting (and the texture) |
+| `alpha` | `255` | the opacity, an integer 0–255 (Phase 3 S8): below 255 the material is translucent, drawn blended and ordered back to front ([RENDERING.md](RENDERING.md#transparency-phase-3-s8)). One opacity per material: a texture's own alpha only multiplies it |
 | `shading` | `"flat"` | `"flat"` or `"smooth"` (Gouraud: lit per vertex, Phase 3 S5). Smooth wants shared vertices with averaged normals |
-| `alpha_cutout` | `false` | `true`: texels with alpha 0 are discarded. Textured materials only: on a flat material it is a warning and is not written (in `mesh_draw()` it would still switch on alpha compare, which with fog on discards fully fogged pixels) |
+| `alpha_cutout` | `false` | `true`: texels with alpha 0 are discarded. Textured materials only: on a flat material it is a warning and is not written (in `mesh_draw()` it would still switch on alpha compare, which with fog on discards fully fogged pixels). Ignored while the material is translucent |
+| `decal` | `false` | `true`: the material's groups are decals, drawn in the RDP's decal Z mode on what was drawn before them in the same plane (Phase 3 S8, [RENDERING.md](RENDERING.md#decals-phase-3-s8)). From Blender: the custom property `n64_decal` |
 | `backface_cull` | `true` | the engine has one flag per mesh (`Mesh.backface_cull`): every material must say the same |
 
 Group:
@@ -459,7 +483,7 @@ Numbers are stored as 32-bit floats: each is rounded to the nearest one, and one
 9. **Limits,** read from `src/render/mesh.h` (`MESH_MAX_VERTICES`, `MESH_MAX_INDICES`, `MESH_MAX_MATERIALS`, `MESH_MAX_GROUPS`, `MESH_GROUP_MAX_VERTS`) so they cannot drift: materials, then indices, then groups and vertices after the split (step 10). The tool also refuses a header whose limits MSH1 version 1 cannot hold (counts over 65535, more than 256 materials, more than 32 vertices per group).
 10. **Group split.** A group of more than `MESH_GROUP_MAX_VERTS` (32) vertices is split exactly as `mesh_finalize()` splits one (`rebuild_groups()` in `mesh_build.c`; the steps: [Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)): if any group is over, every group's vertices are copied in the order its triangles first use them, and each group over the limit becomes several groups with its material. Otherwise nothing moves. The file holds the result, so the group count is known at build time and the loaded mesh is the mesh `mesh_finalize()` would make of the same data. A split prints a note saying what happened and what it cost (below).
 
-Warnings (printed, the build goes on): texture coordinates outside the texture, `alpha_cutout` on a flat material (not written). Notes (printed, the build goes on): a group was split; the mesh's geometry block is larger than the colour window ([What happens to my mesh](#what-happens-to-my-mesh-and-what-it-costs)). `-v` prints the block note for every mesh. The output is a pure function of the input (the same bytes every time) and is written whole or not at all. The tool reads the limits and the geometry block's sizes from `src/render/mesh.h` and the colour window from `src/engine/hot.h` (`--mesh-h`, `--hot-h`), so its numbers follow the engine. `--selftest` runs the tool's own tests (CI, "Tools").
+Warnings (printed, the build goes on): texture coordinates outside the texture, `alpha_cutout` on a flat material (not written). Notes (printed, the build goes on): a group was split; the mesh's geometry block is larger than the colour window ([What happens to my mesh](#what-happens-to-my-mesh-and-what-it-costs)). Also notes (Phase 3 S8): `alpha_cutout` on a translucent material (written, ignored while it is translucent), and an opaque group after a translucent one in the same mesh (it paints over that glass: put opaque groups first). `-v` prints the block note for every mesh. The output is a pure function of the input (the same bytes every time) and is written whole or not at all. The tool reads the limits and the geometry block's sizes from `src/render/mesh.h` and the colour window from `src/engine/hot.h` (`--mesh-h`, `--hot-h`), so its numbers follow the engine. `--selftest` runs the tool's own tests (CI, "Tools").
 
 What a user sees:
 
@@ -511,14 +535,15 @@ The file is exactly 24 + 12M + 12G + 32V + 4⌈I / 2⌉ + S bytes: no trailing d
 |---|---|---|
 | 0 | u8 | type: 0 flat colour, 1 textured |
 | 1 | u8 | shading: 0 flat, 1 smooth |
-| 2 | u8 | flags: bit 0 alpha cut-out (the tool sets it only on a textured material; the loader ignores it on a flat one), bit 1 back-face culling (the material's own value; the loader uses the header's); bits 2–7 zero |
+| 2 | u8 | flags: bit 0 alpha cut-out (the tool sets it only on a textured material; the loader ignores it on a flat one), bit 1 back-face culling (the material's own value; the loader uses the header's), bit 2 decal (Phase 3 S8, `Material.flags` `MATERIAL_DECAL`); bits 3–7 zero |
 | 3 | u8 | red (sRGB) |
 | 4 | u8 | green |
 | 5 | u8 | blue |
 | 6 | u16 | texture name: offset into the string table; 0xFFFF for a flat material |
 | 8 | u8 | texture width − 1 (1..256 texels); 0 for a flat material |
 | 9 | u8 | texture height − 1; 0 for a flat material |
-| 10 | u16 | reserved: zero |
+| 10 | u8 | transparency: 255 − the JSON's `alpha` (Phase 3 S8; `Material.transparency`). 0 is opaque, so every file written before S8, which holds zero in this reserved byte, loads opaque |
+| 11 | u8 | reserved: zero |
 
 **Group** (12 bytes), in index order:
 
@@ -539,7 +564,7 @@ The groups tile the vertices and the indices: group 0 starts at vertex 0 and ind
 
 **Strings:** NUL-terminated ASCII. Offset 0 holds the mesh's name; the texture names follow, each stored once. The table's last byte is NUL.
 
-Reserved fields and flag bits must be zero, and the loader refuses a file where they are not. Later stages add material properties in them (S5 shading is already there; S8 and S11b) without a new format version; a file that uses them is refused by an older loader instead of being drawn wrong.
+Reserved fields and flag bits must be zero, and the loader refuses a file where they are not. Later stages add material properties in them without a new format version (S5 the shading byte; S8 the transparency in byte 10 and the decal flag bit 2; S11b next); a file that uses them is refused by an older loader instead of being drawn wrong. The material record's last free byte is 11.
 
 **What the loader checks,** before the builder runs:
 
@@ -553,7 +578,7 @@ Reserved fields and flag bits must be zero, and the loader refuses a file where 
 | the file size against the header (truncated, or trailing bytes) | `MESH_LOAD_FORMAT` |
 | CRC-32 | `MESH_LOAD_CRC` |
 | string table not ending in NUL | `MESH_LOAD_FORMAT` |
-| material: type, shading, unknown flags, reserved bytes; a textured material's name inside the table and not empty; a flat material's texture fields 0xFFFF, 0, 0 | `MESH_LOAD_FORMAT` |
+| material: type, shading, unknown flags (bits 3–7), the reserved byte 11; a textured material's name inside the table and not empty; a flat material's texture fields 0xFFFF, 0, 0 | `MESH_LOAD_FORMAT` |
 | group: reserved bytes | `MESH_LOAD_FORMAT` |
 | group: vertex count over `MESH_GROUP_MAX_VERTS` | `MESH_LOAD_LIMIT` |
 | group: material index, empty or partial triangles, not tiling the vertices and indices, an index outside its range, a vertex of its range no triangle uses | `MESH_LOAD_FORMAT` |
@@ -578,7 +603,7 @@ The loader builds a cut-out only for a textured material whose texture resolved:
 | `pyramid.mesh` | 16 | 6 | 5 | 652 |
 | `sphere.mesh` | 72 | 60 | 6 | 2,779 |
 
-The host tests also build fixtures from `tests/host/data/` (with their own small PNGs): `test_mesh_textured.json` (two textures of different sizes and a flat material: the resolver's calls, the flat fallback) and `test_mesh_fan.json` (one group of 41 vertices, which the tool splits into groups of 32 and 12 vertices, then a quad whose vertices are listed out of first-use order, which the split reorders too; all bit-identical to what `mesh_finalize()` makes of the same mesh built in C). Every corruption of the table above is tested on the textured fixture, each leaving the mesh empty, and so are the values just inside the bounds and a flat material's cut-out bit, which load. The split's fixtures are `test_mesh_boulder42.json` (Phase 3 S10's first Blender boulder, from git `60dde16`: the mesh that became 85 vertices in three groups) and `test_mesh_geo42.json`, `test_mesh_geo162.json`, `test_mesh_torus.json` and `test_mesh_multi.json` (three groups, two materials: one grown, one cut, one within the limit), written by `tests/host/data/make_split_meshes.py` from the tool's own test shapes (it also writes `assets/meshes/geosphere.json`); `test_mesh_split.c` reads each with `strtof`, builds it in C and compares the result with the tool's file bit for bit ([Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)).
+The host tests also build fixtures from `tests/host/data/` (with their own small PNGs): `test_mesh_textured.json` (two textures of different sizes and a flat material: the resolver's calls, the flat fallback) and `test_mesh_fan.json` (one group of 41 vertices, which the tool splits into groups of 32 and 12 vertices, then a quad whose vertices are listed out of first-use order, which the split reorders too; all bit-identical to what `mesh_finalize()` makes of the same mesh built in C). Every corruption of the table above is tested on the textured fixture, each leaving the mesh empty, and so are the values just inside the bounds and a flat material's cut-out bit, which load. The split's fixtures are `test_mesh_boulder42.json` (Phase 3 S10's first Blender boulder, from git `60dde16`: the mesh that became 85 vertices in three groups) and `test_mesh_geo42.json`, `test_mesh_geo162.json`, `test_mesh_torus.json` and `test_mesh_multi.json` (three groups, two materials: one grown, one cut, one within the limit), written by `tests/host/data/make_split_meshes.py` from the tool's own test shapes (it also writes `assets/meshes/geosphere.json`); `test_mesh_split.c` reads each with `strtof`, builds it in C and compares the result with the tool's file bit for bit ([Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)). Phase 3 S8 added `test_mesh_alpha.json` (an opaque quad, a decal quad on it, a smooth translucent triangle of alpha 96 whose texture does not resolve): its materials load with their transparency and decal flag, the mesh is translucent, and `mesh_set_material()` turns the flag off and on again. The textured fixture, which has no `alpha`, checks that a file without opacities loads opaque, and the corruption test writes transparencies 0, 85, 170 and 255 and the decal bit into it, which load. And `test_mesh_glass.json` closes the round trip for both fields: the host test builds the mesh in C (`build_glass()`: an opaque quad, a decal quad, a smooth translucent quad), dumps it as JSON, checks the committed fixture is that dump, and loads the tool's build of it bitwise equal to the C mesh, transparency, flags and `Mesh.translucent` included. The dumper writes `alpha` and `decal` only when set, so the four shape dumps did not change.
 
 ## What happens to my mesh, and what it costs
 

@@ -112,9 +112,10 @@ int  tmem_resident_count(const Tmem *t);
 //     either way N loads, against up to one per textured draw unordered.
 void tmem_order(const Tmem *t, const int16_t *keys, int n, uint8_t *order);
 
-// Apply an order from tmem_order() to a table of n entries of `stride` bytes
-// (at most TMEM_ORDER_MAX_STRIDE), in place: entry i becomes the entry that
-// was at order[i]. Whole entries move; nothing else is touched.
+// Apply an order from tmem_order() (or draw_order_back_to_front(), Phase 3
+// S8: draw_order_table() reorders with it) to a table of n entries of
+// `stride` bytes (at most TMEM_ORDER_MAX_STRIDE), in place: entry i becomes
+// the entry that was at order[i]. Whole entries move; nothing else is touched.
 #define TMEM_ORDER_MAX_STRIDE 128
 void tmem_apply_order(void *table, int n, int stride, const uint8_t *order);
 

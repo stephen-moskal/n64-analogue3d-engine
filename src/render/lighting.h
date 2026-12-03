@@ -27,11 +27,35 @@ typedef enum {
     SHADOW_PROJECTED,
 } ShadowMode;
 
+// How a shadow meets the surface under it (Phase 3 S8, docs/RENDERING.md,
+// "Shadows: offset or decal")
+typedef enum {
+    SHADOW_DEPTH_OFFSET,    // lifted `offset` above floor_y, standard Z test: shows over whatever is
+                            // below it, the floor or nothing (the default, and the only way before S8)
+    SHADOW_DEPTH_DECAL,     // in the plane floor_y, the RDP's decal Z mode: shows only where a surface
+                            // in that plane, whose depth carries `depth_bias`, was drawn before it
+} ShadowDepthMode;
+
+// The OFFSET mode's lift (lighting_init()); the DECAL mode's values are set
+// by floor_shadow_decal() (floor.h): no lift, the floor's FLOOR_Z_BIAS
+#define SHADOW_OFFSET_DEFAULT     0.01f     // ShadowConfig.offset: world units above floor_y
+#define SHADOW_DEPTH_BIAS_DEFAULT 0.0f      // ShadowConfig.depth_bias
+
 typedef struct {
-    ShadowMode mode;
-    float      darkness;    // 0.0 = invisible, 1.0 = fully black
+    // The two modes are bytes in one word: the LightConfig the frame is drawn
+    // with is a pinned copy with no room to spare (see the size assert below)
+    uint8_t    mode;        // ShadowMode
+    uint8_t    depth_mode;  // ShadowDepthMode (Phase 3 S8): the Z mode, standard (OFFSET) or decal (DECAL)
+    float      darkness;    // 0.0: the lightest shadow, 1.0: nearly black (shadow.c, shadow_color_from_darkness)
     float      floor_y;     // Y-plane for projection
     float      blob_radius; // Blob shadow size (world units)
+    // Phase 3 S8. The shadow code applies offset and depth_bias as they are
+    // set and takes only the Z mode from depth_mode: set all three together
+    // (lighting_init() for OFFSET, floor_shadow_decal() for DECAL); a decal
+    // with a lift fails the decal test (debug builds say so)
+    float      offset;      // the shadow plane's lift above floor_y (OFFSET: SHADOW_OFFSET_DEFAULT; DECAL: 0)
+    float      depth_bias;  // added to the shadow's depth (OFFSET: 0; DECAL: the surface's own bias,
+                            // FLOOR_Z_BIAS for floor.c's floor)
 } ShadowConfig;
 
 // --- Light Configuration ---
@@ -47,15 +71,21 @@ typedef struct {
 
     // Specular
     float specular_intensity;   // Specular highlight strength [0.0, 1.0]
-    int   shininess;            // Specular exponent, a power of two (4, 8, 16, 32, 64; lighting_spec_squarings)
+    uint8_t shininess;          // Specular exponent, a power of two (4, 8, 16, 32, 64; lighting_spec_squarings)
 
-    // Point lights
+    // Point lights (the count shares shininess's word)
+    uint8_t    point_light_count;
     PointLight point_lights[MAX_POINT_LIGHTS];
-    int        point_light_count;
 
     // Shadow
     ShadowConfig shadow;
 } LightConfig;
+// scene_draw() copies the frame's LightConfig to a pinned D-cache colour, just
+// below the mesh geometry window (engine/hot_data.ld, the rodata group:
+// triangle formats, fog, this copy, the camera's): 216 bytes is what fits
+// there. A new field needs a byte freed here or the layout redone
+// (tools/hot_data.py fails the build's check otherwise; docs/HARDWARE.md)
+_Static_assert(sizeof(LightConfig) == 216, "LightConfig is copied to a pinned colour with no room to spare");
 
 // Initialize with defaults (matches original visual output)
 void lighting_init(LightConfig *config);

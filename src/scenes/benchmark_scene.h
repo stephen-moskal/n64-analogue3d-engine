@@ -35,7 +35,7 @@
  * Not in All: Overload (D18), Layout (D26), Audio, UI, Latency (S9), Mesh
  * (Phase 3 S1, S3), RSP (Phase 3 S2, D38), Assets (Phase 3 S4), Sky
  * (Phase 3 S9), LOD (Phase 3 S10), Shade (Phase 3 S5), Display (Phase 3
- * S11a), Anim (Phase 3 S7a) and TMEM (Phase 3 S6).
+ * S11a), Anim (Phase 3 S7a), TMEM (Phase 3 S6) and Alpha (Phase 3 S8).
  */
 #define BENCH_KINDS(X)                                                                                  \
     X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
@@ -59,6 +59,7 @@
     X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
     X(ANIM,      "anim",      "Anim",      OPS(bench_anim_ops), "%d: variant*1000+players (0 one update, 1 two halves warm, 2 finished)") \
     X(TMEM,      "tmem",      "TMEM",      OPS(bench_tmem_ops), "%d: variant*1000+textures (0 rgba16, 1 ordered, 2 ci4, 3 ordered)") \
+    X(ALPHA,     "alpha",     "Alpha",     OPS(bench_alpha_ops), "%d: variant*1000+objects (0 opaque, 1 unsorted, 2 sorted, 3 fog, 4 tex, 5 Scene.objects, 6 mixed, 7-8 orbit, 9 decals)") \
     /* new kinds go above this line */
 
 typedef enum {

@@ -42,6 +42,7 @@ void mesh_cleanup(Mesh *mesh) {
     mesh->material_count = 0;
     mesh->group_count = 0;
     mesh->finalized = false;
+    mesh->translucent = false;
 }
 
 // Grow a build array to hold at least `needed` entries (doubling, capped at
@@ -62,8 +63,18 @@ static bool grow_array(void **array, int *capacity, int needed, int initial,
 
 // --- Building ---
 
+// Unknown Material.flags bits are almost always a Material filled field by
+// field on the stack: libdragon's -ftrivial-auto-var-init=pattern leaves 0xFE
+// in the fields not set (transparency too: opacity 1, drawn nearly invisible)
+#define ASSERT_MATERIAL_FLAGS(mat) \
+    assertf(((mat).flags & ~MATERIAL_FLAGS_KNOWN) == 0, \
+            "Material.flags 0x%02x has unknown bits: build a Material with a designated initialiser or " \
+            "MATERIAL_FLAT()/MATERIAL_TEX() (mesh.h); a field-by-field stack Material holds 0xFE in every " \
+            "field not set", (mat).flags)
+
 int mesh_add_material(Mesh *mesh, Material mat) {
     assertf(!mesh->finalized, "mesh_add_material() after mesh_finalize()");
+    ASSERT_MATERIAL_FLAGS(mat);
     if (mesh->finalized) return -1;
     if (mesh->material_count >= MESH_MAX_MATERIALS) return -1;
     int idx = mesh->material_count++;
@@ -71,10 +82,23 @@ int mesh_add_material(Mesh *mesh, Material mat) {
     return idx;
 }
 
+// A group with triangles has a translucent material: Mesh.translucent, which
+// the draw-order code reads (Phase 3 S8)
+static bool any_translucent(const Mesh *mesh) {
+    for (int g = 0; g < mesh->group_count; g++) {
+        const MeshFaceGroup *grp = &mesh->groups[g];
+        if (grp->index_count > 0 && grp->material_index >= 0 && grp->material_index < mesh->material_count &&
+            mesh->materials[grp->material_index].transparency) return true;
+    }
+    return false;
+}
+
 void mesh_set_material(Mesh *mesh, int index, Material mat) {
+    ASSERT_MATERIAL_FLAGS(mat);
     if (index < 0 || index >= mesh->material_count) return;
     mesh->materials[index] = mat;
     if (mesh->draw) mesh->draw->materials[index] = mat;   // the copy drawing reads
+    if (mesh->finalized) mesh->translucent = any_translucent(mesh);
 }
 
 int mesh_add_vertex(Mesh *mesh, MeshVertex vert) {
@@ -697,4 +721,5 @@ void mesh_finalize(Mesh *mesh) {
         }
     }
     mesh->finalized = true;
+    mesh->translucent = any_translucent(mesh);
 }

@@ -1,0 +1,36 @@
+{
+  "format": "n64mesh",
+  "version": 1,
+  "name": "test_alpha",
+  "source": {"exporter": "hand-written fixture", "used_by": "tests/host/test_mesh_load.c"},
+  "materials": [
+    {"name": "frame", "type": "flat", "base_color": [80, 60, 40], "shading": "flat", "alpha_cutout": false, "backface_cull": true},
+    {"name": "poster", "type": "flat", "base_color": [200, 30, 30], "decal": true, "backface_cull": true},
+    {"name": "glass", "type": "textured", "texture": "test_tex_small", "texture_size": [8, 8], "base_color": [100, 180, 255], "alpha": 96, "shading": "smooth", "alpha_cutout": true, "backface_cull": true}
+  ],
+  "groups": [
+    {"material": 0,
+     "vertices": [
+      [0, 0, 0, 0, 1, 0, 0, 0],
+      [0, 0, 1, 0, 1, 0, 0, 8],
+      [1, 0, 1, 0, 1, 0, 8, 8],
+      [1, 0, 0, 0, 1, 0, 8, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 1,
+     "vertices": [
+      [0.25, 0, 0.25, 0, 1, 0, 0, 0],
+      [0.25, 0, 0.75, 0, 1, 0, 0, 0],
+      [0.75, 0, 0.75, 0, 1, 0, 0, 0],
+      [0.75, 0, 0.25, 0, 1, 0, 0, 0]
+     ],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 2,
+     "vertices": [
+      [0, 1, 0, 0, 1, 0, 0, 0],
+      [0, 1, 1, 0, 1, 0, 0, 8],
+      [1, 1, 1, 0, 1, 0, 8, 8]
+     ],
+     "triangles": [[0, 1, 2]]}
+  ]
+}

@@ -355,7 +355,7 @@ static void apply_lighting(Scene *scene) {
         L->point_light_count = 2;
     }
     L->shadow.mode = p->shadow ? SHADOW_PROJECTED : SHADOW_OFF;
-    L->shadow.floor_y = FLOOR_Y;
+    floor_shadow_decal(L);           // shadows as decals on the floor (Phase 3 S8)
     hud_changed = true;                                    // the preset names
 }
 

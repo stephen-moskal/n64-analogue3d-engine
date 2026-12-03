@@ -11,12 +11,15 @@
 // Mesh rendering. Building and bounds live in mesh_build.c.
 
 #if ENGINE_DEBUG
+#include "../engine/engine.h"       // engine_framebuffer(): the order check's frame
 static bool skip_submit;
 static bool no_reuse;
 static bool world_light;
 void mesh_debug_set_skip_submit(bool skip) { skip_submit = skip; }
 void mesh_debug_set_no_reuse(bool on) { no_reuse = on; }
 void mesh_debug_set_world_light(bool on) { world_light = on; }
+static bool ordered_list;                // mesh_debug_set_ordered(): the order check trusts the draws
+void mesh_debug_set_ordered(bool on) { ordered_list = on; }
 #define MESH_WORLD_LIGHT world_light
 
 // Stands in for rdpq_triangle() when submission is skipped: noipa makes the
@@ -29,6 +32,7 @@ static ENGINE_HOT __attribute__((noipa)) void submit_sink(const float *a, const 
 void mesh_debug_set_skip_submit(bool skip) { (void)skip; }
 void mesh_debug_set_no_reuse(bool on) { (void)on; }
 void mesh_debug_set_world_light(bool on) { (void)on; }
+void mesh_debug_set_ordered(bool on) { (void)on; }
 #define MESH_WORLD_LIGHT false
 #endif
 
@@ -206,6 +210,109 @@ static __attribute__((noinline)) bool shade_records_cold(
     return true;
 }
 
+// Translucent materials (Phase 3 S8): the opaque combiners' colour, and as
+// alpha the material's opacity from the env colour, times the texel's alpha
+// for textures (a cut-out texel blends to nothing). The shaded ones read
+// shade RGB only: with fog, shade alpha is the fog factor.
+#define COMBINER_FLAT_ALPHA      RDPQ_COMBINER1((0,0,0,PRIM),     (0,0,0,ENV))
+#define COMBINER_SHADE_ALPHA     RDPQ_COMBINER1((0,0,0,SHADE),    (0,0,0,ENV))
+#define COMBINER_TEX_FLAT_ALPHA  RDPQ_COMBINER1((TEX0,0,PRIM,0),  (TEX0,0,ENV,0))
+#define COMBINER_TEX_SHADE_ALPHA RDPQ_COMBINER1((TEX0,0,SHADE,0), (TEX0,0,ENV,0))
+
+#if ENGINE_DEBUG
+// Debug check of the draw order (Phase 3 S8), at every translucent group:
+// within a frame (one framebuffer, one camera) translucent draws must follow
+// every opaque one and come back to front. A translucent object drawn by a
+// path that does not order it (a table never given to draw_order_table(), a
+// draw outside the scene's object list) or an order computed once while the
+// camera moves draws wrong without any error, so each is logged, once. The
+// key is the view depth of the model's translation, as the sorts' is of the
+// object's position (the camera's own term left out: one frame, one camera).
+// What it cannot see: an object whose key is not its model's translation
+// (SceneObject.sort_offset, an on_draw that draws away from obj->position),
+// so the depth comparison is off while the scene's own ordered list draws
+// (mesh_debug_set_ordered()); the order of groups within one mesh; a
+// translucent object followed only by opaque draws (no later translucent
+// draw to compare with).
+static void check_translucent_order(const LightVertex *lv) {
+    static const void *frame;
+    static float last_key, last_dir[3];
+    static uint32_t last_visible;
+    static bool told_opaque, told_order;
+    const void *fb = engine_framebuffer();
+    const uint32_t visible = g_stats_cur.mesh_draws - g_stats_cur.mesh_culled_frustum;
+    const float *t = lv->model->m[3];
+    const float key = t[0] * lv->view_dir[0] + t[1] * lv->view_dir[1] + t[2] * lv->view_dir[2];
+    const bool same = fb && fb == frame && lv->view_dir[0] == last_dir[0] &&
+                      lv->view_dir[1] == last_dir[1] && lv->view_dir[2] == last_dir[2];
+    if (same && visible != last_visible) {      // the next draw (groups of one draw share the count)
+        if (visible > last_visible + 1 && !told_opaque) {
+            debugf("mesh_draw: an opaque mesh was drawn between two translucent ones: order the draws with "
+                   "draw_order_table() or SceneObject.mesh (docs/RENDERING.md, \"Transparency\")\n");
+            told_opaque = true;
+        }
+        if (!ordered_list && key > last_key + MESH_ORDER_CHECK_SLACK && !told_order) {
+            debugf("mesh_draw: translucent meshes drawn front to back (view depth %.1f after %.1f): sort them "
+                   "every frame the camera or they move (docs/RENDERING.md, \"Transparency\")\n",
+                   (double)key, (double)last_key);
+            told_order = true;
+        }
+    }
+    frame = fb;
+    last_key = key;
+    for (int k = 0; k < 3; k++) last_dir[k] = lv->view_dir[k];
+    last_visible = visible;
+}
+#endif
+
+// Not ENGINE_HOT: the mode of a translucent or decal group (Phase 3 S8), set
+// where mesh_draw()'s inline block sets an opaque group's. The mesh phase has
+// no room for a second block; a draw pays this call only at such a group.
+// Translucent: blended (MESH_TRANSLUCENT_BLENDER), Z read without Z write;
+// with fog the blender's two passes need the 2-cycle mode (fog, then the
+// blend). Alpha compare is left off: a texel of alpha 0 already blends to
+// nothing, no Z is written, and in 2-cycle mode the RDP's alpha compare is
+// unreliable. Decal: MESH_DECAL_ZMODE, otherwise as opaque. The MESH_* modes
+// are in mesh.h.
+static __attribute__((noinline)) void set_mode_special(const Material *mat, bool smooth, bool use_fog,
+                                                       const LightVertex *lv) {
+    const bool textured = mat->type == MATERIAL_TEXTURED;
+    const bool shaded = use_fog || smooth;
+    const bool blend = mat->transparency != 0;
+    const bool decal = (mat->flags & MATERIAL_DECAL) != 0;
+#if ENGINE_DEBUG
+    if (blend) check_translucent_order(lv);
+#else
+    (void)lv;
+#endif
+    rdpq_set_mode_standard();
+    STATS_INC(mode_changes);
+    rdpq_mode_zbuf(true, (!blend || MESH_TRANSLUCENT_Z_WRITE) && (!decal || MESH_DECAL_Z_WRITE));
+    if (blend) {
+        if (textured) rdpq_mode_combiner(shaded ? COMBINER_TEX_SHADE_ALPHA : COMBINER_TEX_FLAT_ALPHA);
+        else          rdpq_mode_combiner(shaded ? COMBINER_SHADE_ALPHA : COMBINER_FLAT_ALPHA);
+        rdpq_mode_blender(MESH_TRANSLUCENT_BLENDER);
+        rdpq_set_env_color(RGBA32(0, 0, 0, material_opacity(mat)));
+    } else {
+        if (textured) rdpq_mode_combiner(shaded ? RDPQ_COMBINER_TEX_SHADE : RDPQ_COMBINER_TEX_FLAT);
+        else          rdpq_mode_combiner(shaded ? RDPQ_COMBINER_SHADE : RDPQ_COMBINER_FLAT);
+        if (mat->alpha_cutout) rdpq_mode_alphacompare(1);
+    }
+    if (textured) {
+        rdpq_mode_persp(true);
+        rdpq_mode_filter(FILTER_BILINEAR);
+    }
+    if (use_fog) rdpq_mode_fog(RDPQ_FOG_STANDARD);
+    if (decal) {
+        // libdragon marks rdpq_mode_zmode() preview (each use warns): the decal
+        // Z mode is stable RDP hardware, so the warning is silenced here alone
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+        rdpq_mode_zmode(MESH_DECAL_ZMODE);
+#pragma GCC diagnostic pop
+    }
+}
+
 static ENGINE_HOT __attribute__((noinline)) void shade_records(
         LightVertex *lv, const Material *mat, const MeshVertex *verts,
         const uint16_t *idx, int n) {
@@ -284,10 +391,11 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
     lv.model = model;
     lv.space = LIGHT_SPACE_NONE;
 
-    // 5. Set the RDP mode only when the material type, alpha cutout or
-    //    shading changes. rdpq_set_mode_standard() clears alpha compare, so a
-    //    material without cutout never inherits it from the previous one
-    //    (roadmap defect D5).
+    // 5. Set the RDP mode only when the material type, alpha cutout,
+    //    shading, transparency or decal flag changes. rdpq_set_mode_standard()
+    //    clears alpha compare, so a material without cutout never inherits it
+    //    from the previous one (roadmap defect D5). Translucent and decal
+    //    groups (key 8 and up, Phase 3 S8) set theirs in set_mode_special().
     int last_mode_key = -1;
     int resident_slot = -1;   // texture slot bound since the last mode reset
 
@@ -306,8 +414,13 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
         const bool smooth = mat->shading == MATERIAL_SHADE_SMOOTH && !all_flat;
         const bool shaded = use_fog || smooth;
 
-        int mode_key = (int)mat->type * 2 + (mat->alpha_cutout ? 1 : 0) + (smooth ? 4 : 0);
-        if (mode_key != last_mode_key) {
+        int mode_key = (int)mat->type * 2 + (mat->alpha_cutout ? 1 : 0) + (smooth ? 4 : 0) +
+                       ((mat->transparency | mat->flags << 8) << 3);
+        if (mode_key >= 8 && mode_key != last_mode_key) {
+            set_mode_special(mat, smooth, use_fog, &lv);
+            last_mode_key = mode_key;
+            resident_slot = -1;
+        } else if (mode_key != last_mode_key) {
             rdpq_set_mode_standard();
             STATS_INC(mode_changes);
             rdpq_mode_zbuf(true, true);

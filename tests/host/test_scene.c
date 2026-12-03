@@ -243,7 +243,130 @@ static void test_reinit_empties(void) {
     CHECK(scene.physics.body_count == 0 && scene.physics.collision == &scene.collision);
 }
 
+// --- Draw order (Phase 3 S8): scene_order_objects() ---
+
+static void dummy_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
+    (void)obj; (void)cam; (void)light;
+}
+
+// A translucent and an opaque finalized mesh (one triangle each)
+static Mesh glass_mesh, solid_mesh;
+static void order_meshes(void) {
+    for (int k = 0; k < 2; k++) {
+        Mesh *m = k ? &glass_mesh : &solid_mesh;
+        mesh_init(m);
+        int mat = mesh_add_material(m, MATERIAL_FLAT(1, 2, 3, .transparency = MATERIAL_TRANSPARENCY(k ? 128 : 255)));
+        mesh_begin_group(m, mat);
+        mesh_add_vertex(m, (MeshVertex){.position = {0, 0, 0}, .normal = {0, 1, 0}});
+        mesh_add_vertex(m, (MeshVertex){.position = {0, 0, 1}, .normal = {0, 1, 0}});
+        mesh_add_vertex(m, (MeshVertex){.position = {1, 0, 1}, .normal = {0, 1, 0}});
+        mesh_add_triangle(m, 0, 1, 2);
+        mesh_end_group(m);
+        mesh_finalize(m);
+    }
+}
+
+// An object at depth z (the camera at the origin looks down +Z)
+static int add_drawn(float z, const Mesh *mesh, uint16_t flags) {
+    SceneObject o = object_at((vec3_t){0, 0, z}, flags);
+    o.on_draw = dummy_draw;
+    o.mesh = mesh;
+    return scene_add_object(&scene, &o);
+}
+
+static bool list_is(const SceneDrawList *l, const uint8_t *want, int n, int first) {
+    return l->count == n && l->first_translucent == first && memcmp(l->index, want, (size_t)n) == 0;
+}
+
+static void test_draw_order_scene(void) {
+    order_meshes();
+    scene_objects_init(&scene);
+    Camera cam;
+    memset(&cam, 0, sizeof(cam));
+    cam.view_dir = (vec3_t){0, 0, 1};
+    SceneDrawList list;
+    memset(&list, 0, sizeof(list));
+
+    // 0 glass z10, 1 solid, 2 glass z40, 3 flagged z25 (no mesh), 4 no mesh (opaque),
+    // 5 invisible glass, 6 glass without on_draw, 7 inactive solid (drawn: active is about updates)
+    add_drawn(10, &glass_mesh, 0);
+    add_drawn(50, &solid_mesh, 0);
+    add_drawn(40, &glass_mesh, 0);
+    add_drawn(25, NULL, SCENE_OBJ_TRANSLUCENT);
+    add_drawn(5, NULL, 0);
+    scene.objects[add_drawn(90, &glass_mesh, 0)].visible = false;
+    scene.objects[add_drawn(80, &glass_mesh, 0)].on_draw = NULL;
+    scene.objects[add_drawn(30, &solid_mesh, 0)].active = false;
+    CHECK(scene.object_count == 8);
+
+    scene_order_objects(&scene, &cam, &list);
+    static const uint8_t want1[] = {1, 4, 7, 2, 3, 0};          // opaque in order, then 40, 25, 10
+    CHECK(list_is(&list, want1, 6, 3));
+
+    // The camera turned round: the translucent part reverses, the opaque part stays
+    cam.position = (vec3_t){0, 0, 100};
+    cam.view_dir = (vec3_t){0, 0, -1};
+    scene_order_objects(&scene, &cam, &list);
+    static const uint8_t want2[] = {1, 4, 7, 0, 3, 2};          // depths 90, 75, 60
+    CHECK(list_is(&list, want2, 6, 3));
+
+    // sort_offset: object 2 (depth 60) pushed to 80, drawn before 3 (75)
+    scene.objects[2].sort_offset = 20.0f;
+    scene_order_objects(&scene, &cam, &list);
+    static const uint8_t want3[] = {1, 4, 7, 0, 2, 3};
+    CHECK(list_is(&list, want3, 6, 3));
+    scene.objects[2].sort_offset = 0.0f;
+
+    // Equal keys keep last frame's order: 0 and 2 at the same depth, either
+    // way round, stay as the list had them
+    scene.objects[0].position.z = 40.0f;
+    scene_order_objects(&scene, &cam, &list);           // 0 and 2 tie at 60, 3 is at 75
+    static const uint8_t want4[] = {1, 4, 7, 3, 0, 2};     // the tie as last frame had it: 0 before 2
+    CHECK(list_is(&list, want4, 6, 3));
+    list.index[4] = 2; list.index[5] = 0;               // the other way round last frame
+    scene_order_objects(&scene, &cam, &list);
+    static const uint8_t want5[] = {1, 4, 7, 3, 2, 0};
+    CHECK(list_is(&list, want5, 6, 3));
+
+    // An object removed between frames: the seeded indices shift (stale), the
+    // list is rebuilt right; the removed index past the end is dropped
+    scene_remove_object(&scene, 1);                     // indices above 1 move down by one
+    scene_order_objects(&scene, &cam, &list);
+    // now: 0 glass 40, 1 glass 40 (was 2), 2 flagged 25 (was 3), 3 no mesh (was 4), ..., 6 inactive solid
+    static const uint8_t want6[] = {3, 6, 2, 0, 1};     // opaque 3, 6; seeded {2, 0} (stale 3 dropped), 1 appended
+    CHECK(list_is(&list, want6, 5, 2));
+    // ... and one added: appended to the translucent part before sorting
+    add_drawn(-50, &glass_mesh, 0);                     // depth 150: farthest
+    scene_order_objects(&scene, &cam, &list);
+    static const uint8_t want7[] = {3, 6, 7, 2, 0, 1};
+    CHECK(list_is(&list, want7, 6, 2));
+
+    // A stale list (indices past the end, from another scene) is safe
+    memset(&list, 0, sizeof(list));
+    list.count = 5; list.first_translucent = 0;
+    for (int k = 0; k < 5; k++) list.index[k] = (uint8_t)(20 + k);
+    scene_order_objects(&scene, &cam, &list);
+    CHECK(list_is(&list, want7, 6, 2));
+
+    // Nothing translucent: the visible objects in array order, nothing sorted
+    scene_objects_init(&scene);
+    add_drawn(10, &solid_mesh, 0);
+    add_drawn(20, NULL, 0);
+    scene_order_objects(&scene, &cam, &list);
+    static const uint8_t want8[] = {0, 1};
+    CHECK(list_is(&list, want8, 2, 2));
+    CHECK(scene_object_translucent(&(SceneObject){.mesh = &glass_mesh}) &&
+          scene_object_translucent(&(SceneObject){.flags = SCENE_OBJ_TRANSLUCENT}) &&
+          !scene_object_translucent(&(SceneObject){.mesh = &solid_mesh}) &&
+          !scene_object_translucent(&(SceneObject){0}));
+
+    scene_objects_init(&scene);
+    mesh_cleanup(&glass_mesh);
+    mesh_cleanup(&solid_mesh);
+}
+
 void run_scene_tests(void) {
+    RUN_TEST(test_draw_order_scene);
     RUN_TEST(test_add_clears_handles);
     RUN_TEST(test_remove_frees_attachments);
     RUN_TEST(test_set_replaces);

@@ -52,11 +52,15 @@ void lighting_init(LightConfig *config) {
     // Point lights off by default
     config->point_light_count = 0;
 
-    // Shadows off by default
-    config->shadow.mode = SHADOW_OFF;
-    config->shadow.darkness = 0.6f;
-    config->shadow.floor_y = -100.0f;
-    config->shadow.blob_radius = 80.0f;
+    // Shadows off by default; when on, lifted above the plane (the decal
+    // mode is a scene's choice: floor_shadow_decal()). Copied from .rodata:
+    // float literals here would join lighting.o's pinned constant block
+    // (engine/hot_data.ld, D37)
+    static const ShadowConfig shadow_defaults = {
+        .mode = SHADOW_OFF, .darkness = 0.6f, .floor_y = -100.0f, .blob_radius = 80.0f,
+        .depth_mode = SHADOW_DEPTH_OFFSET, .offset = SHADOW_OFFSET_DEFAULT, .depth_bias = SHADOW_DEPTH_BIAS_DEFAULT,
+    };
+    config->shadow = shadow_defaults;
 }
 
 ENGINE_HOT color_t lighting_calculate(const LightConfig *config, float normal[3],
