@@ -1410,3 +1410,17 @@ Since v1 the Blinn-Phong half vector was built from the direction to the sun plu
 - **Cost:** none. Bench = All and Shade against the S8 ROM 0 regressions (+0.0 to +1.3 %; 64 pillars 14.67 → 14.74 ms); the Showcase tour 8.04–10.75 ms; Reset Soak 0 B.
 - **The picture changes, as it must.** Compared pixel by pixel on the console's own pictures (the tours are frame-locked): the Legacy scene's Sunset view changes most (39 % of its pixels: the flat highlight that washed the whole floor at that camera pitch is gone, the faces turned to the camera are brighter); the Legacy default view 10 % (the pyramid, pillars and cube faces towards the camera, +8 of 255 on average); the Showcase's views 5–39 % of their pixels by 1–5 of 255 (its specular strength is 0.3); 64 smooth spheres 14 %, +7 of 255.
 - **Golden RDP hashes:** 21 of the 24 Bench = Mesh steps keep their triangle commands; the three that differ are the fogged mixes (variant 5 at 16, 32 and 64 objects: their triangles carry the lit colour), with the same triangle counts. The golden file from here on is `2026-12-03-p3-d45-mesh-rdplog-ares.csv` (`2026-09-25-p3-s3-mesh-rdplog-ares.csv` stays as the record of the old lighting).
+
+## Wave 5 · WC2 the sound bank as game data, WC4 the layout checkers' game roots (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The first packages of the engine/game boundary (ROADMAP_v2 §7.8), both hot-neutral. One unattended chain: the wave's anchor (the tree after D45, WC4 and the Makefile change; `BENCH_KIND="ALL AUDIO RSP UI"`), WC2 with the same playlist, and its `make TOUR=1` ROM. Files `2026-12-03-w5-anchor-{all,audio,rsp,ui}-...`, `2026-12-03-w5-wc2-{all,audio,rsp,ui}-...`.
+
+| | Anchor | WC2 |
+|---|---|---|
+| Bench = All, Audio, RSP, UI | | 0 regressions in all four (64 pillars 14.74 → 14.77 ms; the empty scene 0.99 → 0.96 ms; the audio steps −0.3 to +0.5 %) |
+| `snd_starved` | 0 | 0 in every step |
+| Reset Soak in the Showcase (the tour ROM) | 0 B | 0 B |
+
+- **WC2 (F4).** The engine's sound module holds no sound: the game registers its bank (`snd_set_bank()`, `SND_BANK(table)`); the demo's ids and table are `src/scenes/game_sounds.c/h`, unchanged. The boot log shows the bank loading (`Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing`: the Opus benchmark track is only built with `SND_OPUS=1`, and a missing file is now a log line and silence where a debug ROM used to stop). Per-sound state is allocated to fit the bank: static RAM −564 B against the tree before. In ares: an empty bank boots to the Showcase silently; 33 bank switches with the music playing and every voice busy, across raw, VADPCM and Opus effects and two rates, without an assert, a starved buffer or a leaked byte (5–8 ms a switch there).
+- **WC4 (F5).** `tools/hot_text.py` and `tools/hot_data.py` check the engine's phases from the engine's functions; the demo's scene loops and stack chains are listed in `tools/hot_game.py`, where a name missing from the ELF is a note. Same numbers on the shipped ELF; with an empty game file the checks pass on the engine's roots alone.
+- **Found (D46):** libdragon reads an Opus `.wav64` as one stream through its single open file, so an Opus effect that overlaps itself on two voices asserts in the decoder ("opus decode error"). Effects stay VADPCM (the default); Opus is for music (AUDIO.md).
