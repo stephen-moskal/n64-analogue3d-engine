@@ -1,0 +1,31 @@
+# Phase 3 Wave 2: layout sweep that found and fixed D37. Analogue 3D, 3Dos 1.7.0 Unleashed+, 2026-12-02, debug build,
+# make BENCH=1 BENCH_KIND="OBJECTS PARTICLES" with the pads given; one unattended chain (tools/a3d_run.ps1).
+# constants: unpinned = before the fix; pinned = the render path's .sdata blocks at colours 0x1C00/0x1E00 (hot_data.ld).
+rom,constants,pad_text,pad_rodata,pad_sbss,pad_bss,objects64_cpu_ms,objects64_mesh_tris_us_per_tri,objects64_mesh_light_us_per_tri,objects8_cpu_ms,particles128_cpu_ms,particles128_particle_us
+t0,unpinned,0,0,0,0,14.99,9.54,2.90,2.81,3.23,1847
+t32,unpinned,32,0,0,0,14.99,9.54,2.91,2.82,3.23,1848
+t64,unpinned,64,0,0,0,14.99,9.54,2.91,2.81,3.23,1848
+t128,unpinned,128,0,0,0,14.99,9.55,2.91,2.82,3.23,1851
+t256,unpinned,256,0,0,0,15.00,9.56,2.91,2.82,3.24,1861
+t512,unpinned,512,0,0,0,15.00,9.57,2.90,2.81,3.24,1864
+t1024,unpinned,1024,0,0,0,15.00,9.57,2.90,2.81,3.23,1854
+t2048,unpinned,2048,0,0,0,14.98,9.55,2.90,2.81,3.23,1856
+t4096,unpinned,4096,0,0,0,14.99,9.54,2.89,2.81,3.22,1847
+d32,unpinned,0,32,32,32,15.56,10.14,2.89,2.86,3.33,1958
+d64,unpinned,0,64,64,64,15.56,10.15,2.89,2.86,3.33,1958
+d128,unpinned,0,128,128,128,14.40,9.00,2.88,2.74,3.09,1715
+d256,unpinned,0,256,256,256,14.35,8.98,2.89,2.72,3.15,1781
+d448,unpinned,0,448,448,448,15.15,9.40,3.08,2.82,3.09,1720
+d1024,unpinned,0,1024,1024,1024,14.74,9.13,3.01,2.76,3.10,1724
+t0b,unpinned,0,0,0,0,14.99,9.54,2.90,2.81,3.23,1847
+r32,unpinned,0,32,0,0,15.60,10.15,2.90,2.86,3.33,1958
+s32,unpinned,0,0,32,0,14.95,9.54,2.89,2.81,3.23,1848
+b32,unpinned,0,0,0,32,14.98,9.54,2.91,2.81,3.22,1846
+r128,unpinned,0,128,0,0,14.48,9.02,2.90,2.75,3.09,1716
+s128,unpinned,0,0,128,0,14.95,9.54,2.89,2.81,3.23,1846
+b128,unpinned,0,0,0,128,14.99,9.54,2.90,2.81,3.23,1847
+f0,pinned,0,0,0,0,14.45,8.98,2.90,2.75,3.10,1715
+fr32,pinned,0,32,0,0,14.44,8.98,2.90,2.74,3.09,1715
+fd64,pinned,0,64,64,64,14.41,8.98,2.89,2.74,3.09,1714
+fd128,pinned,0,128,128,128,14.40,8.98,2.88,2.74,3.09,1716
+fd448,pinned,0,448,448,448,14.51,8.98,2.89,2.75,3.10,1719

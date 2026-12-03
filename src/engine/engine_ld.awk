@@ -8,6 +8,8 @@
 #   hot_text.ld             after the boot code in .text         (code, D25)
 #   hot_data.ld rodata_pad  before ".rodata : {"                  (data, D34)
 #               rodata      after  ".rodata : {"
+#               sdata_pad   before ".sdata : {"
+#               sdata       after  "_gp = . + 0x8000;"
 #               sbss_pad    before ".sbss : {"
 #               sbss        after  "__bss_start = .;"
 #               bss_pre     before ".bss : {"
@@ -28,6 +30,8 @@ function insert(file, tag,   line, on) {
 }
 
 /^[ \t]*\.rodata[ \t]*:[ \t]*\{[ \t]*$/ { insert(hot_data, "rodata_pad"); print; insert(hot_data, "rodata"); ro++; next }
+/^[ \t]*\.sdata[ \t]*:[ \t]*\{[ \t]*$/  { insert(hot_data, "sdata_pad"); print; sdp++; next }
+/^[ \t]*_gp[ \t]*=[ \t]*\.[ \t]*\+[ \t]*0x8000;[ \t]*$/ { print; insert(hot_data, "sdata"); sd++; next }
 /^[ \t]*\.sbss[ \t]*:[ \t]*\{[ \t]*$/   { insert(hot_data, "sbss_pad"); print; sp++; next }
 /^[ \t]*__bss_start[ \t]*=[ \t]*\.[ \t]*;[ \t]*$/ { print; insert(hot_data, "sbss"); sb++; next }
 /^[ \t]*\.bss[ \t]*:[ \t]*\{[ \t]*$/    { insert(hot_data, "bss_pre"); print; insert(hot_data, "bss"); bs++; next }
@@ -39,6 +43,8 @@ END {
     err = ""
     if (boot != 2) err = err " *(.boot)+ALIGN(16)"
     if (ro != 1) err = err " .rodata"
+    if (sdp != 1) err = err " .sdata"
+    if (sd != 1) err = err " _gp"
     if (sp != 1) err = err " .sbss"
     if (sb != 1) err = err " __bss_start"
     if (bs != 1) err = err " .bss"

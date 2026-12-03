@@ -9,24 +9,48 @@
 // Until S7.1 the pad sat at the end of .text, where the pinned groups' own
 // pads absorbed it: nothing moved but the heap, by a whole 8 KB (D35).
 
-#if defined(ENGINE_LAYOUT_PAD) && ENGINE_LAYOUT_PAD > 0
+// make LAYOUT_PAD_TEXT=N moves only the code; LAYOUT_PAD_DATA=N only the
+// static data, or one part of it with LAYOUT_PAD_RODATA / _SBSS / _BSS=N (the
+// read-only data pad also moves .data and .sdata, which follow it): which
+// of them a timing follows (D37).
 
 #define PAD_STR2(x) #x
 #define PAD_STR(x)  PAD_STR2(x)
+#ifndef ENGINE_LAYOUT_PAD_TEXT
+#define ENGINE_LAYOUT_PAD_TEXT 0
+#endif
+#ifndef ENGINE_LAYOUT_PAD_RODATA
+#define ENGINE_LAYOUT_PAD_RODATA 0
+#endif
+#ifndef ENGINE_LAYOUT_PAD_SBSS
+#define ENGINE_LAYOUT_PAD_SBSS 0
+#endif
+#ifndef ENGINE_LAYOUT_PAD_BSS
+#define ENGINE_LAYOUT_PAD_BSS 0
+#endif
 
+#if ENGINE_LAYOUT_PAD_TEXT > 0
 __asm__(".pushsection .text.engine_layout_pad, \"ax\", @progbits\n"
         ".globl engine_layout_pad\n"
         "engine_layout_pad:\n"
-        ".fill (" PAD_STR(ENGINE_LAYOUT_PAD) ") / 4, 4, 0\n"
-        ".popsection\n"
-        ".pushsection .rodata.engine_layout_pad, \"a\", @progbits\n"
-        ".space " PAD_STR(ENGINE_LAYOUT_PAD) "\n"
-        ".popsection\n"
-        ".pushsection .sbss.engine_layout_pad, \"aw\", @nobits\n"
-        ".space " PAD_STR(ENGINE_LAYOUT_PAD) "\n"
-        ".popsection\n"
-        ".pushsection .bss.engine_layout_pad, \"aw\", @nobits\n"
-        ".space " PAD_STR(ENGINE_LAYOUT_PAD) "\n"
+        ".fill (" PAD_STR(ENGINE_LAYOUT_PAD_TEXT) ") / 4, 4, 0\n"
         ".popsection\n");
+#endif
 
+#if ENGINE_LAYOUT_PAD_RODATA > 0
+__asm__(".pushsection .rodata.engine_layout_pad, \"a\", @progbits\n"
+        ".space " PAD_STR(ENGINE_LAYOUT_PAD_RODATA) "\n"
+        ".popsection\n");
+#endif
+
+#if ENGINE_LAYOUT_PAD_SBSS > 0
+__asm__(".pushsection .sbss.engine_layout_pad, \"aw\", @nobits\n"
+        ".space " PAD_STR(ENGINE_LAYOUT_PAD_SBSS) "\n"
+        ".popsection\n");
+#endif
+
+#if ENGINE_LAYOUT_PAD_BSS > 0
+__asm__(".pushsection .bss.engine_layout_pad, \"aw\", @nobits\n"
+        ".space " PAD_STR(ENGINE_LAYOUT_PAD_BSS) "\n"
+        ".popsection\n");
 #endif

@@ -12,6 +12,7 @@
 #include "../debug/overlay.h"
 #include "../debug/rdp_debug.h"
 #include "../debug/testbed.h"
+#include "../debug/remote.h"
 #include <string.h>
 
 // libdragon display APIs still marked preview at 39d0d6096, used here only:
@@ -220,6 +221,7 @@ void engine_init(void) {
     // Debug output: ISViewer (emulators) and USB (SummerCart64)
     debug_init_isviewer();
     debug_init_usblog();
+    remote_init();      // debug ROMs on an SC64: restart from the PC (debug/remote.h)
 
     display_init((resolution_t){ .width = ENGINE_SCREEN_W, .height = ENGINE_SCREEN_H, .interlaced = INTERLACE_OFF },
                  DEPTH_16_BPP, ENGINE_FB_COUNT, GAMMA_NONE, FILTERS_RESAMPLE);
@@ -316,6 +318,7 @@ void engine_run(const EngineApp *app) {
     profiler_init();
 
     while (1) {
+        remote_poll();
         uint32_t now = TICKS_READ();
         uint32_t frame_ticks = (uint32_t)TICKS_DISTANCE(last_ticks, now);
         float dt = display_get_delta_time();

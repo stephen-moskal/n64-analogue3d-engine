@@ -528,6 +528,7 @@ Gotchas:
 **Files:** your render `.c` file, `src/engine/hot_text.ld`, `tools/hot_text.py`, and for its static data `src/engine/hot_data.ld`, `tools/hot_data.py`.
 
 1. Include `../engine/hot.h` and mark the loop, and every function it calls per triangle or per group, `ENGINE_HOT`.
+   - **A new source file** also needs its float constants pinned: add `*render/<file>.o(.sdata)` to the `sdata` part of `src/engine/hot_data.ld` (the per-triangle list, or the per-object one for a file that only holds an object loop). The compiler loads constants such as `0.5f` from the file's unnamed `.sdata` block; left unpinned they cost up to 12 % per triangle depending on the build (D37, HARDWARE.md). `hot_data.py` fails with "reads N unnamed constant(s) outside the pinned constants" until the file is listed, and prints how much of the 512 bytes is used.
 2. Mark local scratch arrays that are fully written before they're read `ENGINE_NOINIT`. libdragon compiles with `-ftrivial-auto-var-init=pattern`, which otherwise fills them on every iteration. From the curved-group triangle loop in `mesh_draw()`:
 
    ```c

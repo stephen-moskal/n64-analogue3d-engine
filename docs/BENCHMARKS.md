@@ -1100,3 +1100,33 @@ Wave 1, second ROM of its sitting. Two stage agents built it against a loader co
 - **Cost:** static RAM +38.3 KB (651.9 → 690.2 KB: code +16.9 KB with the loader's 2.75 KB, data +13.1 KB of which 11.5 KB is the viewer's `Scene`, bss +6.6 KB); the release ROM 464 → 496 KB; eight mesh files (21 KB) and one sprite in the ROM. Heap: nothing at boot or in the demo; in the viewer 65 KB of HUD cache plus the loaded mesh (2.2–9.9 KB for these files, at most ~20.7 KB at the mesh limits).
 
 The S4 Bench = All capture is the next comparison point (anchor ROM for Wave 2: the S4 commit rebuilt with the playlist that wave needs).
+
+## Phase 3 · Wave 2 tooling: remote restart, pictures from the console, D37 fixed (2026-12-02, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Before Wave 2's stages were measured, the sitting itself was automated, and the automation was used at once on the layout defect that had followed every stage since Phase 2.
+
+**Remote restart (`src/debug/remote.c`, `tools/a3d_run.ps1`).** A debug ROM answers the SummerCart64's Halt and Reboot requests (`sc64deployer upload --reboot`): it stops, and after the upload re-enters the new ROM's boot code. The Analogue 3D delivers the cart interrupt the requests arrive on (`REMOTE,sc64,...,mode=irq`), so the module costs nothing per frame; forced to poll instead (`make REMOTE_POLL=1`, identical code) it costs about 20 µs per frame (empty scene 0.96 → 0.98 ms).
+
+- **A/A, reset button against remote restart, the same ROM:** 27 of 28 steps of Bench = All equal to the last printed digit, one 0.01 ms apart (lights 2: 4.94 / 4.95 ms). A remotely restarted run measures like a reset one. `reset_type` is 0 after the Analogue 3D's reset button and 1 after a remote restart.
+- **Repeatability over a long chain:** the first ROM of a 16-ROM chain, run again as its last 20 minutes later, gave the same numbers to the last digit (objects 64: 14.99 ms, 9.54 µs per drawn triangle).
+- **Time per ROM:** 160 s for Bench = All, 80 s for a two-kind playlist, upload and restart included, with nobody at the console. 33 ROMs ran this way on the first evening.
+- **Pictures:** `remote_screenshot()` sends the framebuffer on screen over USB and the cart's debug tool saves a PNG. `make BENCH=1 BENCH_SHOTS=1` sends one per benchmark step (13 of 13 arrived for Bench = Assets), `make TOUR=1` one per tour stop.
+
+**D37: the per-triangle cost that moved with the build.** The sweep: Bench = Objects and Particles (`BENCH_KIND="OBJECTS PARTICLES"`), 27 ROMs that differ only in pads (`docs/benchmarks/2026-12-02-p3-w2-d37-sweep-debug-a3d.csv`).
+
+| What was moved | By (bytes) | µs per drawn pillar triangle (objects 64) | objects 64 CPU | particles 128 CPU |
+|---|---|---|---|---|
+| nothing | 0 (and its repeat) | 9.54 | 14.99 ms | 3.23 ms |
+| the unpinned code only | 32, 64, 128, 256, 512, 1024, 2048, 4096 | 9.54–9.57 | 14.98–15.00 | 3.22–3.24 |
+| all unpinned static data | 32, 64 | 10.14, 10.15 | 15.56 | 3.33 |
+| | 128, 256 | 9.00, 8.98 | 14.40, 14.35 | 3.09, 3.15 |
+| | 448, 1024 | 9.40, 9.13 (lighting +6 %, +4 %) | 15.15, 14.74 | 3.09, 3.10 |
+| `.rodata` tail, `.data`, `.sdata` only | 32 / 128 | 10.15 / 9.02 | 15.60 / 14.48 | 3.33 / 3.09 |
+| `.sbss` only | 32 / 128 | 9.54 / 9.54 | 14.95 / 14.95 | 3.23 / 3.23 |
+| `.bss` only | 32 / 128 | 9.54 / 9.54 | 14.98 / 14.99 | 3.22 / 3.23 |
+| **constants pinned** | 0 / 32 / 64 / 128 / 448 | **8.98 in all five** | 14.45 / 14.44 / 14.41 / 14.40 / 14.51 | 3.10 / 3.09 / 3.09 / 3.09 / 3.10 |
+
+- **The cause** is in HARDWARE.md ("Unnamed constants"): the float constants libdragon's triangle routine and the engine's vertex and lighting code load for every triangle live in unnamed, unpinned `.sdata` blocks, and in the slow builds they shared D-cache lines with the pinned triangle formats.
+- **The fix** pins those blocks (`hot_data.ld`, colours 0x1C00 and 0x1E00) and makes `hot_data.py` check unnamed constants. Cost: up to 8 KB more static RAM (one more pad), no code.
+- **What it explains:** the particle and mesh shifts of S9 to S10 in Phase 2, the ±1.5 % of hot-neutral stages in Wave 1, and the first Wave 2 anchor, which measured +6.7 % on objects 64 against S4 (15.61 against 14.63 ms) with nothing but a debug module added.
+- **What it leaves:** objects 64 still spreads 0.8 % across the five pinned builds (per-object work outside the triangle loop), and cold per-frame code such as the benchmark HUD's text moves as before.

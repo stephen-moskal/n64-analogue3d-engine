@@ -3,6 +3,7 @@
 #include "../ui/settings.h"
 #include "../debug/debug_menu.h"
 #include "../debug/engine_debug.h"
+#include "../debug/remote.h"
 #include "benchmark_scene.h"
 
 #if defined(ENGINE_TOUR) && ENGINE_TOUR          // make TOUR=1 only
@@ -124,6 +125,9 @@ void demo_tour_frame(void) {
     uint32_t now = TICKS_READ();
     if (step >= 0 && TICKS_DISTANCE(step_start, now) < (int32_t)(steps[step].seconds * TICKS_PER_SECOND))
         return;
+    // On the console the stop that just ended goes to the PC as a picture
+    // (in ares tools/ares_run.ps1 takes them by time)
+    if (step >= 0) remote_screenshot(steps[step].name);
     if (++step >= (int)(sizeof(steps) / sizeof(steps[0]))) return;
     step_start = now;
     steps[step].enter();

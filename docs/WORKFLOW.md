@@ -170,7 +170,11 @@ The render path's code and data sit at fixed cache positions with a few hundred 
 
 ### A console sitting
 
-For each ROM: `sc64deployer upload <rom>`, `tools\usb_capture.ps1 start <log>`, then the tester resets the console, waits for the benchmark to finish and reports. Only then is the log checked for `BENCH_PLAYLIST,END` (the last row of a boot-benchmark ROM, after each kind's own `BENCH,END`) and the capture stopped; a capture is never stopped while a test may still be running. `make BENCH=1 BENCH_KIND="ALL MESH"` builds a ROM that runs several kinds after one reset.
+A sitting is a chain of boot-to-benchmark ROMs that runs by itself: `tools\a3d_run.ps1 -Roms <anchor>,<stage 1>,... -FirstByReset` uploads each ROM, restarts the console into it over USB (debug ROMs answer the cart's restart request: [DEBUGGING.md](DEBUGGING.md#remote-restart-and-pictures-from-the-console)), captures its log to `build\usb-<rom name>.log` and goes on when the log shows `BENCH_PLAYLIST,END` (the last row of a boot-benchmark ROM, after each kind's own `BENCH,END`). The tester presses reset once, for the first ROM, when the program on the console is not a debug ROM of this engine; after a crash screen the chain stops and asks for the button again. `make BENCH=1 BENCH_KIND="ALL MESH"` builds a ROM that runs several kinds in one boot.
+
+What a stage shows is checked from the console's own pictures first: a `BENCH_SHOTS=1` build of the stage's benchmark kind and the tour ROM send one picture per step or stop (`tools\a3d_shots.ps1`). A hands-on look with a controller remains for what a still picture cannot show (motion, input, sound), once per wave on the final ROM.
+
+By hand, for a single ROM: `sc64deployer upload <rom>`, `tools\usb_capture.ps1 start <log>`, reset the console, wait, then `tools\usb_capture.ps1 stop`. A capture is never stopped while somebody may still be running a test.
 
 Each ROM is compared with the one before it in the same sitting:
 

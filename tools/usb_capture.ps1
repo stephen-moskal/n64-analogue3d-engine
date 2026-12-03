@@ -31,7 +31,9 @@ switch ($Action) {
         $dir = Split-Path -Parent $Log
         if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
         $full = Join-Path (Resolve-Path $(if ($dir) { $dir } else { "." })).Path (Split-Path -Leaf $Log)
-        Start-Process cmd.exe -ArgumentList "/c", "ping -n 86400 127.0.0.1 >nul | sc64deployer debug > `"$full`"" -WindowStyle Hidden
+        # In the log's folder: sc64deployer writes the pictures a ROM sends
+        # (remote_screenshot) as screenshot-<time>.png into its working directory
+        Start-Process cmd.exe -ArgumentList "/c", "ping -n 86400 127.0.0.1 >nul | sc64deployer debug > `"$full`"" -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $full)
         Start-Sleep -Seconds 3
         $p = Get-Capture
         if (-not $p) { throw "sc64deployer debug did not start (is the cart connected and the port free?)" }

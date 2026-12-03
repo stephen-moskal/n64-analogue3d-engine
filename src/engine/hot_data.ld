@@ -37,6 +37,21 @@
  *           colours, but another phase (own NOLOAD section; it sits in what
  *           was the pad before the particle pool)
  *   0x0300  particle pool, first in .bss (5.5 KB, to 0x18FF)
+ *   0x1C00  unnamed constants (D37), first in .sdata. The compiler keeps the
+ *           float constants of each source file in that file's .sdata block
+ *           and loads them $gp-relative; they have no symbols. Unpinned,
+ *           libdragon's triangle routine read nine of them from wherever
+ *           the link put them: on the triangle formats' lines (0x0200) a
+ *           drawn triangle cost 10.1 us, clear of them 9.0 (Phase 3 Wave 2
+ *           sweep). Two parts: from 0x1C00 the files whose pinned loops run
+ *           once per object (the upper stack frames' colours, which those
+ *           loops own anyway); from 0x1E00 to 0x1FFF, above every render
+ *           stack frame and below the common group, the files with
+ *           per-triangle and per-vertex code. A whole file's block is
+ *           pinned, cold constants included (they cannot be told apart);
+ *           the link fails when the first part outgrows 512 bytes, and
+ *           hot_data.py when the second does or when pinned code reads an
+ *           unnamed constant outside both.
  * The floor and shadow colours follow the end of small data (~0x0700) and of
  * each other, so their pads stay small; a group that grows past the next
  * colour costs a larger pad but keeps its colour.
@@ -62,6 +77,27 @@
         *scene/scene.o(.bss.view_camera .bss.view_light)
         __engine_hot_rodata_end = .;
         KEEP(*(.rodata.engine_layout_pad))
+
+/* ==== sdata_pad ==== */
+    . = . + ((0x1C00 - (. & 0x1FFF)) & 0x1FFF);   /* engine hot data (hot_data.ld) */
+
+/* ==== sdata ==== */
+        __engine_hot_sdata_pre = .;
+        *scenes/benchmark_scene.o(.sdata)
+        *scenes/demo_scene.o(.sdata)
+        *render/camera.o(.sdata)
+        . = 0x200;      /* relative to .sdata, which starts at colour 0x1C00: colour 0x1E00 */
+        __engine_hot_sdata_start = .;
+        *libdragon.a:rdpq_tri.o(.sdata)
+        *libm.a:libm_a-sf_floor.o(.sdata)
+        *libm.a:libm_a-s_floor.o(.sdata)
+        *render/mesh.o(.sdata)
+        *render/lighting.o(.sdata)
+        *render/atmosphere.o(.sdata)
+        *render/particle_draw.o(.sdata)
+        *render/floor.o(.sdata)
+        *render/shadow.o(.sdata)
+        __engine_hot_sdata_end = .;
 
 /* ==== sbss_pad ==== */
     . = . + ((0x0000 - (. & 0x1FFF)) & 0x1FFF);   /* engine hot data (hot_data.ld) */

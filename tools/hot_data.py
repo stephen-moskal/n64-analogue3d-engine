@@ -85,8 +85,21 @@ GROUPS = [
     ("__engine_hot_bss_bench", "__engine_hot_bss_vcache", 0x0920, ["bench_instances"]),
     ("__engine_hot_bss_vcache", "__engine_hot_bss_particle", 0x1120, ["mesh_vcache", "mesh_vflag"]),
     ("__engine_hot_bss_particle", "__engine_hot_bss_end", 0x0300, ["particle_pool"]),
+    # Unnamed constants of the files with per-triangle and per-vertex code (D37)
+    ("__engine_hot_sdata_start", "__engine_hot_sdata_end", 0x1E00, []),
 ]
-MARKS = {g[0] for g in GROUPS} | {g[1] for g in GROUPS}
+# The unnamed constants (D37): the compiler keeps each source file's float
+# constants in that file's .sdata block and loads them $gp-relative; they have
+# no symbols, so the scan below cannot name them. hot_data.ld pins the blocks
+# of the files with pinned code: from SDATA_PRE (colour 0x1C00) the files whose
+# loops run once per object, from the group above (0x1E00) to the top of the
+# cache colours the per-triangle ones. Pinned code must read no unnamed
+# small-data word outside the two, and the second part must end at 0x2000,
+# where the common group's colours begin.
+SDATA_PRE = "__engine_hot_sdata_pre"
+SDATA_START, SDATA_END = "__engine_hot_sdata_start", "__engine_hot_sdata_end"
+GP_REF_RE = re.compile(r"^\s*[0-9a-f]+:\s+\S+\s+[^,]+,(-?\d+)\(gp\)\s*$")
+MARKS = {g[0] for g in GROUPS} | {g[1] for g in GROUPS} | {SDATA_PRE}
 # Phase functions whose static data is not scanned: libdragon's command-buffer
 # switch runs once per ~20-30 triangles and touches a few words of queue state
 # then (the queue pointers themselves are pinned in the common group). Its
@@ -288,6 +301,16 @@ def main():
                 errors.append(f"{name} at {s[0]:#x} is outside its group {start} ({lo:#x}..{hi:#x})")
             pinned_where[name] = s
 
+    # The pinned constants: the per-triangle part must fit below colour 0x2000
+    sdata_lo, sdata_hi = marks.get(SDATA_PRE), marks.get(SDATA_END)
+    if SDATA_START in marks and sdata_hi is not None:
+        size = sdata_hi - marks[SDATA_START]
+        room = DCACHE_BYTES - 0x1E00
+        if size > room:
+            errors.append(f"the pinned constants ({SDATA_START}) are {size} bytes: {size - room} past "
+                          f"colour 0x2000, onto the common group (move a file's .sdata out, hot_data.ld)")
+        summary.append(f"constants {size}/{room} B")
+
     upper = sum(frame_size(text_of(f)) for f in UPPER if f in funcs)
     caller_sp = STACK_TOP - ENTRY_BYTES - upper
 
@@ -333,6 +356,24 @@ def main():
                 s = symbol_at(syms, starts, addr)
                 if s:
                     touched[s[2]] = s
+        # Unnamed small data ($gp-relative, no symbol): must be pinned (D37)
+        loose = {}
+        for f in members:
+            if f not in funcs or f in NO_DATA_SCAN:
+                continue
+            for line in text_of(f).splitlines():
+                m = GP_REF_RE.match(line)
+                if not m:
+                    continue
+                addr = (gp + int(m.group(1))) & 0xFFFFFFFF
+                if symbol_at(syms, starts, addr):
+                    continue
+                if sdata_lo is None or sdata_hi is None or not (sdata_lo <= addr < sdata_hi):
+                    loose.setdefault(f, set()).add(addr)
+        for f in sorted(loose):
+            where = ", ".join(f"{a:#010x} (colour {colour(a):#06x})" for a in sorted(loose[f])[:4])
+            errors.append(f"{phase}: {f} reads {len(loose[f])} unnamed constant(s) outside the pinned "
+                          f"constants: {where}; add its object file's .sdata to hot_data.ld")
         for name in REACHED.get(phase, []):
             if name in by_name:
                 touched[name] = by_name[name]

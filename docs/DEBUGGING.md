@@ -69,6 +69,28 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 
 The README images are ares window captures taken in the middle of each state and cropped to the picture. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `menu_set_value`), so it also checks that those paths still reach the scene.
 
+## Remote restart and pictures from the console
+
+Debug ROMs on a SummerCart64 contain a small remote module (`src/debug/remote.c`): the PC can restart the console into a new ROM and receive pictures of the screen, so a row of test ROMs runs with nobody at the console. Release ROMs and ares do not have it.
+
+**Restart.** `sc64deployer upload --reboot <rom>` sends the running program two messages over the cart's AUX register, a 32-bit mailbox that raises the cart interrupt: *Halt* before the upload and *Reboot* after it. The module answers both.
+
+- On Halt it never returns from the interrupt handler, so nothing reads the ROM while the PC overwrites it. The picture freezes and the sound stops.
+- On Reboot it halts the RSP, clears the RDP's status flags, masks and acknowledges every interrupt source, stops audio and blanks video, copies the new ROM's boot code (IPL3, 4,032 bytes at ROM offset 0x40) into the RSP's data memory and enters it with the registers the console's boot ROM would have set. This is a warm boot: RDRAM stays initialised, libdragon's IPL3 clears it and loads the program as after a reset.
+- Every boot prints `REMOTE,sc64,reset_type=<n>,mode=<irq|poll>`. `reset_type` is 1 after a remote restart; on the Analogue 3D the reset button gives 0 (a cold boot).
+- `mode`: at boot the module asks the cart to raise its interrupt once. Where it arrives (the Analogue 3D: `irq`) the module costs nothing per frame; where it does not, the engine reads the cart's status once per frame instead (`poll`). `make REMOTE_POLL=1` forces polling with identical code, for comparing the two.
+- The deployer waits 0.5 s for each answer and carries on without one ("no response" warnings). A ROM without the module, a release ROM, or a program stopped on a crash screen cannot answer: the upload still happens, and the console needs its reset button once.
+- Measured 2026-12-02 on the Analogue 3D (3Dos 1.7.0, Unleashed+): the same benchmark ROM started by the reset button and by a remote restart gave 27 of 28 steps equal to the last printed digit, the other one 0.01 ms apart.
+
+**Pictures.** `remote_screenshot(label)` prints `SHOT,<label>,<w>,<h>` and sends the framebuffer on screen over USB; `sc64deployer debug` saves it as `screenshot-<time>.png` in its working directory (`tools\usb_capture.ps1` runs it in the log's folder). The transfer stalls the frame loop for about 0.2 s, so it must not sit inside a measurement or be called while a frame is recorded. Two builds use it:
+
+- `make BENCH=1 BENCH_SHOTS=1 [BENCH_KIND=...]`: one picture halfway through every benchmark step's warm-up, labelled `<kind>_<step>_<param>`. Measure with a ROM built without it.
+- `make TOUR=1`: one picture at the end of every tour stop, labelled with the stop's name.
+
+`tools\a3d_shots.ps1 -Log <log> [-OutDir <dir>]` moves the pictures of a captured run to `<label>.png`.
+
+**A chain of ROMs.** `tools\a3d_run.ps1 -Roms a.z64,b.z64,... [-Until <regex>] [-TimeoutMin n] [-FirstByReset]` uploads each ROM with `--reboot`, captures its log to `build\usb-<rom name>.log` and goes on when the log shows the end marker (default `^BENCH_PLAYLIST,END`). It prints `A3D_RUN,NEEDS_RESET` when the running program did not answer and then waits for the log as usual, so pressing reset continues the chain; `-FirstByReset` skips the restart request for the first ROM.
+
 ## Log channels
 
 `engine_init()` (`src/engine/engine.c`) enables both channels:

@@ -57,6 +57,8 @@ def hot_map(elf, icache=False):
             continue
         glo, ghi = marks[start], marks[end]
         colour = hot_data.colour(glo)       # where the group really is, not where GROUPS wants it
+        if not _names:
+            lines.append(f"D {colour:#06x} group {start}")     # unnamed data: its size moves with any constant
         for addr, size, kind, name in sized:
             if kind in hot_data.DATA_TYPES and glo <= addr < ghi:
                 lines.append(f"D {colour:#06x} {addr - glo:6d} {size:5d} {name}")

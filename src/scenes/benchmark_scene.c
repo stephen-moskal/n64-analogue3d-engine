@@ -27,6 +27,7 @@
 #include "../debug/frametime.h"
 #include "../debug/memstats.h"
 #include "../debug/rdp_debug.h"
+#include "../debug/remote.h"
 #include "../audio/audio.h"
 
 // ------------------------------------------------------------------------
@@ -893,6 +894,17 @@ static void bench_update(Scene *scene, float dt) {
         debugf("BENCH_RDPLOG,%s,%d,%d\n", kind_names[steps[step_index].kind], step_index,
                steps[step_index].param);
         rdp_debug_request_capture();
+    }
+#endif
+#if defined(ENGINE_BENCH_SHOTS) && ENGINE_BENCH_SHOTS
+    // make BENCH_SHOTS=1: the picture on screen halfway through each step's
+    // warm-up goes to the PC (the transfer stalls the loop for ~0.2 s, long
+    // before the measured frames)
+    if (step_frame == WARMUP_FRAMES / 2) {
+        char label[48];
+        snprintf(label, sizeof(label), "%s_%02d_%d", kind_names[steps[step_index].kind], step_index,
+                 steps[step_index].param);
+        remote_screenshot(label);
     }
 #endif
     if (step_frame > WARMUP_FRAMES) {

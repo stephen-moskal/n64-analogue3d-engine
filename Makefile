@@ -8,6 +8,7 @@
 #   make BENCH=1 BENCH_KIND="ALL MESH"   ... into several, one after another (ALL,MESH works too)
 #   make BENCH=1 BENCH_VALIDATOR=1  ... with the RDP validator on (Debug > RDP Check)
 #   make BENCH=1 BENCH_RDPLOG=1     ... capturing one frame of RDP commands per step
+#   make BENCH=1 BENCH_SHOTS=1      ... sending one picture per step to the PC (SC64; debug/remote.h)
 #   make LAYOUT_PAD=448   moves every function and static variable that is not pinned
 #                         by 448 bytes: a layout-stability test (docs/HARDWARE.md, D34, D35)
 #   make HEAP_PAD=N       moves every heap block (framebuffers, command buffers) by N bytes
@@ -31,6 +32,7 @@ BENCH_SUFFIX := $(if $(filter 1,$(BENCH)),-bench,)
 BENCH_KIND ?= ALL
 BENCH_VALIDATOR ?= 0
 BENCH_RDPLOG ?= 0
+BENCH_SHOTS ?= 0
 comma := ,
 empty :=
 space := $(empty) $(empty)
@@ -76,16 +78,29 @@ CFLAGS += -DSND_ENABLE_OPUS=$(SND_OPUS)
 #                all other code and static data: with the render path pinned
 #                (hot_text.ld, hot_data.ld) nothing measured should change
 LAYOUT_PAD ?= 0
-CFLAGS += -DENGINE_LAYOUT_PAD=$(LAYOUT_PAD)
+#   LAYOUT_PAD_TEXT=N / LAYOUT_PAD_DATA=N move only the code or only the static data
+#                (both default to LAYOUT_PAD): which of the two a timing follows (D37)
+LAYOUT_PAD_TEXT ?= $(LAYOUT_PAD)
+LAYOUT_PAD_DATA ?= $(LAYOUT_PAD)
+#   LAYOUT_PAD_RODATA / _SBSS / _BSS=N: the three data pads on their own (default: LAYOUT_PAD_DATA)
+LAYOUT_PAD_RODATA ?= $(LAYOUT_PAD_DATA)
+LAYOUT_PAD_SBSS ?= $(LAYOUT_PAD_DATA)
+LAYOUT_PAD_BSS ?= $(LAYOUT_PAD_DATA)
+CFLAGS += -DENGINE_LAYOUT_PAD=$(LAYOUT_PAD) -DENGINE_LAYOUT_PAD_TEXT=$(LAYOUT_PAD_TEXT) -DENGINE_LAYOUT_PAD_RODATA=$(LAYOUT_PAD_RODATA) -DENGINE_LAYOUT_PAD_SBSS=$(LAYOUT_PAD_SBSS) -DENGINE_LAYOUT_PAD_BSS=$(LAYOUT_PAD_BSS)
 #   HEAP_PAD=N   allocates N bytes first thing in engine_init, so every later
 #                heap block (framebuffers, libdragon's command buffers) sits N
 #                bytes further into RDRAM; code and static data do not move
 HEAP_PAD ?= 0
 CFLAGS += -DENGINE_HEAP_PAD=$(HEAP_PAD)
+#   REMOTE_POLL=1  the remote module (debug/remote.h) watches the cart by polling once
+#                per frame even where the cart interrupt works: identical code, for an
+#                A/B of the two modes
+REMOTE_POLL ?= 0
+CFLAGS += -DENGINE_REMOTE_POLL=$(REMOTE_POLL)
 
 # make does not track CFLAGS: the option values are kept in a stamp file,
 # rewritten only when they change, that every object and the DFS depend on
-BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) LAYOUT_PAD=$(LAYOUT_PAD) HEAP_PAD=$(HEAP_PAD)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG))
+BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS))
 OPTIONS_STAMP := $(BUILD_DIR)/options.stamp
 $(shell mkdir -p $(BUILD_DIR) && (echo '$(BUILD_OPTIONS)' | cmp -s - $(OPTIONS_STAMP) || echo '$(BUILD_OPTIONS)' > $(OPTIONS_STAMP)))
 
@@ -93,6 +108,7 @@ ifeq ($(BENCH),1)
 CFLAGS += -DENGINE_BOOT_BENCHMARK=1 -DENGINE_BOOT_VALIDATOR=$(BENCH_VALIDATOR)
 CFLAGS += -DENGINE_BOOT_BENCHMARK_KINDS=$(subst $(space),$(comma),$(addprefix BENCH_,$(BENCH_KINDS)))
 CFLAGS += -DENGINE_BENCH_RDPLOG=$(BENCH_RDPLOG)
+CFLAGS += -DENGINE_BENCH_SHOTS=$(BENCH_SHOTS)
 endif
 
 # All sources under src/ (one directory level deep)
