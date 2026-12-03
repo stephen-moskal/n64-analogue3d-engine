@@ -2,6 +2,50 @@
 
 A multi-mode camera system with perspective projection, frustum culling, collision detection, and a self-contained 3D math library. Supports orbital, fixed, and follow modes.
 
+## Set up a camera for your scene
+
+Every `Scene` owns a `Camera` (`scene->camera`). `scene_init()` does not reset it: a scene sets it up in its `on_init` with `camera_init()` and a `CameraConfig`, moves it in `on_update` through the `camera_*` setters, and leaves the rest to the engine: `scene_update()` calls `camera_update()` after `on_update`, which rebuilds the matrices only when something changed. Draw code reads the frame's copy, `scene_view_camera()`, never `&scene->camera`.
+
+```c
+#include <math.h>
+#include "../scene/scene.h"
+#include "../input/action.h"
+
+enum { MY_LOOK_X = ACTION_GAME_FIRST, MY_LOOK_Y };   // bound in the scene's context (INPUT.md)
+
+static const CameraConfig my_camera = {
+    .mode       = CAMERA_MODE_ORBITAL,
+    .azimuth    = 0.6f,
+    .elevation  = 0.25f,                 // radians above the horizon
+    .distance   = 640.0f,
+    .target     = {0.0f, 0.0f, 0.0f},
+    .fov_y      = 1.0472f,               // 60 degrees: the sky panorama is drawn for it (SKY.md)
+    .near_plane = 20.0f,                 // keep near/far near 1:100 for the 16-bit Z-buffer
+    .far_plane  = 2000.0f,
+    .follow_offset    = {0.0f, 200.0f, -300.0f},
+    .follow_smoothing = 0.1f,
+    .fixed_position   = {0.0f, 200.0f, 300.0f},
+    .fixed_target     = {0.0f, 0.0f, 0.0f},
+};
+
+#define LOOK_SPEED 2.0f                  // radians per second at full deflection
+
+static void my_init(Scene *scene) {
+    camera_init(&scene->camera, &my_camera);   // also builds the matrices once
+}
+
+static void my_update(Scene *scene, float dt) {
+    Camera *c = &scene->camera;
+    float x = action_value(0, MY_LOOK_X), y = action_value(0, MY_LOOK_Y);
+    if (x != 0.0f || y != 0.0f) {        // the setters mark the camera dirty: only when it moves
+        camera_orbit(c, -x * LOOK_SPEED * dt, y * LOOK_SPEED * dt);
+        c->elevation = fminf(fmaxf(c->elevation, 0.06f), 1.25f);   // tighter than the engine's limits
+    }
+}
+```
+
+A camera that follows something: `camera_set_follow_target(&scene->camera, &player_position, (vec3_t){0, 200, -350})` once (the pointer must stay valid); a fixed one: `camera_set_fixed(&scene->camera, position, target)`. Fields written directly (as the clamp above) need `cam->dirty = true` unless a setter already set it in the same frame ([Dirty Flag Optimization](#dirty-flag-optimization)). The limits that apply to every camera are listed under [Orbital Parameters](#orbital-parameters) and in [CONFIG.md](CONFIG.md#camera-srcrendercamerac); `CAMERA_DEFAULT` is under [Camera Configuration](#camera-configuration).
+
 ## Coordinate System
 
 The engine uses a **right-handed** coordinate system:
@@ -53,11 +97,11 @@ z = target.z + distance * cos(elevation) * cos(azimuth);
 | `distance` | 100 to 1500 | 300 | Distance from target |
 | `target` | any | (0, 0, 0) | World-space orbit pivot |
 
-`camera_update()` clamps elevation and distance (`MAX_ELEVATION`, `MIN_DISTANCE`, `MAX_DISTANCE` in `camera.c`).
+`camera_update()` clamps elevation and distance to these ranges. The limits are `#define`s private to `src/render/camera.c` (lines 8–10: `MAX_ELEVATION` 1.4835 rad, `MIN_DISTANCE` 100, `MAX_DISTANCE` 1500) and apply to **every** orbital camera: they are not fields of `Camera` or `CameraConfig`, and a game cannot set them per camera without editing `camera.c` (F17 in [ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)). A scene can clamp tighter after its own changes, as the showcase does (0.06–1.25 rad, 200–1200 units, [below](#set-up-a-camera-for-your-scene)); it cannot go wider.
 
 #### Orbital Controls
 
-The controls in this and the following tables are the demo scene's (`demo_update()`), read from player 1's actions by `camera_input()` (the stick is the analog `ACT_LOOK_X`/`ACT_LOOK_Y`, 0.16 rad per frame at full deflection; [INPUT.md](INPUT.md)); values are per frame.
+The controls in this and the following tables are the Legacy scene's (the original demo, `demo_update()` in `demo_scene.c`), read from player 1's actions by `camera_input()` (the stick is the analog `ACT_LOOK_X`/`ACT_LOOK_Y`, 0.16 rad per frame at full deflection; [INPUT.md](INPUT.md)); values are per frame.
 
 | Input | Action | Scale |
 |-------|--------|-------|

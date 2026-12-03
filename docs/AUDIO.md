@@ -24,7 +24,7 @@ audio_init(22050, 4);          // AUDIO_FREQ, AUDIO_BUFFERS: a latency, 4 = ~160
 mixer_init(12);                // MIXER_CHANNELS
 ```
 
-`snd_init()` then opens every SFX entry of the sound bank with `wav64_open()`. Opening parses the header, and libdragon streams the samples from ROM during playback. Music files are opened when a track starts and closed when it has faded out.
+`snd_init()` then opens every SFX entry of the sound bank with `wav64_open()`. Opening parses the header, and libdragon streams the samples from ROM during playback. Music files are opened when a track starts and closed when it has faded out. `engine_init()` always calls `snd_init()`: there is no way to start the engine without audio or with a bank of the game's choosing today (F3, F4 in [ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)), so every sound effect of the bank must be in the ROM.
 
 | Mixer channels | Use |
 |---|---|
@@ -181,7 +181,14 @@ SND_OPUS ?= 0                                 # 1: link the Opus decoder
 
 ## The sound bank
 
-`sound_bank.h` declares `SoundId`, `SndBus` and `SoundDef`; `sound_bank.c` holds the table:
+`sound_bank.h` declares `SoundId`, `SndBus` and `SoundDef`; `sound_bank.c` holds the table. **The bank is this game's list, compiled into the engine's audio module:** a game edits `src/audio/sound_bank.h` (its ids) and `src/audio/sound_bank.c` (its rows) today, and there is no call to give the module another table (F4; `snd_set_bank()` is planned). What follows from that:
+
+- `snd_init()`, which `engine_init()` always calls, opens **every** effect of the bank at boot. A path that is not in the ROM asserts in debug builds ("sound file not in the ROM") and stays silent in release builds; an effect that is not mono asserts too.
+- Music entries are opened briefly at boot to read their rate; a music file that is missing is skipped there and asserts when it is played (debug builds).
+- The Start menu driver (`src/scenes/game_menu.c`) plays `SFX_MENU_OPEN`, `SFX_MENU_CLOSE`, `SFX_MENU_NAV` and `SFX_MENU_SELECT` by name: a bank without those ids does not compile with it.
+- Removing a sound means removing its id and its row, and every use of the id.
+
+The recipe for adding one is [EXTENDING.md, "Add a sound"](EXTENDING.md#add-a-sound).
 
 ```c
 [SFX_MENU_NAV]  = { "rom:/audio/sfx/menu_nav.wav64",  SND_BUS_SFX,   0.60f, PRIO_UI,    0,      0 },
@@ -197,20 +204,24 @@ SND_OPUS ?= 0                                 # 1: link the Opus decoder
 | `priority` | SFX only: the voice-stealing order |
 | `min_dist`, `max_dist` | SFX only: `max_dist > 0` makes `snd_play_at` positional |
 
-| Id | File (`assets/audio/…`) | Volume | Priority | Played by the demo when (default bindings) |
+| Id | File (`assets/audio/…`) | Volume | Priority | Played when (default bindings) |
 |---|---|---|---|---|
-| `SFX_MENU_OPEN` | `sfx/menu_open.wav` | 0.80 | UI | Start opens the menu |
-| `SFX_MENU_CLOSE` | `sfx/menu_close.wav` | 0.80 | UI | Start closes the menu |
-| `SFX_MENU_NAV` | `sfx/menu_nav.wav` | 0.60 | UI | the menu cursor or tab moves; cycling objects in select mode |
-| `SFX_MENU_SELECT` | `sfx/menu_select.wav` | 0.80 | UI | the menu closes with A or B |
-| `SFX_OBJ_SELECT` | `sfx/obj_select.wav` | 0.70 | UI | Z enters object mode |
-| `SFX_OBJ_DESELECT` | `sfx/obj_deselect.wav` | 0.60 | UI | Z leaves object mode; B steps back from transform to select |
-| `SFX_MODE_CHANGE` | `sfx/mode_change.wav` | 0.70 | UI | B spawns or relaunches the ball; A enters or cycles transform mode |
-| `SFX_COLLISION` | `sfx/collision.wav` | 0.85 | world, 150–1,200 units | the physics ball bounces: when its falling speed (above 60) turns upward, at gain speed / 400 (max 1), from the ball's position |
-| `BGM_DEMO` | `music/demo.wav` | 0.65 | — | from `demo_init()` (1 s fade-in) to `demo_cleanup()` |
+| `SFX_MENU_OPEN` | `sfx/menu_open.wav` | 0.80 | UI | Start opens the Start menu, in every scene that offers it (`game_menu.c`) |
+| `SFX_MENU_CLOSE` | `sfx/menu_close.wav` | 0.80 | UI | Start closes the menu (`game_menu.c`) |
+| `SFX_MENU_NAV` | `sfx/menu_nav.wav` | 0.60 | UI | the menu cursor or tab moves (`game_menu.c`); in the Legacy scene, also cycling objects in select mode |
+| `SFX_MENU_SELECT` | `sfx/menu_select.wav` | 0.80 | UI | the menu closes with A or B (`game_menu.c`) |
+| `SFX_OBJ_SELECT` | `sfx/obj_select.wav` | 0.70 | UI | Legacy scene: Z enters object mode |
+| `SFX_OBJ_DESELECT` | `sfx/obj_deselect.wav` | 0.60 | UI | Legacy scene: Z leaves object mode; B steps back from transform to select |
+| `SFX_MODE_CHANGE` | `sfx/mode_change.wav` | 0.70 | UI | Legacy scene: B spawns or relaunches the ball; A enters or cycles transform mode |
+| `SFX_COLLISION` | `sfx/collision.wav` | 0.85 | world, 150–1,200 units | Legacy scene: the physics ball bounces: when its falling speed (above 60) turns upward, at gain speed / 400 (max 1), from the ball's position |
+| `BGM_DEMO` | `music/demo.wav` | 0.65 | — | Legacy scene: from `demo_init()` (1 s fade-in) to `demo_cleanup()` |
 | `BGM_BENCH_RAW`, `BGM_BENCH_OPUS` | the demo track in other encodings | 0.65 | — | Bench = Audio (debug ROMs only) |
 
-## The demo's Sound tab
+The Legacy scene's dialog box reuses the menu sounds: `SFX_MENU_OPEN` when it opens, `SFX_MENU_NAV` as the text's blip, and the dialog's `sound:` events. The Showcase plays no sound of its own: in it, only the Start menu's sounds are heard.
+
+## The Sound tab
+
+The game's Start menu has a Sound tab (the option table in `src/ui/settings.c`):
 
 | Item | Options | Default | Effect |
 |---|---|---|---|
@@ -218,11 +229,11 @@ SND_OPUS ?= 0                                 # 1: link the Opus decoder
 | SFX Vol | 0–100 % in 10 % steps | 80 % | `SND_VOL_SFX` = index / 10 |
 | BGM Vol | 0–100 % in 10 % steps | 60 % | `SND_VOL_MUSIC` = index / 10 |
 
-The demo applies the tab when a value changes, and once in `demo_init()` before the music starts. Master defaults to Off, so **the demo boots silent**. The music is opened, but it doesn't decode until Master is switched On, and it then starts from the beginning.
+`game_menu_apply_system()` (`src/scenes/game_menu.c`) applies the tab to the sound module, together with the other options no scene owns, in every scene that offers the Start menu (the Showcase, the mesh viewer and the Legacy scene call it in their update): when a value changes, and once after each scene's `game_menu_begin()`, which marks every option as changed (D27), so the volumes are right again after a benchmark set them to 1. The Legacy scene also calls it in its init, before it starts its music, so a muted start never decodes. Master defaults to Off, so **the game boots silent**: the music is opened, but it doesn't decode until Master is switched On, and it then starts from the beginning. A game with other options calls `snd_set_volume()` itself.
 
 The benchmark scene plays no sound, except in two kinds:
 - **Bench = Audio** sets every volume to 1 and plays its tracks and effects (below).
-- **Bench = RSP** plays the demo track (VADPCM) at 32, 48 and 64 pillars, with the synchronous mix, the asynchronous mix, and the asynchronous mix with the frame queue. It leaves the volumes as they are: all 1 in a ROM that boots into the benchmark; entered from the demo, the Sound tab's (with Master Off the track does not decode).
+- **Bench = RSP** plays the demo track (VADPCM) at 32, 48 and 64 pillars, with the synchronous mix, the asynchronous mix, and the asynchronous mix with the frame queue. It leaves the volumes as they are: all 1 in a ROM that boots into the benchmark; entered from another scene, the Sound tab's (with Master Off the track does not decode).
 
 The benchmark restores the poll point and the mix mode when it ends.
 
@@ -246,7 +257,8 @@ The benchmark restores the poll point and the mix mode when it ends.
 - A positional sound's pan and distance are fixed when it starts.
 - Muted music restarts from the top when it becomes audible again.
 - Eight effect voices and two music slots, so a third track during a crossfade cuts the oldest. There is one listener.
-- The sound list is fixed at compile time (`SOUND_COUNT`).
+- The sound list is fixed at compile time (`SOUND_COUNT`) and is an engine file today (above).
+- The output rate, the latency, the voices and the music slots are compile-time defines in `src/audio/audio.c` (`AUDIO_FREQ` 22,050, `AUDIO_BUFFERS` 4, `SND_VOICES` 8, `MUSIC_SLOTS` 2): [CONFIG.md](CONFIG.md#audio-srcaudio) says what each costs.
 
 ## Source files
 

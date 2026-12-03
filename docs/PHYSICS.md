@@ -5,6 +5,60 @@ Lightweight physics layer built on top of the collision system. Provides gravity
 **Source:** `src/physics/physics.c/h`
 **Dependencies:** `collision/collision.h`, `math/vec3.h`
 
+## Quick start
+
+Every scene owns a physics world (`scene->physics`) that raycasts its collision world (`scene->collision`). `scene_init()` empties both before `on_init`, and `scene_update()` steps the physics after `on_update` and moves each object to its body: a scene adds the ground as a collider, adds bodies, attaches them to objects and pushes them. A ball that falls onto the ground and jumps:
+
+```c
+#include "../scene/scene.h"
+#include "../render/mesh.h"
+#include "../render/mesh_defs.h"
+#include "../render/floor.h"
+#include "../input/action.h"
+
+enum { ACT_JUMP = ACTION_GAME_FIRST };          // bound in the scene's context (INPUT.md)
+
+static int ball = -1;                           // the ball's scene object
+
+static void ball_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
+    mat4_t model;
+    mat4_from_srt(&model, &obj->scale, 0.0f, 0.0f, 0.0f, &obj->position);
+    mesh_draw(mesh_defs_get_sphere(), &model, cam, light);
+}
+
+static void my_init(Scene *scene) {
+    mesh_defs_init();                           // the built-in shapes
+    // The ground: a static box on the ENV layer, which a body's ground ray tests
+    int ground = collision_add_aabb(&scene->collision, (vec3_t){-500.0f, FLOOR_Y - 80.0f, -500.0f},
+                                    (vec3_t){500.0f, FLOOR_Y, 500.0f},
+                                    COLLISION_LAYER_ENV, COLLISION_LAYER_ALL, NULL);
+    collision_set_static(&scene->collision, ground, true);
+
+    vec3_t spawn = {0.0f, 200.0f, 0.0f};
+    SceneObject obj = {
+        .position = spawn, .scale = {20.0f, 20.0f, 20.0f},   // the sphere is 1 unit: radius 20
+        .active = true, .visible = true, .on_draw = ball_draw,
+    };
+    ball = scene_add_object(scene, &obj);
+    scene_object_set_body(scene, ball, physics_body_add(&scene->physics, &PHYSICS_DEF_BALL, spawn));
+}
+
+static void my_update(Scene *scene, float dt) {
+    (void)dt;                                   // the physics steps itself after on_update
+    SceneObject *obj = scene_get_object(scene, ball);
+    PhysicsBody *body = obj ? physics_body_get(&scene->physics, obj->body_handle) : NULL;
+    if (body && body->grounded && action_pressed(0, ACT_JUMP))
+        physics_body_apply_impulse(body, (vec3_t){0.0f, 300.0f, 0.0f});
+}
+
+static void my_cleanup(Scene *scene) {
+    (void)scene;                                // bodies and colliders go with the scene's next init
+    mesh_defs_cleanup();
+}
+```
+
+Gate jumps on `grounded`: a resting body keeps it set on every step ([Resting Contact](#resting-contact)). Limits: `PHYSICS_MAX_BODIES` (32) bodies per scene, `PHYSICS_MAX_STEPS` (4) steps per frame, the step `PHYSICS_DT` (1/60 s) and the default gravity `PHYSICS_GRAVITY_DEFAULT` (−981 units/s², per scene in `scene->physics.gravity`), all in `src/physics/physics.h:8-11` ([Limits](#limits), [CONFIG.md](CONFIG.md#collision-and-physics-srccollision-srcphysics)).
+
 ## Architecture Overview
 
 ```

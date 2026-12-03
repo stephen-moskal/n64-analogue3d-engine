@@ -34,6 +34,66 @@ scene_manager_draw()
 
 `sky_draw()` takes the pinned per-frame copies of the camera and the light (`scene_view_camera()` / `scene_view_light()`, D35), like every renderer. None of the sky or post-effect code is in the hot text or the hot data: it draws once per frame, outside the render path's loops, and `sky_draw()` is timed as a whole by `PROF_SKY`.
 
+## Use it in your scene
+
+The sky, the fog, the panorama and the grade are global engine state, not a scene's: the atmosphere module holds the gradient and the fog ([LIGHTING.md](LIGHTING.md)), the skybox module the panorama, `postfx_grade.c` the grade. A scene does not draw the sky itself: `scene_draw()` draws it as the frame's background whenever the sky is on (`sky_covers_screen()`), with the panorama over the gradient when one is loaded, and draws the grade after the scene's objects. A scene turns what it wants on in `on_init` and puts back what it changed in `on_cleanup`, so the next scene does not inherit it (the showcase does exactly this, [SHOWCASE.md](SHOWCASE.md#6-a-time-of-day-atmosphere-panorama-grade)).
+
+```c
+#include <libdragon.h>
+#include "../scene/scene.h"
+#include "../render/atmosphere.h"
+#include "../render/skybox.h"
+#include "../render/postfx.h"
+#include "../render/particle.h"
+
+static SkyConfig saved_sky;
+static FogConfig saved_fog;
+
+static void my_init(Scene *scene) {
+    saved_sky = *atmosphere_get_sky();
+    saved_fog = *atmosphere_get_fog();
+    atmosphere_apply_preset(ATMOSPHERE_SUNSET);              // the sky's gradient and the fog, both on
+    const AtmospherePreset *ap = atmosphere_get_preset(ATMOSPHERE_SUNSET);
+    scene->bg_color = ap->bg_color;                          // the clear colour, should the sky go off
+    if (!skybox_load("rom:/sky_panorama.sprite"))            // ~40 KB of heap; a missing file asserts
+        debugf("panorama: not CI4, or past the RDP's limits\n");
+    grade_set((GradeId)ap->grade);                           // Warm for Sunset: ~1.6 ms of RDP per frame
+    grade_set_deferred(true);                                // this scene draws particles in its post-draw
+}
+
+static void my_post_draw(Scene *scene) {
+    (void)scene;
+    particle_draw(scene_view_camera());
+    postfx_draw_grade();                                     // over the particles, under the HUD and menus
+}
+
+static void my_cleanup(Scene *scene) {
+    (void)scene;
+    skybox_unload();                                         // freed once the RDP is done with it
+    grade_set(GRADE_OFF);
+    grade_set_deferred(false);
+    atmosphere_set_sky_config(&saved_sky);
+    atmosphere_set_fog_color(saved_fog.color);
+    atmosphere_set_fog_near(saved_fog.near_distance);
+    atmosphere_set_fog_far(saved_fog.far_distance);
+    atmosphere_set_fog_enabled(saved_fog.enabled);
+}
+```
+
+- **Draw order.** The frame is the table above: the sky first (it replaces the colour clear), the scene's `on_draw` and objects, the grade, then `on_post_draw`. A scene whose post-draw draws no 3-D content leaves the grade to `scene_draw()`: no `grade_set_deferred()`, no `postfx_draw_grade()`.
+- **The panorama needs the sky on.** `skybox_load()` alone draws nothing while the sky is off; every preset turns the sky on. The band follows the frame's camera, fades into the fog by the fog's far distance and is tinted by the scene's sun and ambient light (below): nothing to call per frame.
+- **A gradient of your own** instead of a preset's: up to `SKY_MAX_BANDS` (5) colours, top to bottom; the last is the horizon colour, which the ground fill and the panorama's haze entry take.
+
+  ```c
+  static const SkyConfig my_sky = {
+      .enabled = true, .band_count = 3,
+      .band_colors = { {0x30, 0x50, 0xA0, 0xFF}, {0x80, 0xA0, 0xD0, 0xFF}, {0xD0, 0xD8, 0xE0, 0xFF} },
+  };
+  // on_init: atmosphere_set_sky_config(&my_sky);
+  ```
+- **Any grade colour**: `grade_set_color(RGBA32(r, g, b, strength))` instead of a preset; alpha 0 draws no pass at all.
+- **Memory and time.** The panorama holds ~40 KB of heap while loaded and, on the Analogue 3D, raises `sky_draw()` from 198 µs (the gradient alone) to 230 µs, 255 µs since one-row frames are drawn in 1-cycle mode, and the RDP's time by 0.27 ms ([BENCHMARKS.md](BENCHMARKS.md), "Phase 3 · S9"); each grade or fade pass costs ~1.6 ms of RDP time. The limits and the presets' values are in [CONFIG.md](CONFIG.md#atmosphere-sky-colour-grade-srcrender).
+
 ## The gradient
 
 Unchanged in look: 4-pixel strips whose colours interpolate the `SkyConfig` bands. Strips whose colours are the same once truncated to the 16-bit framebuffer's 5 bits per channel (what rdpq's `SET_FILL_COLOR` does) are now one rectangle, which gives the same pixels from fewer commands (Clear Day: 28 rectangles instead of 60; `sky_gradient_runs()` in `sky_band.c`, host-tested). With a panorama the strips stop at the band's bottom row and one rectangle in the horizon colour (the gradient's last band) fills the rest.
@@ -101,7 +161,7 @@ Bench = Sky draws the same panorama in five forms (below). CPU is `PROF_SKY` (al
 | CI4 1:1, bottom 32 rows | 3.5 | 5,393 | 20,480 | 343 / 351 | +37 µs | ~0.05–0.1 ms | mountains without clouds |
 | CI4 640 × 32 at 2× (1-cycle) | 2.3 | 2,839 | 10,240 | 344 / 353 | +38 µs | ~0.35 ms (1 pixel per clock) | blocky, half the detail |
 
-**Chosen: CI4, 1:1 in copy mode, 1280 × 64.** It is the only form with full detail, a palette (so the fog fade and the light tint are free), and half the pieces and RAM of CI8. The 32-row band costs about half the CPU but loses the clouds; the 2× band saves RAM but looks blocky and costs RDP time copy mode does not. CI8 and RGBA16 buy nothing for a 16-colour image. The panorama's cost over the gradient is ~68 µs of CPU in ares (~35–40 µs expected on the A3D) and an estimated 0.1–0.15 ms of RDP time; with the gradient, `sky_draw()` is ~0.38 ms in ares, ~0.2 ms expected on the A3D (target 0.3 ms). (The first run, with the script placeholder and the loads before the RDP-limit fixes, measured 326 µs for the gradient and +54 µs for the band; the pieces and texels are the same, the difference is within what ares moves between builds.)
+**Chosen: CI4, 1:1 in copy mode, 1280 × 64.** It is the only form with full detail, a palette (so the fog fade and the light tint are free), and half the pieces and RAM of CI8. The 32-row band costs about half the CPU but loses the clouds; the 2× band saves RAM but looks blocky and costs RDP time copy mode does not. CI8 and RGBA16 buy nothing for a 16-colour image. The panorama's cost over the gradient is ~68 µs of CPU in ares and was estimated at 0.1–0.15 ms of RDP time; with the gradient, `sky_draw()` is ~0.38 ms in ares. **On the Analogue 3D** (BENCHMARKS.md, "Phase 3 · S9"): `sky_draw()` 230 µs with the panorama against 198 µs for the gradient (+32 µs; 255 µs since one-row frames are drawn in 1-cycle mode, "One row on screen" above), and +0.27 ms of RDP time; the target was 0.3 ms of CPU. (The first run, with the script placeholder and the loads before the RDP-limit fixes, measured 326 µs for the gradient and +54 µs for the band; the pieces and texels are the same, the difference is within what ares moves between builds.)
 
 Before the loads were done by hand, `rdpq_tex_upload()` of a sub-surface per piece cost +180 µs (ares) for the same six pieces; merging the gradient's strips (60 → 28 rectangles) did not move `sky_us` measurably in ares.
 

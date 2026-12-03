@@ -20,10 +20,12 @@ engine loop: display_get() ─► audio mix ─► input_poll()            src/i
 
 ## Quick start
 
-A game defines its actions after the engine's, a table of default bindings and a context, then asks about actions:
+A game defines its actions after the engine's, a table of default bindings and a context, pushes the context in a scene's `on_init`, asks about actions in `on_update`, and pops the context in `on_cleanup`:
 
 ```c
 #include "input/input.h"        // the core (pads, rumble, latency); includes action.h
+#include "scene/scene.h"
+#include "engine/util.h"        // ARRAY_LEN
 
 enum { ACT_JUMP = ACTION_GAME_FIRST, ACT_ATTACK, ACT_SPECIAL, ACT_MOVE_X, ACT_MOVE_Y, ACT_PAUSE };
 
@@ -39,23 +41,41 @@ static const ActionBinding play_defaults[] = {
 
 static ActionContext play[ACTION_PLAYERS];          // one per player: each can be remapped alone
 
-void game_init(void) {
+typedef struct {
+    float x, z;                 // where the player's hero stands
+    bool  jumping, special, charging;
+} Hero;
+static Hero heroes[ACTION_PLAYERS];
+#define HERO_SPEED 200.0f       // world units per second at full deflection
+
+static void play_init(Scene *scene) {               // the scene's on_init
+    (void)scene;
     for (int p = 0; p < ACTION_PLAYERS; p++) {
         action_context_init(&play[p], "Play", 0, CTX_CONSUME, play_defaults, ARRAY_LEN(play_defaults));
         action_push_context(p, &play[p]);
     }
 }
 
-void game_update(float dt) {                        // the scene's on_update: input is already polled
+static void play_update(Scene *scene, float dt) {   // on_update: input is already polled
+    (void)scene;
     for (int p = 0; p < ACTION_PLAYERS; p++) {
         if (!action_connected(p)) continue;
-        if (action_pressed(p, ACT_JUMP)) jump(p);
-        if (action_pressed(p, ACT_SPECIAL)) special(p);
-        move(p, action_value(p, ACT_MOVE_X), action_value(p, ACT_MOVE_Y));   // -1..1
-        if (action_held_time(p, ACT_ATTACK) > 0.5f) charge(p);
+        Hero *h = &heroes[p];
+        if (action_pressed(p, ACT_JUMP)) h->jumping = true;
+        if (action_pressed(p, ACT_SPECIAL)) h->special = true;
+        h->x += action_value(p, ACT_MOVE_X) * HERO_SPEED * dt;   // -1..1
+        h->z -= action_value(p, ACT_MOVE_Y) * HERO_SPEED * dt;   // stick up: away from the camera
+        h->charging = action_held_time(p, ACT_ATTACK) > 0.5f;
     }
 }
+
+static void play_cleanup(Scene *scene) {            // on_cleanup: the next scene starts with clean stacks
+    (void)scene;
+    for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &play[p]);
+}
 ```
+
+**Names.** A scene that includes `ui/settings.h` or `scenes/game_menu.h` (the Start menu) also gets the Legacy scene's action names, `ACT_CONFIRM` ... `ACT_LOOK_Y` from `src/scenes/demo_controls.h`, because the option table includes them today (F1 in [ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)). Names like `ACT_MENU` or `ACT_ZOOM_IN` of your own then do not compile: give each scene's actions a prefix of its own, as the Showcase does (`SACT_*`). The ids may overlap between scenes, since only one scene's contexts are on the stacks at a time.
 
 Scenes never poll: the engine calls `input_poll()` once per frame before `scene_manager_update()`. **Never call `joypad_poll()` or `joypad_get_*()`**: the input core samples the joypad module from the vblank interrupt as well, so direct calls would race with it. Use `input_pad()` for raw state.
 
@@ -146,7 +166,7 @@ Because the debug context sits below every game context, a game binding on D-Up 
 
 Patterns:
 - **Per-player remapping**: one context per player, built from the same table (above).
-- **Whoever pauses drives the menu**: `action_any_pressed(ACT_PAUSE, &p)`, push `action_ctx_ui` for `p`, read `action_ui(p)`, pop it when the menu closes. The demo does this with its Start menu.
+- **Whoever pauses drives the menu**: `action_any_pressed(ACT_PAUSE, &p)`, push `action_ctx_ui` for `p`, read `action_ui(p)`, pop it when the menu closes. The game's Start menu driver does this (`game_menu_update()` in `src/scenes/game_menu.c`, used by the Showcase, the mesh viewer and the Legacy scene).
 - **Join screen**: `input_port_pressed(BTN_START)`, then `action_set_port(next_player, port)`.
 
 ## Analog
@@ -173,13 +193,13 @@ Menus, text boxes and dialogs take a `UiInput` (`src/ui/ui_input.h`): `up/down/l
 | `input_rumble(port, on)` | on until turned off |
 | `input_rumble_pulse(port, seconds)` | on for a while; a longer pulse wins |
 | `input_rumble_player(p, seconds)` | a pulse on the player's port |
-| `input_rumble_stop_all()`, `input_rumble_enable(on)` | stop everything; master switch (the demo's Settings → Rumble) |
+| `input_rumble_stop_all()`, `input_rumble_enable(on)` | stop everything; master switch (the game's Settings → Rumble, applied by `game_menu_apply_system()`) |
 
 Changes reach the pads at the end of the frame (`input_end_frame`), while the SI is idle, and only when the motor state changes: a Rumble Pak write is a joybus message, and libdragon's queue holds 8. A Rumble Pak motor is on or off (no strength). A new controller starts with its motor off.
 
 ## Latency
 
-| Setting (demo: Settings → Latency) | Engine calls | Lag, light scene |
+| Setting (the game's Settings → Latency) | Engine calls | Lag, light scene |
 |---|---|---|
 | Classic: the engine before S9 | `input_set_sync(INPUT_SYNC_LATEST)`, `engine_set_pacing(ENGINE_PACING_THROUGHPUT)` | 3 vblanks |
 | Low (default) | `INPUT_SYNC_AUTO`, `ENGINE_PACING_THROUGHPUT` | 2 vblanks |
@@ -187,9 +207,9 @@ Changes reach the pads at the end of the frame (`input_end_frame`), while the SI
 
 Lag is measured from the controller read a frame used to the vblank it reaches the screen. [ENGINE.md, "Input and latency"](ENGINE.md#input-and-latency-s9) explains the mechanism, and BENCHMARKS.md has the A3D figures (`Bench = Latency`). `INPUT_SYNC_AUTO` waits for the read only while the CPU work (the profiler's average) is under `INPUT_AUTO_CPU_SHARE` (70 %) of the frame budget. Near the budget frames no longer queue behind each other, so the wait would buy almost no lag, and a later start can push the frame past its vblank (Bench = Latency, +4 ms: Low 0.4 FPS behind Classic with `INPUT_SYNC_FRESH` in S9, 0.1 with AUTO in S9.1). `INPUT_SYNC_FRESH` always waits: Lowest uses it, since its pacing already trades frame rate for lag. A frame that misses the vblank waits for the next one.
 
-## The demo's controls
+## The Legacy scene's controls
 
-`src/scenes/demo_controls.c` defines the demo's actions and default bindings; every player gets a context built from them.
+`src/scenes/demo_controls.c` defines the actions and default bindings of the Legacy scene (the original demo); every player gets a context built from them. The Showcase and the mesh viewer define their own (`showcase_scene.c`, `viewer_scene.c`).
 
 | Action | Default | Notes |
 |---|---|---|

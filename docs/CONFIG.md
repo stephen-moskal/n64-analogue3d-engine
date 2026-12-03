@@ -1,0 +1,327 @@
+# Configuration Reference
+
+What a game can change in this engine, where, and what it costs: the compile-time limits, the build options, the options a game sets at run time through the API, the screen resolution, and what cannot be configured or switched off today. Each subsystem's own document explains its options in depth; this page is the index to them.
+
+The values and line numbers are those of the tree on 2026-12-03 (Phase 3, Wave 4). Struct sizes are from the debug build for the N64 (32-bit pointers).
+
+## How to change a limit
+
+Every limit below is a `#define` (a few are `enum` constants) in an engine header or source file. None of them can be overridden from the Makefile or from a game's own header today: change the line itself. The build tracks header dependencies, so every file that uses the value is rebuilt, and the asset tools that read a header (`tools/mesh_build.py` reads `mesh.h`, `tools/anim_build.py` reads `anim_sprite.h`) rebuild the assets that depend on it. Three tools keep copies that do **not** follow the header and must be edited by hand: `tools/blender_mesh_export.py` repeats the mesh limits (it runs inside Blender and cannot read `mesh.h`), `tools/dialog_build.py` has limits of its own derived from `dialog.h` and the UI slot, and a few static asserts in scene code compare against a limit exactly. The rows say where. `#ifndef` guards for the safe limits, so that a game can set them without editing engine files, are planned ([ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03), F28).
+
+The **Change** column of the tables says how much care a change needs:
+
+| Change | Meaning | What to check afterwards |
+|---|---|---|
+| **safe** | Sizes ordinary static or heap memory, or is a plain tunable. Nothing else depends on its value. | Both build variants (`tools/ci_build.sh` builds both and fails on any warning), the host tests, the RAM budget (`tools/rom_budget.py` in CI: 1,024 KB of static RAM in the release build), and the benchmark steps that use the feature. |
+| **layout** | Sizes an array, a struct or a stack frame that a drawing loop reads per element and that `src/engine/hot_data.ld` pins to a fixed D-cache colour ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). The row names the group. | The above, then `tools/hot_data.py` and `tools/hot_text.py` on both ELFs (CI runs them), and `tools/hot_map.py --diff` against the build before the change. A change to a pinned group makes the build **hot-changing** ([WORKFLOW.md](WORKFLOW.md#hot-neutral-or-hot-changing)): it needs a console run with and without `LAYOUT_PAD=448`. Each group is followed by a pad up to the next group's colour, so a group that grows past that colour keeps the layout correct but costs up to 8 KB more RAM in the pad. In this repository only the integrator edits `hot_data.ld`, `hot_text.ld` and the two checkers. |
+| **format** | Also a limit of an asset format or of the tool that builds the assets. | The assets rebuild (the Makefile rule depends on the header); the row says the most the file format can hold. |
+| **fixed** | Set by the hardware, or assumed in places a change would not reach. | Do not change it; the row says why. |
+
+Some rows narrow their class (*safe to raise only*, *safe at 240 or more*), and **coupled** means the value must change together with the places the row names, which do not follow it by themselves.
+
+Two pinned things grow without a `#define`: a new profiler slot (`ProfSlot` in `src/debug/profiler.h`, `PROF_SLOT_COUNT` is 25: 6 bytes of counters each) and a new stats counter (`EngineStats` in `src/debug/stats.h`, 120 bytes today). Both live in the common group at colour 0x0000 (`hot_data.ld:112-113`), which runs to 0x0167; the triangle formats start at colour 0x0200. The recipes are in EXTENDING.md: [Add a profiler slot](EXTENDING.md#add-a-profiler-slot), [Add a stats counter](EXTENDING.md#add-a-stats-counter).
+
+## Limits and tunables
+
+### Engine core (`src/engine/`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `ENGINE_SCREEN_W` | `320` | `src/engine/engine_config.h:9` | framebuffer width | **fixed**: see [The screen resolution](#the-screen-resolution) |
+| `ENGINE_SCREEN_H` | `240` | `src/engine/engine_config.h:10` | framebuffer height | **fixed**: see [The screen resolution](#the-screen-resolution) |
+| `ENGINE_FB_COUNT` | `3` | `src/engine/engine_config.h:11` | framebuffers (153,600 B each at 320×240×16 bit); the sky's palette ring is one more (`TLUT_RING`, `src/render/skybox.c:13`) | **safe**, untested at other values: the pacing, the frame queue's pool and the input-lag figures were all measured with three ([ENGINE.md](ENGINE.md#pacing-and-time-s62)) |
+| `ENGINE_MAX_DT` | `0.1f` | `src/engine/engine_config.h:15` | the longest `dt` (s) handed to update code after a stall | **safe** |
+| `ENGINE_GUARD_MARGIN` | `1024.0f` | `src/engine/engine_config.h:20` | the guard band (screen pixels): a triangle with a vertex further outside the screen is dropped | **fixed**: beyond it the RDP's fixed-point edge coefficients overflow |
+| `FRAME_QUEUES` | `4` | `src/engine/engine.c:155` | recorded frames in the pool; each queue keeps its largest frame (~100 B per triangle) until `engine_frame_queue_release()` | **safe**: fewer, and the CPU waits when every queue is still in flight |
+| `ENGINE_AFTER_RDP_PER_FRAME` | `32` | `src/engine/engine.h:122` | `engine_call_after_rdp()` calls kept per recorded frame (sized for a `texture_cleanup()` of all 16 slots plus 16 surfaces); outside drawing there is no limit. A call past it while a frame records is dropped: its memory stays allocated (a leak, never a use after free), `engine_after_rdp_dropped()` counts it, debug builds assert | **safe**: free many things in update or cleanup code, not in draw code |
+| `PACE_TIMEOUT_MS` | `100` | `src/engine/engine.c:27` | the longest low-latency pacing waits for the last frame to show | **safe** |
+| `BOOT_LOG_SECONDS` | `20` | `src/engine/engine.c:346` | debug builds: `BOOT` rows after reset (D32) | **safe** |
+| `DISPLAY_FILTER_DEFAULT` | `DISPLAY_FILTER_BILINEAR` | `src/engine/display_opts.h:46` | the VI filter at boot | **safe**; every benchmark before Phase 3 S11a ran bilinear ([DISPLAY.md](DISPLAY.md)) |
+| `DISPLAY_GAMMA_DEFAULT` | `DISPLAY_GAMMA_OFF` | `src/engine/display_opts.h:47` | the VI gamma at boot | **safe** |
+| `DISPLAY_APPLY_TIMEOUT` | `30` | `src/engine/display_opts.h:100` | frames a VI change may take to show before it is logged as timed out | **safe** |
+| `ENGINE_INSTANCE_TABLE_BYTES` | `2048` | `src/engine/instance_table.h:24` | the running scene's per-object draw table | **layout**: the instance group at colour 0x0920 (`hot_data.ld:136`; `GROUPS` in `tools/hot_data.py:90`) ends exactly where the vertex cache's group starts (0x1120) |
+| `ENGINE_INSTANCE_TABLE_HOT` | `1536` | `src/engine/instance_table.h:25` | the table's part clear of the projected shadows' scratch (colour 0x0F20); `HOT_PREFIX` in `tools/hot_data.py:145` counts 48 × 32 B | **layout** |
+| `ENGINE_GEOMETRY_COLOUR_LO` | `0x0520` | `src/engine/hot.h:62` | start of the D-cache colour window mesh geometry blocks are placed in (D26) | **layout**: just above the pinned camera and lighting copies (0x0200–0x051B) |
+| `ENGINE_GEOMETRY_COLOUR_HI` | `0x0F20` | `src/engine/hot.h:63` | end of the window: the projected shadows' scratch | **layout** |
+| `ENGINE_GEOMETRY_COLOUR_MAX` | `0x1120` | `src/engine/hot.h:64` | how far a block too big for the window may reach clean in the mesh phase: the vertex cache | **layout** |
+| `ENGINE_DCACHE_BYTES` | `8192` | `src/engine/hot.h:61` | the VR4300's data cache | **fixed**: hardware |
+
+### Scenes (`src/scene/`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `SCENE_MAX_OBJECTS` | `32` | `src/scene/scene.h:15` | objects per scene: 72 B each in every `Scene` struct (each scene is a static; a `Scene` is 11,480 B today, its collision and physics worlds included) | **safe**: raising costs RAM only; lowering below what a scene needs fails loudly where a static assert guards it (`src/scenes/showcase_scene.c:50`: the showcase's 22 props), elsewhere `scene_add_object()` returns -1 |
+| `SCENE_MAX_TEXTURES` | `16` | `src/scene/scene.h:16` | textures a scene declares in `texture_paths` / `texture_slots` (8 B each per `Scene`); they load into the global slots below | **safe** |
+
+### Meshes, levels of detail (`src/render/mesh*.h`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `MESH_MAX_VERTICES` | `512` | `src/render/mesh.h:13` | vertices per mesh; the projected shadows' scratch (`shadow_scr`, `shadow_state`: 13 B per vertex, 6,656 B) | **layout** + **format**: the shadow group at colour 0x0F20 (`hot_data.ld:129`, `tools/hot_data.py:89`) ends exactly at colour 0x0920, where the instance table starts: any increase pushes the instance table's pad to the next 8 KB (about 8 KB of RAM), a decrease leaves a pad of the same size (no RAM saved). `mesh_build.py` reads it; MSH1 holds up to 65,535. `tools/blender_mesh_export.py:86` repeats it: change both |
+| `MESH_MAX_INDICES` | `1024` | `src/render/mesh.h:14` | indices per mesh (341 triangles); the loader's largest file | **safe** + **format** (`mesh_build.py` reads it; MSH1 holds up to 65,535; `tools/blender_mesh_export.py:87` repeats it: change both) |
+| `MESH_MAX_MATERIALS` | `8` | `src/render/mesh.h:15` | materials per mesh: 12 B each in every `Mesh` (928 B today); the geometry block holds only the materials a mesh has | **safe** + **format** (MSH1 holds up to 256; `tools/blender_mesh_export.py:88` repeats it: change both) |
+| `MESH_MAX_GROUPS` | `16` | `src/render/mesh.h:16` | face groups per mesh: 48 B each in every `Mesh` | **safe** + **format** (`tools/blender_mesh_export.py:89` repeats it: change both) |
+| `MESH_GROUP_MAX_VERTS` | `32` | `src/render/mesh.h:17` | vertices per face group: the vertex cache (`mesh_vcache`, `mesh_vflag`: 49 B per vertex, 1,568 B) | **layout** + **format**: the vertex-cache group at colour 0x1120 (`hot_data.ld:143-144`, `tools/hot_data.py:91`) ends at 0x173F, 0x50 bytes below the mesh phase's stack (0x1790 in the debug build at 88fb2c8, `tools/hot_data.py` prints the ranges). At most 32: MSH1 version 1 checks group ranges in a 32-bit mask (`src/render/mesh_load.c:35`, `FORMAT_LIMITS` in `mesh_build.py`). It can only be lowered, which splits groups sooner (more per-group work); `tools/blender_mesh_export.py:303` repeats it: change both |
+| `MESH_INITIAL_VERTICES` | `16` | `src/render/mesh_build.c:13` | the builder's first allocation, doubled as needed | **safe** |
+| `MESH_INITIAL_INDICES` | `48` | `src/render/mesh_build.c:14` | the same for indices | **safe** |
+| `MESH_LOD_MAX_LEVELS` | `4` | `src/render/mesh_lod.h:35` | levels per chain: 20 B each in a `MeshLOD` (104 B), ~960 B each in a `MeshLodChain` (3,888 B: one `Mesh` per level), 12 B each in `MeshLodBands` (64 B) | **safe** |
+| `MESH_LOD_DEFAULT_RATIO` | `8.0f` | `src/render/mesh_lod.h:36` | level 1's switch, in radii; each further level twice the one before | **safe**; per chain at run time: `mesh_lod_set_ratio()` ([LOD.md](LOD.md#selection)) |
+| `MESH_LOD_DEFAULT_HYSTERESIS` | `0.1f` | `src/render/mesh_lod.h:37` | ±10 % around each switch | **safe**; per chain: `mesh_lod_set_hysteresis()` |
+
+### Lighting, shadows, floor (`src/render/`)
+
+What these features do and how a scene sets them up: [LIGHTING.md](LIGHTING.md).
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `MAX_POINT_LIGHTS` | `4` | `src/render/lighting.h:12` | point lights per scene: 36 B each in every `LightConfig` (212 B), 17 B each in `mesh_draw()`'s stack frame (`LightVertex`), 84 B each in a `LightAnimTrack` (352 B) | **layout**: the frame's pinned lighting copy `view_light` sits in the group at colour 0x0200 (`hot_data.ld:80`, `tools/hot_data.py:87`), which ends at 0x051B, 4 B below the geometry window (`ENGINE_GEOMETRY_COLOUR_LO`). One more light pushes the camera copy onto the window and `hot_data.py` fails ("pinned view_camera shares ... D-cache lines with the mesh geometry window"): the window must move with it, and the mesh phase's stack range changes |
+| `FLOOR_Y` | `-100.0f` | `src/render/floor.h:7` | the floor's height | **safe**, but `lighting_init()` repeats it as a literal for `shadow.floor_y` (`src/render/lighting.c:58`): change both (F16) |
+| `FLOOR_HALF_SIZE` | `500.0f` | `src/render/floor.c:9` | the floor's half extent (the showcase repeats it, `SHOW_FLOOR_HALF`) | **safe** |
+| `TILE_COUNT` | `10` | `src/render/floor.c:10` | tiles per side: the floor grid (`grid`, `grid_depth`, `grid_valid`: 17 B per grid vertex, (`TILE_COUNT` + 1)² vertices, 2,068 B today); 2 triangles and a lit colour per tile every frame | **layout**: the floor group at colour 0x0700 (`hot_data.ld:123`, `tools/hot_data.py:88`) ends 12 B before the shadow group's colour 0x0F20. One more tile per side pushes the shadow group's pad to the next 8 KB (about 8 KB of RAM); from 16 tiles per side the grid reaches the floor phase's stack (0x19F0 in the debug build) and `hot_data.py` fails |
+| `Z_BIAS` | `0.005f` | `src/render/floor.c:19` | the floor's depth bias under objects | **safe** |
+| `TILE_LIGHT_R` (`_G`, `_B`) | `0xB0` | `src/render/floor.c:22` | the light tiles' colour (lines 22–24) | **safe** |
+| `TILE_DARK_R` (`_G`, `_B`) | `0x50` | `src/render/floor.c:26` | the dark tiles' colour (lines 26–28) | **safe** |
+| `SHADOW_Y_OFFSET` | `0.01f` | `src/render/shadow.c:12` | how far shadows float above the floor plane | **safe** |
+
+### Camera (`src/render/camera.c`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `MAX_ELEVATION` | `1.4835f` | `src/render/camera.c:8` | the orbital camera's elevation limit (±85°), applied by `camera_update()` to every orbital camera | **safe**, but global: a scene can clamp tighter itself, not wider (F17, [CAMERA.md](CAMERA.md#orbital-parameters)) |
+| `MIN_DISTANCE` | `100.0f` | `src/render/camera.c:9` | the orbital camera's nearest distance | **safe**, global (F17) |
+| `MAX_DISTANCE` | `1500.0f` | `src/render/camera.c:10` | the orbital camera's farthest distance | **safe**, global (F17) |
+| `COLLISION_OFFSET` | `5.0f` | `src/render/camera.c:11` | camera collision: how far in front of a hit the camera is put | **safe** |
+
+### Textures and TMEM (`src/render/texture.h`, `tmem.h`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `TEX_MAX_SLOTS` | `16` | `src/render/texture.h:6` | global texture slots (24 B each, plus the loaded sprite on the heap: 2 KB for 32×32 RGBA16, 512 B and a palette for CI4). Today 0–5 are the cube faces `texture_init()` loads, 6–7 the Legacy scene's billboards, 8–15 the mesh texture resolver's ([TEXTURES.md](TEXTURES.md#texture-slots)) | **safe to raise only**: the resolver hard-codes slots 8–15 (`ASSET_TEX_FIRST` 8, `ASSET_TEX_SLOTS` 8, `src/scenes/asset_view.h:110-111`), so below 16 its slots fall outside the table |
+| `TMEM_MAX_ENTRIES` | `16` | `src/render/tmem.h:46` | textures the TMEM owner tracks (10 B each) | **fixed** in practice: TMEM holds at most 16 palettes, and more entries could only track tiny textures |
+| `TMEM_BYTES` | `4096` | `src/render/tmem.h:42` | the RDP's texture memory | **fixed**: hardware |
+| `TMEM_BLOCK` | `128` | `src/render/tmem.h:43` | the TMEM owner's planning block: one CI4 palette | **fixed**: the RDP's palette layout |
+| `TMEM_ORDER_MAX_STRIDE` | `128` | `src/render/tmem.h:118` | the largest table entry `texture_order_table()` reorders (a stack buffer of this size) | **safe** |
+| `MAX_ORDERED` | `255` | `src/render/texture.c:246` | draws `texture_order_table()` orders at once | **fixed**: the order is a byte permutation (`tmem_order()`) |
+| `BB_TEX_SIZE` | `32.0f` | `src/render/billboard.c:32` | the billboard quad's texture coordinates: every billboard texture is 32×32 | **safe**, but global (F37; [BILLBOARDS.md](BILLBOARDS.md#limits)) |
+| `TEX_SIZE` | `32.0f` | `src/render/cube.c:4` | the cube's texture coordinates | **safe**, global (F37) |
+
+### Particles (`src/render/particle.h`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `PARTICLE_MAX_POOL` | `128` | `src/render/particle.h:11` | particles, for the whole engine: 44 B each (5,632 B) | **layout**: the particle group at colour 0x0300 (`hot_data.ld:151`, `tools/hot_data.py:92`) ends at 0x18FF, 0x50 bytes below the particle phase's stack (0x1950 in the debug build at 88fb2c8): one more particle fits, a second reaches the stack and `hot_data.py` fails. At most 255 in any case (`ParticleBatch` keeps pool indices in bytes) |
+| `PARTICLE_MAX_EMITTERS` | `8` | `src/render/particle.h:12` | emitters, for the whole engine: 32 B each; also the two `ParticleBatch` records (`src/render/particle_internal.h:39-40`, 2 B per emitter each) on `particle_draw()`'s stack frame | **layout**: each extra emitter grows the pinned particle phase's frame by ~4 B, and the phase's stack starts only 0x50 B above the particle pool (0x1950 against 0x18FF in the debug build, room shared with `PARTICLE_MAX_POOL`): past that `tools/hot_data.py` fails |
+
+### Atmosphere, sky, colour grade (`src/render/`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `SKY_MAX_BANDS` | `5` | `src/render/atmosphere.h:24` | gradient bands of a `SkyConfig` (4 B each) | **safe** |
+| `ATMOSPHERE_PRESET_COUNT` | `7` | `src/render/atmosphere.h:36` | the presets | **fixed** today: it must equal `AtmospherePresetID`, the table in `atmosphere.c` and the game's option list (`settings.c` asserts it); a game cannot add a preset of its own (F18) |
+| `GRADE_COUNT` | 5 (enum) | `src/render/postfx_grade.h:21` | the grade presets (`GradeId`: Off, Warm, Cool, Dusk, Night) | **fixed** as a list, but any colour works at run time: `grade_set_color()` ([SKY.md](SKY.md#colour-grade)) |
+| `SKY_PANO_WIDTH` | `1280` | `src/render/sky_band.h:17` | the panorama's width: 360 degrees at the 60° field of view on 240 lines (focal length 207.8 px) | **format** (the [panorama contract](SKY.md#panorama-contract)) |
+| `SKY_PANO_HEIGHT` | `64` | `src/render/sky_band.h:18` | the panorama's height | **format** |
+| `SKY_PANO_BELOW` | `8` | `src/render/sky_band.h:19` | rows under the horizon (the horizon is row 56) | **format** |
+| `SKY_PANO_HAZE_INDEX` | `1` | `src/render/sky_band.h:20` | the palette entry replaced by the horizon colour | **format** |
+| `SKY_MAX_SPANS` | `24` | `src/render/sky_band.h:22` | panorama pieces planned per frame (11 at most is planned) | **safe** |
+| `SKY_STRIP_H` | `4` | `src/render/sky_band.h:121` | the gradient's strip height (pixels) | **safe** |
+| `SKY_HAZE_CLEAR_FAR` | `1400.0f` | `src/render/sky_band.h:141` | fog far distance at which the band shows its own colours | **safe**; tuned to this game's world scale (F18) |
+| `SKY_HAZE_HIDDEN_FAR` | `350.0f` | `src/render/sky_band.h:142` | fog far distance at which the band is hidden | **safe**; tuned to this game's world scale (F18) |
+| `SKY_TMEM_BYTES` | `4096` | `src/render/sky_band.h:23` | TMEM, for the band's pieces | **fixed**: hardware |
+| `SKY_TMEM_LINE` | `8` | `src/render/sky_band.h:24` | bytes per TMEM line | **fixed**: hardware |
+| `SKY_LOAD_MAX_WIDTH` | `1024` | `src/render/sky_band.h:30` | the widest texture image the RDP loads from | **fixed**: hardware |
+| `SKY_TILE_MAX_TEXELS` | `1024` | `src/render/sky_band.h:33` | tile coordinates stop at 1023 | **fixed**: hardware |
+| `SKY_TILE_MAX_LINES` | `511` | `src/render/sky_band.h:34` | `SET_TILE`'s 9-bit line pitch | **fixed**: hardware |
+
+### Collision and physics (`src/collision/`, `src/physics/`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `COLLISION_MAX_COLLIDERS` | `64` | `src/collision/collision.h:10` | colliders per scene: 64 B each in every `Scene` | **safe** |
+| `COLLISION_MAX_RESULTS` | `32` | `src/collision/collision.h:11` | overlapping pairs kept per frame: 44 B each in every `Scene`; `collision_test_all()` stops when full | **safe** |
+| `PHYSICS_MAX_BODIES` | `32` | `src/physics/physics.h:8` | bodies per scene: 88 B each in every `Scene` | **safe** |
+| `PHYSICS_DT` | `(1.0f / 60.0f)` | `src/physics/physics.h:9` | the fixed physics step (s) | **safe**; the host tests' rest times and bounce counts are measured at this step (`tests/host/test_physics.c`) |
+| `PHYSICS_MAX_STEPS` | `4` | `src/physics/physics.h:10` | steps per frame at most (below 15 FPS the simulation slows down) | **safe** |
+| `PHYSICS_GRAVITY_DEFAULT` | `-981.0f` | `src/physics/physics.h:11` | a new world's gravity (units/s²) | **safe**; per scene at run time: `scene->physics.gravity` |
+
+Collision layers are the bits of a 16-bit mask (`COLLISION_LAYER_DEFAULT`, `_ENV`, `_ALL` in `collision.h:12-14`): 16 layers, fixed by the type.
+
+### Input (`src/input/`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `ACTION_PLAYERS` | `4` | `src/input/action.h:37` | players (~700 B of action state each) | **safe** |
+| `ACTION_MAX` | `48` | `src/input/action.h:38` | action ids per player, the engine's 0–15 and the game's from 16: 12 B per id per player | **safe** up to 64 (the action state keeps one bit per action in 64-bit masks, `src/input/action.c:40`) |
+| `ACTION_GAME_FIRST` | `16` | `src/input/action.h:54` | the first id a game may use | **fixed**: the engine's ids sit below it |
+| `ACTION_MAX_CONTEXTS` | `6` | `src/input/action.h:39` | contexts on one player's stack (4 B each per player) | **safe** |
+| `ACTION_MAX_BINDINGS` | `32` | `src/input/action.h:40` | bindings in one context: 6 B each in every `ActionContext` (200 B) | **safe** |
+| `STICK_DIR_ON` | `0.50f` | `src/input/action.h:67` | the stick as a direction: on past this deflection | **safe** |
+| `STICK_DIR_OFF` | `0.35f` | `src/input/action.h:68` | ... and off below this one | **safe** |
+| `CSTICK_RANGE` | `76.0f` | `src/input/action.c:12` | the N64's C buttons read as a C-stick | **safe** |
+| `TRIGGER_RANGE` | `200.0f` | `src/input/action.c:13` | full trigger travel (GameCube; L and R on the N64) | **safe** |
+| `PAD_PORTS` | `4` | `src/input/pad.h:13` | controller ports | **fixed**: hardware |
+| `INPUT_FRESH_TIMEOUT_US` | `3000` | `src/input/input.h:36` | the longest wait for the latest vblank's controller read | **safe** |
+| `INPUT_AUTO_CPU_SHARE` | `0.70f` | `src/input/input.h:37` | `INPUT_SYNC_AUTO` waits for that read only below this share of the frame budget | **safe**; measured choice (Bench = Latency, [INPUT.md](INPUT.md#latency)) |
+
+### Audio (`src/audio/`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `AUDIO_FREQ` | `22050` | `src/audio/audio.c:20` | the output rate (Hz); the placeholder sounds are recorded at it | **safe**; a higher rate costs RSP time per mixed buffer: rerun Bench = Audio ([AUDIO.md](AUDIO.md#setup-and-channels)) |
+| `AUDIO_BUFFERS` | `4` | `src/audio/audio.c:21` | output latency in units of 40 ms (~160 ms: seven 512-sample stereo buffers, ~14 KB) | **safe**; less slack hides less of the RSP's delay before the asynchronous mix (D38) |
+| `MUSIC_SLOTS` | `2` | `src/audio/audio.c:22` | music tracks playing at once (the current one and the one fading out): two mixer channels each | **safe** |
+| `SND_VOICES` | `8` | `src/audio/audio.c:23` | sound-effect voices: one mixer channel each | **safe** |
+| `MIN_RAMP_S` | `0.05f` | `src/audio/audio.c:31` | the shortest volume ramp (s): no clicks | **safe** |
+| `PRIO_UI` | `20` | `src/audio/sound_bank.c:14` | the game's priority for UI sounds | **safe**: game data in an engine file (F4) |
+| `PRIO_WORLD` | `10` | `src/audio/sound_bank.c:15` | ... and for world sounds | **safe** (F4) |
+
+The sound list itself (`SoundId`, `SOUND_COUNT`) is an enum in `src/audio/sound_bank.h`; [AUDIO.md](AUDIO.md#the-sound-bank) says what a game edits.
+
+### UI, text, dialog (`src/ui/`, `src/dialog/`)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `MENU_MAX_TABS` | `6` | `src/ui/menu.h:12` | tabs per menu: ~1,410 B each in the `Menu` struct (8,464 B); the Start menu uses all six | **safe**: raising costs RAM only; lowering below what the game's menu needs fails at compile time (static asserts in `src/ui/settings.c:258-263`, `src/debug/debug_menu.c:26-27`) |
+| `MENU_MAX_ITEMS` | `12` | `src/ui/menu.h:13` | items per tab: 116 B per item per tab (696 B per item for six tabs) | **safe**: lowering below a tab's items fails at compile time (the same static asserts) |
+| `MENU_MAX_OPTIONS` | `24` | `src/ui/menu.h:14` | choices per item: 4 B per choice per item (288 B per choice in the `Menu`) | **safe**: lowering below an item's choices fails at compile time (`src/ui/settings.c:22`, `:198`, `src/debug/debug_menu.c:26`) |
+| `MENU_VISIBLE_ITEMS` | `7` | `src/ui/menu.h:15` | rows on screen; sizes the menu's text cache (~98 KB while it is open) | **fixed** with the 320×240 layout: the rows must fit the style's panel (`src/ui/ui_style.c:5-8`) |
+| `UI_SLOT_TEXT` | `40` | `src/ui/ui_layer.h:20` | bytes of one text slot with its terminator: 24 B per character for a layer's 24 slots | **coupled**: two static asserts require exactly 40 (`src/scenes/showcase_scene.c:51` `SHOW_HUD_CHARS`, `src/scenes/viewer_scene.c:457` `ASSET_HUD_CHARS`: a change fails at compile time until they follow), and `tools/dialog_build.py`'s `MAX_SHORT = 36` (line 55) assumes it: the text box prints "> " and a choice text into one slot (`src/ui/textbox.c:362`), so a smaller slot cuts choices and speaker names silently |
+| `UI_LAYER_MAX_SLOTS` | `24` | `src/ui/ui_layer.h:21` | slots per `UiLayer`: 62 B each in every layer (HUD panels, the menu view, the text box's two, the overlay) | **safe to raise; not below 20**: the debug overlay adds `OV_ROWS` (20) slots to one layer and the menu view 19 (title, tab, two scroll marks, footer, and a label and a value per visible row: 5 + 2 × `MENU_VISIBLE_ITEMS`); `ui_layer_add()` returns -1 when the layer is full (`src/ui/ui_layer.c:38`) and the row is silently not drawn |
+| `TEXT_MAX_FONTS` | `8` | `src/ui/text.c:22` | font ids `text_draw()` keeps a colour for | **safe**; four fonts are registered today, none by the game (F19) |
+| `TEXT_AA_FIX` | `0` | `src/ui/text.c:13` | rdpq's text anti-alias fix (a rectangle behind every print) | **safe** |
+| `UI_STYLE_COUNT` | `3` | `src/ui/ui_style.h:81` | the built-in styles (Debug, Classic, Minimal) | **fixed** as a list (the game's UI Style option asserts it); a game can pass its own `UiStyle` to `menu_view_set_style()` |
+| `GRADIENT_BANDS` | `8` | `src/ui/ui_draw.c:21` | bands of a UI gradient rectangle | **safe** |
+| `TB_MAX_LINES` | `6` | `src/ui/textbox.h:21` | lines of one text box page (a `TextBox` is 4,980 B) | **safe** |
+| `TB_MAX_PAUSES` | `16` | `src/ui/textbox.h:22` | `[p=ms]` pauses in one line | **safe** |
+| `TB_MAX_BREAKS` | `8` | `src/ui/textbox.h:23` | forced page breaks in one line | **safe** |
+| `TB_LINE_GLYPHS` | `96` | `src/ui/textbox.h:24` | glyph positions kept per line for the reveal | **safe** |
+| `NAME_PLATE_H` | `14` | `src/ui/textbox.c:8` | the speaker's name plate (pixels) | **fixed** with the 320×240 layout |
+| `CHOICE_ROW_H` | `12` | `src/ui/textbox.c:9` | a choice row (pixels) | **fixed** with the layout |
+| `CHOICE_BOX_W` | `136` | `src/ui/textbox.c:10` | the choice box's width (pixels) | **fixed** with the layout |
+| `DIALOG_TEXT_MAX` | `512` | `src/dialog/dialog.h:12` | bytes of one line after variables are filled in (in every `DialogRunner`, 800 B, and `TextBox`) | **safe** + **format**: `tools/dialog_build.py` caps a line's compiled text at `MAX_TEXT = 480` (line 53) on purpose, leaving room in this buffer for variable substitution: change the two together and keep the margin |
+| `DIALOG_CHOICE_MAX` | `4` | `src/dialog/dialog.h:13` | choices per line; also the text box's choice rows (`src/ui/textbox.c:11`, `UI_H`) | **format** + **fixed** with the 320×240 layout: `dialog_build.py` has the same limit (`MAX_CHOICES = 4`, line 54), and the choice layer is laid out for four rows above the box |
+| `DIALOG_CHOICE_TEXT` | `48` | `src/dialog/dialog.h:14` | bytes of a choice text in the runner | **safe**: what limits a choice in practice is the 40-byte UI slot it is shown in (`UI_SLOT_TEXT`), from which `dialog_build.py`'s `MAX_SHORT = 36` (line 55) follows |
+| `DIALOG_PAUSE_UNIT_MS` | `20` | `src/dialog/dialog.h:23` | the unit of a compiled `[p=ms]` pause | **format**: `dialog_build.py` compiles pauses in its own copy, `PAUSE_UNIT_MS = 20` (line 52): change both |
+
+### Animated sprites (`src/render/anim_sprite.h`)
+
+`tools/anim_build.py` reads these from the header, so the tool and the loader cannot drift; the loader's static asserts and the tool's `FORMAT_LIMITS` refuse values ANM1 version 1 cannot hold ([SPRITE_ANIM.md](SPRITE_ANIM.md#limits)). A sheet is one allocation of its file's size; the limits bound the largest file (~74 KB).
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `ANIM_MAX_FRAMES` | `64` | `src/render/anim_sprite.h:39` | frames per sheet | **format**: at most 255 |
+| `ANIM_MAX_CLIPS` | `16` | `src/render/anim_sprite.h:40` | clips per sheet | **format**: at most 255 |
+| `ANIM_MAX_CLIP_FRAMES` | `64` | `src/render/anim_sprite.h:41` | entries per clip | **format**: at most 255 |
+| `ANIM_MAX_EVENTS` | `8` | `src/render/anim_sprite.h:42` | events per clip | **format**: at most 255 |
+| `ANIM_MAX_EVENT_IDS` | `16` | `src/render/anim_sprite.h:43` | event names per sheet | **format**: at most 16 (16-bit event masks) |
+| `ANIM_NAME_MAX` | `32` | `src/render/anim_sprite.h:44` | bytes of a name with its NUL | **format**: 2–256 |
+| `ANIM_MAX_SHEET_SIDE` | `1024` | `src/render/anim_sprite.h:45` | a sheet's width and height in texels | **fixed**: RDP tile coordinates |
+| `ANIM_TICKS_PER_SECOND` | `65536` | `src/render/anim_sprite.h:48` | the unit of frame durations | **fixed**: the player's fixed-point time |
+| `ANIM_MAX_DURATION_S` | `60` | `src/render/anim_sprite.h:49` | the longest a frame may be shown (s) | **format**: at most 65,535 |
+| `ANIM_MAX_SPEED` | `1048576` | `src/render/anim_sprite.h:51` | speeds are clamped to ± this | **fixed**: asserted against a bit pattern (`anim_sprite.c:444`) |
+
+### Debug tools (`src/debug/`, debug builds)
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `FRAMETIME_WINDOW` | `256` | `src/debug/frametime.h:33` | frames in the frame-time statistics | **safe at 240 or more**: the benchmark (`BENCH_MEASURE_FRAMES`, `src/scenes/bench_kind.h:52`) and the Showcase tour (`SHOW_MEASURE_FRAMES`, `src/scenes/showcase_view.h:143`) measure 240 frames inside it; a smaller window silently shortens their measurements |
+| `FRAMETIME_BUCKETS` | `24` | `src/debug/frametime.h:34` | histogram buckets | **safe** |
+| `FRAMETIME_BUCKET_US` | `1500` | `src/debug/frametime.h:35` | bucket width (µs) | **safe** |
+| `RSP_WINDOW_FRAMES` | `30` | `src/debug/profiler.h:87` | frames the RSP page averages | **safe** |
+| `RSP_MAX_SLOTS` | `24` | `src/debug/profiler.h:88` | RSP overlays tracked | **safe** |
+| `DUMP_SETTLE_FRAMES` | `120` | `src/debug/debug_menu.c:29` | frames between Dump and its CSV rows | **safe** |
+| `REFRESH_FRAMES` | `15` | `src/debug/overlay.c:31` | overlay page refresh (frames) | **safe** |
+| `OV_ROWS` | `20` | `src/debug/overlay.c:48` | overlay text rows (one layer slot each) | **safe** within two bounds: at most `UI_LAYER_MAX_SLOTS` (24; rows past it vanish silently), and the screen's height (the page starts at y 34, about 10 px per row) |
+| `SOAK_RESETS` | `10` | `src/debug/testbed.c:8` | resets in a Reset Soak | **safe** |
+| `CAPTURE_FRAMES` | `2` | `src/debug/rdp_debug.c:13` | frames an RDP capture records | **safe** |
+| `STACK_SIZE_BYTES` | `0x10000` | `src/debug/memstats.c:7` | the stack size the Memory page's high-water mark assumes | **fixed**: must equal libdragon's stack size |
+
+## Build options
+
+Make variables (`make VAR=value`, `libdragon make VAR=value` on the host). Options that change code are recorded in `build/<variant>/options.stamp`: changing one rebuilds that variant.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `BUILD` | `debug` | `debug`: `engine-debug.z64`, with `ENGINE_DEBUG=1`, `ENGINE_PROFILE=1` (asserts, the RDP validator, the profiler, the debug tab's tools, every log row). `release`: `engine.z64`, with `NDEBUG`, `LIBDRAGON_PROFILE=0`, `ENGINE_DEBUG=0`, `ENGINE_PROFILE=0`: `debugf` and `assertf` compile to nothing. `ENGINE_STATS` (the per-frame counters) stays on in both (`src/debug/engine_debug.h:21-23`). Both are `-O2` |
+| `BENCH` | off | `1`: a debug ROM that boots straight into the benchmark, `engine-debug-bench.z64`, built in `build/debug-bench/` ([BENCHMARKS.md](BENCHMARKS.md)) |
+| `BENCH_KIND` | `ALL` | with `BENCH=1`: the kinds to run, separated by spaces or commas, one after another after one reset (`"ALL MESH"`). Names are those of `BENCH_KINDS` in `src/scenes/benchmark_scene.h`: `ALL`, `OBJECTS`, `PARTICLES`, `LIGHTS`, `TEXTURES`, `SHADOWS`, `FILLRATE`, `OVERLOAD`, `LAYOUT`, `AUDIO`, `UI`, `LATENCY`, `MESH`, `RSP`, `ASSETS`, `SKY`, `LOD`, `SHADE`, `DISPLAY`, `ANIM`, `TMEM` |
+| `BENCH_VALIDATOR` | `0` | with `BENCH=1`: `1` turns the RDP validator on for the run |
+| `BENCH_RDPLOG` | `0` | with `BENCH=1`: `1` captures one frame of RDP commands per step (golden captures, [DEBUGGING.md](DEBUGGING.md)) |
+| `BENCH_SHOTS` | `0` | with `BENCH=1`: `1` sends one picture of the screen per step to the PC (SummerCart64 only) |
+| `TOUR` | off | `1`: `engine-debug-tour.z64` (`build/debug-tour/`), the Legacy scene's scripted screenshot tour (`ENGINE_TOUR`) |
+| `SHOWCASE` | off | `1`: `engine-debug-showcase.z64` (`build/debug-showcase/`), boots into the Showcase and runs its measured tour once (`ENGINE_SHOWCASE`, [SHOWCASE.md](SHOWCASE.md#make-showcase1)) |
+| `SND_OPUS` | `0` | `1` links libdragon's full Opus decoder (~94 KB more RAM), so Opus-encoded music plays (`SND_ENABLE_OPUS`, [AUDIO.md](AUDIO.md#encodings-and-build-options)) |
+| `LAYOUT_PAD` | `0` | N bytes after the hot text and after each pinned data group: every unpinned function and static variable moves (a layout-stability test, D34, D35; [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)) |
+| `LAYOUT_PAD_TEXT`, `LAYOUT_PAD_DATA` | `LAYOUT_PAD` | the code's pad, the static data's pads |
+| `LAYOUT_PAD_RODATA`, `_SBSS`, `_BSS` | `LAYOUT_PAD_DATA` | one data pad each (`_RODATA` also moves `.data` and `.sdata`) |
+| `HEAP_PAD` | `0` | N bytes allocated first in `engine_init()`: moves every heap block, nothing else (D37) |
+| `REMOTE_POLL` | `0` | `1`: the remote-restart module polls the cart every frame even where its interrupt works (an A/B of the two modes) |
+| `MKSPRITE_FLAGS` | `--format RGBA16` | the default `mksprite` flags for `assets/*.png` |
+| `assets/<name>.mksprite` | none | a sidecar: one line of `mksprite` flags that replaces `MKSPRITE_FLAGS` for that sprite (the cube faces, the billboards, the sprite sheets and the panorama ship with `--format CI4`); the sprite is rebuilt when it changes ([TEXTURES.md](TEXTURES.md)) |
+| `MKFONT_FLAGS` | `--monochrome --range 20-7F` | `mkfont` flags for `assets/fonts/*.ttf` (monochrome: cached UI text needs it, [UI.md](UI.md)) |
+| `AUDIOCONV_SFX_FLAGS` | `--wav-compress 1` | `audioconv64` flags for `assets/audio/sfx/` (VADPCM) |
+| `AUDIOCONV_MUSIC_FLAGS` | `--wav-compress 1` | ... for `assets/audio/music/` (`3`: Opus, with `SND_OPUS=1`) |
+
+Changing `MKSPRITE_FLAGS`, `MKFONT_FLAGS` or an `AUDIOCONV_*` flag does not convert files that already exist: delete the outputs under `filesystem/` or run `make clean`. The ROM's title and save type are fixed in the shared Makefile (`N64_ROM_TITLE = "SMozN64 Engine"`, `N64_ROM_SAVETYPE = none`, lines 73–74; F34). `LIBDRAGON_PREVIEW = 1` (line 59) allows libdragon's preview APIs with a warning per use.
+
+## Runtime options
+
+Options a game sets through the API, at any time unless the row says otherwise. Several of them are global engine state that survives a scene switch: a scene that changes one should put it back in its cleanup (F23: the showcase saves fog, sky and the shading override in its init and restores them).
+
+| Option | Call | Default | More |
+|---|---|---|---|
+| Frame-rate cap | `engine_set_fps_limit(30)`; `0` is the display's rate | 0: 60 FPS (`engine.c:29`) | `engine_frame_budget_ms()` knows 30 and 60 only (F33); [ENGINE.md](ENGINE.md#pacing-and-time-s62) |
+| Frame pacing | `engine_set_pacing(ENGINE_PACING_LOW_LATENCY)` | `ENGINE_PACING_THROUGHPUT` (`engine.c:30`) | [ENGINE.md](ENGINE.md#input-and-latency-s9) |
+| Controller read | `input_set_sync(INPUT_SYNC_FRESH)` or `INPUT_SYNC_LATEST` | `INPUT_SYNC_AUTO` (`input.c:40`) | [INPUT.md](INPUT.md#latency) |
+| Frame queue | `engine_set_frame_queue(false)` | on (`engine.c:157`) | a measurement switch (Bench = RSP); [ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38) |
+| VI filter | `engine_set_vi_filter(DISPLAY_FILTER_OFF)` ... | `DISPLAY_FILTER_DEFAULT` | applied at the next frame boundary; [DISPLAY.md](DISPLAY.md) |
+| Gamma | `engine_set_gamma(DISPLAY_GAMMA_ON)` ... | `DISPLAY_GAMMA_DEFAULT` | [DISPLAY.md](DISPLAY.md) |
+| Rumble master switch | `input_rumble_enable(false)` | on (`input.c:43`) | [INPUT.md](INPUT.md#rumble) |
+| Stick processing | `action_set_stick(player, &cfg)` | deadzone 0.10, full deflection by controller, curve 1, radial (`action.c:82`) | per player; [INPUT.md](INPUT.md#analog) |
+| Repeat timing | `action_set_repeat(delay_s, interval_s)` | 0.30 s, then every 0.10 s (`action.c:43-44`) | |
+| Player to port | `action_set_port(player, port)` | player n reads port n | |
+| Volumes | `snd_set_volume(SND_VOL_MASTER, v, fade_s)`, `SND_VOL_MUSIC`, `SND_VOL_SFX` | 1.0 each after `snd_init()` | this game's Sound tab boots with Master Off; [AUDIO.md](AUDIO.md#volumes) |
+| Audio mix | `snd_set_mix_mode(SND_MIX_SYNC)` | `SND_MIX_ASYNC` (`audio.c:82`) | [AUDIO.md](AUDIO.md#mix-mode-waiting-for-the-rsp-or-not-phase-3-s2-d38) |
+| Audio poll point | `snd_set_poll_point(SND_POLL_BEFORE_DISPLAY)` ... | `SND_POLL_AFTER_DISPLAY` (`audio.c:81`) | |
+| Smooth shading | `mesh_set_shading_override(MESH_SHADING_FLAT)` | `MESH_SHADING_MATERIAL` (each material as authored) | global; [RENDERING.md](RENDERING.md#smooth-shading-gouraud) |
+| Levels of detail | `mesh_lod_set_ratio(&lod, level, ratio)`, `mesh_lod_set_hysteresis(&lod, h)`; the `bias` argument of `mesh_lod_eye()` and `mesh_lod_bands()` | level 1 from 8 radii, each next level twice as far, ±10 %; bias is the caller's (1: none) | [LOD.md](LOD.md) |
+| Fog | `atmosphere_set_fog_enabled()`, `_color()`, `_near()`, `_far()` | off; grey (0x80, 0x80, 0x90); 200–1200 (`atmosphere.c:219-223`) | global; [LIGHTING.md](LIGHTING.md) |
+| Sky gradient | `atmosphere_set_sky_enabled()`, `atmosphere_set_sky_config(&sky)` | off; four blue bands (`atmosphere.c:225-230`) | global; [SKY.md](SKY.md) |
+| Atmosphere preset | `atmosphere_apply_preset(ATMOSPHERE_SUNSET)` | none applied | sets fog and sky; the preset's background colour, light hint and grade are the caller's to apply (`atmosphere_get_preset()`) |
+| Panorama | `skybox_load("rom:/<name>.sprite")`, `skybox_unload()` | none | ~40 KB of heap while loaded; [SKY.md](SKY.md#use-it-in-your-scene) |
+| Colour grade | `grade_set(GRADE_DUSK)`, `grade_set_color(c)`, `grade_set_deferred(true)` | off, drawn by `scene_draw()` | ~1.6 ms of RDP time per frame while on; [SKY.md](SKY.md#colour-grade) |
+| Lighting | the fields of `scene->lighting` (`LightConfig`) | `lighting_init()` (`lighting.c:28-60`): ambient (0.15, 0.15, 0.20), sun (0.85, 0.80, 0.70) × 1.0 from (1, 1, 1)/√3, specular 0.5, shininess 8, no point lights, shadows off | per scene; `scene_init()` resets it; [LIGHTING.md](LIGHTING.md) |
+| Camera | `camera_init(&scene->camera, &config)`, the `camera_*` setters | `CAMERA_DEFAULT` (`camera.c:13-26`) | per scene; [CAMERA.md](CAMERA.md#set-up-a-camera-for-your-scene) |
+| Gravity | `scene->physics.gravity` | `PHYSICS_GRAVITY_DEFAULT` | per scene; [PHYSICS.md](PHYSICS.md) |
+| Scene transitions | `scene_manager_switch(&mgr, scene, TRANSITION_FADE_BLACK, speed)` | — | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#transitions) |
+| Menu style | `menu_view_set_style(&view, &ui_style_classic)`, or a `UiStyle` of the game's | `ui_style_debug` | [UI.md](UI.md#uistyle) |
+| Particle blend | `ParticleEmitterDef.blend_mode` per effect | — | [PARTICLES.md](PARTICLES.md#effect-definitions) |
+| Debug tools | the Start menu's Debug tab (validator, overlay pages, profiler, captures) | validator off | debug builds; [DEBUGGING.md](DEBUGGING.md), [PROFILING.md](PROFILING.md) |
+
+## The screen resolution
+
+`engine_config.h` says to change the screen format there, and the renderers do follow `ENGINE_SCREEN_W` and `ENGINE_SCREEN_H` (the viewport map in `mesh.c:77-78`, `floor.c:116-117`, `shadow.c:87-88`, `particle_draw.c:25-26`, the camera's aspect in `camera.c:174`, the full-screen fills in `atmosphere.c` and `postfx.c:15`). **The resolution is nevertheless fixed at 320×240 today**: much of the engine assumes it in pixel coordinates. A change would have to touch at least:
+
+| What | Where | Why |
+|---|---|---|
+| The display mode | `src/engine/engine.c:35-37` | the resolution passed to `display_init()` and `display_change()`; the Z-buffer is the display's and follows it |
+| The menu layout | `src/ui/ui_style.c:5-8` (`MENU_LAYOUT`) | the menu's panel from x 30 to 290, its rows from y 86, in screen pixels for every built-in style; `MENU_VISIBLE_ITEMS` rows fit it |
+| The text box layout | `src/ui/ui_style.c:11-14` (`TEXTBOX_LAYOUT`), `src/ui/textbox.c:8-10` and `:102` | the box from (16, 166) to (304, 224); the name plate's width is a bare 160 |
+| The debug overlay | `src/debug/overlay.c:22-24` (`SAFE_X0`, `SAFE_X1`, `PANEL_Y0`) | the pages' safe area, 12 to 300 pixels |
+| The game's HUDs | `src/scenes/demo_scene.c:249,252`, `src/scenes/benchmark_scene.c:200-201` | panels at fixed pixel positions (the showcase's and the viewer's use `ENGINE_SCREEN_W`) |
+| The panorama | `src/render/sky_band.h:17` (`SKY_PANO_WIDTH`) | 1280 texels are 360° at the focal length of a 60° field of view on 240 lines (207.8 px). Another height changes the focal length: the band would turn at another rate than the scenery unless the image is redrawn to the new width, and it is blitted 1:1 in copy mode |
+| The VI filters | `src/engine/display_opts.h:24`, `:83-85`, `src/engine/display_opts.c:57` | the unfiltered mode's X-scale workaround and libdragon's assertion on the de-dither preset apply to framebuffers 320 pixels wide or less |
+| Level-of-detail ratios | `src/render/mesh_lod.h:36` | the default switch at 8 radii was chosen for ~26 pixels of radius on 240 lines |
+| Memory and fill rate | `src/engine/engine_config.h:11` | three framebuffers and the Z-buffer are 614,400 B at 320×240×16 bit (640×480: 2.4 MB of the 4 MB); a full-screen pass such as the colour grade costs ~1.6 ms of RDP time at 76,800 pixels and four times that at 640×480 |
+
+## What cannot be configured or switched off today
+
+The audit of 2026-12-03 ([ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)) lists what stands between this engine and a game that is not the demo. Until its work packages land:
+
+- **`engine_init()` takes no configuration** (F3). It always brings up the display at 320×240, 16 bit, three framebuffers; DFS; input; text, loading the two UI fonts `rom:/fonts/monogram.font64` and `rom:/fonts/at01.font64`; audio, where `snd_init()` opens every sound effect of the bank (a missing file asserts in debug builds); and the atmosphere. `engine_run()` prints the engine's banner when the loop starts. A game without audio or with other fonts cannot leave them out. Planned: `engine_init_ex(const EngineConfig *)`.
+- **Every ROM links every scene** (F34). The Makefile compiles every `src/*.c` and `src/*/*.c`, so the benchmark, the mesh viewer, the showcase and the Legacy scene are in every ROM, and the ROM's title and file names are in the shared Makefile. Planned: `ENGINE_DEMO=0`, `GAME_TITLE`.
+- **The game's option table is an engine file** (F1). `src/ui/settings.c` holds this game's Start menu options and includes `scenes/demo_controls.h`; the Debug tab lists this game's scenes and the benchmark kinds (F2), and the menu driver `src/scenes/game_menu.c` uses `main.c`'s global `start_menu` (F35).
+- **The sound bank is an engine file** (F4). `src/audio/sound_bank.h` / `.c` hold this game's sounds; a game replaces them there, and the menu driver plays `SFX_MENU_*` by name ([AUDIO.md](AUDIO.md#the-sound-bank)).
+- **The layout checkers require this game's scenes** (F5). `tools/hot_text.py` and `tools/hot_data.py` name the demo's, the benchmark's and the showcase's draw functions as roots, so CI fails without them.
+- **A game's fast drawing is pinned code** (F6). There is no engine-owned draw path for many mesh objects: a scene that wants a stable per-object cost writes a pinned loop, which is a layout change ([SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide)).
+- **Other fixed parts:** `texture_init()` loads this game's cube faces into slots 0–5 (F14); the floor is one fixed grid (F16); the orbit limits apply to every camera (F17); the atmosphere presets are a closed list and the panorama's haze thresholds are tuned to this game's world (F18); the fonts are fixed (F19); the frame budget knows 30 and 60 FPS only (F33); billboards and the cube assume 32×32 textures (F37); every `Scene` embeds its object, collision and physics arrays, ~11 KB of BSS per scene (F39).

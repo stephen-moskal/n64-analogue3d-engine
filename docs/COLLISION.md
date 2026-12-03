@@ -2,6 +2,51 @@
 
 A layer-based collision system supporting sphere and AABB colliders, overlap queries, and raycasting. Runs entirely on the CPU.
 
+## Quick start
+
+Every scene owns a collision world (`scene->collision`). `scene_init()` empties it before `on_init`, where a scene adds its colliders; `scene_update()` moves the colliders attached to objects and runs the pair tests after `on_update`, so the results a scene reads in `on_update` are those of the previous frame. A wall, a trigger zone, and a collider that follows an object:
+
+```c
+#include "../scene/scene.h"
+#include "../render/floor.h"
+
+static int trigger = -1;
+
+static void my_init(Scene *scene) {
+    CollisionWorld *w = &scene->collision;
+    int wall = collision_add_aabb(w, (vec3_t){-200.0f, FLOOR_Y, -10.0f}, (vec3_t){200.0f, 0.0f, 10.0f},
+                                  COLLISION_LAYER_ENV, COLLISION_LAYER_ALL, NULL);   // -1 when full
+    collision_set_static(w, wall, true);         // static-static pairs are skipped
+    trigger = collision_add_sphere(w, (vec3_t){0.0f, FLOOR_Y + 40.0f, 300.0f}, 40.0f,
+                                   COLLISION_LAYER_DEFAULT, COLLISION_LAYER_DEFAULT, NULL);
+    collision_set_trigger(w, trigger, true);     // reports overlaps, no response
+
+    SceneObject crate = {.position = {0.0f, FLOOR_Y + 20.0f, 0.0f}, .scale = {20.0f, 20.0f, 20.0f},
+                         .active = true, .visible = true};
+    int idx = scene_add_object(scene, &crate);
+    scene_object_set_collider(scene, idx,        // follows the object; removed with it
+        collision_add_sphere(w, crate.position, 20.0f, COLLISION_LAYER_DEFAULT, COLLISION_LAYER_DEFAULT, NULL));
+}
+
+static void my_update(Scene *scene, float dt) {
+    (void)dt;
+    const CollisionWorld *w = &scene->collision;
+    for (int i = 0; i < w->result_count; i++) {  // last frame's overlapping pairs
+        const CollisionResult *r = &w->results[i];
+        if (r->id_a == trigger || r->id_b == trigger) {
+            // something entered the zone
+        }
+    }
+    Ray down = {.origin = {0.0f, 200.0f, 0.0f}, .direction = {0.0f, -1.0f, 0.0f}, .max_distance = 400.0f};
+    CollisionResult hit;
+    if (collision_raycast(w, &down, COLLISION_LAYER_ENV, &hit)) {
+        // hit.point, hit.normal, hit.distance
+    }
+}
+```
+
+Nothing to free: the next `scene_init()` empties the world, and `scene_remove_object()` removes an attached collider with its object. Limits: `COLLISION_MAX_COLLIDERS` (64) colliders and `COLLISION_MAX_RESULTS` (32) pairs per frame per scene (`src/collision/collision.h:10-11`; [Limits](#limits)); layers are the 16 bits of a mask.
+
 ## Overview
 
 The collision system manages a world of up to 64 colliders. Each frame, `collision_test_all()` performs broadphase AABB culling followed by narrowphase shape tests for all active pairs. Results are stored in a flat buffer for game logic to query.

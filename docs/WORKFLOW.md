@@ -17,7 +17,7 @@ sc64deployer upload .\engine-debug.z64
 # then power on / reset the console — the cart is set to boot the ROM directly
 ```
 
-`libdragon make clean` removes `build/`, the ROM and the generated outputs under `filesystem/` (`*.sprite`, `audio/`, `fonts/`, `dialog/`); the next `make` regenerates them from `assets/`. Do this whenever the libdragon submodule changes (asset formats are version-specific).
+`libdragon make clean` removes `build/`, the ROM and the generated outputs under `filesystem/` (`*.sprite`, `audio/`, `fonts/`, `dialog/`, `meshes/`, `anim/`); the next `make` regenerates them from `assets/`. Do this whenever the libdragon submodule changes (asset formats are version-specific).
 
 ### VS Code tasks
 
@@ -89,7 +89,7 @@ libdragon exec python3 tools/bench_compare.py docs/benchmarks/<previous stage>.c
 
 `bench_compare.py` ignores non-benchmark lines and reads UTF-8 or the UTF-16 files Windows PowerShell 5.1 writes; `--prof <slots>` adds profiler slots per step, and `tools/bench_slots.py` lists every slot's difference. The Python tools run in the container (`libdragon exec python3 tools/<tool>.py ...`; files must be inside the repo), so the host needs no Python.
 
-Rule of thumb (BENCHMARKS.md, Phase 3 S3): the engine is CPU-bound; 48 flat 32-triangle pillars fit in a 60 FPS frame on the CPU path (a drawn triangle costs about 11 µs).
+Rule of thumb ([BENCHMARKS.md](BENCHMARKS.md); the reference since 2026-12-02 is the Analogue 3D on 3Dos 1.7.0 with the Unleashed+ overclock, D41): the engine is CPU-bound; 64 flat 32-triangle pillars fit in a 60 FPS frame on the CPU path (14.6 ms), and a drawn triangle costs about 9 µs (flat pillar) to 13.5–19 µs (smooth boulder, smooth sphere).
 
 ## Tests and CI
 
@@ -106,14 +106,20 @@ Sources live in `assets/`; `make` converts them with the container's tools into 
 
 | Source | Tool (Makefile rule) | Output | Loaded with |
 |--------|----------------------|--------|-------------|
-| `assets/*.png` (32×32) | `mksprite --format RGBA16` | `filesystem/*.sprite` | `sprite_load("rom:/name.sprite")` |
+| `assets/*.png` | `mksprite $(MKSPRITE_FLAGS)` (`--format RGBA16`), or the flags of the sprite's sidecar `assets/<name>.mksprite` (one line; the cube faces, the billboards, the sprite sheets and the panorama use `--format CI4`); a sprite is rebuilt when its sidecar changes | `filesystem/*.sprite` | `texture_load_slot(slot, "rom:/name.sprite")` or a scene's `texture_paths` for textures `mesh_draw()` draws ([TEXTURES.md](TEXTURES.md)); `sprite_load()` for anything else |
+| `assets/sky_panorama.png` + `.mksprite` (`--format CI4`) | the sprite rule; the image must follow the panorama contract (1280×64, 16 colours, entry 0 transparent, entry 1 the haze, horizon at row 56: [SKY.md](SKY.md#panorama-contract)) | `filesystem/sky_panorama.sprite` | `skybox_load("rom:/sky_panorama.sprite")` |
 | `assets/audio/sfx/*.wav` | `audioconv64 $(AUDIOCONV_SFX_FLAGS)` (VADPCM) | `filesystem/audio/sfx/*.wav64` | opened by `snd_init()` from the `sound_bank` table, played with `snd_play()` / `snd_play_at()` |
 | `assets/audio/music/*.wav` | `audioconv64 $(AUDIOCONV_MUSIC_FLAGS)` (VADPCM) | `filesystem/audio/music/*.wav64` | `snd_music_play()` (looped, crossfaded) |
 | `assets/audio/music/demo.wav` (debug builds) | `audioconv64 --wav-compress 0` / `3` | `build/<variant>/fs-debug/audio/bench/*.wav64` | the audio benchmark's other encodings; debug ROMs only (AUDIO.md) |
 | `assets/fonts/*.ttf` | `mkfont --monochrome --range 20-7F` | `filesystem/fonts/*.font64` | UI fonts for cached text (docs/UI.md) |
-| `assets/dialog/*.json` | `tools/dialog_build.py` | `filesystem/dialog/*.dlg` | `dialog_bank_load("rom:/dialog/name.dlg")` (docs/DIALOG.md) |
-| `assets/meshes/*.json` (exported from Blender) | `tools/mesh_build.py` (the mesh rules; limits from `mesh.h`) | `filesystem/meshes/*.mesh` | `mesh_load(&mesh, "rom:/meshes/name.mesh", resolver, ctx)` (docs/MESH_SYSTEM.md, "Runtime meshes") |
+| `assets/dialog/*.json` | `tools/dialog_build.py` (checks every reference; fails with the JSON location of a mistake) | `filesystem/dialog/*.dlg` | `dialog_bank_load("rom:/dialog/name.dlg")` ([DIALOG.md](DIALOG.md)) |
+| `assets/meshes/*.json` (exported from Blender, `tools/blender_mesh_export.py`) | `tools/mesh_build.py` (the mesh rules; limits read from `mesh.h`) | `filesystem/meshes/*.mesh` (MSH1) | `mesh_load(&mesh, "rom:/meshes/name.mesh", resolver, ctx)` ([MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4)) |
+| `assets/meshes/<name>_lod<k>.json` | the same rule, one file per level of detail | `filesystem/meshes/<name>_lod<k>.mesh` | with level 0, `mesh_lod_chain_load()` ([LOD.md](LOD.md#chains-from-files)) |
+| `assets/anim/*.json` (a sprite sheet's frames, clips, events; the image is an ordinary sprite with its sidecar) | `tools/anim_build.py` (checks the grid against the PNG, every frame against TMEM; limits read from `anim_sprite.h`) | `filesystem/anim/*.anim` (ANM1) | `anim_sheet_load(&sheet, "rom:/anim/name.anim")` ([SPRITE_ANIM.md](SPRITE_ANIM.md); nothing draws them before stage S7b) |
 | `assets/audio/music/*.xm` | `audioconv64` | `filesystem/audio/music/*.xm64` | converted, but not playable yet: the audio module has no XM player |
+| `assets/blender/*.blend` | none: Blender never runs in the build | — | the sources of the mesh JSON, the panorama and the sprite sheets ([BLENDER_MCP.md](BLENDER_MCP.md)) |
+
+The asset tools are the one place that enforces the rules of their format: they stop the build at the first mistake with its place in the file, and the loaders refuse anything else. `make` rebuilds a mesh, a sheet or a dialog bank when its source or its tool changes, a mesh or a sheet also when the engine header its tool reads the limits from changes, and a sheet when any `assets/*.png` or `.mksprite` changes, because its grid is checked against its image; a sprite is rebuilt when its PNG or its sidecar changes. Build options that change how assets are converted (`MKSPRITE_FLAGS`, `MKFONT_FLAGS`, `AUDIOCONV_*`) do not re-convert existing files: [CONFIG.md](CONFIG.md#build-options).
 
 Generated outputs are ignored by git. Placeholder WAVs can be regenerated with `py tools/gen_placeholder_audio.py` (or `python3` on macOS). Models (`*.t3dm` via Tiny3D) arrive in ROADMAP_v2 Phase 4.
 
@@ -122,7 +128,7 @@ Adding a texture, a sound or any other content: the recipes are in [EXTENDING.md
 ## Version Control
 
 Committed: `src/`, `assets/`, `docs/` (including the benchmark CSVs in `docs/benchmarks/`), `tests/`, `tools/`, `Makefile`, `.github/`, `.vscode/` (tasks, settings), `.devcontainer/`, `.libdragon/config.json`, `.gitattributes`, `.gitignore`, `README.md`, `CLAUDE.md`, and the `libdragon` submodule pointer.
-Ignored: `build/` (at any depth, so also `tests/host/build/`), `*.z64/*.elf/*.dfs/*.sym/*.map`, object and dependency files, generated `filesystem/*.sprite`, `filesystem/audio/` and `filesystem/fonts/`, `*.pak` (emulator saves), `*.log`.
+Ignored: `build/` (at any depth, so also `tests/host/build/`), `*.z64/*.elf/*.dfs/*.sym/*.map`, object and dependency files, generated `filesystem/*.sprite`, `filesystem/audio/`, `fonts/`, `dialog/`, `meshes/` and `anim/`, `*.pak` (emulator saves), `*.log`, Blender's `*.blend1` backups, and `.claude/worktrees/`.
 
 Line endings are forced to LF by `.gitattributes`; on Windows also set `core.autocrlf=false` in the repo and the submodule (SETUP.md step 6).
 

@@ -2,6 +2,54 @@
 
 Camera-facing textured quads for trees, markers and other flat props. A billboard is an ordinary `SceneObject` whose draw callback is `billboard_draw()`; every billboard shares one quad mesh and is drawn through `mesh_draw()`, so it gets frustum culling, lighting, fog and the Z-buffer like any other mesh. Particles don't use this code: they have their own renderer ([PARTICLES.md](PARTICLES.md)).
 
+## Quick start
+
+A tree that turns to face the camera, its 32×32 sprite declared by the scene so that `scene_init()` loads it into a texture slot and `scene_cleanup()` frees it:
+
+```c
+#include "../scene/scene.h"
+#include "../render/billboard.h"
+#include "../render/floor.h"
+
+#define MY_TEX_TREE 7                                   // a free texture slot (TEXTURES.md, "Texture Slots")
+
+static BillboardData tree = {                           // the object keeps the pointer: static storage
+    .texture_slot = MY_TEX_TREE,
+    .mode = BILLBOARD_CYLINDRICAL,                      // stays upright
+    .width = 120.0f, .height = 160.0f,                  // world units
+    .color = {255, 255, 255},
+};
+
+static void my_init(Scene *scene) {
+    billboard_init();                                   // the shared quad (once; repeated calls do nothing)
+    SceneObject obj = {
+        .position = {350.0f, FLOOR_Y + 80.0f, -150.0f}, // the centre: half its height above the floor
+        .scale = {1.0f, 1.0f, 1.0f},
+        .active = true, .visible = true,
+        .data = &tree,
+        .on_draw = billboard_draw,
+    };
+    scene_add_object(scene, &obj);                      // -1 when the scene is full (SCENE_MAX_OBJECTS)
+}
+
+static void my_cleanup(Scene *scene) {
+    (void)scene;
+    billboard_cleanup();
+}
+
+static Scene my_scene = {
+    .name = "Trees",
+    .texture_paths = {"rom:/tree.sprite"},              // assets/tree.png (+ tree.mksprite: CI4)
+    .texture_slots = {MY_TEX_TREE},
+    .texture_count = 1,
+    .bg_color = {0x80, 0xA0, 0xC0, 0xFF},
+    .on_init = my_init,
+    .on_cleanup = my_cleanup,
+};
+```
+
+Limits: the texture must be 32×32 (`BB_TEX_SIZE`, `src/render/billboard.c:32`), a billboard is one of the scene's `SCENE_MAX_OBJECTS` (32), and its texture takes one of the global `TEX_MAX_SLOTS` (16) slots. Details under [Limits](#limits).
+
 ## Modes
 
 | Mode | Orientation | Typical use |
@@ -87,11 +135,11 @@ return scene_add_object(scene, &obj);
 
    mesh_draw(&bb_mesh, &model, cam, light);
    ```
-4. **`mesh_draw()`.** The quad is frustum-culled with its bounding sphere, and it is a single planar face group, so it is lit once, with its normal pointing at the camera, and never back-face culled. The RDP mode is set (textured, alpha compare on), the texture is uploaded to TMEM, the four vertices are transformed once (the vertex cache), and two triangles are sent: `TRIFMT_ZBUF_TEX`, or `TRIFMT_ZBUF_SHADE_TEX` when fog is on, with Z read and write.
+4. **`mesh_draw()`.** The quad is frustum-culled with its bounding sphere, and it is a single planar face group, so it is lit once, with its normal pointing at the camera, and never back-face culled. The RDP mode is set (textured, alpha compare on), the texture is bound through the TMEM owner (loaded only when it is not already in TMEM, [TEXTURES.md](TEXTURES.md#tmem-residency)), the four vertices are transformed once (the vertex cache), and two triangles are sent: `TRIFMT_ZBUF_TEX`, or `TRIFMT_ZBUF_SHADE_TEX` when fog is on, with Z read and write.
 
 **Alpha cutout.** RGBA16 sprites keep one bit of alpha, and the material's alpha compare discards the transparent texels. Nothing is blended, so billboards write Z like opaque geometry and need no sorting.
 
-**Cost.** Each billboard is a separate `mesh_draw()` call: a render-mode set, a 2 KB texture upload, one lighting calculation, four vertex transforms and two triangles. There is no billboard counter: billboards show up in `mesh_draws`, `groups_drawn`, `tris_mesh` and `tex_uploads`, and in the profiler under `objects` and its `mesh_*` slots ([PROFILING.md](PROFILING.md)).
+**Cost.** Each billboard is a separate `mesh_draw()` call: a render-mode set, a texture bind (a load of 2 KB for RGBA16 or 512 bytes and a palette for CI4 when the texture is not resident: billboards drawn one after another with the same texture share one load), one lighting calculation, four vertex transforms and two triangles. There is no billboard counter: billboards show up in `mesh_draws`, `groups_drawn`, `tris_mesh` and `tex_uploads`, and in the profiler under `objects` and its `mesh_*` slots ([PROFILING.md](PROFILING.md)).
 
 ## In the demo
 
@@ -105,11 +153,11 @@ All three use a white tint. Both textures are declared in the demo's `Scene.text
 
 ## Limits
 
-- UVs are fixed for 32×32 textures (`BB_TEX_SIZE`, shared by every billboard); there's no per-instance UV rectangle or atlas (an atlas for billboards and particles is planned with P3.3).
+- UVs are fixed for 32×32 textures (`BB_TEX_SIZE`, `src/render/billboard.c:32`, shared by every billboard; F37 in ROADMAP_v2 §7.8); there's no per-instance UV rectangle or atlas.
 - One-bit cutout only: no translucent billboards.
-- Lit like a flat face turned toward the camera, so the brightness changes as the camera moves relative to the sun; point lights affect it too.
-- No shadows and no animation (animated billboards are part of Feature 8, ROADMAP_v2 §7.2).
-- Every billboard costs a mode set and a texture upload per frame; nothing is batched.
+- Lit like a flat face turned toward the camera, so the brightness changes as the camera moves relative to the sun; point lights affect it too ([LIGHTING.md](LIGHTING.md)).
+- No shadows and no animation: the sheet logic for animated sprites exists ([SPRITE_ANIM.md](SPRITE_ANIM.md)), drawing it is Phase 3 S7b, planned.
+- Every billboard costs a mode set and a texture bind per frame; nothing is batched. A billboard is a scene object, so a scene holds at most `SCENE_MAX_OBJECTS` (32) of them with its other objects, and each texture takes one of the `TEX_MAX_SLOTS` (16) global slots ([CONFIG.md](CONFIG.md)).
 - The shared quad is finalized to its exact size: 252 B (the draw header, one face group and one material, 112 B with padding; four vertices, 128 B; six indices, 12 B), plus the alignment in front of its fixed D-cache colour ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26)).
 
 ## Source files

@@ -2,6 +2,52 @@
 
 Emitter-based particles for fire, sparks, magic and smoke: a fixed pool of 128 particles shared by up to 8 emitters, simulated on the CPU (gravity, drag, colour and size over the lifetime) and drawn as flat-coloured camera-facing quads sent straight to the RDP, additive (light) or alpha-blended (smoke, dust). Effects are data (`ParticleEmitterDef`), so one definition can drive any number of emitters.
 
+## Quick start
+
+The particle system is one pool for the whole engine, not a scene's: a scene that uses it starts it in `on_init` and clears it in `on_cleanup`. A continuous emitter of rising sparks:
+
+```c
+#include "../scene/scene.h"
+#include "../render/particle.h"
+
+static const ParticleEmitterDef sparks = {           // static storage: the emitter keeps the pointer
+    .spawn_rate   = 20.0f,                           // per second while active
+    .lifetime_min = 0.4f, .lifetime_max = 0.8f,
+    .velocity_min = {-20.0f, 40.0f, -20.0f}, .velocity_max = {20.0f, 90.0f, 20.0f},
+    .gravity      = {0.0f, -60.0f, 0.0f},
+    .drag         = 0.2f,
+    .color_start  = {255, 200, 80, 255}, .color_end = {200, 60, 10, 0},
+    .scale_start  = 4.0f, .scale_end = 1.0f,
+    .spawn_shape  = PARTICLE_SPAWN_SPHERE, .spawn_radius = 8.0f,
+    .blend_mode   = PARTICLE_BLEND_ALPHA,
+};
+static int spark_emitter = -1;
+
+static void my_init(Scene *scene) {
+    (void)scene;
+    particle_init();
+    spark_emitter = particle_emitter_create(&sparks, (vec3_t){0.0f, 20.0f, 0.0f}, 16);   // 20/s x 0.8 s
+    particle_emitter_set_active(spark_emitter, true);   // -1 (pool or emitters full) is ignored
+}
+
+static void my_update(Scene *scene, float dt) {
+    (void)scene;
+    particle_update(dt);
+}
+
+static void my_post_draw(Scene *scene) {             // after the opaque geometry, before the HUD
+    (void)scene;
+    particle_draw(scene_view_camera());
+}
+
+static void my_cleanup(Scene *scene) {
+    (void)scene;
+    particle_cleanup();                              // every handle becomes invalid
+}
+```
+
+A burst instead (an explosion, an impact): `.burst_count = 30` and `particle_emitter_burst(handle)` when it happens; `particle_emitter_set_position()` moves the spawn point. Limits: `PARTICLE_MAX_POOL` (128) particles and `PARTICLE_MAX_EMITTERS` (8) emitters for the whole engine (`src/render/particle.h:11-12`); the pool is pinned in the D-cache, so it cannot grow without a cache-layout change ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)). Additive particles over bright pixels wrap instead of saturating ([Known limits](#known-limits)): prefer the alpha blend where they overlap bright backgrounds, as the showcase does.
+
 ## Files
 
 | File | Contents |
@@ -225,8 +271,8 @@ About 22 µs of CPU per particle, the same for both blend modes (the 128 step ne
 
 - **Alpha particles are not depth-sorted** (see Rendering), and all alpha particles are drawn before all additive ones, whatever their depth.
 - **Slices are reclaimed only from the tail** (see Pool and emitters), and a slice's size is fixed when the emitter is created.
-- 128 particles and 8 emitters in total, for the whole engine.
-- Flat-coloured squares: no texture, rotation or animation (sprite-sheet particles belong to sprite animation, Feature 8: Phase 3 S7, ROADMAP_v2 §7.3), and scene lights don't affect them.
+- 128 particles (`PARTICLE_MAX_POOL`) and 8 emitters (`PARTICLE_MAX_EMITTERS`) in total, for the whole engine (`src/render/particle.h`). The pool is pinned to a fixed D-cache colour (`src/engine/hot_data.ld`), so a larger one is a cache-layout change ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)).
+- Flat-coloured squares: no texture, rotation or animation, and scene lights don't affect them. The sheet logic for animated particles exists ([SPRITE_ANIM.md](SPRITE_ANIM.md)); drawing it is Phase 3 S7b, planned.
 - No clipping: a particle whose centre is nearer than the near plane is dropped whole, and so is a quad crossing the guard band. All four corners share the centre's depth.
 - libdragon's `rdpq_mode.h` notes that the RDP's additive blend doesn't saturate: a sum above 1.0 wraps around to 0. Many bright particles over a bright background may show dark pixels. ares shows it as coloured noise in the benchmark's dense clusters of bright orange particles; it hasn't been characterised on the A3D yet.
 - Spawn randomness is seeded from the tick counter, so runs don't repeat exactly.

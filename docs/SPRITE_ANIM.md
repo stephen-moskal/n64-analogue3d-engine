@@ -1,5 +1,7 @@
 # Animated Sprites
 
+> **Status (2026-12-03): the logic and the assets exist; nothing draws animated sprites yet.** Drawing them is stage S7b (ROADMAP_v2 §7.3, planned). Today a game **can** author sheets (`assets/anim/<name>.json` with an indexed PNG and its `.mksprite` sidecar), have the build check and compile them to `.anim` files, load them (`anim_sheet_load()`), play clips with exact, frame-rate-independent timing, react to their events, and read the rectangle of the frame to show (`anim_sprite_rect()`); Bench = Anim measures the players on the console. A game **cannot** yet put an animated frame on screen through the engine: no billboard or particle renderer reads a player, the billboard quad's texture coordinates are fixed for one whole 32×32 texture (`BB_TEX_SIZE`, [BILLBOARDS.md](BILLBOARDS.md#limits)), and particles are flat-coloured squares. A game that needs it before S7b must upload the frame and draw the quad itself, as [What S7b reads](#what-s7b-reads) describes, and then counts as a TMEM client that calls `tmem_invalidate()` ([TEXTURES.md](TEXTURES.md#other-tmem-clients)). The recipe in EXTENDING.md ("Add an animated sprite sheet") ends at the same point.
+
 Sprite sheets and the logic that plays them (ROADMAP_v2 Phase 3 S7a): sheets described in JSON, compiled at build time, loaded at run time, and played by a deterministic fixed-point player. Drawing them is S7b's: the billboard and particle renderers read a player's frame rectangle and upload that part of the sheet. Nothing here draws or touches the RDP.
 
 ```

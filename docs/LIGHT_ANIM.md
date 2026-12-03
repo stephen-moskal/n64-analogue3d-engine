@@ -23,18 +23,43 @@ Point lights that change over time (ROADMAP_v2 Phase 3 S10): a torch's flicker, 
 
 Every type leaves the colour and `active` alone, and flicker and pulse leave the position alone: an option that recolours a light or switches it off still works on an animated one. `base` is copied (position, intensity, radius) when the record is built; to rebase an animation on new values, build a new record and copy the old `phase` into it so the motion does not restart (`LightAnimTrack` below does this).
 
+A torch that flickers and a light that circles a point, in a scene's callbacks:
+
 ```c
+#include "../scene/scene.h"
+#include "../render/light_anim.h"
+
 static LightAnim anims[2];
-anims[0] = light_anim_flicker(0, &lights[0], 0.6f * I, 1.15f * I, 0.06f, 10.0f, 0x70C4u);
-anims[1] = light_anim_orbit(1, &lights[1], centre, 180.0f, 6.0f,
-                            light_anim_turn_of(lights[1].position.x - centre.x, lights[1].position.z - centre.z));
-...
-light_anim_update(anims, 2, scene->lighting.point_lights, scene->lighting.point_light_count, dt);   // on_update
-...
-light_anim_restore(anims, 2, scene->lighting.point_lights, scene->lighting.point_light_count);       // back to the base values
+
+static void my_init(Scene *scene) {
+    LightConfig *lc = &scene->lighting;           // scene_init() has reset it: no point lights
+    PointLight *lights = lc->point_lights;
+    lights[0] = (PointLight){.position = {-250.0f, 120.0f, 0.0f}, .color = {1.0f, 0.6f, 0.25f},
+                             .intensity = 1.5f, .radius = 300.0f, .active = true};
+    lights[1] = (PointLight){.position = {250.0f, 130.0f, 0.0f}, .color = {0.5f, 0.7f, 1.0f},
+                             .intensity = 1.2f, .radius = 260.0f, .active = true};
+    lc->point_light_count = 2;
+
+    const float i0 = lights[0].intensity;
+    const vec3_t centre = {0.0f, 130.0f, 0.0f};   // the circle's centre; its y is the light's height
+    anims[0] = light_anim_flicker(0, &lights[0], 0.6f * i0, 1.15f * i0, 0.06f, 10.0f, 0x70C4u);
+    anims[1] = light_anim_orbit(1, &lights[1], centre, 180.0f, 6.0f,
+                                light_anim_turn_of(lights[1].position.x - centre.x,
+                                                   lights[1].position.z - centre.z));   // start where it is
+}
+
+static void my_update(Scene *scene, float dt) {
+    LightConfig *lc = &scene->lighting;
+    light_anim_update(anims, 2, lc->point_lights, lc->point_light_count, dt);
+}
+
+static void my_stop_animation(Scene *scene) {     // e.g. when an option turns the animation off
+    LightConfig *lc = &scene->lighting;
+    light_anim_restore(anims, 2, lc->point_lights, lc->point_light_count);   // the base values back
+}
 ```
 
-`light_anim_update()` skips a record whose `light` index is outside `[0, light_count)`, and a `dt` of 0, below 0 or NaN advances nothing (the lights are still written).
+`light_anim_update()` skips a record whose `light` index is outside `[0, light_count)`, and a `dt` of 0, below 0 or NaN advances nothing (the lights are still written). Nothing needs freeing: the records are the scene's, and `scene_init()` resets the lighting at the next init.
 
 ## Lights an option owns
 
@@ -60,7 +85,20 @@ The update runs once per frame between the render passes, so its code (~1.1 KB: 
 
 First results, debug ROM in ares (2026-12-02), the four types on four lights: 46–47 µs per frame as it runs (`anim_us`, 40–48 over five runs), 21 µs warm (`anim_warm_us`, step 16; 7–20 in earlier runs); the code is 1,152 B (`light_anim_update` 760, `light_anim_noise` 268, `light_anim_sin` 124). The whole frame: 8.99 against 8.92 ms of CPU for 16 pillars with the lights animated and static (+0.8 %), 16.50 against 16.41 ms for 32 (+0.5 %), within the ±5 % the stage asked for.
 
-**The 20 µs target is likely missed.** Cold per-frame code runs about 1.7 times faster on the Analogue 3D than in ares (the update phase of Bench = Mesh: 106 µs against 176), which puts the four lights at an estimated 25–28 µs per frame there, over the 20 µs the stage aimed for, until a console run says otherwise. Fewer types cost less: the code of a type that does not run is not fetched (the demo's flicker and orbit skip the pulse and path code). If the console confirms it, the cheaper options are fewer types in a scene or a one-octave flicker.
+**The 20 µs target was missed: 25.4 µs per frame on the Analogue 3D** for the four lights of four types ([BENCHMARKS.md](BENCHMARKS.md), "Phase 3 · S10"; a second call in the same frame takes 7.4 µs, so the rest is cache misses on the cold code). Before the console run it was estimated at 25–28 µs from the ares figure, since cold per-frame code runs about 1.7 times faster on the Analogue 3D than in ares (the update phase of Bench = Mesh: 106 µs against 176). Fewer types cost less: the code of a type that does not run is not fetched (the demo's flicker and orbit skip the pulse and path code). Where the 5 µs matter, the cheaper options are fewer types in a scene or a one-octave flicker.
+
+## Limits
+
+| Limit | Value | What it means |
+|---|---|---|
+| Point lights | `MAX_POINT_LIGHTS` = 4 (`src/render/lighting.h:12`), per scene | an animation writes one of them ([LIGHTING.md](LIGHTING.md)); any number of `LightAnim` records may exist, but only four lights. The limit is compile-time and sizes the frame's pinned lighting copy: changing it is a cache-layout change ([CONFIG.md](CONFIG.md#lighting-shadows-floor-srcrender)) |
+| A record | `LightAnim`, 48 bytes, 16-byte aligned | an array of records on the heap needs `memalign(16, ...)`: newlib's `malloc` aligns to 8 |
+| A track | `LightAnimTrack`, 352 bytes | animates lights 0 to `count` − 1 of one `LightConfig`, at most `MAX_POINT_LIGHTS` |
+| Types | `LIGHT_ANIM_FLICKER`, `_PULSE`, `_ORBIT`, `_PATH` | a closed list (`LightAnimType`); a new kind of motion is a change to `light_anim.c` |
+| What moves | intensity and radius (flicker, pulse), position (orbit, path) | never the colour or `active`; an orbit is a circle in the XZ plane, a path a straight line from the base position to `point_b` and back |
+| Flicker | `NOISE_POINTS` = 256 per cycle (`src/render/light_anim.c:12`), two octaves | compile-time; the rate (noise points per second), the range and the seed are per record. The radius jitter is clamped to 0.5 |
+| Timing | rates and periods per record, at run time | a period of 0 or below stands still; frame-rate independent (above) |
+| Cost | 25.4 µs per frame on the Analogue 3D for four lights of four types (~46 µs in ares) | [Cost](#cost) |
 
 ## The demo
 
