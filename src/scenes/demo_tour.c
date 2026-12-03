@@ -90,7 +90,25 @@ static void dialog(void) {
 
 static void benchmark(void) {
     debug_item(DBG_ITEM_BENCH, BENCH_OBJECTS);                // 8 .. 64 pillars, 5 s each
-    debug_item(DBG_ITEM_SCENE, 1);
+    debug_item(DBG_ITEM_SCENE, DBG_SCENE_BENCHMARK);
+}
+
+// The scene the game boots into (the tour starts in the Legacy scene): the
+// Debug tab's request cuts the benchmark short
+static void showcase(void) {
+    debug_item(DBG_ITEM_SCENE, DBG_SCENE_SHOWCASE);
+}
+
+// Its Start menu on the Debug tab: Scene and Bench, and Dialog greyed out
+static void showcase_menu(void) {
+    menu_open(menu);
+    menu->active_tab = dbg_tab;
+}
+
+// Ten resets of the Showcase with the menu closed: SOAK rows (heap)
+static void showcase_soak(void) {
+    menu_close(menu, false);
+    debug_item(DBG_ITEM_RESET_SOAK, 1);
 }
 
 static void done(void) { }
@@ -110,6 +128,9 @@ static const struct {
     {"input",          5.0f, input_page},
     {"dialog",         7.0f, dialog},
     {"benchmark",     35.0f, benchmark},     // the 64-pillar step runs ~25-30 s in
+    {"showcase",       8.0f, showcase},      // the fade, then the courtyard
+    {"showcase_menu",  5.0f, showcase_menu},
+    {"showcase_soak", 20.0f, showcase_soak},
     {"end",            1.0f, done},
 };
 

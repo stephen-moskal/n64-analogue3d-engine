@@ -1,6 +1,8 @@
 // The demo game: the Start menu, the scenes and the switches between them.
 // The engine core (src/engine/engine.c) brings the hardware up and runs the
-// frame loop.
+// frame loop. The game boots into the Showcase and comes back to it when a
+// benchmark ends or the mesh viewer is left; the original demo is the Legacy
+// scene (Debug > Scene).
 
 #include <libdragon.h>
 #include <stdio.h>
@@ -32,7 +34,8 @@ static SceneManager scene_mgr;
 // engine-debug-bench.z64 (the debug build: release compiles debugf out and
 // prints no CSV). The kinds run one after another after one reset, each with
 // its own BENCH_META ... BENCH,END block; a BENCH_PLAYLIST,END row (kinds
-// started, kinds planned, their names) ends the run, then the demo comes
+// started, kinds planned, their names) ends the run, then the Showcase comes
+// back.// started, kinds planned, their names) ends the run, then the demo comes
 // back. Fewer started than planned: the run was aborted (Start) or the Debug
 // tab took over; an aborted kind's own BENCH,ABORTED row follows the fade.
 #ifndef ENGINE_BOOT_BENCHMARK_KINDS
@@ -71,54 +74,55 @@ static bool boot_playlist_next(void) {
 }
 #endif
 
+// The scene the game boots into and comes back to
+static void go_home(void) {
+    debug_menu_set_active_scene(DBG_SCENE_SHOWCASE);
+    scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+}
+
 // Game logic that runs once per frame after the scene update: scene switches
-// requested from the Debug tab, and back to the demo when a benchmark ends or
-// the mesh viewer or the showcase is left
+// requested from the Debug tab, and back to the Showcase when a benchmark ends
+// or the mesh viewer is left
 static void app_frame(float dt) {
     (void)dt;
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
     demo_tour_frame();                    // make TOUR=1: the scripted screenshot tour
 #endif
-    int req_scene, req_bench;
+    DebugScene req_scene;
+    int req_bench;
     if (debug_consume_scene_request(&req_scene, &req_bench)) {
 #if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
         if (boot_kind >= 0) boot_playlist_end();     // the Debug tab took over
 #endif
-        if (req_scene == 1) {
+        Scene *next = showcase_scene_get();
+        if (req_scene == DBG_SCENE_BENCHMARK) {
             benchmark_scene_configure((BenchKind)req_bench);
-            scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
-        } else if (req_scene == 2) {
-            scene_manager_switch(&scene_mgr, viewer_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
-        } else if (req_scene == 3) {
-            scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
-        } else {
-            scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+            next = benchmark_scene_get();
+        } else if (req_scene == DBG_SCENE_VIEWER) {
+            next = viewer_scene_get();
+        } else if (req_scene == DBG_SCENE_LEGACY) {
+            next = demo_scene_get();
         }
+        scene_manager_switch(&scene_mgr, next, TRANSITION_FADE_BLACK, 3.0f);
     }
     if (scene_manager_current(&scene_mgr) == viewer_scene_get() &&
         viewer_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
-        debug_menu_set_active_scene(0);
-        scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
-    }
-    if (scene_manager_current(&scene_mgr) == showcase_scene_get() &&
-        showcase_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
-        debug_menu_set_active_scene(0);
-        scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+        go_home();
     }
     if (scene_manager_current(&scene_mgr) == benchmark_scene_get() &&
         benchmark_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
 #if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
         if (boot_playlist_next()) return;
 #endif
-        debug_menu_set_active_scene(0);
-        scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+        go_home();
     }
 }
 
 int main(void) {
     engine_init();
 
-    // The demo's action names (the Input overlay page shows them)
+    // The Legacy scene's action names (the Input overlay page shows them;
+    // the other scenes register their own while they run)
     action_set_names(ACTION_GAME_FIRST, demo_action_names, DEMO_ACTION_COUNT);
 
     // The Start menu (a global overlay, kept across scenes): the game's
@@ -126,7 +130,7 @@ int main(void) {
     menu_init(&start_menu, "Start Menu");
     settings_init(&start_menu);
 
-    // Tab 5: Debug (Phase 1 tooling toggles â€” see src/debug/debug_menu.h)
+    // Tab 5: Debug (Phase 1 tooling toggles: see src/debug/debug_menu.h)
     int tab_d = menu_add_tab(&start_menu, "Debug");
     debug_menu_init(&start_menu, tab_d);
 
@@ -143,16 +147,21 @@ int main(void) {
     // the validator at the first frame boundary, as when toggled by hand
     menu_set_value(&start_menu, tab_d, DBG_ITEM_RDP_CHECK, 1);
 #endif
-    debug_menu_set_active_scene(1);
+    debug_menu_set_active_scene(DBG_SCENE_BENCHMARK);
     scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_CUT, 0);
-#elif defined(ENGINE_SHOWCASE) && ENGINE_SHOWCASE
-    // make SHOWCASE=1: straight into the Showcase, whose tour runs once after
-    // the boot settle, measuring and picturing each view (docs/SHOWCASE.md)
-    showcase_scene_boot_tour();
-    debug_menu_set_active_scene(3);
-    scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_CUT, 0);
-#else
+#elif defined(ENGINE_TOUR) && ENGINE_TOUR
+    // make TOUR=1: the scripted tour starts in the Legacy scene, whose
+    // options and menu its first stops show (scenes/demo_tour.c)
+    debug_menu_set_active_scene(DBG_SCENE_LEGACY);
     scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);
+#else
+#if defined(ENGINE_SHOWCASE) && ENGINE_SHOWCASE
+    // make SHOWCASE=1: the Showcase's tour runs once after the boot settle,
+    // measuring and picturing each view (docs/SHOWCASE.md)
+    showcase_scene_boot_tour();
+#endif
+    // The game boots into the Showcase (the Scene item's first choice)
+    scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_CUT, 0);
 #endif
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
     demo_tour_init(&scene_mgr, &start_menu, tab_d);

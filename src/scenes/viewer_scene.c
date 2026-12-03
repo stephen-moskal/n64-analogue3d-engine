@@ -560,7 +560,7 @@ static void viewer_init(Scene *scene) {
 static void viewer_update(Scene *scene, float dt) {
     if (finished) return;
     if (action_any_pressed(VACT_EXIT, NULL)) {
-        finished = true;                        // main.c fades back to the demo
+        finished = true;                        // main.c fades back to the Showcase
         return;
     }
 

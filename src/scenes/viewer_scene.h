@@ -6,7 +6,7 @@
  * that shows one mesh at a time, the built-in shapes and then every
  * .mesh file in rom:/meshes/, with its counts, load cost, heap, geometry block
  * colours and draw time. Entered from Start > Debug > Scene = Viewer; Start
- * leaves it (main.c returns to the demo once viewer_scene_finished()).
+ * leaves it (main.c returns to the Showcase once viewer_scene_finished()).
  *
  * The file-system side of runtime meshes, shared with Bench = Assets
  * (bench_assets.c), is here too: the directory scan, the measured load and
@@ -22,7 +22,7 @@
 #include "asset_view.h"
 
 Scene *viewer_scene_get(void);
-bool   viewer_scene_finished(void);     // Start was pressed: back to the demo
+bool   viewer_scene_finished(void);     // Start was pressed: back to the Showcase
 
 // Scans rom:/meshes/ again and returns its .mesh files, sorted (empty when
 // the directory is missing). The list stays valid until the next scan.

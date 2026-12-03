@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include "showcase_view.h"
 #include "viewer_scene.h"
+#include "game_menu.h"
 #include "../render/mesh_lod.h"
 #include "../render/floor.h"
 #include "../render/shadow.h"
@@ -28,6 +29,8 @@
 #include "../render/light_anim.h"
 #include "../input/action.h"
 #include "../ui/text.h"
+#include "../ui/menu.h"
+#include "../ui/settings.h"
 #include "../ui/ui_hud.h"
 #include "../ui/ui_layer.h"
 #include "../ui/ui_style.h"
@@ -101,7 +104,7 @@ enum {
     SACT_TIME, SACT_TINT,
     SACT_VIEW_PREV, SACT_VIEW_NEXT,
     SACT_TOUR,
-    SACT_EXIT,
+    SACT_MENU,
     SACT_SHADING,
     SACT_END
 };
@@ -118,7 +121,7 @@ static const ActionBinding show_bindings[] = {
     BIND(SACT_VIEW_PREV, BTN_L),
     BIND(SACT_VIEW_NEXT, BTN_R),
     BIND(SACT_TOUR,      BTN_Z),
-    BIND(SACT_EXIT,      BTN_START),
+    BIND(SACT_MENU,      BTN_START),                 // the Start menu (game_menu.h)
     BIND(SACT_SHADING,   BTN_C_RIGHT),               // as in the mesh viewer
 };
 _Static_assert(ARRAY_LEN(show_bindings) <= ACTION_MAX_BINDINGS, "the showcase's bindings fit a context");
@@ -133,11 +136,20 @@ static const char *const show_action_names[SHOW_ACTION_COUNT] = {
     [SACT_VIEW_PREV - ACTION_GAME_FIRST] = "Prev View",
     [SACT_VIEW_NEXT - ACTION_GAME_FIRST] = "Next View",
     [SACT_TOUR - ACTION_GAME_FIRST]      = "Auto Tour",
-    [SACT_EXIT - ACTION_GAME_FIRST]      = "Exit",
+    [SACT_MENU - ACTION_GAME_FIRST]      = "Menu",
     [SACT_SHADING - ACTION_GAME_FIRST]   = "Shading",
 };
 static const char *saved_names[SHOW_ACTION_COUNT];
 static ActionContext show_ctx;
+
+// The Start menu here (main.c's): the options this scene applies. The rest
+// (camera, lighting, atmosphere, the Legacy scene's controls) is greyed out
+// while it runs: the scene's own buttons set its time of day, shading and
+// level tint
+extern Menu start_menu;
+static const SettingId show_options[] = {
+    GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE,
+};
 
 // ------------------------------------------------------------------------
 // The draw table: what showcase_draw_instances() draws every frame, one
@@ -272,7 +284,6 @@ static const ParticleEmitterDef wisp_fx[2] = BLENDS(WISP_FX);
 // State: everything is set again by every init
 // ------------------------------------------------------------------------
 
-static bool       finished;
 static bool       boot_tour;              // the next init starts the tour (make SHOWCASE=1)
 static ShowTour   tour;
 static bool       boot_waiting;           // the tour is holding its first view for the boot settle
@@ -307,7 +318,6 @@ static int      hl_title, hl_view, hl_perf, hl_keys;
 static float    hud_fps;
 static uint32_t hud_fps_ticks;
 
-bool showcase_scene_finished(void) { return finished; }
 void showcase_scene_boot_tour(void) { boot_tour = true; }
 
 static int heap_used(void) {
@@ -643,6 +653,16 @@ static void tour_begin(Scene *scene, bool at_boot) {
     hud_changed = true;
 }
 
+// The player ends the tour (Z, or Start for the menu): the scene's own blend
+// again, the camera theirs
+static void tour_end_by_player(void) {
+    show_tour_stop(&tour);
+    boot_waiting = false;
+    view_sel = -1;
+    if (additive) make_emitters(false);
+    hud_changed = true;
+}
+
 static void tour_sample(void) {
     const EngineStats *s = stats_get();                      // the frame before: a measured one
     show_measure_add(&measure, stats_tris_total(s), s->tris_mesh, s->tris_floor, s->tris_shadow,
@@ -758,7 +778,7 @@ static void hud_update(void) {
                       (int)(s->mesh_draws - s->mesh_culled_frustum));
         hud_panel_set(&hud_bot, hl_perf, st->hud_accent, line);
         hud_panel_set(&hud_bot, hl_keys, st->hud_text,
-                      touring ? "Z:stop tour  Start:exit" : "A:time B:tint C>:shade L/R:view Z:tour");
+                      touring ? "Z:stop tour  Start:menu" : "A:time B:tint C>:shade L/R:view Z:tour");
     }
     hud_changed = false;
 }
@@ -769,7 +789,6 @@ static void hud_update(void) {
 
 static void showcase_init(Scene *scene) {
     heap_enter = heap_used();
-    finished = false;
     tinted = false;
     additive = false;
     hud_changed = true;
@@ -786,6 +805,9 @@ static void showcase_init(Scene *scene) {
     for (int p = 0; p < ACTION_PLAYERS; p++) action_push_context(p, &show_ctx);
     for (int i = 0; i < SHOW_ACTION_COUNT; i++) saved_names[i] = action_name((ActionId)(ACTION_GAME_FIRST + i));
     action_set_names(ACTION_GAME_FIRST, show_action_names, SHOW_ACTION_COUNT);
+    // The Start menu with this scene's options; every one of them is applied
+    // by the first update (the scene before may have been a benchmark)
+    game_menu_begin(show_options, ARRAY_LEN(show_options));
 
     // Fog, sky, the grade and the shading override are global: the times of
     // day and C-Right change them, cleanup puts them back. The particles are
@@ -846,11 +868,20 @@ static void showcase_init(Scene *scene) {
 }
 
 static void showcase_update(Scene *scene, float dt) {
-    if (finished) return;
-    if (action_any_pressed(SACT_EXIT, NULL)) {
-        finished = true;                                    // main.c fades back to the demo
+    // The Start menu: any player's Start opens it. A running tour ends first
+    // (a menu over a measured view would be measured with it). Under the open
+    // menu the courtyard keeps moving, the scene's buttons rest
+    bool was_open = start_menu.is_open;
+    bool menu_open = game_menu_update(SACT_MENU, true);
+    if (menu_open && !was_open && show_tour_on(&tour)) {
+        debugf("SHOW,ABORTED,%d\n", tour.view);
+        tour_end_by_player();
+    }
+    if (!menu_open && settings_trigger(SETTING_RESET_SCENE)) {
+        scene->reset_requested = true;
         return;
     }
+    game_menu_apply_system();
 
     // The tour first: its report reads the frames before this one
     bool settled = get_ticks() >= (uint64_t)SHOW_BOOT_SETTLE_S * TICKS_PER_SECOND;
@@ -876,16 +907,11 @@ static void showcase_update(Scene *scene, float dt) {
     // and the blend, and the camera, the relic, the lights and the particles
     // move by whole frames (the particles' spawns are random all the same)
     bool touring = show_tour_on(&tour);
-    if (action_pressed(0, SACT_TOUR)) {
-        if (touring) {
-            show_tour_stop(&tour);
-            boot_waiting = false;
-            view_sel = -1;
-            if (additive) make_emitters(false);
-            hud_changed = true;
-        } else {
-            tour_begin(scene, false);
-        }
+    if (menu_open) {
+        // nothing: the menu has the buttons
+    } else if (action_pressed(0, SACT_TOUR)) {
+        if (touring) tour_end_by_player();
+        else         tour_begin(scene, false);
         touring = show_tour_on(&tour);
     } else if (!touring) {
         float ox = action_value(0, SACT_ORBIT_X), oy = action_value(0, SACT_ORBIT_Y);
@@ -990,18 +1016,24 @@ static void showcase_post_draw(Scene *scene) {
     PROF_END(PROF_PARTICLE_DRAW);
     postfx_draw_grade();                                    // after the flames, before the HUD
 
-    PROF_BEGIN(PROF_HUD);
-    hud_setup();
-    hud_update();
-    hud_panel_draw(&hud_top, &ui_style_debug);
-    hud_panel_draw(&hud_bot, &ui_style_debug);
-    PROF_END(PROF_HUD);
+    // The HUD (Settings > Debug Text), then the Start menu over it: the
+    // bottom panel rests while the menu is open (the menu's key line is there)
+    if (settings_bool(SETTING_DEBUG_TEXT)) {
+        PROF_BEGIN(PROF_HUD);
+        hud_setup();
+        hud_update();
+        hud_panel_draw(&hud_top, &ui_style_debug);
+        if (!start_menu.is_open) hud_panel_draw(&hud_bot, &ui_style_debug);
+        PROF_END(PROF_HUD);
+    }
+    game_menu_draw();
 }
 
 static void showcase_cleanup(Scene *scene) {
     int heap0 = heap_used();
     if (tour.phase != SHOW_TOUR_OFF) debugf("SHOW,ABORTED,%d\n", tour.view);
     show_tour_stop(&tour);
+    game_menu_end();                                        // an open menu closes as Cancel
     hud_free();
     particle_cleanup();
     skybox_unload();

@@ -22,15 +22,26 @@ typedef enum {
     DBG_ITEM_RDP_CHECK,     // Off / On  (debug builds only)
     DBG_ITEM_DUMP_CSV,      // --- / Dump!   (self-resetting)
     DBG_ITEM_RESET_PEAKS,   // --- / Reset!  (self-resetting)
-    DBG_ITEM_SCENE,         // Demo / Benchmark / Viewer / Showcase  (switches scene on menu close)
+    DBG_ITEM_SCENE,         // Showcase / Benchmark / Viewer / Legacy  (DebugScene; switches scene on menu close)
     DBG_ITEM_BENCH,         // which benchmark: All / Objects / ... (see BenchKind)
     DBG_ITEM_RDP_LOG,       // --- / Capture!  one-frame RDP command log (debug only)
     DBG_ITEM_CRASH_TEST,    // --- / Assert!   trigger assertf() (debug only)
     DBG_ITEM_RESET_SOAK,    // --- / Run!      10 scene resets, heap delta (testbed.h)
     DBG_ITEM_MENU_SWEEP,    // --- / Run!      step every menu option (testbed.h)
-    DBG_ITEM_DIALOG,        // --- / Talk!     start the demo conversation (docs/DIALOG.md)
+    DBG_ITEM_DIALOG,        // --- / Talk!     the Legacy scene's conversation (docs/DIALOG.md); greyed out elsewhere
     DBG_ITEM_COUNT
 } DebugMenuItem;
+
+// The scenes of the Scene item, in its order. The first is the scene the
+// game boots into and comes back to (main.c): the Showcase. Legacy is the
+// original demo (scenes/demo_scene.c)
+typedef enum {
+    DBG_SCENE_SHOWCASE,
+    DBG_SCENE_BENCHMARK,
+    DBG_SCENE_VIEWER,
+    DBG_SCENE_LEGACY,
+    DBG_SCENE_COUNT
+} DebugScene;
 
 // Overlay pages (order matches the Overlay item options)
 typedef enum {
@@ -57,16 +68,19 @@ bool debug_rdp_check_enabled(void);
 // One-shot requests (return true once, then clear)
 bool debug_consume_dump_request(void);
 bool debug_consume_reset_peaks_request(void);
-// Dialog test requested from the Debug tab (the scene decides what to show)
+// Dialog test requested from the Debug tab (the scene decides what to show).
+// The item is greyed out unless the running scene enables it (the Legacy
+// scene does, for as long as it runs): a request nobody consumes would wait
+// for the next scene that does.
 bool debug_consume_dialog_request(void);
+void debug_menu_set_dialog_enabled(bool enabled);
 
 // Scene switch requested from the Debug tab: returns true once, with the
-// target (0 = demo, 1 = benchmark, 2 = mesh viewer, 3 = showcase) and the
-// selected benchmark kind.
-bool debug_consume_scene_request(int *scene, int *bench_kind);
+// target and the selected benchmark kind.
+bool debug_consume_scene_request(DebugScene *scene, int *bench_kind);
 
 // Tell the menu which scene is active (e.g. after a benchmark ends) without
 // generating a new request.
-void debug_menu_set_active_scene(int scene);
+void debug_menu_set_active_scene(DebugScene scene);
 
 #endif

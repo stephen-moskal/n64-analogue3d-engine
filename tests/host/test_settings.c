@@ -122,6 +122,50 @@ static void test_values(void) {
     CHECK(!menu.tabs[SETTINGS_TAB_ENVIRON].items[2].disabled);
 }
 
+// A scene's scope greys out every option it does not offer, on top of what
+// the game greyed out, and both come back as they were
+static void test_scope(void) {
+    fresh();
+    const MenuItem *env = menu.tabs[SETTINGS_TAB_ENVIRON].items;
+    const MenuItem *snd = menu.tabs[SETTINGS_TAB_SOUND].items;
+    const MenuItem *gen = menu.tabs[SETTINGS_TAB_GENERAL].items;
+    settings_set_disabled(SETTING_SFX_VOLUME, true);           // the game's own grey
+    CHECK(settings_offered(SETTING_FOG_NEAR));
+
+    static const SettingId offered[] = { SETTING_FRAME_RATE, SETTING_SOUND, SETTING_SFX_VOLUME };
+    settings_set_scope(offered, 3);
+    CHECK(settings_offered(SETTING_FRAME_RATE) && !settings_offered(SETTING_FOG_NEAR));
+    CHECK(!gen[SETTING_FRAME_RATE - SETTING_BG_COLOR].disabled);
+    CHECK(gen[SETTING_CAMERA_MODE - SETTING_BG_COLOR].disabled);
+    CHECK(!snd[0].disabled);                                   // Sound: offered
+    CHECK(snd[1].disabled);                                    // SFX volume: offered, greyed by the game
+    CHECK(snd[2].disabled);                                    // Music volume: not offered
+    for (int i = 0; i < menu.tabs[SETTINGS_TAB_ENVIRON].item_count; i++) CHECK(env[i].disabled);
+    for (int i = 0; i < menu.tabs[SETTINGS_TAB_CONTROLS].item_count; i++)
+        CHECK(menu.tabs[SETTINGS_TAB_CONTROLS].items[i].disabled);
+
+    // Greying inside a scope is remembered, not shown twice
+    settings_set_disabled(SETTING_FOG_NEAR, true);
+    settings_set_disabled(SETTING_SFX_VOLUME, false);
+    CHECK(env[2].disabled && !snd[1].disabled);
+
+    // A value still reads and changes from code while it is not offered
+    settings_set_choice(SETTING_SHADOWS, 2);
+    CHECK(settings_int(SETTING_SHADOWS) == SHADOW_PROJECTED);
+
+    settings_set_scope(NULL, 0);
+    CHECK(settings_offered(SETTING_FOG_NEAR));
+    CHECK(env[2].disabled);                                    // the game's grey shows again
+    CHECK(!env[1].disabled && !snd[2].disabled && !gen[SETTING_CAMERA_MODE - SETTING_BG_COLOR].disabled);
+    for (int i = 0; i < menu.tabs[SETTINGS_TAB_CONTROLS].item_count; i++)
+        CHECK(!menu.tabs[SETTINGS_TAB_CONTROLS].items[i].disabled);
+
+    // settings_init starts without a scope and without greys
+    settings_set_scope(offered, 3);
+    fresh();
+    CHECK(settings_offered(SETTING_FOG_NEAR) && !env[2].disabled);
+}
+
 // An action option fires once and puts itself back
 static void test_trigger(void) {
     fresh();
@@ -176,6 +220,7 @@ void run_settings_tests(void) {
     RUN_TEST(test_table);
     RUN_TEST(test_menu_built);
     RUN_TEST(test_values);
+    RUN_TEST(test_scope);
     RUN_TEST(test_trigger);
     RUN_TEST(test_changes);
 }

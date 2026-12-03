@@ -11,7 +11,7 @@ static const char *const on_off_options[]  = {"On", "Off"};
 static const char *const off_on_options[]  = {"Off", "On"};
 static const char *const dump_options[]    = {"---", "Dump!"};
 static const char *const reset_options[]   = {"---", "Reset!"};
-static const char *const scene_options[]   = {"Demo", "Benchmark", "Viewer", "Showcase"};
+static const char *const scene_options[]   = {"Showcase", "Benchmark", "Viewer", "Legacy"};   // DebugScene
 #define BENCH_LABEL(id, name, label, ops, desc) label,
 static const char *const bench_options[]   = { BENCH_KINDS(BENCH_LABEL) };   // benchmark_scene.h
 #undef BENCH_LABEL
@@ -22,6 +22,7 @@ static const char *const talk_options[]    = {"---", "Talk!"};
 
 _Static_assert(ARRAY_LEN(overlay_options) == OVERLAY_PAGE_COUNT, "overlay_options must match OverlayPage");
 _Static_assert(ARRAY_LEN(bench_options) == BENCH_KIND_COUNT, "bench_options must match BenchKind");
+_Static_assert(ARRAY_LEN(scene_options) == DBG_SCENE_COUNT, "scene_options must match DebugScene");
 _Static_assert(BENCH_KIND_COUNT <= MENU_MAX_OPTIONS, "the Bench item shows every BenchKind (menu_add_item cuts extra options)");
 _Static_assert(DBG_ITEM_COUNT <= MENU_MAX_ITEMS, "the Debug tab holds every DebugMenuItem");
 
@@ -37,9 +38,9 @@ static bool        dump_requested   = false;
 static int         dump_countdown   = 0;      // closed-menu frames until the dump fires
 static bool        reset_requested  = false;
 static bool        dialog_requested = false;
-static int         active_scene     = 0;      // scene currently shown (0 demo, 1 benchmark, 2 viewer, 3 showcase)
+static DebugScene  active_scene     = DBG_SCENE_SHOWCASE;   // scene currently shown
 static bool        scene_requested  = false;
-static int         requested_scene  = 0;
+static DebugScene  requested_scene  = DBG_SCENE_SHOWCASE;
 
 void debug_menu_init(Menu *menu, int tab) {
     dbg_menu = menu;
@@ -51,13 +52,16 @@ void debug_menu_init(Menu *menu, int tab) {
     menu_add_item(menu, tab, "RDP Check",   off_on_options,  ARRAY_LEN(off_on_options), 0);
     menu_add_item(menu, tab, "Dump CSV",    dump_options,    ARRAY_LEN(dump_options), 0);
     menu_add_item(menu, tab, "Reset Peaks", reset_options,   ARRAY_LEN(reset_options), 0);
-    menu_add_item(menu, tab, "Scene",       scene_options,   ARRAY_LEN(scene_options), 0);
+    menu_add_item(menu, tab, "Scene",       scene_options,   ARRAY_LEN(scene_options), DBG_SCENE_SHOWCASE);
     menu_add_item(menu, tab, "Bench",       bench_options,   ARRAY_LEN(bench_options), 0);
     menu_add_item(menu, tab, "RDP Log",     capture_options, ARRAY_LEN(capture_options), 0);
     menu_add_item(menu, tab, "Crash Test",  crash_options,   ARRAY_LEN(crash_options), 0);
     menu_add_item(menu, tab, "Reset Soak",  run_options,     ARRAY_LEN(run_options), 0);
     menu_add_item(menu, tab, "Menu Sweep",  run_options,     ARRAY_LEN(run_options), 0);
     menu_add_item(menu, tab, "Dialog",      talk_options,    ARRAY_LEN(talk_options), 0);
+
+    // Dialog: only while a scene that runs it enables the item
+    menu_item_set_disabled(menu, tab, DBG_ITEM_DIALOG, true);
 
     // D-Up / D-Down shortcuts for player 1, below every game context
     action_push_context(0, &action_ctx_debug);
@@ -139,7 +143,7 @@ void debug_menu_update(void) {
         dump_requested = true;
         ENGINE_LOG("[debug] CSV dump requested\n");
     }
-    int scene = item_value(DBG_ITEM_SCENE);
+    DebugScene scene = (DebugScene)item_value(DBG_ITEM_SCENE);
     if (scene != active_scene) {
         active_scene = scene;
         requested_scene = scene;
@@ -195,7 +199,7 @@ bool debug_consume_dump_request(void) {
     return r;
 }
 
-bool debug_consume_scene_request(int *scene, int *bench_kind) {
+bool debug_consume_scene_request(DebugScene *scene, int *bench_kind) {
     if (!scene_requested) return false;
     scene_requested = false;
     *scene = requested_scene;
@@ -203,9 +207,18 @@ bool debug_consume_scene_request(int *scene, int *bench_kind) {
     return true;
 }
 
-void debug_menu_set_active_scene(int scene) {
+void debug_menu_set_active_scene(DebugScene scene) {
     active_scene = scene;
     if (dbg_menu) item_set(DBG_ITEM_SCENE, scene);
+}
+
+void debug_menu_set_dialog_enabled(bool enabled) {
+    if (!dbg_menu) return;
+    if (!enabled) {
+        item_set(DBG_ITEM_DIALOG, 0);               // an unconsumed "Talk!" goes with the scene
+        dialog_requested = false;
+    }
+    menu_item_set_disabled(dbg_menu, dbg_tab, DBG_ITEM_DIALOG, !enabled);
 }
 
 bool debug_consume_dialog_request(void) {

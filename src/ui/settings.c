@@ -253,6 +253,8 @@ static SettingDef binding_defs[DEMO_REMAP_COUNT];  // Controls tab (settings_ini
 static Menu   *menu;
 static uint8_t item_of[SETTING_COUNT];              // the option's row in its tab
 static int8_t  taken[SETTING_COUNT];                // choice last taken, -1 = changed
+static bool    greyed[SETTING_COUNT];               // settings_set_disabled
+static bool    unoffered[SETTING_COUNT];            // outside the running scene's scope
 
 const SettingDef *settings_def(SettingId id) {
     assertf(id >= 0 && id < SETTING_COUNT, "no setting %d", id);
@@ -295,6 +297,8 @@ void settings_init(Menu *m) {
         assertf(item >= 0, "settings_init: no room for %s", d->label);
         item_of[id] = (uint8_t)item;
     }
+    memset(greyed, 0, sizeof(greyed));
+    memset(unoffered, 0, sizeof(unoffered));
     settings_invalidate();
 }
 
@@ -359,9 +363,31 @@ void settings_set_bool(SettingId id, bool on) {
     }
 }
 
-void settings_set_disabled(SettingId id, bool disabled) {
+// An option is greyed out in the menu when the game greyed it or the running
+// scene does not offer it
+static void show_disabled(SettingId id) {
     const SettingDef *d = settings_def(id);
-    menu_item_set_disabled(menu, d->tab, item_of[id], disabled);
+    menu_item_set_disabled(menu, d->tab, item_of[id], greyed[id] || unoffered[id]);
+}
+
+void settings_set_disabled(SettingId id, bool disabled) {
+    (void)settings_def(id);                         // asserts the id
+    greyed[id] = disabled;
+    show_disabled(id);
+}
+
+void settings_set_scope(const SettingId *offered, int count) {
+    for (int id = 0; id < SETTING_COUNT; id++) unoffered[id] = (offered != NULL);
+    for (int i = 0; offered && i < count; i++) {
+        (void)settings_def(offered[i]);
+        unoffered[offered[i]] = false;
+    }
+    for (int id = 0; id < SETTING_COUNT; id++) show_disabled((SettingId)id);
+}
+
+bool settings_offered(SettingId id) {
+    (void)settings_def(id);
+    return !unoffered[id];
 }
 
 bool settings_trigger(SettingId id) {

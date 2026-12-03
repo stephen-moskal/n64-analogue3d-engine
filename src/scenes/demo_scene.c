@@ -1,5 +1,6 @@
 #include "demo_scene.h"
 #include "demo_controls.h"
+#include "game_menu.h"
 #include "demo_sky.h"
 #include "demo_lod.h"
 #include "demo_light_anim.h"
@@ -13,7 +14,6 @@
 #include "../input/input.h"
 #include "../ui/text.h"
 #include "../ui/menu.h"
-#include "../ui/menu_view.h"
 #include "../ui/settings.h"
 #include "../ui/ui_hud.h"
 #include "../ui/ui_draw.h"
@@ -91,7 +91,6 @@ static const char *transform_mode_names[] = {"MOVE", "ROT", "SCALE"};
 // ============================================================
 
 static ActionContext demo_ctx[ACTION_PLAYERS];
-static int  menu_player = -1;       // who drives the open Start menu (the UI context is on their stack)
 static bool dialog_ui;              // the dialog holds player 1's UI context
 static int  ball_owner;             // last player to launch the ball
 
@@ -231,21 +230,6 @@ static int ball_object = -1;    // object index, -1 until the first launch
 // External references (owned by main.c)
 extern Menu start_menu;
 
-// The Start menu's view: its style and text slots are kept across scene
-// resets, its text cache (a ~98 KB surface) only while the menu is open. The
-// first draw after the menu opens creates the cache and renders the tab's
-// text; the first draw after it closes, or the scene's cleanup, releases it
-// (ROADMAP_v2 §6.3: the demo used to keep it for the whole session)
-static MenuView start_menu_view;
-static bool     start_menu_view_ready;  // menu_view_init done
-static bool     start_menu_view_drawn;  // drawn since its cache was last released
-
-static void start_menu_view_release(void) {
-    if (!start_menu_view_drawn) return;
-    menu_view_free(&start_menu_view);   // freed once the RDP is past this frame
-    start_menu_view_drawn = false;
-}
-
 // ============================================================
 // HUD: two panels of cached text (ui_hud.h) in the current UI style
 // ============================================================
@@ -293,16 +277,6 @@ static uint32_t ball_launch_ticks, ball_rest_ticks;
 static int      ball_bounces;
 static bool     ball_resting, ball_rest_logged;
 
-// Sound tab → sound module volumes, when one of its options changed (after
-// demo_init every option counts as changed, so the tab applies before any
-// music starts). Master Off fades everything out, and silent music stops
-// decoding (docs/AUDIO.md).
-static void apply_sound_settings(void) {
-    if (!settings_take_range(SETTING_SOUND, SETTING_MUSIC_VOLUME)) return;
-    snd_set_volume(SND_VOL_MASTER, settings_bool(SETTING_SOUND) ? 1.0f : 0.0f, 0.25f);
-    snd_set_volume(SND_VOL_SFX, settings_float(SETTING_SFX_VOLUME), 0.0f);
-    snd_set_volume(SND_VOL_MUSIC, settings_float(SETTING_MUSIC_VOLUME), 0.0f);
-}
 static float hud_fps = 0.0f;
 static uint32_t hud_fps_ticks = 0;
 
@@ -575,16 +549,17 @@ static void demo_init(Scene *scene) {
 
     // The scene state below starts from defaults (lighting_init, camera_init,
     // no torches): every option counts as changed, so the next update applies
-    // them all and the scene matches the menu (D27)
-    settings_invalidate();
+    // them all and the scene matches the menu (D27). This scene offers every
+    // option
+    game_menu_begin(NULL, 0);
+    debug_menu_set_dialog_enabled(true);
 
     // Controls: every player's context from the defaults; the Controls tab's
-    // bindings reach player 1's with the options (settings_invalidate above)
+    // bindings reach player 1's with the options (game_menu_begin above)
     for (int p = 0; p < ACTION_PLAYERS; p++) {
         action_context_init(&demo_ctx[p], "Demo", 0, CTX_CONSUME, demo_bindings, demo_binding_count);
         action_push_context(p, &demo_ctx[p]);
     }
-    menu_player = -1;
     dialog_ui = false;
     ball_owner = 0;
 
@@ -704,8 +679,10 @@ static void demo_init(Scene *scene) {
     emitter_torch_r = -1;
     demo_light_anim_init(scene);
 
-    // Background music: the Sound tab first, so a muted start never decodes
-    apply_sound_settings();
+    // Background music: the Sound tab first (with the other system options),
+    // so a muted start never decodes
+    game_menu_apply_system();
+    ui_style_cur = game_menu_style();
     snd_music_play(BGM_DEMO, 1.0f);
 
     // Dialog bank; the text box lays itself out on its first draw
@@ -885,34 +862,9 @@ static void demo_update(Scene *scene, float dt) {
     CameraInput input_state = camera_input(0);
     bool in_dialog = textbox_active(&dialog_box);
 
-    // --- Start menu: the player who opened it drives it (the UI context,
-    //     modal, is on their stack while it is open) ---
-    int opener;
-    if (start_menu.is_open) {
-        UiInput ui = action_ui(menu_player);
-        int old_tab = start_menu.active_tab;
-        int old_cursor = start_menu.tabs[old_tab].cursor;
-        if (ui.start) {
-            menu_close(&start_menu, true);
-            snd_play(SFX_MENU_CLOSE);
-        } else {
-            menu_update(&start_menu, &ui);
-            if (!start_menu.is_open)
-                snd_play(SFX_MENU_SELECT);
-            else if (start_menu.active_tab != old_tab ||
-                     start_menu.tabs[start_menu.active_tab].cursor != old_cursor)
-                snd_play(SFX_MENU_NAV);
-        }
-        if (!start_menu.is_open) {
-            action_pop_context(menu_player, &action_ctx_ui);
-            menu_player = -1;
-        }
-    } else if (!in_dialog && action_any_pressed(ACT_MENU, &opener)) {
-        menu_open(&start_menu);
-        menu_player = opener;
-        action_push_context(opener, &action_ctx_ui);
-        snd_play(SFX_MENU_OPEN);
-    }
+    // --- Start menu: any player's Start opens it and that player drives it
+    //     (game_menu.h) ---
+    game_menu_update(ACT_MENU, !in_dialog);
 
     // --- Reset Scene acts once the menu is closed with it on "Reset!" ---
     if (!start_menu.is_open && settings_trigger(SETTING_RESET_SCENE)) {
@@ -1050,27 +1002,10 @@ static void demo_update(Scene *scene, float dt) {
         else
             camera_set_collision(&scene->camera, NULL, 0);
     }
-    if (settings_take(SETTING_FRAME_RATE))
-        engine_set_fps_limit(settings_int(SETTING_FRAME_RATE));
-    // Latency: Classic uses the newest completed controller read and renders
-    // ahead (the engine before S9); Low waits for the vblank's read while the
-    // frame has room (INPUT_SYNC_AUTO); Lowest always waits and also starts
-    // each frame only once the last one is on screen
-    if (settings_take(SETTING_LATENCY)) {
-        LatencyChoice l = (LatencyChoice)settings_int(SETTING_LATENCY);
-        input_set_sync(l == LATENCY_CLASSIC ? INPUT_SYNC_LATEST :
-                       l == LATENCY_LOW ? INPUT_SYNC_AUTO : INPUT_SYNC_FRESH);
-        engine_set_pacing(l == LATENCY_LOWEST ? ENGINE_PACING_LOW_LATENCY : ENGINE_PACING_THROUGHPUT);
-    }
-    if (settings_take(SETTING_RUMBLE))
-        input_rumble_enable(settings_bool(SETTING_RUMBLE));
-    apply_sound_settings();
-
-    // UI style: menu and HUD restyle live, even while the menu is open
-    if (settings_take(SETTING_UI_STYLE)) {
-        ui_style_cur = ui_styles[settings_int(SETTING_UI_STYLE)];
-        if (start_menu_view_ready) menu_view_set_style(&start_menu_view, ui_style_cur);
-    }
+    // The system options (frame rate, latency, rumble, sound, UI style): the
+    // menu and the HUD restyle live, even while the menu is open
+    game_menu_apply_system();
+    ui_style_cur = game_menu_style();
 
     // Environ tab, then the lighting it overrides, then the point lights
     bool preset_changed = settings_take(SETTING_ATMOSPHERE);
@@ -1303,20 +1238,8 @@ static void demo_post_draw(Scene *scene) {
         PROF_END(PROF_DIALOG);
     }
 
-    // Menu overlay. Checked here rather than where the demo closes the menu,
-    // so every way of closing it (the player, the tour) releases the cache
-    if (start_menu.is_open) {
-        PROF_BEGIN(PROF_MENU);
-        if (!start_menu_view_ready) {
-            menu_view_init(&start_menu_view, ui_style_cur, true);
-            start_menu_view_ready = true;
-        }
-        menu_draw(&start_menu, &start_menu_view);
-        start_menu_view_drawn = true;
-        PROF_END(PROF_MENU);
-    } else {
-        start_menu_view_release();
-    }
+    // Menu overlay, over the HUD and the dialog
+    game_menu_draw();
 }
 
 // ============================================================
@@ -1329,23 +1252,12 @@ static void demo_cleanup(Scene *scene) {
     dialog_stop(&dialog_runner);
     dialog_bank_free(dialog_bank);
     dialog_bank = NULL;
-    // A Start menu still open here (Start pressed during a Reset Soak or the
-    // fade-out of a scene switch) would stay open with nobody to drive it:
-    // menu_player is cleared below, and closing needs that player's input.
-    // Closed as Cancel: Apply would fire the Debug tab's unconfirmed one-shots
-    // (Crash Test, Scene, Reset Soak...) at the next debug_menu_update, and
-    // demo_init's settings_invalidate() re-applies the reverted options, so
-    // the scene and the menu agree. Silent: no close sound in a cleanup
-    if (start_menu.is_open) menu_close(&start_menu, false);
-    for (int p = 0; p < ACTION_PLAYERS; p++) {
-        action_pop_context(p, &demo_ctx[p]);
-        action_pop_context(p, &action_ctx_ui);      // a menu or dialog still open
-    }
-    menu_player = -1;
+    // Closes a Start menu still open (as Cancel), takes the UI context of a
+    // menu or dialog off every stack and frees the menu's text cache
+    game_menu_end();
+    debug_menu_set_dialog_enabled(false);       // Debug > Dialog is this scene's
+    for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &demo_ctx[p]);
     dialog_ui = false;
-    // The text cache when no draw with the menu closed came after the close:
-    // the menu closed in the frame of a reset or switch, or just above
-    start_menu_view_release();
     input_rumble_stop_all();
     mesh_set_shading_override(MESH_SHADING_MATERIAL);   // other scenes: materials as authored
     snd_music_stop(0.0f);
@@ -1375,7 +1287,7 @@ static void demo_cleanup(Scene *scene) {
 // ============================================================
 
 static Scene demo_scene = {
-    .name = "Demo Scene",
+    .name = "Legacy",
     .object_count = 0,
     // Loaded by scene_init() before demo_init(), freed by scene_cleanup()
     .texture_paths = {

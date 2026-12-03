@@ -103,6 +103,14 @@ void settings_step_choice(SettingId id, int dir);
 void settings_set_bool(SettingId id, bool on);
 void settings_set_disabled(SettingId id, bool disabled);
 
+// The options the running scene offers: every other one is greyed out until
+// the scope changes, whatever settings_set_disabled says (its state is kept
+// and shows again afterwards). NULL: every option, the state after
+// settings_init. A scene that applies only some options sets its scope in its
+// init and clears it in its cleanup (scenes/game_menu.h does both).
+void settings_set_scope(const SettingId *offered, int count);
+bool settings_offered(SettingId id);
+
 // An action option ("---" / "Reset!"): true once when it is set, which also
 // puts it back
 bool settings_trigger(SettingId id);
