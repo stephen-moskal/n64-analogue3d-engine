@@ -2,8 +2,11 @@
 #include "tmem.h"
 #include "mesh.h"
 #include <assert.h>
+#include <malloc.h>
 #include <string.h>
 #include "../debug/stats.h"
+#include "../engine/engine.h"
+#include "../engine/frame_queue.h"
 
 // A slot's texture and how it sits in TMEM (tmem.h)
 typedef struct {
@@ -185,8 +188,102 @@ void texture_bind(int slot, int prev) {
     }
 }
 
+// A freed slot's sprite goes back to the heap only once the RDP is past every
+// command recorded before the free (D43): frames still queued may load its
+// texels or palette, and the next scene's loads would reuse the memory under
+// them. engine_call_after_rdp() defers it without a wait; a scene switch's
+// engine_frame_queue_release() runs it before the next scene loads.
+#ifndef NDEBUG
+// D43's check, debug builds. Each sprite waiting for the RDP is listed with
+// the frame serial at its free; when it reaches the heap, every frame up to
+// that one must have run on the RSP (else it counts as early; an RDP still
+// drawing the last one is not seen, the poison is the stronger check), and
+// its mip level 0 texels and its palette are first overwritten with magenta
+// (0xF83F), so a frame that still loaded them would show it. The palette is
+// poisoned only as far as the slot's texels index it (TmemTexture.pal_colors,
+// never more entries than the file stores: mksprite keeps an indexed PNG's
+// own palette size, and the palette ends the allocation). A sprite freed
+// while the list is full goes back the same way, unchecked, its texels
+// poisoned, its palette not.
+#define FREE_CHECKS   (2 * TEX_MAX_SLOTS)
+#define POISON_RGBA16 0xF83F
+static struct {
+    sprite_t *sprite;
+    uint32_t  serial;
+    uint16_t  pal_colors;
+} free_check[FREE_CHECKS];
+static TextureFreeStats free_stats;
+
+static void free_check_request(sprite_t *s, int pal_colors) {
+    uint32_t serial = engine_frame_serial();
+    free_stats.requests++;
+    if (!engine_frames_ran(serial)) free_stats.queued++;
+    for (int i = 0; i < FREE_CHECKS; i++) {
+        if (!free_check[i].sprite) {
+            free_check[i].sprite = s;
+            free_check[i].serial = serial;
+            free_check[i].pal_colors = (uint16_t)pal_colors;
+            return;
+        }
+    }
+    free_stats.unchecked++;
+}
+
+// Overwrites `bytes` at `buf` inside the sprite's own allocation (asserted:
+// a poison past it would corrupt the heap)
+static void poison(sprite_t *s, void *buf, int bytes) {
+    assertf((uint8_t *)buf >= (uint8_t *)s &&
+            (uint8_t *)buf + bytes <= (uint8_t *)s + malloc_usable_size(s),
+            "texture poison past the sprite's allocation: %d bytes at +%d of %d",
+            bytes, (int)((uint8_t *)buf - (uint8_t *)s), (int)malloc_usable_size(s));
+    uint16_t *p = buf;
+    for (int i = 0; i < bytes / 2; i++) p[i] = POISON_RGBA16;
+    data_cache_hit_writeback(buf, bytes);
+}
+
+static void free_check_release(sprite_t *s) {
+    int pal_colors = 0;
+    for (int i = 0; i < FREE_CHECKS; i++) {
+        if (free_check[i].sprite != s) continue;
+        if (!engine_frames_ran(free_check[i].serial)) {
+            free_stats.early++;
+            debugf("TEXFREE,early,%p,serial=%lu\n", (void *)s, (unsigned long)free_check[i].serial);
+        }
+        pal_colors = free_check[i].pal_colors;
+        free_check[i].sprite = NULL;
+        break;
+    }
+    free_stats.done++;
+    surface_t px = sprite_get_pixels(s);
+    poison(s, px.buffer, px.stride * px.height);
+    uint16_t *pal = sprite_get_palette(s);
+    if (pal && pal_colors > 0) poison(s, pal, pal_colors * (int)sizeof(uint16_t));
+}
+#endif
+
+static void sprite_free_after_rdp(void *arg) {
+#ifndef NDEBUG
+    free_check_release(arg);
+#endif
+    sprite_free(arg);
+}
+
+void texture_free_stats(TextureFreeStats *out) {
+#ifndef NDEBUG
+    *out = free_stats;
+#else
+    memset(out, 0, sizeof(*out));
+#endif
+}
+
 static void free_slot(int slot) {
-    if (slots[slot].sprite) sprite_free(slots[slot].sprite);
+    sprite_t *s = slots[slot].sprite;
+    if (s) {
+#ifndef NDEBUG
+        free_check_request(s, slots[slot].tmem.pal_colors);
+#endif
+        engine_call_after_rdp(sprite_free_after_rdp, s);
+    }
     memset(&slots[slot], 0, sizeof(slots[slot]));
     tmem_drop_key(&tmem_rdp, slot);      // its TMEM copy is no longer its texture
 }

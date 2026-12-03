@@ -3,6 +3,7 @@
 // draws one mesh per frame, so nothing here is pinned (ENGINE_HOT*).
 
 #include "viewer_scene.h"
+#include "game_menu.h"
 #include <libdragon.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +16,8 @@
 #include "../render/texture.h"
 #include "../render/atmosphere.h"
 #include "../input/action.h"
+#include "../ui/menu.h"
+#include "../ui/settings.h"
 #include "../ui/text.h"
 #include "../ui/ui_hud.h"
 #include "../ui/ui_layer.h"
@@ -117,16 +120,11 @@ int viewer_resolve_texture(const char *name, int w, int h, void *ctx) {
     return tex_slot;
 }
 
+// Frames still queued may load texels from these sprites: texture_free_slot()
+// hands them back to the heap once the RDP is past them (D43), no wait here
 static void free_textures(AssetTextures *tex) {
-    bool any = false;
-    for (int i = 0; i < ASSET_TEX_SLOTS; i++) any |= asset_textures_used(tex, i);
-    if (any) {
-        // The RDP loads texels from the sprite at run time: frames recorded
-        // earlier may still upload from it
-        rspq_wait();
-        for (int i = 0; i < ASSET_TEX_SLOTS; i++)
-            if (asset_textures_used(tex, i)) texture_free_slot(ASSET_TEX_FIRST + i);
-    }
+    for (int i = 0; i < ASSET_TEX_SLOTS; i++)
+        if (asset_textures_used(tex, i)) texture_free_slot(ASSET_TEX_FIRST + i);
     asset_textures_clear(tex);
 }
 
@@ -198,7 +196,7 @@ enum {
     VACT_SPIN,
     VACT_RESET,
     VACT_SHADING,
-    VACT_EXIT,
+    VACT_MENU,
     VACT_END
 };
 #define VIEWER_ACTION_COUNT (VACT_END - ACTION_GAME_FIRST)
@@ -217,7 +215,7 @@ static const ActionBinding viewer_bindings[] = {
     BIND(VACT_SPIN,       BTN_A),
     BIND(VACT_RESET,      BTN_B),
     BIND(VACT_SHADING,    BTN_C_RIGHT),
-    BIND(VACT_EXIT,       BTN_START),
+    BIND(VACT_MENU,       BTN_START),               // the Start menu (game_menu.h)
 };
 _Static_assert(ARRAY_LEN(viewer_bindings) <= ACTION_MAX_BINDINGS, "the viewer's bindings fit a context");
 
@@ -236,10 +234,18 @@ static const char *const viewer_action_names[VIEWER_ACTION_COUNT] = {
     [VACT_SPIN - ACTION_GAME_FIRST]       = "Spin",
     [VACT_RESET - ACTION_GAME_FIRST]      = "Reset View",
     [VACT_SHADING - ACTION_GAME_FIRST]    = "Shading",
-    [VACT_EXIT - ACTION_GAME_FIRST]       = "Exit",
+    [VACT_MENU - ACTION_GAME_FIRST]       = "Menu",
 };
 static const char *saved_names[VIEWER_ACTION_COUNT];
 static ActionContext viewer_ctx;
+
+// The Start menu here (main.c's), as in every scene that offers it: the
+// system options, Debug Text (the HUD) and Reset Scene; the rest is greyed
+// out while the viewer runs. The scene is left through Debug > Scene
+extern Menu start_menu;
+static const SettingId viewer_options[] = {
+    GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE,
+};
 
 // ------------------------------------------------------------------------
 // Light presets (L/R): what shows a mesh's normals and materials. The
@@ -288,7 +294,6 @@ static const ViewerBuiltin builtins[] = {
 // scene (a Reset Soak reloads the file on show); the view does not.
 // ------------------------------------------------------------------------
 
-static bool          finished;
 static int           sel;                   // entry shown: builtins first, then files
 static int           light_idx;
 static int           atmos_idx;             // 0 off, 1.. ATMOSPHERE_PRESET_COUNT: preset - 1
@@ -318,8 +323,6 @@ static int entry_count(void) { return BUILTIN_COUNT + files.count; }
 static const char *entry_name(int i) {
     return i < BUILTIN_COUNT ? builtins[i].name : files.names[i - BUILTIN_COUNT];
 }
-
-bool viewer_scene_finished(void) { return finished; }
 
 // ------------------------------------------------------------------------
 // Presets
@@ -517,7 +520,7 @@ static void hud_update(void) {
     asset_hud_perf(line, sizeof(line), draw_us_avg, hud_fps, profiler_cpu_ms());
     hud_panel_set(&hud_bot, hl_perf, st->hud_accent, line);
     hud_panel_set(&hud_bot, hl_keys1, st->hud_text, "D:mesh L/R:light Z:atm");
-    hud_panel_set(&hud_bot, hl_keys2, st->hud_text, "A:spin B:view St:exit");
+    hud_panel_set(&hud_bot, hl_keys2, st->hud_text, "A:spin B:view St:menu");
 }
 
 // ------------------------------------------------------------------------
@@ -525,11 +528,13 @@ static void hud_update(void) {
 // ------------------------------------------------------------------------
 
 static void viewer_init(Scene *scene) {
-    finished = false;
     action_context_init(&viewer_ctx, "Viewer", 0, CTX_CONSUME, viewer_bindings, ARRAY_LEN(viewer_bindings));
     for (int p = 0; p < ACTION_PLAYERS; p++) action_push_context(p, &viewer_ctx);
     for (int i = 0; i < VIEWER_ACTION_COUNT; i++) saved_names[i] = action_name((ActionId)(ACTION_GAME_FIRST + i));
     action_set_names(ACTION_GAME_FIRST, viewer_action_names, VIEWER_ACTION_COUNT);
+    // The Start menu with the viewer's options; the first update applies
+    // every one of them (the scene before may have been a benchmark)
+    game_menu_begin(viewer_options, ARRAY_LEN(viewer_options));
 
     // Fog and sky are global: the viewer's presets change them, cleanup puts
     // them back
@@ -558,11 +563,16 @@ static void viewer_init(Scene *scene) {
 }
 
 static void viewer_update(Scene *scene, float dt) {
-    if (finished) return;
-    if (action_any_pressed(VACT_EXIT, NULL)) {
-        finished = true;                        // main.c fades back to the Showcase
+    // The Start menu: any player's Start opens it. Under the open menu the
+    // turntable keeps turning; the viewer's buttons rest
+    bool menu_open = game_menu_update(VACT_MENU, true);
+    if (!menu_open && settings_trigger(SETTING_RESET_SCENE)) {
+        scene->reset_requested = true;
         return;
     }
+    game_menu_apply_system();
+    if (spin) yaw = fmodf(yaw + SPIN_SPEED * dt, 6.2831853f);
+    if (menu_open) return;
 
     int step = action_pressed(0, VACT_NEXT) - action_pressed(0, VACT_PREV);
     if (step) select_entry(scene, sel + step);
@@ -594,7 +604,6 @@ static void viewer_update(Scene *scene, float dt) {
     if (ox != 0.0f || oy != 0.0f) camera_orbit(&scene->camera, -ox * ORBIT_SPEED * dt, oy * ORBIT_SPEED * dt);
     int zoom = action_held(0, VACT_ZOOM_OUT) - action_held(0, VACT_ZOOM_IN);
     if (zoom) camera_zoom(&scene->camera, zoom * ZOOM_SPEED * dt);
-    if (spin) yaw = fmodf(yaw + SPIN_SPEED * dt, 6.2831853f);
 }
 
 static void viewer_draw(Scene *scene) {
@@ -635,16 +644,22 @@ static void viewer_draw(Scene *scene) {
 
 static void viewer_post_draw(Scene *scene) {
     (void)scene;
-    PROF_BEGIN(PROF_HUD);
-    hud_setup();
-    hud_update();
-    hud_panel_draw(&hud_top, &ui_style_debug);
-    hud_panel_draw(&hud_bot, &ui_style_debug);
-    PROF_END(PROF_HUD);
+    // The HUD (Settings > Debug Text), then the Start menu over it: the
+    // bottom panel rests while the menu is open (the menu's key line is there)
+    if (settings_bool(SETTING_DEBUG_TEXT)) {
+        PROF_BEGIN(PROF_HUD);
+        hud_setup();
+        hud_update();
+        hud_panel_draw(&hud_top, &ui_style_debug);
+        if (!start_menu.is_open) hud_panel_draw(&hud_bot, &ui_style_debug);
+        PROF_END(PROF_HUD);
+    }
+    game_menu_draw();
 }
 
 static void viewer_cleanup(Scene *scene) {
     (void)scene;
+    game_menu_end();                            // an open menu closes as Cancel
     release_loaded();
     cube_cleanup();
     mesh_defs_cleanup();

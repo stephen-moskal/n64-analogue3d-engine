@@ -85,35 +85,53 @@ Steps:
 1. In `on_init`, build everything the scene uses and reset every static it keeps: `on_init` runs again after each soft reset and each time the scene is entered.
 2. Push the scene's controls in `on_init` and pop them in `on_cleanup` ([Add controls](#add-controls)). The engine polls the controllers before every update; the Debug shortcuts (D-Up, D-Down) work in every scene.
 3. Draw 3D geometry in `on_draw`, but don't clear the screen or draw the sky: `scene_draw()` already did. Particles, text and the menu go in `on_post_draw`. Pass the renderers `scene_view_camera()` and `scene_view_light()`, not `&scene->camera` / `&scene->lighting`: `scene_draw()` copies the scene's camera and lighting there each frame, at a pinned D-cache colour (D35).
-4. Free in `on_cleanup` everything `on_init` created: meshes, emitters, hand-loaded textures, the BGM.
+4. Free in `on_cleanup` everything `on_init` created: meshes, emitters, hand-loaded textures, the BGM. Free them at once: frames still queued for the RDP may read a texture or a `UiLayer` surface, and the engine keeps that memory until the RDP is past them (`texture_free_slot()`, `ui_layer_free()`, D43). Memory of your own that the RDP reads (a `sprite_t` you loaded yourself, a surface) goes through `engine_call_after_rdp()` ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)).
 5. In `main.c` (at boot, or in `app_frame()`), include the header and switch with `scene_manager_switch(&scene_mgr, my_scene_get(), TRANSITION_FADE_BLACK, 3.0f)` (the speed is fade progress per second; `TRANSITION_CUT` switches at once).
 6. To pick the scene from Debug → Scene: add a value to `DebugScene` in `debug_menu.h` and its name to `scene_options[]` in `debug_menu.c` (a static assert keeps them the same length), and handle the value where `main.c` calls `debug_consume_scene_request()` (anything unhandled goes to the Showcase, the scene the game boots into). When `main.c` changes scene by itself, call `debug_menu_set_active_scene()` so the item follows, as `go_home()` does when a benchmark ends.
 7. Check for leaks with Debug → Reset Soak: one warm-up reset and 10 measured soft resets of the current scene, then a `SOAK,...,delta=` log line that should read 0.
 
 Gotchas:
 
-- **A scene offers the Start menu through `src/scenes/game_menu.h`**, four calls: `game_menu_begin(scope, count)` in `on_init`, `game_menu_update(MY_MENU_ACTION, may_open)` and `game_menu_apply_system()` in `on_update`, `game_menu_draw()` last in `on_post_draw`, `game_menu_end()` in `on_cleanup`. The Showcase and the Legacy scene do; in a scene that doesn't, Start doesn't open the menu (the benchmark uses it to abort, the viewer to leave), so the Debug tab (Scene, Reset Soak) is out of reach and the scene needs an exit the way `benchmark_scene_finished()` gives one (`main.c` polls it and returns to the Showcase). The scope is the list of options (`SettingId`) the scene applies: every other option is greyed out while the scene runs. `GAME_MENU_SYSTEM_OPTIONS` are the ones no scene owns (frame rate, UI style, latency, rumble, the Sound tab), applied by `game_menu_apply_system()`; the Legacy scene passes `NULL` (it applies every option); the Showcase adds Debug Text and Reset Scene and reads them itself.
+- **The Start menu.** A scene offers it with the shared driver, `src/scenes/game_menu.h`: four call sites and a scope, nothing scene-specific in the driver or the engine. The Showcase, the Legacy scene and the mesh viewer do; the viewer's is the shortest copy (`src/scenes/viewer_scene.c`). The scope is the list of options (`SettingId`, `src/ui/settings.h`) the scene applies: every other option is greyed out while it runs. `GAME_MENU_SYSTEM_OPTIONS` are the ones no scene owns (frame rate, UI style, latency, rumble, VI filter, gamma, the Sound tab), applied by `game_menu_apply_system()`; add the ones your scene reads itself (here Debug Text and Reset Scene), or pass `NULL, 0` to offer every option, as the Legacy scene does.
 
   ```c
-  extern Menu start_menu;                          // owned by main.c
+  #include "game_menu.h"
+  #include "../engine/util.h"                            // ARRAY_LEN
+  #include "../ui/menu.h"
+  #include "../ui/settings.h"
 
-  // on_update (bind BTN_START to an action of your own, here ACT_PAUSE):
-  if (!start_menu.is_open && action_pressed(0, ACT_PAUSE)) {
-      menu_open(&start_menu);
-      action_push_context(0, &action_ctx_ui);      // the menu takes player 1's pad
-  } else if (start_menu.is_open) {
-      UiInput ui = action_ui(0);
-      if (ui.start) menu_close(&start_menu, true);
-      else          menu_update(&start_menu, &ui);
-      if (!start_menu.is_open) action_pop_context(0, &action_ctx_ui);
+  enum { ACT_MENU = ACTION_GAME_FIRST, /* ... */ };
+  static const ActionBinding my_bindings[] = { BIND(ACT_MENU, BTN_START), /* ... */ };
+
+  extern Menu start_menu;                                // main.c's: one menu for the whole game
+  static const SettingId my_options[] = {                // what this scene applies
+      GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE,
+  };
+
+  // on_init, after pushing the scene's controls
+  game_menu_begin(my_options, ARRAY_LEN(my_options));   // every option counts as changed: the first update applies them
+
+  // on_update, first
+  bool menu_open = game_menu_update(ACT_MENU, true);    // any player's Start opens it; that player drives it
+  if (!menu_open && settings_trigger(SETTING_RESET_SCENE)) {
+      scene->reset_requested = true;                     // Settings > Reset Scene
+      return;
   }
+  game_menu_apply_system();
+  if (menu_open) return;                                 // the scene's own buttons rest (animate on before this line if you like)
 
-  // on_post_draw, last:
-  menu_draw(&start_menu, &my_menu_view);   // a MenuView of the scene's own (docs/UI.md)
+  // on_post_draw, last
+  if (settings_bool(SETTING_DEBUG_TEXT)) { /* the scene's HUD */ }
+  game_menu_draw();                                      // the menu over the HUD; frees its text cache once it closed
+
+  // on_cleanup, first
+  game_menu_end();                                       // an open menu closes as Cancel
   ```
+
+  A scene with the menu needs no exit of its own: the player leaves it through Debug → Scene, which `app_frame()` in `main.c` handles for every scene (the viewer had a Start-to-leave exit until S12c, `viewer_scene_finished()`; it is gone). A scene that keeps Start for itself has no menu, so the Debug tab (Scene, Reset Soak, RDP Check) is out of reach there, and it needs an exit the way `benchmark_scene_finished()` gives one (`main.c` polls it and returns to the Showcase). Read the menu's options by `SettingId` with the typed accessors and apply them when they change (`settings_take()`), live while the menu is open: Cancel reverts the menu and so the scene ([MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine)).
 - **Soft reset:** `scene->reset_requested = true` makes the next `scene_manager_update()` run `scene_cleanup()` and `scene_init()` and skip that frame's update. The menu keeps its values across the reset (the demo's Settings → Reset Scene uses this).
 - **Camera dirty flag:** `camera_update()` rebuilds the matrices only when `camera.dirty` is set (every `camera_*` setter sets it) or in follow mode with a target. Code that writes `Camera` fields directly (`azimuth`, `fixed_position`, `follow_offset`) must set `scene->camera.dirty = true`, as `demo_update()` and `bench_update()` do.
-- **Drawing is recorded, not sent.** The draw callbacks run as usual, but the engine records their RDP commands into a frame queue and hands it to the RSP whole at the end of the frame ([ENGINE.md](ENGINE.md), "Frame queue"). While `on_draw`, the objects' draws and `on_post_draw` run, don't call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); free a surface the RDP may still read with `engine_call_after_rdp(fn, arg)`. Waits belong in `on_update`.
+- **Drawing is recorded, not sent.** The draw callbacks run as usual, but the engine records their RDP commands into a frame queue and hands it to the RSP whole at the end of the frame ([ENGINE.md](ENGINE.md), "Frame queue"). While `on_draw`, the objects' draws and `on_post_draw` run, don't call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); free a surface the RDP may still read with `engine_call_after_rdp(fn, arg)`. Freeing or replacing a texture slot needs no wait anywhere (it defers itself); a wait, if a scene still needs one, belongs in `on_update`.
 - **Global state outlives the scene:** fog and sky (`atmosphere_*`), the particle system, the 16 texture slots, the BGM, the players' context stacks and ports, the input sync, the frame pacing and rate, and running rumble. Restore what you change: the benchmark saves fog and sky in `bench_init()` and restores them in `bench_cleanup()`. `texture_cleanup()` frees every slot, not only yours.
 - `scene_add_object()` copies the `SceneObject` and returns -1 once the scene holds 32; the copy starts without a collider or body. Attach them with `scene_object_set_collider()` / `scene_object_set_body()`: the scene then moves the object with its body and the collider with the object, and removes both with the object ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)). `SceneObject.data` must outlive the object: the demo keeps static pools (`object_data[]`, `billboard_data[]`). `world_offset` is stored but not read by the engine.
 - **Flags, not index ranges.** Mark shadow casters and selectable objects with `SCENE_OBJ_CASTS_SHADOW` / `SCENE_OBJ_SELECTABLE` and loop over the flags (`scene_find_object()` cycles a selection): objects added later then take part too (D20).

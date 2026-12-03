@@ -11,7 +11,7 @@
 | `hot_data.ld` | D-cache placement of the render path's static data: fixed colours away from the stack (D34) |
 | `engine_ld.awk` | builds `build/<variant>/engine.ld` from libdragon's `n64.ld` with both fragments |
 | `engine.c` (frame queue) | `engine_set_frame_queue()`, `engine_call_after_rdp()`: each frame recorded into an rspq queue from a pool of up to four (below) |
-| `frame_queue.h` | `engine_frame_queue_release()`: frees the frame queues (the scene manager calls it on a scene switch) |
+| `frame_queue.h` | `engine_frame_queue_release()`: frees the frame queues (the scene manager calls it on a scene switch; its wait runs the deferred frees); `engine_frame_serial()` / `engine_frames_ran()`: which frames the RSP has run (debug checks, D43) |
 | `util.h` | `ARRAY_LEN()`: an array's element count as an int; does not compile for a pointer |
 | `layout_pad.c` | `make LAYOUT_PAD=<bytes>`: unused code that shifts all data, for layout-stability tests. Its counterpart for the heap, `make HEAP_PAD=<bytes>`, is in `engine.c` ([HARDWARE.md](HARDWARE.md)) |
 
@@ -37,7 +37,7 @@ int main(void) {
 |---|---|
 | `scenes` | the scene manager the loop updates and draws |
 | `menu` | the Start menu; the debug overlay hides while it is open (NULL: never hidden) |
-| `on_frame(dt)` | the game's per-frame logic outside scenes, called after the scene update and the debug tooling, before rendering. The game switches scenes there (Debug → Scene, and back to the Showcase when a benchmark ends or the viewer is left) |
+| `on_frame(dt)` | the game's per-frame logic outside scenes, called after the scene update and the debug tooling, before rendering. The game switches scenes there (Debug → Scene, and back to the Showcase when a benchmark ends) |
 
 ## Build constants (`engine_config.h`)
 
@@ -86,6 +86,18 @@ The frame's drawing is recorded into an rspq queue (libdragon's `rspq_queue_*`, 
 - **Memory:** each queue keeps the size of the largest frame it has recorded (about 100 bytes per triangle: ~128 KB at 1,000 triangles). `engine_frame_queue_release()` (`frame_queue.h`) destroys them; the scene manager calls it when it switches to another scene (not on a soft reset), so a heavy scene's queues do not stay allocated. The demo carries ~61 KB of queues (S2b).
 - **Latency:** where the CPU now keeps up with the display, frames queue ahead in the triple buffer and each adds a vblank of input lag (Bench = Latency: Classic and Low with a 4–8 ms burn 2.2–2.4 → 2.9–3.0 vblanks; objects 48 2.6 → 2.8–2.9 at 60 instead of 41 FPS), while other steps gain (Bench = UI 2.8–2.9 → 2.0). Latency = Lowest (low-latency pacing: no frame ahead) is unchanged at 1.0 / 2.0 / 2.0. Submitting the frame in segments (every 8 mesh draws, S2b) did not shorten it and cost 3 % CPU, because the RSP cannot forward frame N+1 before the RDP finishes frame N anyway; it was dropped.
 - **Rules:** while the queue records (the whole scene draw and the overlay), drawing code must not wait for the RSP: `rspq_wait()` and libdragon's deferred calls assert inside a queue. To free a surface the RDP may still use, call `engine_call_after_rdp(fn, arg)`: it runs `fn` once the RDP is past that point, without waiting (`ui_layer_free()` does). Waits belong in the update (the validator toggle, scene switches) or at frame boundaries (the RDP capture).
+- **Freeing what the RDP reads (D43, Phase 3 S12c).** One or two recorded frames are usually still waiting for the RDP when the update runs, and they read texels, palettes and surfaces straight from RDRAM. The rule for scene code: memory the RDP may read goes back through `engine_call_after_rdp()`, never `free()` / `sprite_free()` directly. The engine's own owners already do it, so a scene gets it for free: texture slots (`texture_free_slot()`, `texture_load_slot()` over a loaded slot, `texture_cleanup()`, the textures a scene declares; [TEXTURES.md](TEXTURES.md#freeing-while-frames-are-in-flight-d43-phase-3-s12c)), `UiLayer` surfaces (`ui_layer_free()`, so HUD panels, the menu's view and the text box), the sky panorama (`skybox_unload()`). For a buffer of your own:
+
+  ```c
+  static void free_my_sprite(void *p) { sprite_free(p); }
+  ...
+  engine_call_after_rdp(free_my_sprite, my_sprite);   // in update, cleanup or draw code: no wait
+  my_sprite = NULL;
+  ```
+
+  Outside drawing there is no limit. While a frame records (draw code), the engine keeps at most `ENGINE_AFTER_RDP_PER_FRAME` (32, `engine.h`) of these calls per frame until the frame is submitted, enough for a `texture_cleanup()` of all 16 slots plus 16 surfaces. A call past that cannot go to libdragon (its deferred calls assert inside a queue) and must not run now, so it is dropped: the memory stays allocated, a leak but never a use after free, counted by `engine_after_rdp_dropped()`; debug builds assert. Free many things in update or cleanup code.
+
+  Mesh geometry is not on this list: the CPU transforms it and the frame copies what it needs into the queue, so `mesh_cleanup()` frees at once. A switch to another scene releases the frame queues (`engine_frame_queue_release()`), and its wait runs every deferred free first, so the next scene's loads reuse the memory; a soft reset does not wait, and the frees follow within a frame or two. In debug builds texture frees are checked: see `SCENE` rows in [DEBUGGING.md](DEBUGGING.md).
 - `engine_set_frame_queue(false)` draws straight into the ring again (Bench = RSP compares both in one ROM). The engine polls libdragon's deferred calls once per frame, because with the queue its own polling points (ring-buffer switches) become rare.
 
 Until S9 the update ran before `display_get()`, so a frame acted on input read before a 10–15 ms wait for a framebuffer; now everything the frame shows reacts to input read after it (next section).
@@ -129,7 +141,7 @@ Input lag here is the time from the controller read a frame used to the vblank t
 |---|---|
 | [src/engine/engine_config.h](../src/engine/engine_config.h) | build constants |
 | [src/engine/engine.h](../src/engine/engine.h), [src/engine/engine.c](../src/engine/engine.c) | init, the frame loop and the frame queue |
-| [src/engine/frame_queue.h](../src/engine/frame_queue.h) | `engine_frame_queue_release()` |
+| [src/engine/frame_queue.h](../src/engine/frame_queue.h) | `engine_frame_queue_release()`, the frame serial for checks |
 | [src/engine/display_opts.h](../src/engine/display_opts.h), [src/engine/display_opts.c](../src/engine/display_opts.c) | display options: mapping to libdragon and VI_CTRL, change tracker ([DISPLAY.md](DISPLAY.md)) |
 | [src/engine/hot.h](../src/engine/hot.h), [src/engine/hot_text.ld](../src/engine/hot_text.ld), [src/engine/hot_data.ld](../src/engine/hot_data.ld) | cache placement of the render path ([HARDWARE.md](HARDWARE.md)) |
 | [src/main.c](../src/main.c) | the demo game: Start menu, scenes, scene switches |

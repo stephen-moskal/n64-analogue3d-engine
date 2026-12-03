@@ -153,7 +153,7 @@ uint32_t engine_heap_pad(void) { return heap_pad_bytes; }
 // engine_frame_queue_release(). (Submitting a frame in segments, every 8
 // mesh draws, was measured in S2b: 3 % more CPU and no less input lag.)
 #define FRAME_QUEUES  4
-#define PENDING_CALLS 32
+#define PENDING_CALLS ENGINE_AFTER_RDP_PER_FRAME
 static bool             frame_queue_on = true;
 static bool             frame_recording;
 static int              fq_cur = -1;            // pool index being recorded
@@ -163,6 +163,7 @@ static rspq_syncpoint_t fq_done[FRAME_QUEUES];
 static uint32_t         fq_ran[FRAME_QUEUES];   // serial of the queue's last run
 static struct { void (*fn)(void *); void *arg; } pending_call[PENDING_CALLS];
 static int              pending_calls;
+static uint32_t         after_rdp_dropped;      // calls past PENDING_CALLS in one recorded frame
 
 // libdragon internal (rspq_internal.h): runs the deferred calls whose
 // syncpoints have passed. libdragon polls only inside its own waits and
@@ -178,12 +179,22 @@ void engine_call_after_rdp(void (*fn)(void *), void *arg) {
         rdpq_call_deferred(fn, arg);
         return;
     }
-    assertf(pending_calls < PENDING_CALLS, "engine_call_after_rdp: more than %d calls in a frame",
-            PENDING_CALLS);
+    // While a frame records, libdragon's deferred calls assert and calling fn
+    // now could free what the queued frames still read: a call past the list
+    // is dropped, so what it would have freed stays allocated (a leak, never
+    // a write) and is counted
+    if (pending_calls >= PENDING_CALLS) {
+        after_rdp_dropped++;
+        assertf(0, "engine_call_after_rdp: more than %d calls while one frame records "
+                "(ENGINE_AFTER_RDP_PER_FRAME): free in update code", PENDING_CALLS);
+        return;
+    }
     pending_call[pending_calls].fn = fn;
     pending_call[pending_calls].arg = arg;
     pending_calls++;
 }
+
+uint32_t engine_after_rdp_dropped(void) { return after_rdp_dropped; }
 
 // A queue the RSP is done with: the lowest-numbered finished one, else a new
 // one, else wait for the oldest in flight (the RSP is frames behind).
@@ -209,12 +220,24 @@ static int fq_acquire(void) {
 
 void engine_frame_queue_release(void) {
     if (frame_recording) return;
-    rspq_wait();
+    rspq_wait();                // also runs every deferred call (engine_call_after_rdp)
     for (int i = 0; i < FRAME_QUEUES; i++) {
         if (fq_queue[i]) rspq_queue_destroy(fq_queue[i]);
         fq_queue[i] = NULL;
         fq_ran[i] = 0;
     }
+}
+
+uint32_t engine_frame_serial(void) { return fq_serial + (frame_recording ? 1 : 0); }
+
+// A queue reused for a later frame had finished the one before, so only the
+// queues whose last run is at or before `serial` need their syncpoint
+bool engine_frames_ran(uint32_t serial) {
+    if (frame_recording && fq_serial + 1 <= serial) return false;
+    for (int i = 0; i < FRAME_QUEUES; i++)
+        if (fq_queue[i] && fq_ran[i] && fq_ran[i] <= serial && !rspq_syncpoint_check(fq_done[i]))
+            return false;
+    return true;
 }
 
 static void frame_record_begin(void) {

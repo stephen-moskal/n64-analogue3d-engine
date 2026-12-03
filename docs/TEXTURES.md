@@ -78,8 +78,8 @@ The `.sprite` files are bundled into a DFS filesystem archive (`.dfs`) which is 
 ### Runtime Loading
 
 ```c
-bool texture_load_slot(int slot, const char *path);  // frees the slot first, then sprite_load()
-void texture_free_slot(int slot);
+bool texture_load_slot(int slot, const char *path);  // frees the slot first (below), then sprite_load()
+void texture_free_slot(int slot);                    // the sprite goes back once the RDP is past it
 bool texture_slot_loaded(int slot);
 void texture_cleanup(void);                          // frees every slot
 void texture_init(void);                             // loads the six cube faces into slots 0-5 (idempotent)
@@ -88,7 +88,21 @@ const char *texture_cube_face_path(int face);        // their rom:/ paths
 
 `texture_load_slot()` reads from the ROM filesystem (paths start with `rom:/`; a wrong path stops at libdragon's `File not found` assertion) and asserts `sprite_fits_tmem()`, so an oversized texture fails at load time rather than during rendering. It also describes the sprite for the owner: its TMEM bytes, its tile (format, pitch, size) and, for a colour-indexed one, how many palette entries its texels use (the highest index + 1, read from the texels). Loading or freeing a slot drops the slot's texture from the owner's plan (its TMEM copy no longer belongs to the slot); `texture_cleanup()` drops everything.
 
-A slot's sprite is freed at once: a frame still queued for the RDP may load texels from it. Replace a slot's sprite outside drawing and after `rspq_wait()` when frames could still use it (the viewer and Bench = TMEM do).
+#### Freeing while frames are in flight (D43, Phase 3 S12c)
+
+The engine records each frame into a queue and the RDP runs it while the CPU already works on the next one ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)), so when your code frees or replaces a slot, one or two frames that bind its texture may still be waiting to load texels and palette from the sprite. You do not have to do anything about it: **`texture_free_slot()`, `texture_load_slot()` on an occupied slot and `texture_cleanup()` empty the slot at once, but hand the old sprite to `engine_call_after_rdp()`**, which returns it to the heap once the RDP is past every command recorded before the call. No wait, safe in update, cleanup and draw code. In draw code (while a frame records) the engine holds at most `ENGINE_AFTER_RDP_PER_FRAME` (32) such frees per frame, slots and `UiLayer` surfaces together (sized for a `texture_cleanup()` of all 16 slots plus 16 surfaces); past that a free is dropped, so its sprite stays allocated (a leak, never a use after free, counted by `engine_after_rdp_dropped()`; debug builds assert). Free many things in update or cleanup code, where there is no limit:
+
+```c
+// on_update: show another texture on the same slot from now on
+texture_load_slot(TEX_MY_SIGN, "rom:/sign_lit.sprite");   // frames already queued still draw the old one
+// on_cleanup: give a hand-loaded slot back (declared slots are freed by scene_cleanup())
+texture_free_slot(TEX_MY_SIGN);
+```
+
+What you must not do: keep a `sprite_t *` of your own and `sprite_free()` it while the RDP may still read it (texels, palette); free such memory with `engine_call_after_rdp(fn, ptr)` instead (as `skybox.c` and `ui_layer.c` do). What you no longer need: an `rspq_wait()` before freeing or replacing a slot (the viewer and Bench = TMEM had one; the Showcase's `free_textures()` still has one, harmless).
+
+- **When the memory comes back.** On a switch to another scene, the queue release waits for the RDP and runs these frees before the next scene loads, so its loads reuse the memory. On a soft reset (Reset Scene, Reset Soak) and a switch of a scene to itself (the benchmark between kinds) nothing waits: the old sprites go back one or two frames after the new ones were loaded, so for that moment the heap holds both: at most 16 slots of up to 4 KB of texels each (what fits TMEM), about 66 KB with the sprites' headers and palettes; the scenes here hold 6–8 slots of 0.5–2 KB. Reset Soak measures 30 frames after each reset and reads 0 B.
+- **The check (debug builds).** Every freed sprite is listed with the frame serial at its free (`2 × TEX_MAX_SLOTS` = 32 entries; past that a free is still deferred, only not checked, and its palette is not poisoned) and, when it reaches the heap, counted as `early` if a frame recorded before its free had not yet run on the RSP. That counter cannot see an RDP still drawing a frame the RSP has handed over; the poison is the stronger check: the sprite's mip level 0 texels and its palette are first overwritten with magenta (`0xF83F`), so a frame that still loaded them shows a magenta texture. The palette is poisoned only up to the highest index the texels use (`TmemTexture.pal_colors`), never past the entries the file stores: mksprite keeps an indexed PNG's own palette size (an 8-colour PNG built as CI4 stores 8 entries) and the palette is the last thing in the allocation; an assert checks that every poisoned byte lies inside it (`malloc_usable_size()`). In ares, an 8-colour indexed PNG built as CI4 (uncompressed: 8 palette entries end its 664-byte file) loaded into a slot and freed 300 times, then Reset Soak: no assert, 0 B; with the old fixed count of 16 entries the assert fired at the first free (32 bytes at +648 of a 668-byte allocation, 12 past its end: heap corruption in a build without the assert). `texture_free_stats()` returns the counts; each `SCENE` row prints them (`tex_freed`, `tex_queued`: freed while such frames were still queued, `tex_done`, `tex_early`: must be 0; [DEBUGGING.md](DEBUGGING.md)). In ares, a test that freed the crate's sprite in the viewer right after drawing it (while the frame recorded) and loaded it again in the next update, 600 times: with the deferral the crate stayed textured and `early` stayed 0; with the old immediate free the crate turned magenta and 599 frees were early.
 
 ## Texture Slots
 

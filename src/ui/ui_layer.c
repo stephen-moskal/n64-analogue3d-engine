@@ -1,4 +1,5 @@
 #include "ui_layer.h"
+#include "ui_blit.h"
 #include "text.h"
 #include "../debug/stats.h"
 #include "../engine/engine.h"
@@ -163,6 +164,22 @@ void ui_layer_canvas_end(UiLayer *layer) {
     STATS_INC(ui_renders);
 }
 
+// Rows [t0, t0 + rows) of columns [s0, s0 + w) onto the screen with the
+// layer's top-left at (x, y), in copy mode (4 pixels per RDP clock; the
+// alpha compare skips transparent texels). Split so that no strip is a
+// single row: the RDP validator misreads those (ui_blit.h, D42)
+static void blit_rows(UiLayer *layer, int x, int y, int s0, int t0, int w, int rows) {
+    UiBlitPart part[2];
+    int n = ui_blit_plan(w, t0, rows, part);
+    if (n == 0) return;
+    rdpq_set_mode_copy(true);
+    for (int i = 0; i < n; i++)
+        rdpq_tex_blit(&layer->surf, x + s0, y + part[i].t0,
+                      &(rdpq_blitparms_t){ .s0 = s0, .t0 = part[i].t0, .width = w, .height = part[i].rows });
+    tmem_invalidate();          // the blit loads strips over TMEM (render/tmem.h)
+    STATS_INC(ui_blits);
+}
+
 void ui_layer_draw_part(UiLayer *layer, int x, int y, int sx, int sy, int sw, int sh) {
     if (!layer->allocated || sw <= 0 || sh <= 0) return;
     if (sx < 0) { sw += sx; sx = 0; }
@@ -170,11 +187,7 @@ void ui_layer_draw_part(UiLayer *layer, int x, int y, int sx, int sy, int sw, in
     if (sx + sw > layer->w) sw = layer->w - sx;
     if (sy + sh > layer->h) sh = layer->h - sy;
     if (sw <= 0 || sh <= 0) return;
-    rdpq_set_mode_copy(true);
-    rdpq_tex_blit(&layer->surf, x + sx, y + sy,
-                  &(rdpq_blitparms_t){ .s0 = sx, .t0 = sy, .width = sw, .height = sh });
-    tmem_invalidate();          // the blit loads strips over TMEM (render/tmem.h)
-    STATS_INC(ui_blits);
+    blit_rows(layer, x, y, sx, sy, sw, sh);
 }
 
 void ui_layer_draw(UiLayer *layer, int x, int y, int used_h) {
@@ -191,10 +204,5 @@ void ui_layer_draw(UiLayer *layer, int x, int y, int used_h) {
 
     render_dirty(layer);
     if (!layer->allocated) return;                 // nothing was ever drawn
-
-    // Copy mode: 4 pixels per RDP clock; alpha compare skips transparent texels
-    rdpq_set_mode_copy(true);
-    rdpq_tex_blit(&layer->surf, x, y, &(rdpq_blitparms_t){ .height = used_h });
-    tmem_invalidate();
-    STATS_INC(ui_blits);
+    blit_rows(layer, x, y, 0, 0, layer->w, used_h);
 }

@@ -47,11 +47,10 @@ static bool twins_packed(void) {
 }
 
 // Slots 0-7 from the shipped sprites or their twins. Frames still queued may
-// load texels from the sprites being replaced: wait for the RDP first (setup
-// and teardown run in the update, never while a frame records)
+// load texels from the sprites being replaced: texture_load_slot() frees
+// them only once the RDP is past those frames (texture.h, D43)
 static void load_slots(bool rgba16) {
     if (slots_rgba16 == (int)rgba16 || (slots_rgba16 < 0 && !rgba16)) return;
-    rspq_wait();
     for (int i = 0; i < BENCH_TEX_BOXES; i++) {
         char path[48];
         snprintf(path, sizeof(path), rgba16 ? "rom:/tex16/%s.sprite" : "rom:/%s.sprite", tex_names[i]);

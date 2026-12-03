@@ -103,9 +103,9 @@ Scene *my_scene_get(void) {
 Two things a new scene must do itself:
 
 - **Push its controls.** Input is polled by the engine before every scene update (since S9), but a scene's actions only fire once it has pushed its contexts (`action_push_context`, usually in `on_init`, popped in `on_cleanup`; [INPUT.md](INPUT.md)). The Debug tab's D-Up/D-Down shortcuts work in every scene.
-- **Drive the Start menu, if it wants one.** The global menu is opened, updated and drawn by `demo_scene.c` only ([MENU_SYSTEM.md](MENU_SYSTEM.md)); the benchmark scene and the mesh viewer have none.
+- **Drive the Start menu, if it wants one.** The global menu is opened, updated and drawn through the shared driver `src/scenes/game_menu.c` (four call sites and a scope list; [MENU_SYSTEM.md](MENU_SYSTEM.md), [EXTENDING.md](EXTENDING.md#add-a-scene)). The Showcase, the Legacy scene and the mesh viewer offer it; the benchmark scene keeps Start to abort a run.
 
-A scene becomes active through `scene_manager_switch()`: `main.c` starts the Showcase and switches to the benchmark, the mesh viewer or the Legacy scene from the Debug tab's Scene item (Showcase / Benchmark / Viewer / Legacy). The scenes without a menu report that they are done (`benchmark_scene_finished()`, `viewer_scene_finished()`; the viewer when Start is pressed), and `app_frame()` in `main.c` then fades back to the Showcase and sets the Debug tab's Scene item with it. The full recipe for adding and registering a scene is in [EXTENDING.md](EXTENDING.md).
+A scene becomes active through `scene_manager_switch()`: `main.c` starts the Showcase and switches to the benchmark, the mesh viewer or the Legacy scene from the Debug tab's Scene item (Showcase / Benchmark / Viewer / Legacy). Every scene with the Start menu is left the same way, through Debug → Scene. The benchmark, which has no menu, reports that it is done (`benchmark_scene_finished()`), and `app_frame()` in `main.c` then fades back to the Showcase and sets the Debug tab's Scene item with it. (Until Phase 3 S12c the viewer had no menu and reported Start the same way, `viewer_scene_finished()`.) The full recipe for adding and registering a scene is in [EXTENDING.md](EXTENDING.md).
 
 ## Scene Lifecycle
 
@@ -172,16 +172,18 @@ The sky replaces the colour clear rather than drawing over it, so scenes never c
 ```
 scene_cleanup(scene)
 ├── scene->on_cleanup()      — Free scene-specific resources
-├── texture_free_slot()      — For each declared texture
+├── texture_free_slot()      — For each declared texture (its sprite goes back to the heap once the RDP is past it)
 ├── object_count = 0
 └── scene->loaded = false
 ```
 
 When the scene manager then switches to a different scene, it also calls `engine_frame_queue_release()`: the engine's frame queues keep the size of the largest frame they recorded, so a heavy scene's command memory is given back ([ENGINE.md](ENGINE.md), frame queue). A soft reset keeps them.
 
+**Frames in flight (D43, Phase 3 S12c).** When the update runs, one or two frames the scene recorded are usually still queued for the RDP, and they read textures and surfaces from RDRAM. So the memory the RDP reads is never freed at once: texture slots and `UiLayer` surfaces (and anything a scene frees with `engine_call_after_rdp()`) go back to the heap once the RDP is past every frame recorded before the free. On a switch to another scene the queue release above waits for the RDP and runs those frees before the next scene's `scene_init()`, so its loads reuse the memory; a soft reset and a switch of a scene to itself (the benchmark between kinds) do not wait, and the frees follow within a frame or two (the heap holds the old and the new textures for that moment). Neither path adds a wait to what it did before. Debug builds print one `SCENE` row per switch and reset ([DEBUGGING.md](DEBUGGING.md)): the time in the old scene's cleanup, the queue release and the new scene's init, and the texture-free counts (`tex_early` must be 0).
+
 ### Soft Reset
 
-Setting `scene->reset_requested = true` makes the next `scene_manager_update()` run `scene_cleanup()` and `scene_init()` on the current scene and skip that frame's update. The demo's Settings → Reset Scene and the Debug tab's Reset Soak use it. Level restarts or a death screen can use the same mechanism.
+Setting `scene->reset_requested = true` makes the next `scene_manager_update()` run `scene_cleanup()` and `scene_init()` on the current scene and skip that frame's update. Settings → Reset Scene (in the scenes whose scope offers it: the Showcase, the Legacy scene, the mesh viewer) and the Debug tab's Reset Soak use it. Level restarts or a death screen can use the same mechanism.
 
 A scene that frees everything it allocates keeps the heap flat across resets; Reset Soak measures exactly that ([DEBUGGING.md](DEBUGGING.md)).
 
@@ -438,7 +440,7 @@ The benchmark scene (`src/scenes/benchmark_scene.c`) is a second, menu-less scen
 
 ## Mesh Viewer
 
-The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is a developer's tool without the Start menu: Start > Debug > Scene = Viewer enters it, Start leaves it for the Showcase. It shows one mesh at a time, the built-in shapes first and then every `.mesh` file in `rom:/meshes/`, on the floor grid with a projected shadow and an orbital camera, with the mesh's counts, load time, heap, geometry block colours and draw time in a HUD. It pushes its own action context (the demo's names come back on the Input overlay page when it is left) and loads and frees one mesh and its sprites at a time, so a soft reset or a switch away and back leaks nothing. Controls, HUD figures and limits: [VIEWER.md](VIEWER.md).
+The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is a developer's tool: Start > Debug > Scene = Viewer enters it, and since Phase 3 S12c it offers the Start menu like the Showcase (the system options, Debug Text, Reset Scene, and the Debug tab: RDP Check, Reset Soak, Overlay) and is left through Debug > Scene. It shows one mesh at a time, the built-in shapes first and then every `.mesh` file in `rom:/meshes/`, on the floor grid with a projected shadow and an orbital camera, with the mesh's counts, load time, heap, geometry block colours and draw time in a HUD. It pushes its own action context (the demo's names come back on the Input overlay page when it is left) and loads and frees one mesh and its sprites at a time, so a soft reset or a switch away and back leaks nothing. Controls, HUD figures and limits: [VIEWER.md](VIEWER.md).
 
 ## Source Files
 

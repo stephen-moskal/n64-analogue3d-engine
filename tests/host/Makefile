@@ -45,7 +45,8 @@ ENGINE_SRCS := \
 	$(SRC)/scenes/demo_controls.c \
 	$(SRC)/scenes/showcase_view.c \
 	$(SRC)/ui/menu.c \
-	$(SRC)/ui/settings.c
+	$(SRC)/ui/settings.c \
+	$(SRC)/ui/ui_blit.c
 
 # test_main.c and every suite test_<name>.c
 TEST_SRCS := $(sort $(wildcard test_*.c)) shim/shim.c

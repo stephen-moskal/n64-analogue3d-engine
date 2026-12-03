@@ -345,6 +345,28 @@ static void test_menu_cancel_all_tabs(void) {
     CHECK(menu_get_value(&m, 0, 0) == 0 && menu_get_value(&m, 1, 0) == 2);
 }
 
+// Closing a menu that is already closed changes nothing: with apply = false
+// it used to revert every item to the snapshot of the last opening, undoing
+// values set since (a scripted tour's Scene item switched scenes that way)
+static void test_menu_close_closed(void) {
+    Menu m;
+    build(&m, 3);
+    menu_open(&m);
+    menu_close(&m, true);                          // snapshot: tab 0 item 0 = 0, tab 1 item 0 = 2
+    menu_set_value(&m, 0, 0, 2);                   // set from code while closed
+    menu_set_value(&m, 1, 0, 1);
+    menu_close(&m, false);
+    CHECK(!m.is_open);
+    CHECK(menu_get_value(&m, 0, 0) == 2 && menu_get_value(&m, 1, 0) == 1);
+    menu_close(&m, true);
+    CHECK(!m.is_open && menu_get_value(&m, 0, 0) == 2);
+    // An open menu still reverts to its own opening
+    menu_open(&m);
+    menu_change_value(&m, 1);                      // 2 -> 0
+    menu_close(&m, false);
+    CHECK(menu_get_value(&m, 0, 0) == 2);
+}
+
 void run_menu_tests(void) {
     RUN_TEST(test_menu_cursor);
     RUN_TEST(test_menu_scroll);
@@ -359,4 +381,5 @@ void run_menu_tests(void) {
     RUN_TEST(test_menu_disable_cursor_item);
     RUN_TEST(test_menu_disable_other_tab);
     RUN_TEST(test_menu_cancel_all_tabs);
+    RUN_TEST(test_menu_close_closed);
 }

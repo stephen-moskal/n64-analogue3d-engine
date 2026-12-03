@@ -2,8 +2,8 @@
 #define GAME_MENU_H
 
 /*
- * The Start menu in a scene: the driver shared by the scenes that offer the
- * menu (the Showcase and the Legacy scene). The menu itself is main.c's
+ * The Start menu in a scene: the driver shared by every scene that offers
+ * the menu (docs/EXTENDING.md, "Add a scene"). The menu itself is main.c's
  * `start_menu`, one for the whole game; its text cache (~98 KB of heap)
  * exists only while it is open (docs/MENU_SYSTEM.md).
  *

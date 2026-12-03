@@ -13,6 +13,7 @@ The menu model and its API are in [MENU_SYSTEM.md](MENU_SYSTEM.md), the dialog f
 | `ui_style.c/h` | `UiStyle`: fonts, colours, layout metrics and decorations. Built in: `ui_style_debug`, `ui_style_classic`, `ui_style_minimal` |
 | `ui_draw.c/h` | Immediate primitives: `ui_rect()`, `ui_vgradient()`, `ui_frame()`, `ui_gauge()` |
 | `ui_layer.c/h` | `UiLayer`: retained text slots, cached in an offscreen surface |
+| `ui_blit.c/h` | How a layer blit is split so that no strip is one row (pure; [Blits and the RDP validator](#blits-and-the-rdp-validator-d42-phase-3-s12c)) |
 | `menu_view.c/h` | `MenuView`: draws a `Menu` in a style through a `UiLayer` |
 | `ui_hud.c/h` | `HudPanel`: anchored blocks of HUD text, refreshed at a fixed rate |
 | `textbox.c/h` | `TextBox`: shows a dialog conversation (name plate, pages, typewriter reveal, choices); [DIALOG.md](DIALOG.md) |
@@ -64,6 +65,14 @@ ui_layer_draw_part(&L, x, y, sx, sy, sw, sh);   // blit only the source rectangl
 ```
 
 `ui_layer_draw_part()` is what makes the typewriter reveal cheap: completed lines and the typed part of the current one are two copy-mode blits of the cached page. Use a canvas layer for canvas content only (no slots).
+
+### Blits and the RDP validator (D42, Phase 3 S12c)
+
+A blit loads the layer into TMEM in strips of `4096 / pitch` rows (libdragon's `rdpq_tex_blit()`; the pitch is the row's width × 2 bytes rounded up to 8) and draws each strip with one copy-mode rectangle. When a blit's rows are one more than a multiple of that, its last strip is a single row: the RDP draws it right, but libdragon's validator counts a copy-mode rectangle one row short and reports "draw primitive accesses texel … outside of the tile in COPY mode". The text box hit it on lines 14 rows tall revealed 145–156 pixels wide (strips of 13 + 1 rows): 9 errors in Bench = UI step 50, nothing visible.
+
+`ui_layer_draw()` and `ui_layer_draw_part()` therefore split such a blit into two (all rows but the last two, then those two; `ui_blit_plan()` in `src/ui/ui_blit.c`, host-tested with a model of both the RDP and the validator in `tests/host/test_ui_blit.c`). The strips stay as many as before, so the RDP loads and draws the same; the CPU sends one more texture image and tile command, on the frames that need it. Bench = UI in ares, the base ROM against the fixed one: frame CPU not higher on any step (−1.6 to 0 %); the dialog's profiler slot (`dialog_us`) 357 → 372 µs at step 50 (the reveal) and 542 → 555 µs at step 51. Whether those +13–15 µs are the extra commands (one more texture image and tile setting, on the frames of a split) or noise between two differently laid-out ROMs, these numbers cannot tell: a same-ROM A/B would.
+
+The rule for anyone drawing partial layers: draw them through `ui_layer_draw()` / `ui_layer_draw_part()`, which handle any rectangle and also tell the TMEM owner that TMEM was overwritten (`tmem_invalidate()`, [TEXTURES.md](TEXTURES.md)); do not call `rdpq_tex_blit()` on a layer's surface yourself. One case stays: a blit of a single row in all cannot be split and is still reported (no caller makes one; validator noise only, the RDP draws it right). The sky's panorama met the same validator rule in its own copy-mode pieces and draws a one-row piece in 1-cycle mode instead ([SKY.md](SKY.md)).
 
 ### Fonts for cached text
 
@@ -197,6 +206,7 @@ Steps 40/41 draw a demo-like HUD direct or cached; steps 50/51 play the demo con
 | [src/ui/ui_style.h](../src/ui/ui_style.h), [src/ui/ui_style.c](../src/ui/ui_style.c) | `UiStyle`, the three built-in styles |
 | [src/ui/ui_draw.h](../src/ui/ui_draw.h), [src/ui/ui_draw.c](../src/ui/ui_draw.c) | rectangles, frames, gauges |
 | [src/ui/ui_layer.h](../src/ui/ui_layer.h), [src/ui/ui_layer.c](../src/ui/ui_layer.c) | cached text slots |
+| [src/ui/ui_blit.h](../src/ui/ui_blit.h), [src/ui/ui_blit.c](../src/ui/ui_blit.c) | how a layer blit is split for the RDP validator (pure; [tests/host/test_ui_blit.c](../tests/host/test_ui_blit.c)) |
 | [src/ui/menu_view.h](../src/ui/menu_view.h), [src/ui/menu_view.c](../src/ui/menu_view.c) | menu drawing |
 | [src/ui/ui_hud.h](../src/ui/ui_hud.h), [src/ui/ui_hud.c](../src/ui/ui_hud.c) | HUD panels |
 | [src/ui/textbox.h](../src/ui/textbox.h), [src/ui/textbox.c](../src/ui/textbox.c) | dialog text box |

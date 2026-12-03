@@ -97,6 +97,9 @@ void menu_open(Menu *menu) {
 }
 
 void menu_close(Menu *menu, bool apply) {
+    // A closed menu's snapshot is from its last opening: reverting to it would
+    // undo every value set since (scripted code, a Debug tab item)
+    if (!menu->is_open) return;
     if (!apply) {
         // Revert ALL tabs to snapshot
         for (int t = 0; t < menu->tab_count; t++) {

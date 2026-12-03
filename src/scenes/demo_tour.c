@@ -12,7 +12,7 @@ static SceneManager *mgr;
 static Menu         *menu;
 static int           dbg_tab;
 static int           step = -1;
-static uint32_t      step_start;
+static uint64_t      step_start;          // get_ticks(): 64 bits, no wrap
 
 // The demo's camera (orbital): angle around the target, height, distance
 static void camera_at(float azimuth, float elevation, float distance) {
@@ -143,8 +143,11 @@ void demo_tour_init(SceneManager *scenes, Menu *m, int debug_tab) {
 
 void demo_tour_frame(void) {
     if (!mgr || step >= (int)(sizeof(steps) / sizeof(steps[0]))) return;
-    uint32_t now = TICKS_READ();
-    if (step >= 0 && TICKS_DISTANCE(step_start, now) < (int32_t)(steps[step].seconds * TICKS_PER_SECOND))
+    // In whole milliseconds, then 64-bit ticks: a 32-bit tick count (and the
+    // float product) overflowed past 45.8 s
+    uint64_t now = get_ticks();
+    uint64_t step_ticks = (uint64_t)(steps[step < 0 ? 0 : step].seconds * 1000.0f) * (TICKS_PER_SECOND / 1000);
+    if (step >= 0 && now - step_start < step_ticks)
         return;
     // On the console the stop that just ended goes to the PC as a picture
     // (in ares tools/ares_run.ps1 takes them by time)

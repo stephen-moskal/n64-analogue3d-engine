@@ -144,7 +144,8 @@ void scene_cleanup(Scene *scene) {
         scene->on_cleanup(scene);
     }
 
-    // Free scene textures
+    // Free scene textures. Frames still queued may load their texels: the
+    // sprites go back to the heap once the RDP is past them (texture.h, D43)
     for (int i = 0; i < scene->texture_count; i++) {
         texture_free_slot(scene->texture_slots[i]);
     }
@@ -160,16 +161,45 @@ void scene_manager_init(SceneManager *mgr) {
     memset(mgr, 0, sizeof(SceneManager));
 }
 
+// One SCENE row per switch or soft reset (debug builds): what the frame that
+// does it spends in the old scene's cleanup, the queue release and the next
+// scene's init
+static void log_switch(const char *event, const Scene *scene, uint32_t t0, uint32_t t1,
+                       uint32_t t2, uint32_t t3) {
+    TextureFreeStats tf;
+    texture_free_stats(&tf);
+    debugf("SCENE,%s,%s,cleanup_us=%lu,release_us=%lu,init_us=%lu,tex_freed=%lu,tex_queued=%lu,"
+           "tex_done=%lu,tex_early=%lu\n", event, scene->name,
+           (unsigned long)TICKS_TO_US(TICKS_DISTANCE(t0, t1)), (unsigned long)TICKS_TO_US(TICKS_DISTANCE(t1, t2)),
+           (unsigned long)TICKS_TO_US(TICKS_DISTANCE(t2, t3)), (unsigned long)tf.requests,
+           (unsigned long)tf.queued, (unsigned long)tf.done, (unsigned long)tf.early);
+    (void)event; (void)scene; (void)t0; (void)t1; (void)t2; (void)t3; (void)tf;   // debugf is compiled out in release
+}
+
+// From the current scene to `next` (a cut, or the middle of a fade). The
+// cleanup hands the old scene's sprites and surfaces to engine_call_after_rdp()
+// (D43); a switch to another scene then releases the frame queues, whose wait
+// runs those frees, so the next scene's loads reuse that memory. A switch to
+// the same scene (the benchmark between kinds) and a soft reset keep the
+// queues and do not wait: the frees follow within a frame or two.
+static void switch_to(SceneManager *mgr, Scene *next) {
+    uint32_t t0 = TICKS_READ();
+    if (mgr->current && mgr->current->loaded) {
+        scene_cleanup(mgr->current);
+    }
+    uint32_t t1 = TICKS_READ();
+    if (mgr->current != next) engine_frame_queue_release();   // the old scene's queue memory
+    uint32_t t2 = TICKS_READ();
+    mgr->current = next;
+    scene_init(next);
+    log_switch("switch", next, t0, t1, t2, TICKS_READ());
+}
+
 void scene_manager_switch(SceneManager *mgr, Scene *next,
                           TransitionType type, float speed) {
     if (type == TRANSITION_CUT) {
         // Instant switch
-        if (mgr->current && mgr->current->loaded) {
-            scene_cleanup(mgr->current);
-        }
-        if (mgr->current != next) engine_frame_queue_release();   // the old scene's queue memory
-        mgr->current = next;
-        scene_init(next);
+        switch_to(mgr, next);
         mgr->transitioning = false;
     } else {
         // Start fade transition
@@ -186,8 +216,11 @@ void scene_manager_update(SceneManager *mgr, float dt) {
     // Handle scene reset request (reusable soft-reset for any scene)
     if (mgr->current && mgr->current->reset_requested) {
         mgr->current->reset_requested = false;
-        scene_cleanup(mgr->current);
+        uint32_t t0 = TICKS_READ();
+        scene_cleanup(mgr->current);          // its sprites wait for the RDP (switch_to)
+        uint32_t t1 = TICKS_READ();
         scene_init(mgr->current);
+        log_switch("reset", mgr->current, t0, t1, t1, TICKS_READ());
         return;  // Let init settle — update starts next frame
     }
 
@@ -209,13 +242,8 @@ void scene_manager_update(SceneManager *mgr, float dt) {
         }
         if (mgr->transition_progress >= 1.0f) {
             // Fade-out complete — switch scenes
-            if (mgr->current && mgr->current->loaded) {
-                scene_cleanup(mgr->current);
-            }
-            if (mgr->current != mgr->pending) engine_frame_queue_release();
-            mgr->current = mgr->pending;
+            switch_to(mgr, mgr->pending);
             mgr->pending = NULL;
-            scene_init(mgr->current);
             mgr->phase = 2;  // fade-in
             mgr->transition_progress = 0.0f;
         }

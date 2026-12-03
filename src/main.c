@@ -1,8 +1,8 @@
 // The demo game: the Start menu, the scenes and the switches between them.
 // The engine core (src/engine/engine.c) brings the hardware up and runs the
 // frame loop. The game boots into the Showcase and comes back to it when a
-// benchmark ends or the mesh viewer is left; the original demo is the Legacy
-// scene (Debug > Scene).
+// benchmark ends; the other scenes (the mesh viewer, the original demo as
+// the Legacy scene) are chosen with Debug > Scene.
 
 #include <libdragon.h>
 #include <stdio.h>
@@ -35,7 +35,6 @@ static SceneManager scene_mgr;
 // prints no CSV). The kinds run one after another after one reset, each with
 // its own BENCH_META ... BENCH,END block; a BENCH_PLAYLIST,END row (kinds
 // started, kinds planned, their names) ends the run, then the Showcase comes
-// back.// started, kinds planned, their names) ends the run, then the demo comes
 // back. Fewer started than planned: the run was aborted (Start) or the Debug
 // tab took over; an aborted kind's own BENCH,ABORTED row follows the fade.
 #ifndef ENGINE_BOOT_BENCHMARK_KINDS
@@ -64,10 +63,11 @@ static bool boot_playlist_next(void) {
         return false;
     }
     benchmark_scene_configure(boot_kinds[++boot_kind]);
-    // The last kind's frame-queue memory goes first, and with it the wait for
-    // the RDP, before the switch frees the scene's meshes and textures (a
-    // switch between different scenes releases the queues itself; this one is
-    // the benchmark to itself)
+    // The last kind's frame-queue memory goes back between kinds: a switch
+    // between different scenes releases the queues itself, this one is the
+    // benchmark to itself. The textures its cleanup frees need no wait: they
+    // go back to the heap a frame or two later, once the RDP is past the
+    // frames that use them (texture.h, D43)
     engine_frame_queue_release();
     scene_manager_switch(&scene_mgr, benchmark_scene_get(), TRANSITION_CUT, 0);
     return true;
@@ -81,8 +81,8 @@ static void go_home(void) {
 }
 
 // Game logic that runs once per frame after the scene update: scene switches
-// requested from the Debug tab, and back to the Showcase when a benchmark ends
-// or the mesh viewer is left
+// requested from the Debug tab (every scene with the Start menu is left that
+// way), and back to the Showcase when a benchmark ends
 static void app_frame(float dt) {
     (void)dt;
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
@@ -104,10 +104,6 @@ static void app_frame(float dt) {
             next = demo_scene_get();
         }
         scene_manager_switch(&scene_mgr, next, TRANSITION_FADE_BLACK, 3.0f);
-    }
-    if (scene_manager_current(&scene_mgr) == viewer_scene_get() &&
-        viewer_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {
-        go_home();
     }
     if (scene_manager_current(&scene_mgr) == benchmark_scene_get() &&
         benchmark_scene_finished() && !scene_manager_is_transitioning(&scene_mgr)) {

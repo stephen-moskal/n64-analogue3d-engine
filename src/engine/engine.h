@@ -111,8 +111,16 @@ bool engine_frame_queue(void);
 
 // Runs fn(arg) once the RSP and RDP have finished everything submitted so
 // far, without waiting (libdragon's rdpq_call_deferred, polled every frame).
-// Works while the frame queue records: such calls are handed over when the
-// frame is submitted. For freeing a surface the RDP may still use.
+// For freeing memory the RDP may still read (texture slots and UiLayer
+// surfaces use it). Outside drawing there is no limit. While the frame
+// queue records, the calls are kept until the frame is submitted, at most
+// ENGINE_AFTER_RDP_PER_FRAME per frame: sized for a texture_cleanup() of all
+// 16 slots plus 16 surfaces from one frame's draw code. A call past that is
+// dropped, so its memory stays allocated (a leak, never a use after free),
+// counted by engine_after_rdp_dropped(); debug builds assert. Free many
+// things in update or cleanup code.
+#define ENGINE_AFTER_RDP_PER_FRAME 32
 void engine_call_after_rdp(void (*fn)(void *), void *arg);
+uint32_t engine_after_rdp_dropped(void);
 
 #endif

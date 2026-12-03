@@ -5,8 +5,8 @@
  * Mesh viewer (ROADMAP_v2 Phase 3 S4, docs/VIEWER.md): a developer's scene
  * that shows one mesh at a time, the built-in shapes and then every
  * .mesh file in rom:/meshes/, with its counts, load cost, heap, geometry block
- * colours and draw time. Entered from Start > Debug > Scene = Viewer; Start
- * leaves it (main.c returns to the Showcase once viewer_scene_finished()).
+ * colours and draw time. Entered and left through Start > Debug > Scene, like
+ * every scene: Start opens the Start menu here too (scenes/game_menu.h).
  *
  * The file-system side of runtime meshes, shared with Bench = Assets
  * (bench_assets.c), is here too: the directory scan, the measured load and
@@ -22,7 +22,6 @@
 #include "asset_view.h"
 
 Scene *viewer_scene_get(void);
-bool   viewer_scene_finished(void);     // Start was pressed: back to the Showcase
 
 // Scans rom:/meshes/ again and returns its .mesh files, sorted (empty when
 // the directory is missing). The list stays valid until the next scan.
@@ -49,12 +48,12 @@ typedef struct {
 
 // Frees the mesh loaded before, then mesh_placement_reset() and mesh_load()
 // with viewer_resolve_texture: the mesh is placed like the first mesh of a
-// scene. Texture requests are logged as `tex_row` rows (debug builds). Waits
-// for the RDP when the last mesh had sprites: call from update code, never
-// while a frame is recorded.
+// scene. Texture requests are logged as `tex_row` rows (debug builds). The
+// last mesh's sprites go back to the heap once the RDP is past the frames
+// that use them (texture_free_slot, D43): no wait. Call from update code.
 const AssetSlot *viewer_load_mesh(const char *name, const char *tex_row);
 
-// Frees the loaded mesh and its sprites (the same wait); harmless when none
+// Frees the loaded mesh and its sprites (the same way); harmless when none
 void viewer_free_mesh(void);
 
 // The MeshTextureResolver (ctx: an AssetTextures): rom:/<name>.sprite into
