@@ -8,10 +8,17 @@ ENGINE_HOT_HEAD, ENGINE_HOT_LOOP_ALT in src/engine/hot.h) and the scene
 callbacks whose stack frames lie under a phase. This file is the demo
 game's; another game replaces the lists with its own, or empties them.
 
-A name listed here that is not in the ELF is a note, never a failure: a ROM
-built without a scene (or a game that has none of these) passes the checks on
-the engine's roots alone. A scene that needs no pinned code lists nothing.
+A game root listed here that is not in the ELF is a note, never a failure: a
+ROM built without a scene (or a game that has none of these) passes the checks
+on the engine's roots alone. A scene that needs no pinned code lists nothing.
 """
+
+# The engine phases this game draws. For these a missing engine drawing function
+# is a failure (a renamed function would otherwise pass unchecked); for a phase
+# not listed, the linker having dropped its functions is a note, and the phase
+# is skipped: a game without particles or shadows lists only what it uses, and
+# a game that lists nothing is checked on whatever it links.
+PHASES_USED = ["mesh", "floor", "shadow", "particle"]
 
 # Pinned per-object loops of the game's scenes: extra roots of an engine phase
 # (they run between two calls of that phase's draw function)

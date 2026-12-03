@@ -74,18 +74,23 @@ ENGINE_LOOPS = {                    # the engine's own per-object loops (not par
 def load_game():
     """tools/hot_game.py, or the file named by HOT_GAME_FILE; no file: no game roots."""
     path = os.environ.get("HOT_GAME_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "hot_game.py")
-    game = {"ROOTS": {}, "VARIANTS": {}, "CHAINS": {}}
+    game = {"ROOTS": {}, "VARIANTS": {}, "CHAINS": {}, "PHASES_USED": []}
     if os.path.exists(path):
         scope = {}
         with open(path, encoding="utf-8") as f:
             exec(compile(f.read(), path, "exec"), scope)
         for key in game:
-            game[key] = scope.get(key, {})
+            game[key] = scope.get(key, game[key])
     return game
 
 
 GAME = load_game()
 GAME_ROOTS = set()                  # names from hot_game.py: absent ones are noted, not failed
+# Engine drawing functions that are not in the ELF. The linker drops what a
+# game never calls (a game without particles has no particle_draw), so this is
+# a note, unless the game's file names the phase in PHASES_USED: then the game
+# says it draws that phase, and a missing root means a renamed function
+ENGINE_ABSENT = []
 
 
 def build_phases():
@@ -203,7 +208,13 @@ def phase_members(elf, funcs, marks):
             if name in funcs:
                 present.append(name)
             elif not r.endswith("?"):
-                errors.append(f"{phase}: root {name} not found")
+                if VARIANT_OF.get(phase, phase) in GAME["PHASES_USED"]:
+                    errors.append(f"{phase}: root {name} not found")
+                elif name not in ENGINE_ABSENT:
+                    ENGINE_ABSENT.append(name)
+        # None of the phase's drawing functions linked: this game never draws it
+        if not any(d in funcs for d in ENGINE_DRAW[VARIANT_OF.get(phase, phase)]):
+            present = []
         # A game's variant of a phase without any of its own roots in this ELF
         # is the engine's phase again: nothing to check twice
         if phase in VARIANT_OF and not any(g in funcs for g in GAME["VARIANTS"][phase][1]):
@@ -259,7 +270,11 @@ def main():
     absent = sorted(g for g in GAME_ROOTS if g not in funcs)
     if absent:
         notes.append("game roots not in this ELF (tools/hot_game.py): " + ", ".join(absent))
-    for phase, (members, outside, phase_errors) in phase_members(args.elf, funcs, marks).items():
+    phases = phase_members(args.elf, funcs, marks)
+    if ENGINE_ABSENT:
+        notes.append("engine drawing functions not in this ELF (not called by this game; its hot_game.py does not "
+                     "list their phase in PHASES_USED): " + ", ".join(sorted(ENGINE_ABSENT)))
+    for phase, (members, outside, phase_errors) in phases.items():
         errors.extend(phase_errors)
         if not members:
             continue
