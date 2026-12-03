@@ -67,7 +67,7 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 
 ## Screenshot tour
 
-`libdragon make TOUR=1` builds `engine-debug-tour.z64`: the game walks itself through a fixed list of states on a timer, no controller needed (`src/scenes/demo_tour.c`). This ROM boots into the Legacy scene, whose options most stops show, and ends in the Showcase. Each state logs `TOUR,<step>,<name>,<seconds since boot>` as it begins:
+`libdragon make TOUR=1` builds `engine-debug-tour.z64`: the game walks itself through a fixed list of states on a timer, no controller needed (`src/scenes/demo_tour.c`). This ROM boots into the Legacy scene, whose options most stops show, and ends in the Showcase. A stop that starts a test (Reset Soak, Menu Sweep) lasts at least its seconds and until the test is through. Each state logs `TOUR,<step>,<name>,<seconds since boot>` as it begins:
 
 | Step | Seconds | On screen |
 |---|---|---|
@@ -82,6 +82,9 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 | showcase | 83–91 | Scene = Showcase from the Debug tab: the benchmark is cut short, the courtyard fades in |
 | showcase_menu | 91–96 | the Start menu in the Showcase, on the Debug tab |
 | showcase_soak | 96–116 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
+| legacy_again | 116–121 | Scene = Legacy again: the scene that offers every option |
+| menu_sweep | 121–~170 | Menu Sweep: every option of every tab applied once (`SWEEP` rows, ending in `SWEEP,END,items=<n>,options=<n>`); the stop ends with the sweep |
+| showcase_end | ~170–176 | Scene = Showcase: the tour ends where the game boots |
 
 The README images are ares window captures taken in the middle of each state and cropped to the picture. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `debug_menu_set_item`, `debug_menu_game_item_set_value`), so it also checks that those paths still reach the scene.
 

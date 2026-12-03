@@ -5,6 +5,7 @@
 #include "../debug/debug_menu.h"
 #include "../debug/engine_debug.h"
 #include "../debug/remote.h"
+#include "../debug/testbed.h"
 #include "benchmark_scene.h"
 
 #if defined(ENGINE_TOUR) && ENGINE_TOUR          // make TOUR=1 only
@@ -107,6 +108,22 @@ static void showcase_soak(void) {
     debug_menu_set_item(DBG_ITEM_RESET_SOAK, 1);
 }
 
+// Back to the Legacy scene, which offers every option, for the sweep
+static void legacy_again(void) {
+    debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_LEGACY);
+}
+
+// Menu Sweep: every option of every tab applied once (SWEEP rows). The step
+// lasts until the sweep is through (demo_tour_frame waits for the test bed)
+static void menu_sweep(void) {
+    debug_menu_set_item(DBG_ITEM_MENU_SWEEP, 1);
+}
+
+// The tour ends where the game boots
+static void showcase_end(void) {
+    debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_SHOWCASE);
+}
+
 static void done(void) { }
 
 static const struct {
@@ -127,6 +144,9 @@ static const struct {
     {"showcase",       8.0f, showcase},      // the fade, then the courtyard
     {"showcase_menu",  5.0f, showcase_menu},
     {"showcase_soak", 20.0f, showcase_soak},
+    {"legacy_again",   5.0f, legacy_again},
+    {"menu_sweep",    10.0f, menu_sweep},    // about 50 s: it ends with the sweep
+    {"showcase_end",   6.0f, showcase_end},
     {"end",            1.0f, done},
 };
 
@@ -143,6 +163,10 @@ void demo_tour_frame(void) {
     uint64_t now = get_ticks();
     uint64_t step_ticks = (uint64_t)(steps[step < 0 ? 0 : step].seconds * 1000.0f) * (TICKS_PER_SECOND / 1000);
     if (step >= 0 && now - step_start < step_ticks)
+        return;
+    // A stop that started a test (Reset Soak, Menu Sweep) lasts at least its
+    // seconds and until the test is through
+    if (step >= 0 && testbed_busy())
         return;
     // On the console the stop that just ended goes to the PC as a picture
     // (in ares tools/ares_run.ps1 takes them by time)
