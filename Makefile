@@ -300,10 +300,17 @@ endif
 # (release: n64.mk's rule packs $(N64_MKDFS_ROOT), i.e. filesystem/)
 $(BUILD_DIR)/$(ROM_NAME).elf: $(OBJS) $(ENGINE_LD)
 
-# Header dependency tracking (n64.mk compiles with -MMD)
+# Header dependency tracking (n64.mk compiles with -MMD). -MP adds an empty
+# rule per header to each .d file, and the pattern rule below covers .d files
+# written before -MP: a header that was deleted or moved makes its users
+# rebuild instead of stopping make with "No rule to make target".
+CFLAGS += -MP
+$(SOURCE_DIR)/%.h: ;
 -include $(wildcard $(BUILD_DIR)/*.d $(BUILD_DIR)/*/*.d)
 
+# Only the variants' folders: build/ also holds console logs, pictures and
+# CSVs of benchmark runs, which a clean must not take with it
 clean:
-	rm -rf build *.z64 *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim
+	rm -rf build/debug build/debug-* build/release build/release-* *.z64 *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim
 
 .PHONY: all clean
