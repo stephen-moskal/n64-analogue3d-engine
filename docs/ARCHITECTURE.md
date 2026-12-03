@@ -95,144 +95,143 @@ DMA buffers (used by RSP) must be uncached and 8-byte aligned.
 
 ## Engine Architecture
 
+The tree holds the engine and the demo game together. Which directories are which, and which engine files still hold the demo's data: [INDEX.md](INDEX.md#engine-or-game-the-source-tree).
+
 ### Module Dependency Graph
 
 ```
-main.c                  [the demo game: Start menu, scenes, scene switches]
-├── engine/engine       [init, frame loop, frame queue, pacing, build constants: ENGINE.md]
-├── input/input         [input core: joypad, fresh-read wait, vblank sampling, rumble, lag: INPUT.md]
-│   ├── input/pad       [PadState per port (pure)]
-│   └── input/action    [players, contexts, bindings, action state (pure)]
-├── ui/text             [fonts, text_draw, text_render_paragraph]
-├── ui/menu             [Start menu model and UiInput (6 tabs), built here]
-│   └── ui/settings     [the game's options, tabs 0-4: one table of choices and values]
-├── debug/*             [debug_menu, profiler, stats, memstats, frametime, overlay,
-│                        rdp_debug, testbed: DEBUGGING.md, PROFILING.md]
-├── audio/audio         [sound module snd_*: music slots, SFX voices, volumes: AUDIO.md]
-│   ├── audio/snd_mix   [voice choice, positional gains (pure)]
-│   └── audio/sound_bank [sound event definitions]
-├── render/atmosphere   [fog config, sky gradient, 7 presets]
-├── scene/scene         [scene manager, lifecycle, background, transitions]
-│   ├── render/camera   [multi-mode camera, 3D math, frustum, collision]
-│   ├── render/lighting [Blinn-Phong calculation]
-│   ├── render/texture  [texture slots, per-scene loading]
-│   ├── render/atmosphere [sky background]
-│   └── collision/collision [collision detection, raycasting]
-├── scenes/demo_tour    [make TOUR=1: scripted screenshot tour]
-├── scenes/demo_scene   [demo scene: objects, selection, menu semantics, HUD]
-│   ├── scenes/demo_controls [the demo's actions, default bindings, names]
-│   ├── ui/menu_view, ui/ui_hud, ui/ui_layer, ui/ui_style, ui/ui_draw [Start menu drawing,
-│   │                    HUD panels, cached text, styles, rectangles: UI.md]
-│   ├── ui/textbox      [dialog box: pages, reveal, choices]
-│   │   └── dialog/dialog [dialog runner (pure): DIALOG.md]
-│   ├── render/cube     [cube geometry definition (textured)]
-│   │   └── render/mesh [mesh_build.c builder + mesh_finalize(), mesh.c mesh_draw() + vertex cache]
-│   │       ├── render/camera
-│   │       ├── render/lighting
-│   │       ├── render/texture
-│   │       └── render/atmosphere
-│   ├── render/mesh_defs [shape library: pillar, platform, pyramid, sphere]
-│   ├── render/floor     [checkered floor, point-lit and fogged per tile]
-│   ├── render/billboard [camera-facing textured quads, drawn with render/mesh]
-│   ├── render/shadow    [blob + projected shadow casting, uses render/mesh helpers]
-│   ├── render/particle  [particle.c simulation, particle_draw.c renderer]
-│   ├── physics/physics  [physics bodies, gravity, bounce response]
-│   │   └── collision/collision
-│   └── audio/audio
-└── scenes/benchmark_scene [stress test: meshes, particles, shadows, floor, fill rate]
+main.c                       [the demo game: the Start menu, the scene manager, scene switches;
+│                             boots into the Showcase]
+├── engine/engine            [init, frame loop, frame queue, pacing, display options: ENGINE.md]
+│   ├── engine/display_opts  [VI filter and gamma choices, the change tracker (pure): DISPLAY.md]
+│   ├── input/input          [input core: joypad, fresh-read wait, vblank sampling, rumble, lag: INPUT.md]
+│   │   ├── input/pad        [PadState per port (pure)]
+│   │   └── input/action     [players, contexts, bindings, action state (pure)]
+│   ├── ui/text              [fonts, text_draw, text_render_paragraph]
+│   ├── audio/audio          [sound module snd_*: music slots, SFX voices, volumes: AUDIO.md]
+│   │   ├── audio/snd_mix    [voice choice, positional gains (pure)]
+│   │   └── audio/sound_bank [the demo's sound list]
+│   ├── render/atmosphere    [fog, sky gradient, presets: LIGHTING.md]
+│   └── debug/*              [debug_menu, profiler, stats, memstats, frametime, overlay, rdp_debug,
+│                             testbed, remote: DEBUGGING.md, PROFILING.md]
+├── ui/menu                  [the Start menu's model (6 tabs), built here]
+│   └── ui/settings          [the demo's options, tabs 0-4: one table of choices and values]
+├── scene/scene              [scene manager, lifecycle, view copies, background, transitions: SCENE_SYSTEM.md]
+│   ├── scene/scene_objects  [objects that own a collider and a physics body]
+│   ├── render/atmosphere    [sky_draw() as the frame's background]
+│   │   └── render/skybox    [the panorama band: SKY.md] ── render/sky_band (pure)
+│   ├── render/postfx        [the grade and the fade rectangle] ── render/postfx_grade (pure)
+│   ├── render/texture       [declared textures] ── render/tmem (the TMEM owner, pure: TEXTURES.md)
+│   ├── render/lighting      [lighting_init() per scene: LIGHTING.md]
+│   └── collision/collision, physics/physics
+├── scenes/game_menu         [the Start-menu driver the menu scenes share: ui/menu_view, ui/ui_style, ui/ui_layer]
+├── scenes/showcase_scene    [the Showcase, the boot scene: SHOWCASE.md]
+│   ├── scenes/showcase_view [its layout, times of day, views, tour, rows (pure)]
+│   ├── render/mesh_load, render/mesh_lod, render/light_anim, render/floor, render/shadow,
+│   │   render/particle, render/skybox, ui/ui_hud, engine/instance_table
+│   └── scenes/viewer_scene  [borrows the viewer's mesh texture resolver]
+├── scenes/demo_scene        [the Legacy scene, the original demo]
+│   ├── scenes/demo_controls, demo_lod, demo_light_anim, demo_sky, demo_tour (make TOUR=1)
+│   ├── render/cube, render/mesh_defs, render/billboard, render/floor, render/shadow, render/particle
+│   ├── ui/ui_hud, ui/textbox ── dialog/dialog (pure: DIALOG.md)
+│   └── physics/physics, audio/audio
+├── scenes/viewer_scene      [the mesh viewer: VIEWER.md] ── scenes/asset_view (pure), render/mesh_load
+└── scenes/benchmark_scene   [the benchmark: BENCHMARKS.md] ── scenes/bench_kind.h ── bench_mesh, bench_assets,
+                              bench_sky, bench_lod, bench_shade, bench_display, bench_anim, bench_tmem
 
+Under every scene's drawing:
+render/mesh       [mesh_draw(): culling, lighting, the vertex cache, submission: RENDERING.md]
+  ├── render/camera, render/lighting, render/atmosphere (fog), render/texture ── render/tmem
+render/mesh_build [the builder and mesh_finalize(): MESH_SYSTEM.md]; render/mesh_load builds through it
+render/anim_sprite [sprite sheets and the player (no RDP use, host-tested); nothing draws them before
+                   Phase 3 S7b: SPRITE_ANIM.md]
 engine/hot.h, hot_text.ld, hot_data.ld   [I-cache placement of the render hot path, D-cache
                                           placement of its static data (HARDWARE.md)]
 ```
 
-### Initialization Order
+### Boot
 
-```c
-// System init: engine_init() (src/engine/engine.c)
-if (heap_pad_bytes) malloc(heap_pad_bytes);   // make HEAP_PAD=N: moves every later heap block
-debug_init_isviewer();      // Debug output (ISViewer)
-debug_init_usblog();        // Debug output (USB)
-display_init(...);          // Framebuffers
-memstats_init(...);         // RDRAM size, stack painting
-rdpq_init();                // RDP command queue (validator off; Debug tab)
-dfs_init(...);              // ROM filesystem
-vi_install_vblank_handler(on_vblank, NULL);   // before joypad_init: runs before libdragon's joypad handler
-input_init();               // Joypad, SI hook, players and the engine's contexts
-text_init();                // Load fonts
-snd_init();                 // Audio mixer, SFX preload
-atmosphere_init();          // Fog/sky global state
-display_get_zbuf();         // Z-buffer (shared across scenes)
+`main()` in `src/main.c` (the demo game), with `engine_init()` in `src/engine/engine.c`:
 
-// The game (main.c): menu, scene manager, first scene, then engine_run()
-action_set_names(...);      // The demo's action names (Input overlay page)
-menu_init(&start_menu, "Start Menu");
-settings_init(&start_menu); // Tabs 0-4: the game's options (ui/settings.c)
-debug_menu_init(&start_menu, menu_add_tab(&start_menu, "Debug"));   // Tab 5
-scene_manager_init(&mgr);
-testbed_init(&mgr, &start_menu);   // Reset Soak / Menu Sweep
-scene_manager_switch(&mgr, demo_scene_get(), TRANSITION_CUT, 0);  // benchmark in a BENCH=1 build
-engine_run(&app);          // profiler_init(), then the frame loop (never returns)
+```
+engine_init()
+  malloc(HEAP_PAD)                  make HEAP_PAD=N only: moves every later heap block
+  debug output                      ISViewer (emulators), USB (SummerCart64)
+  remote_init()                     debug ROMs on an SC64: restart into an uploaded ROM on request
+  display_init(...)                 320x240, 16-bit, 3 framebuffers, the boot display options
+                                    (Bilinear, gamma off: DISPLAY.md)
+  memstats_init()                   RDRAM size, stack painting
+  rdpq_init()                       the RDP command queue (validator off; Debug tab)
+  dfs_init()                        the ROM filesystem
+  vi_install_vblank_handler()       before joypad_init: runs before libdragon's joypad handler
+  input_init()                      joypad, SI hook, players, the engine's contexts
+  text_init()                       the four fonts
+  snd_init()                        mixer, every sound effect of the bank opened
+  atmosphere_init()                 fog off, sky off
+  display_get_zbuf()                the Z-buffer shared by every scene
 
-// Inside scene_init() (called by manager):
-scene_objects_init(scene);  // No objects; empty collision and physics worlds
-mesh_placement_reset();     // The scene's meshes take their D-cache colours from the start (D26)
-lighting_init(&config);     // Light parameters
-texture_load_slot();        // Declared per-scene textures
-scene->on_init();           // Scene-specific setup
-  camera_init(&cam, &preset); // Camera matrices
-  cube_init();                // Model geometry (demo scene)
-  collision_add_*();          // Add colliders, attach them to objects
-  physics_body_add();         // Bodies, attached with scene_object_set_body()
+main() continues (the game)
+  action_set_names(...)             the Legacy scene's action names (Input overlay page)
+  menu_init(&start_menu), settings_init(&start_menu)          tabs 0-4: the options (ui/settings.c)
+  debug_menu_init(&start_menu, menu_add_tab(..., "Debug"))    tab 5
+  scene_manager_init(), testbed_init()                        Reset Soak, Menu Sweep
+  scene_manager_switch(showcase)    the Showcase; the benchmark in a BENCH=1 build, the Legacy
+                                    scene in a TOUR=1 build
+  engine_run(&app)                  profiler_init(), then the frame loop (never returns)
+
+scene_init(scene), on every switch and soft reset
+  scene_objects_init()              no objects; empty collision and physics worlds
+  mesh_placement_reset()            the scene's meshes take their D-cache colours from the start (D26)
+  lighting_init(&scene->lighting)   default light, no point lights, shadows off
+  texture_load_slot()               each declared texture
+  scene->on_init()                  the scene's own setup: camera_init(), meshes, objects, colliders,
+                                    bodies, controls (action contexts), the Start menu's scope
 ```
 
 ### Frame Loop (Variable Timestep)
 
-Game logic runs once per rendered frame (`engine_run()` in `src/engine/engine.c`; the game passes it an `EngineApp` with the scene manager, the Start menu and its `on_frame` callback). `dt` is the display's filtered time between presented frames (`display_get_delta_time()`, capped at `ENGINE_MAX_DT`, 0.1 s). Frame rate is selectable via menu (30 or 60 FPS); the 30 FPS cap is `engine_set_fps_limit()` (libdragon's `display_set_fps_limit()`), so the loop waits in `display_get()` instead of spinning. Simplified, without the profiler, stats, memory and CSV-dump calls ([ENGINE.md](ENGINE.md), "The frame", has the full sequence):
+Game logic runs once per rendered frame (`engine_run()` in `src/engine/engine.c`; the game passes it an `EngineApp` with the scene manager, the Start menu and its `on_frame` callback). `dt` is the display's filtered time between presented frames (`display_get_delta_time()`, capped at `ENGINE_MAX_DT`, 0.1 s). The frame rate is 60 or 30 FPS (the 30 FPS cap is `engine_set_fps_limit()`, libdragon's `display_set_fps_limit()`), so the loop waits in `display_get()` instead of spinning. Simplified, without the profiler, stats, memory and CSV-dump calls ([ENGINE.md](ENGINE.md#the-frame) has the full sequence):
 
-```c
-while (1) {
-    float dt = display_get_delta_time();      // time between presented frames
-
-    pace_wait(last_fb);                       // low-latency pacing only: the last frame is on screen
-    audio_poll(SND_POLL_BEFORE_DISPLAY, dt);  // the audio mix runs at one of three poll points
-    surface_t *fb = display_get();            // Waits for a free framebuffer
-    audio_poll(SND_POLL_AFTER_DISPLAY, dt);   //   (default: here; snd_update() queues the mix)
-    input_poll(dt, ...);                      // this vblank's controller read -> pads -> actions
-
-    // Update game logic once per frame, on this frame's input
-    scene_manager_update(app->scenes, dt);
-    //   -> scene_update(current, dt)
-    //      -> per-object on_update(dt)
-    //      -> scene->on_update(dt) [menu, game logic: reads actions]
-    //      -> physics_world_update(), objects follow their bodies
-    //      -> camera_update(), colliders follow their objects
-    //      -> collision_test_all()
-    debug_menu_update();                      // Debug tab, D-Up/D-Down shortcuts (actions)
-    testbed_update();                         // Reset Soak / Menu Sweep
-    app->on_frame(dt);                        // the game's own per-frame logic (the demo: scene switches)
-    input_end_frame(dt);                      // rumble out to the pads
-
-    // Render: recorded into a frame queue, run on the RSP when complete
-    rdpq_attach(fb, zbuf);                    // zbuf = engine_zbuf()
-    frame_record_begin();                     // record into a queue from the pool
-    scene_manager_draw(app->scenes);
-    //   -> scene_draw(current)
-    //      -> sky_draw() or rdpq_clear(bg_color); rdpq_clear_z(ZBUF_MAX)
-    //      -> scene->on_draw() [floor, shadows]
-    //      -> per-object on_draw() [meshes, billboards]
-    //      -> scene->on_post_draw() [particles, HUD, dialog box, menu]
-    //   -> transition overlay (if transitioning)
-    overlay_draw(budget_ms);                  // Debug overlay page (not while the menu is open)
-    frame_record_end();                       // run the queue, then a syncpoint
-    rdpq_detach_show();
-    audio_poll(SND_POLL_AFTER_PRESENT, dt);
-}
+```
+engine_run(app), every frame:
+  dt = display_get_delta_time()                time between presented frames
+  pace_wait()                                  Latency = Lowest only: the last frame is on screen
+  a display option change goes to libdragon    (display_change(), at this frame boundary)
+  fb = display_get()                           waits for a free framebuffer
+  audio: snd_update()                          queues the mix on the RSP without waiting (default poll point)
+  input_poll()                                 this vblank's controller read -> pads -> actions
+  scene_manager_update(dt)
+    scene_update(current, dt)
+      per-object on_update(dt)
+      scene->on_update(dt)                     game logic on this frame's actions; the Start menu
+                                               (game_menu_update() in the scenes that offer it)
+      physics_world_update(), objects follow their bodies
+      camera_update(), colliders follow their objects, collision_test_all()
+  debug_menu_update(), testbed_update()        Debug tab, D-Up/D-Down shortcuts, Reset Soak, Menu Sweep
+  app->on_frame(dt)                            the game's logic: scene switches from the Debug tab,
+                                               back to the Showcase when a benchmark ends
+  input_end_frame()                            rumble out to the pads
+  rdpq_attach(fb, engine_zbuf())
+  frame_record_begin()                         record into a queue from the pool
+  scene_manager_draw()
+    scene_draw(current)
+      view copies of the camera and lighting
+      sky_draw() or rdpq_clear(bg_color); rdpq_clear_z()
+      scene->on_draw()                         floor, shadows, the scene's own 3D
+      per-object on_draw()                     meshes, billboards
+      postfx_scene_grade()                     the colour grade, unless the scene defers it
+      scene->on_post_draw()                    particles, (the grade), HUD, dialog box, Start menu
+    transition fade                            if transitioning
+  overlay_draw()                               debug overlay page (not while the menu is open)
+  frame_record_end()                           hand the queue to the RSP, then a syncpoint
+  rdpq_detach_show()
 ```
 
-- **Input first.** The update runs after `display_get()`, so the frame acts on the controller read that started at the vblank `display_get()` woke on: one vblank less input lag than updating before the wait ([ENGINE.md](ENGINE.md), "Input and latency").
-- **Frame queue.** The frame's drawing is recorded into an rspq queue (a pool of four, usually two in flight) and handed to the RSP at `frame_record_end()`, so the CPU records the next frame while the RSP and RDP finish this one instead of stalling behind libdragon's per-frame `SYNC_FULL` hold (D38: 48 pillars went from 40.6 to 60 FPS). While a frame records, drawing code must not call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); a surface the RDP may still use is freed with `engine_call_after_rdp()`. Where the CPU keeps up with 60 FPS, frames queue ahead in the triple buffer and add about a vblank of input lag, which Latency = Lowest avoids ([ENGINE.md](ENGINE.md), "Frame queue").
+- **Input first.** The update runs after `display_get()`, so the frame acts on the controller read that started at the vblank `display_get()` woke on: one vblank less input lag than updating before the wait ([ENGINE.md](ENGINE.md#input-and-latency-s9)).
+- **Frame queue.** The frame's drawing is recorded into an rspq queue (a pool of four, usually two in flight) and handed to the RSP at `frame_record_end()`, so the CPU records the next frame while the RSP and RDP finish this one instead of stalling behind libdragon's per-frame `SYNC_FULL` hold (D38: 48 pillars went from 40.6 to 60 FPS). While a frame records, drawing code must not call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); a surface the RDP may still use is freed with `engine_call_after_rdp()`. Where the CPU keeps up with 60 FPS, frames queue ahead in the triple buffer and add about a vblank of input lag, which Latency = Lowest avoids ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)).
+- **The Start menu** is one menu for the whole game (`start_menu` in `main.c`). The scenes that offer it (the Showcase, the Legacy scene and, since Phase 3 S12c, the mesh viewer) drive it through `src/scenes/game_menu.c`: `game_menu_begin()` in `on_init` with the list of options the scene applies (the others are greyed out), `game_menu_update()` and `game_menu_apply_system()` in `on_update`, `game_menu_draw()` last in `on_post_draw`, `game_menu_end()` in `on_cleanup`. The benchmark has none; a scene with the menu is left through its Debug → Scene item ([MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine)).
 - **Audio.** `snd_update()` queues the mix as high-priority RSP work and returns without waiting for it (see [Audio](#audio)).
-- **Timing.** With triple buffering, `display_get()` waits for a free framebuffer rather than for vsync, so loop times alternate short and long (about 12.5 / 21 ms) at a steady 60 FPS. `dt` therefore comes from the display, not from the loop's own time, which carried that jitter into every animation until S6.2 (D19); a vblank handler measures how long each frame actually stays on screen ([ENGINE.md](ENGINE.md), "Pacing and time").
+- **Timing.** With triple buffering, `display_get()` waits for a free framebuffer rather than for vsync, so loop times alternate short and long (about 12.5 / 21 ms) at a steady 60 FPS. `dt` therefore comes from the display, not from the loop's own time, which carried that jitter into every animation until S6.2 (D19); a vblank handler measures how long each frame actually stays on screen ([ENGINE.md](ENGINE.md#pacing-and-time-s62)).
 
 The profiler, stats and memory hooks around this loop are described in [PROFILING.md](PROFILING.md).
 
@@ -246,10 +245,11 @@ See [RENDERING.md](RENDERING.md) for the full pipeline documentation.
 
 ```
 CPU (mesh_draw, per object): Model Matrix -> frustum cull (bounding sphere) -> MVP = VP * Model
-     -> per face group: planar groups culled and lit once (curved groups per triangle, below)
+     -> per face group: planar groups culled once; flat ones lit once (curved groups per triangle, below)
      -> vertex cache: each vertex of a visible group transformed once
         (MVP, near-plane / guard-band flags, viewport map, depth, fog factor, UVs)
-     -> per triangle: dropped if a corner is flagged; curved groups: winding cull + light;
+     -> smooth groups: each vertex lit once, into its record's shade colour
+     -> per triangle: dropped if a corner is flagged; curved groups: winding cull (+ light when flat);
         rdpq_triangle() straight from the corners' records
      -> recorded into the frame's rspq queue
 RSP: runs the queue at the end of the frame, feeds the RDP
@@ -258,96 +258,19 @@ RDP: Rasterize -> Texture Sample -> Z-Test -> (fog blend) -> Framebuffer
 
 - Software transforms on CPU, hardware rasterization on RDP
 - Hardware 16-bit Z-buffer (replaced painter's algorithm)
-- Triangle format chosen per material and fog state: `TRIFMT_ZBUF` `{X, Y, Z}` for flat, `TRIFMT_ZBUF_TEX` `{X, Y, Z, S, T, INV_W}` for textured, `TRIFMT_ZBUF_SHADE(_TEX)` (+ `R, G, B, A`) with fog
+- Triangle format chosen per material, its shading and the fog state: `TRIFMT_ZBUF` `{X, Y, Z}` for flat colour, `TRIFMT_ZBUF_TEX` `{X, Y, Z, S, T, INV_W}` for textured, `TRIFMT_ZBUF_SHADE(_TEX)` (+ `R, G, B, A`) with fog or for smooth materials ([RENDERING.md](RENDERING.md#triangle-formats))
+- Textures bind through the TMEM owner: a texture still in TMEM is not loaded again, within a draw, across draws and across frames ([TEXTURES.md](TEXTURES.md#tmem-residency))
 - Mesh draws read only the mesh's draw header, at a fixed D-cache colour ([MESH_SYSTEM.md](MESH_SYSTEM.md)); the per-triangle code and data are pinned in the caches ([HARDWARE.md](HARDWARE.md))
 
-## Lighting Model
+## Lighting, Shadows and the Floor
 
-Flat-shaded Blinn-Phong lighting computed on the CPU (once per planar face group, once per triangle on curved groups) with configurable directional sun, up to 4 point lights, and shadow casting.
+Full reference (every type and function, the call order, a minimal scene, limits and cost): [LIGHTING.md](LIGHTING.md).
 
-### Lighting Formula
+- **Lighting** is Blinn-Phong on the CPU with one directional sun, an ambient colour and up to 4 point lights (`MAX_POINT_LIGHTS`, diffuse only, smooth quadratic falloff to zero at their radius), configured per scene in `Scene.lighting` (`LightConfig`, reset by `lighting_init()` at every scene init). Each material is lit **flat** (once per planar face group; once per triangle on curved groups) or **smooth** (Gouraud since Phase 3 S5: once per vertex, interpolated by the RDP; `Material.shading`, [RENDERING.md](RENDERING.md#smooth-shading-gouraud)). The lit colour multiplies the material's base colour and texture. Point lights can be animated in the update ([LIGHT_ANIM.md](LIGHT_ANIM.md)).
+- **Shadows** lie on one plane (`ShadowConfig.floor_y`): blob shadows (a dark square under the caster) or projected silhouettes (the caster's light-facing faces flattened along the sun's direction, each vertex projected once). They are drawn after the floor and before the objects, with Z read and no Z write, between `shadow_begin()` and `shadow_end()`; each scene loops over its own casters.
+- **The floor** is a fixed 10 × 10 checkered grid at `FLOOR_Y` (−100), ±500 units: lit by the sun once per frame and by point lights per tile, fogged per tile on the CPU, 200 triangles.
 
-```
-color = ambient
-      + sun_color * sun_intensity * max(0, dot(normal, light_dir))          // diffuse
-      + specular_intensity * fast_pow_int(max(0, dot(normal, half_vec)), shininess)  // specular
-      + Σ point_light_contribution                                          // point lights
-```
-
-Where `half_vec = normalize(light_dir + view_dir)` and `fast_pow_int` uses binary exponentiation (5 multiplies for shininess=32 vs costly `powf`).
-
-### Point Lights
-
-Up to 4 point lights per scene (`MAX_POINT_LIGHTS`). Each has position, color, intensity, radius, and active flag. Smooth quadratic attenuation reaching zero at the radius boundary:
-
-```
-attenuation = (1 - (dist/radius)²)² * intensity
-```
-
-Optimizations: early-out when `distance² >= radius²` (before `sqrtf`), diffuse only (no specular per point light to stay within CPU budget).
-
-### Default Light Configuration
-
-| Component | Value | Notes |
-|-----------|-------|-------|
-| Sun Color | (0.85, 0.80, 0.70) | Warm white |
-| Sun Intensity | 1.0 | Brightness multiplier [0.0, 2.0] |
-| Direction | normalized(1, 1, 1) | Upper-right-front |
-| Ambient | (0.15, 0.15, 0.20) | Slightly blue tint |
-| Specular | 0.5 intensity, shininess 8 | Blinn-Phong |
-| Point Lights | 0 active | Up to 4 per scene |
-| Shadows | OFF | Blob or projected modes available |
-
-The lit color modulates the per-face base color and texture:
-```c
-final_pixel = texture_sample * (face_base_color * lighting) / 255
-```
-
-## Shadow System
-
-Two shadow modes rendered after the floor and before objects. Configured via `ShadowConfig` in `LightConfig`.
-
-### Shadow Modes
-
-| Mode | Cost | Visual |
-|------|------|--------|
-| `SHADOW_OFF` | 0 tris | No shadows |
-| `SHADOW_BLOB` | 2 tris/object | Dark quad under each object, scaled by bounding radius |
-| `SHADOW_PROJECTED` | the caster's light-facing triangles | Mesh silhouette projected onto floor plane along light direction |
-
-### RDP State
-
-```c
-rdpq_set_mode_standard();           // 1-cycle mode (CRITICAL for hardware)
-rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
-rdpq_mode_zbuf(true, false);        // Z-read ON, Z-write OFF
-```
-
-- **Z-read ON**: shadows respect floor depth, don't render through objects
-- **Z-write OFF**: shadows don't occlude objects drawn afterward
-- Shadow color derived from `ShadowConfig.darkness` (0.0 = invisible, 1.0 = fully black)
-
-### Blob Shadows
-
-`shadow_draw_blob()` draws two triangles under the caster: a square of `blob_radius` scaled by the caster's bounding radius (0.5–2×), skipped when the caster is below the floor or more than 400 units above it.
-
-### Projected Shadow Math
-
-Projecting a point along the light direction onto the floor plane is an affine map, so `shadow_draw_projected()` composes one matrix per caster that takes a local vertex straight to its shadow's clip position:
-
-```c
-// kx = lx / ly, kz = lz / ly (light direction l, toward the light)
-// S: x' = x - kx * (y - floor_y),  y' = floor_y + 0.01,  z' = z - kz * (y - floor_y)
-M = VP * S * model
-```
-
-Per caster:
-
-- **Culling:** nothing is drawn when the light is nearly horizontal (`ly < 0.05`) or when the shadow is off screen. The shadow of the caster's bounding sphere (radius r) fits in a sphere of radius r / ly around the projected centre, which is tested against the frustum (`mesh_world_sphere()` on the bounds in the caster's draw header, `mesh->draw`, + `camera_sphere_visible()`). Like `mesh_draw()`, the shadow reads nothing else from the `Mesh`: groups, vertices and indices come from the header.
-- **Light-facing faces only:** for a closed mesh (`backface_cull` on) the faces turned toward the light cover the shadow exactly, so the others are skipped: a planar face group is tested once with its normal against the light direction, a triangle of a curved group by its projected winding. Open or double-sided meshes project every face.
-- **Each vertex once:** a vertex is projected the first time a drawn triangle needs it and kept in static scratch (`MESH_MAX_VERTICES` entries) for the rest of the caster; vertices behind the near plane or outside the guard band drop the triangles that use them.
-
-Draw order: background → floor → shadows → objects → particles → HUD → menu
+Draw order: background → floor → shadows → objects → particles → (grade) → HUD → menu
 
 ## Particle System
 
@@ -378,87 +301,15 @@ Camera-facing textured quads (`src/render/billboard.c`), used by the demo's mark
 - A scene object with `on_draw = billboard_draw` and a `BillboardData` (texture slot, spherical or cylindrical mode, width/height, tint) in `data`.
 - One shared unit-quad mesh (`billboard_init()` / `billboard_cleanup()`): textured, alpha cutout, no back-face culling. Each draw builds a model matrix that faces the camera (cylindrical mode rotates around Y only), sets the shared material's texture slot and tint with `mesh_set_material()` (drawing reads the material from the mesh's draw header), and calls `mesh_draw()`, so frustum culling, lighting, fog and stats apply as for any mesh.
 
-## Fog & Atmosphere System
+## Fog, Sky and Post-Effects
 
-Distance-based fog and configurable sky gradients for atmospheric depth cues and mood setting. Uses a hybrid approach: hardware RDP fog for mesh geometry, CPU-side fog for floor tiles and particles.
+Fog, the sky gradient, the presets and the grade's API: [LIGHTING.md](LIGHTING.md#atmosphere-fog-and-the-sky). The panorama band and the grade's cost: [SKY.md](SKY.md).
 
-### Architecture
-
-```
-AtmospherePreset (static const, data-driven)
-    ↓ atmosphere_apply_preset()
-FogConfig (global: enabled, color, near, far)
-SkyConfig (global: enabled, band_count, band_colors[5])
-    ↓
-Renderers query atmosphere state per frame:
-  mesh_draw()     → hardware fog (RDPQ_FOG_STANDARD via shade alpha)
-  floor_draw()    → CPU fog (per-tile color blend toward fog color)
-  particle_draw() → CPU fog (additive: RGBA dimmed; alpha: alpha thinned)
-  sky_draw()      → gradient fill rectangles (interpolated strips), called by scene_draw()
-```
-
-### Hardware Fog (mesh_draw)
-
-The RDP's built-in fog blender (`RDPQ_FOG_STANDARD`) uses the shade alpha channel as a per-vertex fog mix factor:
-
-```
-output = vertex_color * shade_alpha + fog_color * (1 - shade_alpha)
-```
-
-`mesh_draw()` reads the fog state once per draw. When fog is enabled it sets the fog colour (`rdpq_set_fog_color()`), adds `rdpq_mode_fog(RDPQ_FOG_STANDARD)` to each mode it sets, and switches vertex formats and combiners. The vertex cache's records are laid out in the format the group uses (the stride pads each record to a multiple of 16 bytes):
-
-| Fog | Material | Format | Floats/vert | Record stride | Combiner |
-|-----|----------|--------|-------------|---------------|----------|
-| OFF | Flat | `TRIFMT_ZBUF` | 3 | 4 | `RDPQ_COMBINER_FLAT` |
-| OFF | Textured | `TRIFMT_ZBUF_TEX` | 6 | 8 | `RDPQ_COMBINER_TEX_FLAT` |
-| ON | Flat | `TRIFMT_ZBUF_SHADE` | 7 | 8 | `RDPQ_COMBINER_SHADE` |
-| ON | Textured | `TRIFMT_ZBUF_SHADE_TEX` | 10 | 12 | `RDPQ_COMBINER_TEX_SHADE` |
-
-Per-vertex shade data: `{R, G, B, A}` where RGB = lit color (0.0-1.0 range: the planar group's, or the curved triangle's, written into the triangle's three records just before it is submitted) and A = `1.0 - fog_factor` (1.0 = fully visible, 0.0 = fully fogged). The fog factor is computed once per vertex of a visible group, from `clip.w` (camera-space depth), using linear interpolation between fog near and far planes (`fog_calculate_factor()`).
-
-### CPU Fog (floor + particles)
-
-The floor grid shares vertices between adjacent tiles (prevents sub-pixel gaps). Shade-based formats require per-vertex color, but adjacent tiles need different checker colors — incompatible. Solution: per-tile average depth → `fog_blend_color()` → `rdpq_set_prim_color()`.
-
-The floor also computes per-tile point light contributions (`floor_point_light_add()`). When point lights and/or fog are active, the floor uses a per-tile rendering path that computes lighting at each tile center and blends fog per-tile. When neither is active, a fast batched path renders all light/dark tiles in two passes with only 2 `rdpq_set_prim_color()` calls total.
-
-Particles use `RDPQ_BLENDER_ADDITIVE`. Combining with `RDPQ_FOG_STANDARD` requires a 2-pass blender (assertion failure). Also, adding fog color via additive blend brightens distant particles (wrong). Solution: multiply RGBA by `1 - fog_factor` — distant particles fade to black (invisible in additive). Alpha-blended particles (`RDPQ_BLENDER_MULTIPLY`, S10) multiply only their alpha, so distant smoke thins into the fog and keeps its colour.
-
-### Sky Gradient
-
-`sky_draw()` renders a smooth vertical gradient from 60 horizontal strips of 4 pixels, drawn as fill rectangles; neighbouring strips that come out the same 16-bit colour are merged (28 rectangles for Clear Day), and a horizon panorama can follow ([SKY.md](SKY.md)). Band colors from `SkyConfig` are treated as evenly-spaced gradient stops; each strip's color is linearly interpolated between the two nearest stops. This produces smooth transitions instead of hard-edged flat bands. Fill mode is set once; each strip only changes the fill colour. A one-band sky is a single full-screen rectangle.
-
-The sky is the frame's background: `scene_draw()` calls `sky_draw()` instead of the colour clear whenever `sky_covers_screen()` (sky enabled with at least one band), and clears to `bg_color` otherwise. Scenes do not draw the sky themselves.
-
-Critical design rule: **bottom sky band = fog color = bg_color** in every preset. This creates seamless blending from sky → fog → background clear color.
-
-### Presets
-
-7 built-in presets, each configuring fog + sky + background color + linked lighting hints:
-
-| Preset | Fog Near | Fog Far | Sky Bands | Lighting Hint | Mood |
-|--------|----------|---------|-----------|---------------|------|
-| Clear Day | 400 | 1400 | 4 (deep blue → pale blue) | Full sun, neutral | Bright, open |
-| Overcast | 250 | 1000 | 3 (grey tones) | Dim sun, cool ambient | Muted |
-| Foggy | 100 | 600 | 2 (grey) | Low sun, high ambient | Low visibility |
-| Dense Fog | 50 | 350 | 2 (white-grey) | Minimal sun, fog ambient | Very close |
-| Sunset | 300 | 1200 | 5 (purple → orange) | Golden sun, warm ambient | Warm dramatic |
-| Dusk | 200 | 900 | 4 (dark purple) | Dim sun, cool-purple | Twilight |
-| Night | 300 | 1000 | 3 (near-black) | Near-zero sun, dark blue | Dark |
-
-Each preset includes a `LightingHint` with `sun_intensity`, `ambient` color, and `sun_color`. When applied, the demo scene reads these hints and adjusts the `LightConfig` accordingly, creating cohesive atmosphere-lighting combinations (e.g., Night mode dims the sun to 5% and shifts ambient to dark blue).
-
-### Performance
-
-- **Fog OFF**: Zero overhead — the unfogged formats and combiners, no fog factor computed
-- **Fog ON (mesh)**: +4 floats per vertex (shade R G B A), one `fog_calculate_factor()` per transformed vertex and the shade colour written per triangle. The RDP stays in 1-cycle mode: fog takes one blender pass, and libdragon switches to 2-cycle only when a blending formula needs the second (opaque meshes set none)
-- **Fog ON (floor)**: ~100 `rdpq_set_prim_color()` calls vs 2 unfogged (color dedup reduces actual calls)
-- **Fog ON (particles)**: one `fog_calculate_factor()` per particle, from the `w` of the centre transform the renderer already does
-- **Sky**: 60 fill rectangles per frame, drawn instead of the colour clear — negligible RDP cost
-
-### Menu Integration
-
-ENVIRON tab (tab 3) with 8 items: Preset (8 options), Fog On/Off, Fog Near, Fog Far, Fog Color, Sky On/Off, Panorama On/Off, Grade (Off, Auto and the grade presets; [SKY.md](SKY.md)). Named presets auto-enable fog+sky and sync menu toggles. Custom mode allows individual control; with a named preset the five sub-items are disabled (the demo updates the disabled states only when the preset changes).
+- **Fog** is engine-wide state (`FogConfig` in `atmosphere.c`): linear between a near and a far camera-space depth. Meshes use the RDP's fog blender through shade alpha (each vertex's `1 − fog factor`), which switches their materials to the shaded triangle formats; the floor (per tile) and particles (per particle) apply it on the CPU, because the floor's tiles share vertices and the particles' additive blend cannot take the RDP's fog pass. Shadows are not fogged.
+- **The sky** is the frame's background: `scene_draw()` draws it instead of the colour clear while it is on. A gradient of 4-pixel strips between up to 5 colour stops, merged where neighbouring strips come out the same 16-bit colour (28 fill rectangles for Clear Day), and over it, when a scene loads one, a 1280 × 64 CI4 panorama band that turns with the camera and fades into the fog through its palette (Phase 3 S9).
+- **Presets.** Seven (Clear Day, Overcast, Foggy, Dense Fog, Sunset, Dusk, Night) set fog and sky together; each also suggests a background colour, a light (`LightingHint`) and a colour grade, which the scene applies. In every preset the bottom sky band, the fog colour and the background colour are one colour, so distant geometry fades into the horizon without a seam.
+- **Colour grade and fade.** One blended full-screen rectangle pulls the picture towards a colour (Warm, Cool, Dusk, Night); the scene manager's transition fade is the same rectangle in black or white. About 1.6 ms of RDP time per pass on the Analogue 3D, so the grade is off unless a scene sets one ([SKY.md](SKY.md#colour-grade)).
+- **Cost** of fog, sky and grade: [LIGHTING.md](LIGHTING.md#cost).
 
 ## Input and Actions
 
@@ -519,12 +370,14 @@ See [SCENE_SYSTEM.md](SCENE_SYSTEM.md) for full documentation.
 - Object flags (`SCENE_OBJ_CASTS_SHADOW`, `SCENE_OBJ_SELECTABLE`) drive the shadow pass and selection
 - Scene manager with transitions (cut, fade-black, fade-white)
 - **Soft reset**: set `scene->reset_requested = true` to trigger cleanup + reinit next frame (reusable for game logic: level restarts, death screens, debug reset)
-- Up to 32 objects and 16 declared textures per scene; declared textures load before `on_init` and are freed after `on_cleanup`
+- Up to 32 objects and 16 declared textures per scene; declared textures load before `on_init` and are released after `on_cleanup` (each sprite is freed once the RDP is past the frames that use it)
 - Per-object update/draw callbacks via SceneObject
-- Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (floor, shadows) → per-object on_draw → on_post_draw (particles → HUD → dialog box → menu)
+- Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (floor, shadows) → per-object on_draw → the colour grade (unless the scene defers it) → on_post_draw (particles → HUD → dialog box → menu)
 - `scene_init()` restarts the mesh geometry placement, so a scene's meshes take the same D-cache colours after every boot and reset
-- The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. Only the demo scene drives the Start menu
+- The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. The scenes that offer the Start menu (the Showcase, the Legacy scene and the mesh viewer) drive it through `scenes/game_menu.c`
+- Engine-wide state a scene changes (fog, sky, grade, panorama, the shading override) survives a scene switch: each scene puts back what it changed in `on_cleanup` ([LIGHTING.md](LIGHTING.md#where-the-state-lives))
 - Support for both independent and shared-coordinate scenes
+- The ROM's scenes: the Showcase (boots first), the Legacy scene, the benchmark and the mesh viewer, switched from Start → Debug → Scene
 
 ## Camera System
 
@@ -589,16 +442,18 @@ The `snd_*` sound module over libdragon's audio, mixer and wav64 (`src/audio/`, 
 
 ## Memory Budget (4MB)
 
-Measured on the Analogue 3D, debug build ([BENCHMARKS.md](BENCHMARKS.md); the Memory overlay page shows the live values):
+Measured on the Analogue 3D and in ares, debug build ([BENCHMARKS.md](BENCHMARKS.md), [SHOWCASE.md](SHOWCASE.md#memory); the Memory overlay page shows the live values):
 
 | Resource | Size | Notes |
 |----------|------|-------|
 | Framebuffer x3 | 460,800 B | 320x240 x 2 bytes x 3, heap-allocated by `display_init()` |
 | Z-buffer | 153,600 B | 320x240 x 2 bytes, `display_get_zbuf()` (called by `engine_init()`) takes it from the top of the heap |
-| Heap in use after the demo loads | ~0.9 MB | Includes the framebuffers and Z-buffer, meshes, sprites, audio |
-| Frame queues | ~61 KB in the demo | Each keeps its largest recorded frame (~100 B per triangle); released on scene switches ([ENGINE.md](ENGINE.md), "Frame queue") |
-| Textures (sprites) | ~2 KB each | 8 x 32x32 RGBA16 in the demo |
-| TMEM per frame | 4KB max | RDP on-chip texture cache |
+| Heap in use | 1,066 KB in the Showcase (console, `SHOW` rows' `heap_kb`); 915,984–948,584 B in the Legacy scene (ares) | Includes the framebuffers and Z-buffer, the frame queues, meshes, sprites, the panorama, cached HUD text, audio |
+| Frame queues | ~160 KB in the Showcase; ~61 KB in the demo when measured in Phase 3 S2b | Each keeps its largest recorded frame (~100 B per triangle); released on scene switches ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)) |
+| Textures (sprites) | 32x32: 2,048 B of pixels as RGBA16, 512 B + a 16-colour palette as CI4 | The cube faces, marker and tree ship as CI4 since Phase 3 S6 ([TEXTURES.md](TEXTURES.md#formats)) |
+| Sky panorama | ~41 KB while a scene shows it | 40,960 B of CI4 pixels, the sprite header and a palette ring ([SKY.md](SKY.md#memory-and-the-tmem)) |
+| Start menu text cache | ~98 KB while the menu is open | freed when it closes ([MENU_SYSTEM.md](MENU_SYSTEM.md)) |
+| TMEM | 4KB | RDP on-chip texture memory, planned by the TMEM owner |
 | Stack | 64 KB reserved | Peak use ~3 KB (~4.5 KB with the RDP validator) |
 
 Static code and data come on top (`tools/rom_budget.py` reports text + data + bss; CI fails above 1 MB). The Analogue 3D reports an Expansion Pak (8 MB), but design for 4 MB. Shared resources (framebuffers, Z-buffer) persist across scene transitions. Per-scene textures load/unload with the scene.
@@ -610,59 +465,72 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 - Frustum culling rejects entire objects before per-face work
 - Backface culling skips ~50% of faces on convex objects: once per planar group, per triangle on curved groups
 - Vertex cache: each vertex of a visible face group is transformed once, not once per triangle corner
+- Smooth materials are lit per vertex in object space when the model's scale is uniform: a few dot products per vertex, no transform of the normal
 - Frame queue: the CPU records the next frame while the RSP and RDP finish the last one; the audio mix is queued, not waited for
 - Static-static collision pairs skipped; collision scans stop at the highest active slot
 - Broadphase AABB culling before narrowphase shape tests
 - Projected shadows: one composed matrix per caster, each vertex projected at most once, faces turned away from the light skipped
 - Particles: one transform per particle, per-emitter constants hoisted out of the update loop
+- Levels of detail chosen in the update, so distant objects cost fewer triangles without any change to the draw loops ([LOD.md](LOD.md))
 - Render hot path linked contiguously so it does not thrash the direct-mapped I-cache, and its static data and mesh geometry placed at fixed D-cache colours away from the render stack ([HARDWARE.md](HARDWARE.md))
 
 ### RDP
 - Batch triangles by render state to minimize mode changes
-- One texture upload per visible textured face group; consecutive groups of one draw that share a texture reuse the upload (no residency across draws yet)
+- Textures bind through the TMEM owner: a texture already in TMEM is not loaded again, within a draw and across draws; a table-driven scene groups its draws by texture (`texture_order_table()`) for one load per distinct texture per frame ([TEXTURES.md](TEXTURES.md#tmem-residency))
 - Z-buffer eliminates need for CPU-side depth sorting
-- The sky replaces the colour clear instead of painting over it
-- Transition overlays use 1-cycle mode triangles (hardware-safe)
+- The sky replaces the colour clear instead of painting over it; its gradient strips of one 16-bit colour are merged
+- The colour grade and the transition fade are one rectangle each, not triangles
 
 ### Memory
 - The Z-buffer comes from `display_get_zbuf()` (allocated once at the top of RDRAM, reused every frame)
-- Sprite slots are loaded once at scene init, uploaded to TMEM per-frame as needed
+- Sprite slots are loaded once at scene init and loaded into TMEM only when not resident
 - Per-scene texture load/free prevents accumulation
+- The Start menu's text cache exists only while the menu is open; the frame queues are released on scene switches
 - Menu/text configs are stack-allocated or static
 
 ## Source Files
 
-"Host-tested": compiled into the unit tests in `tests/host/` ([DEBUGGING.md](DEBUGGING.md), "Unit tests").
+"Host-tested": compiled into the unit tests in `tests/host/` ([DEBUGGING.md](DEBUGGING.md#unit-tests)). Which files are the engine and which the demo game: [INDEX.md](INDEX.md#engine-or-game-the-source-tree).
 
 | File | Purpose |
 |------|---------|
-| `src/main.c` | The demo game: builds the Start menu (`settings_init()`, then the Debug tab) and the scene manager, switches scenes (`app_frame`, the engine's `on_frame`) |
+| `src/main.c` | The demo game: builds the Start menu (`settings_init()`, then the Debug tab) and the scene manager, boots into the Showcase, switches scenes (`app_frame`, the engine's `on_frame`) |
 | **Engine core** | ([ENGINE.md](ENGINE.md)) |
-| `src/engine/engine.c/h` | Hardware and subsystem init, the variable-timestep frame loop, the frame queue (`engine_call_after_rdp()`), frame-rate cap and pacing, presented-frame and input-lag tracking, `make HEAP_PAD=N` |
+| `src/engine/engine.c/h` | Hardware and subsystem init, the variable-timestep frame loop, the frame queue (`engine_call_after_rdp()`), frame-rate cap and pacing, display options (`engine_set_vi_filter()`, `engine_set_gamma()`), presented-frame and input-lag tracking, `make HEAP_PAD=N` |
+| `src/engine/display_opts.c/h` | The display options' choices, libdragon presets and VI_CTRL bits, the change tracker (pure, host-tested; [DISPLAY.md](DISPLAY.md)) |
 | `src/engine/engine_config.h` | Build constants: screen size, framebuffer count, max dt, guard band |
 | `src/engine/frame_queue.h` | `engine_frame_queue_release()`: gives back the frame queues' memory (the scene manager calls it on scene switches) |
-| `src/engine/hot.h` | `ENGINE_HOT`, `ENGINE_HOT_LOOP`, `ENGINE_HOT_HEAD`, `ENGINE_HOT_FLOOR`, `ENGINE_NOINIT`; the mesh geometry colour window (`ENGINE_GEOMETRY_COLOUR_*`) |
+| `src/engine/instance_table.c/h` | The running scene's per-object draw table at a fixed D-cache colour, for scenes that draw many objects from one pinned loop (the benchmark, the Showcase) |
+| `src/engine/hot.h` | `ENGINE_HOT`, `ENGINE_HOT_LOOP`, `ENGINE_HOT_LOOP_ALT`, `ENGINE_HOT_HEAD`, `ENGINE_HOT_FLOOR`, `ENGINE_NOINIT`; the mesh geometry colour window (`ENGINE_GEOMETRY_COLOUR_*`) |
 | `src/engine/hot_text.ld`, `hot_data.ld` | I-cache placement of the render hot path (the hot-text link order) and D-cache placement of its static data ([HARDWARE.md](HARDWARE.md)) |
 | `src/engine/engine_ld.awk` | Builds `build/<variant>/engine.ld` from libdragon's `n64.ld` with both fragments |
 | `src/engine/layout_pad.c` | `make LAYOUT_PAD=N`: moves every unpinned function and static variable (layout-stability test) |
 | `src/engine/util.h` | `ARRAY_LEN()` |
 | **Rendering** | ([RENDERING.md](RENDERING.md)) |
 | `src/render/camera.c/h` | Multi-mode camera, 3D math, frustum culling, collision (host-tested; [CAMERA.md](CAMERA.md)) |
-| `src/render/mesh.h` | Mesh types (`Mesh`, the `MeshDraw` draw header, `MeshFaceGroup`, `Material`), limits and API (`mesh_finalize`, `mesh_set_material`, `mesh_draw` ...), inline helpers (`mesh_world_sphere`, `mesh_world_bounds`, `mesh_normal_matrix`, `mesh_screen_area2`) ([MESH_SYSTEM.md](MESH_SYSTEM.md)) |
+| `src/render/mesh.h` | Mesh types (`Mesh`, the `MeshDraw` draw header, `MeshFaceGroup`, `Material`), limits and API (`mesh_finalize`, `mesh_set_material`, `mesh_draw`, `mesh_set_shading_override` ...), inline helpers (`mesh_world_sphere`, `mesh_world_bounds`, `mesh_normal_matrix`, `mesh_screen_area2`) ([MESH_SYSTEM.md](MESH_SYSTEM.md)) |
 | `src/render/mesh_build.c` | Mesh builder, `mesh_finalize()` (face-group vertex ranges, the draw header and geometry block at a fixed D-cache colour), `mesh_set_material()`, bounds and face-group analysis (host-tested) |
-| `src/render/mesh.c` | `mesh_draw()`, the universal draw function, and its vertex cache |
+| `src/render/mesh.c` | `mesh_draw()`, the universal draw function: culling, flat and smooth lighting, the vertex cache, submission, the shading override |
+| `src/render/mesh_load.c/h` | Runtime meshes: `mesh_load()` / `mesh_parse()` read an MSH1 file and build through the builder (host-tested; [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4)) |
+| `src/render/mesh_lod.c/h` | Levels of detail: `MeshLOD`, selection with hysteresis, precomputed bands, chains loaded from files (host-tested; [LOD.md](LOD.md)) |
 | `src/render/mesh_defs.c/h` | Shape library: pillar, platform, pyramid, sphere factory functions (host-tested) |
 | `src/render/cube.c/h` | Cube geometry (textured, built on Mesh) |
-| `src/render/floor.c/h` | Checkered floor grid (dynamic, Z-biased, point light illumination) |
-| `src/render/lighting.c/h` | Blinn-Phong lighting, point lights, configurable sun |
-| `src/render/texture.c/h` | Texture slots, per-scene loading, `texture_bind()` through the TMEM owner ([TEXTURES.md](TEXTURES.md)) |
+| `src/render/lighting.c/h` | Blinn-Phong lighting: `LightConfig`, point lights, shadow settings, the flat path (`lighting_calculate()`) and the per-vertex path of smooth materials (host-tested; [LIGHTING.md](LIGHTING.md)) |
+| `src/render/light_anim.c/h` | Animated point lights: flicker, pulse, orbit, path, `LightAnimTrack` (host-tested; [LIGHT_ANIM.md](LIGHT_ANIM.md)) |
+| `src/render/shadow.c/h` | Blob and projected shadows on the floor plane ([LIGHTING.md](LIGHTING.md#shadows)) |
+| `src/render/floor.c/h` | Checkered floor grid: Z-biased, point lights and fog per tile ([LIGHTING.md](LIGHTING.md#the-floor)) |
+| `src/render/atmosphere.c/h` | Fog, the sky gradient (`sky_draw()`), 7 atmosphere presets ([LIGHTING.md](LIGHTING.md#atmosphere-fog-and-the-sky)) |
+| `src/render/skybox.c/h` | The sky panorama: loading, the palette tint, the blit ([SKY.md](SKY.md)) |
+| `src/render/sky_band.c/h` | The panorama's arithmetic: placement, TMEM pieces, fog and light tint, gradient runs (pure, host-tested) |
+| `src/render/postfx.c/h` | The full-screen blended rectangle the colour grade and the scene fade share |
+| `src/render/postfx_grade.c/h` | Colour grade presets and the frame's grade (pure, host-tested) |
+| `src/render/texture.c/h` | Texture slots, per-scene loading, `texture_bind()` through the TMEM owner, `texture_order_table()` ([TEXTURES.md](TEXTURES.md)) |
 | `src/render/tmem.c/h` | The TMEM owner: what TMEM holds across draws, placement, eviction, draw order by texture (pure, host-tested) |
 | `src/render/billboard.c/h` | Billboard system: camera-facing textured quads ([BILLBOARDS.md](BILLBOARDS.md)) |
-| `src/render/shadow.c/h` | Shadow casting (blob + projected planar shadows) |
 | `src/render/particle.c/h` | Particle pool, emitters and update (host-tested); public API ([PARTICLES.md](PARTICLES.md)) |
 | `src/render/particle_draw.c` | Particle renderer (direct RDP batch, hot path) |
 | `src/render/particle_internal.h` | Particle state shared by the two particle files |
-| `src/render/atmosphere.c/h` | Fog config, sky gradient renderer, 7 atmosphere presets |
+| `src/render/anim_sprite.c/h` | Sprite sheets (ANM1) and the animation player; no renderer before Phase 3 S7b (host-tested; [SPRITE_ANIM.md](SPRITE_ANIM.md)) |
 | **World** | |
 | `src/math/vec3.h` | Vector math library (header-only) |
 | `src/collision/collision.c/h` | Collision detection, raycasting, overlap queries (host-tested; [COLLISION.md](COLLISION.md)) |
@@ -676,7 +544,7 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | **UI and dialog** | ([UI.md](UI.md), [MENU_SYSTEM.md](MENU_SYSTEM.md), [DIALOG.md](DIALOG.md)) |
 | `src/ui/text.c/h` | Fonts, `text_draw()`, `text_render_paragraph()` |
 | `src/ui/menu.c/h`, `ui_input.h` | Tabbed menu model and its input (`UiInput`): scrolling, disabled items, cancel/revert (host-tested) |
-| `src/ui/settings.c/h` | The game's options (Start menu tabs 0–4): one table of labels, choices and values, typed accessors, change tracking (host-tested) |
+| `src/ui/settings.c/h` | The demo's options (Start menu tabs 0–4): one table of labels, choices and values, typed accessors, change tracking (host-tested) |
 | `src/ui/menu_view.c/h`, `ui_layer.c/h`, `ui_style.c/h`, `ui_draw.c/h` | Menu drawing in a style; cached UI text; the Debug/Classic/Minimal styles; rectangles, gradients and gauges |
 | `src/ui/ui_hud.c/h` | HUD panels: cached text blocks refreshed at a fixed rate |
 | `src/ui/textbox.c/h` | Dialog box: pages, typewriter reveal, choices |
@@ -684,23 +552,49 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | **Audio** | ([AUDIO.md](AUDIO.md)) |
 | `src/audio/audio.c/h` | Sound module (`snd_*`): music slots with crossfades, SFX voices, positional sound, volume ramps, mix mode and poll point |
 | `src/audio/snd_mix.c/h` | Voice choice and positional gains (pure; host-tested) |
-| `src/audio/sound_bank.c/h` | Sound event definitions and path mapping |
-| **Scenes and tools** | |
-| `src/scenes/demo_scene.c/h` | Demo scene: mesh objects, billboards, selection, menu semantics, HUD, dialog |
-| `src/scenes/demo_controls.c/h` | The demo's actions, default bindings and action names (host-tested) |
-| `src/scenes/demo_tour.c/h` | `make TOUR=1`: scripted screenshot tour of the demo |
-| `src/scenes/benchmark_scene.c/h` | Benchmark scene: stress steps and BENCH CSV rows ([BENCHMARKS.md](BENCHMARKS.md)) |
-| `src/debug/*.c/h` | Build switches, Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture, Reset Soak / Menu Sweep ([DEBUGGING.md](DEBUGGING.md), [PROFILING.md](PROFILING.md)) |
+| `src/audio/sound_bank.c/h` | Sound event definitions and path mapping (the demo's sounds) |
+| **Developer tools** | ([DEBUGGING.md](DEBUGGING.md), [PROFILING.md](PROFILING.md)) |
+| `src/debug/engine_debug.h` | Build switches (`ENGINE_DEBUG`, `ENGINE_PROFILE`, `ENGINE_STATS`), `ENGINE_LOG()` / `ENGINE_ASSERT()` (compiled out of release builds) |
+| `src/debug/debug_menu.c/h` | The Debug tab and the D-Up/D-Down shortcuts: overlay, profiler, the RDP validator toggle, CSV dump, the Scene and Bench items |
+| `src/debug/profiler.c/h`, `stats.c/h`, `memstats.c/h`, `frametime.c/h` | CPU profiler slots and RDP counters, per-frame counters, memory, frame time and presented frames |
+| `src/debug/overlay.c/h` | The overlay pages |
+| `src/debug/rdp_debug.c/h` | One-frame RDP captures and the crash test |
+| `src/debug/testbed.c/h` | Reset Soak and Menu Sweep |
+| `src/debug/remote.c/h` | SummerCart64: restart into an uploaded ROM on the PC's request, pictures of the screen over USB (debug ROMs) |
+| **The demo game's scenes** | |
+| `src/scenes/game_menu.c/h` | The Start-menu driver the Showcase, the Legacy scene and the mesh viewer share: opening, the opener's input, the scope of options, drawing, closing |
+| `src/scenes/showcase_scene.c/h` | The Showcase, the scene the game boots into: the courtyard, lights, particles, LOD, controls, HUD, the measured tour ([SHOWCASE.md](SHOWCASE.md)) |
+| `src/scenes/showcase_view.c/h` | Its pure logic: layout, times of day, views, the tour's sequencing, HUD lines and log rows (host-tested) |
+| `src/scenes/demo_scene.c/h` | The Legacy scene (the original demo): mesh objects, billboards, selection, menu semantics, HUD, dialog |
+| `src/scenes/demo_controls.c/h` | The Legacy scene's actions, default bindings and action names (host-tested) |
+| `src/scenes/demo_lod.c/h`, `demo_light_anim.c/h`, `demo_sky.c/h` | The Legacy scene's LOD chains, animated lights, and panorama and grade options |
+| `src/scenes/demo_tour.c/h` | `make TOUR=1`: scripted screenshot tour (Legacy scene, then the Showcase) |
+| `src/scenes/viewer_scene.c/h` | The mesh viewer, with the Start menu since S12c; the file-system side of runtime meshes and the mesh texture resolver ([VIEWER.md](VIEWER.md)) |
+| `src/scenes/asset_view.c/h` | The viewer's pure logic: the file list, fit, block colours, counts, texture slots (host-tested) |
+| `src/scenes/benchmark_scene.c/h` | Benchmark scene: the `BENCH_KINDS` list, stress steps and BENCH CSV rows ([BENCHMARKS.md](BENCHMARKS.md)) |
+| `src/scenes/bench_kind.h`, `bench_*.c` | A benchmark kind in its own file: Mesh, Assets, Sky, LOD, Shade, Display, Anim, TMEM |
 
 ## Documentation Index
+
+The documentation by task, and the map of the source tree: [INDEX.md](INDEX.md).
 
 | Document | Contents |
 |----------|----------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | This file — system overview |
+| [INDEX.md](INDEX.md) | The docs by task, engine or game in the source tree, every doc in one line |
 | [ENGINE.md](ENGINE.md) | Engine core: init, the frame loop, frame queue, pacing, input latency |
-| [RENDERING.md](RENDERING.md) | Rendering pipeline details |
-| [MESH_SYSTEM.md](MESH_SYSTEM.md) | Mesh/model abstraction |
-| [TEXTURES.md](TEXTURES.md) | Texture pipeline and TMEM |
+| [CONFIG.md](CONFIG.md) | Every limit, build option and runtime option: value, where it is set, whether it is safe to change |
+| [DISPLAY.md](DISPLAY.md) | VI filter and gamma options |
+| [RENDERING.md](RENDERING.md) | Rendering pipeline details, flat and smooth shading |
+| [LIGHTING.md](LIGHTING.md) | Lighting, shadows, the floor, fog and sky, the colour grade and fade |
+| [LIGHT_ANIM.md](LIGHT_ANIM.md) | Animated point lights |
+| [SKY.md](SKY.md) | Sky panorama, colour grade, bloom verdict |
+| [MESH_SYSTEM.md](MESH_SYSTEM.md) | Mesh/model abstraction, runtime meshes |
+| [LOD.md](LOD.md) | Mesh levels of detail |
+| [VIEWER.md](VIEWER.md) | The mesh viewer scene |
+| [SHOWCASE.md](SHOWCASE.md) | The Showcase scene |
+| [TEXTURES.md](TEXTURES.md) | Texture pipeline, formats and the TMEM owner |
+| [SPRITE_ANIM.md](SPRITE_ANIM.md) | Sprite sheets and the animation player |
 | [PARTICLES.md](PARTICLES.md) | Particle system |
 | [BILLBOARDS.md](BILLBOARDS.md) | Billboards |
 | [AUDIO.md](AUDIO.md) | Audio mixer and sound bank |
@@ -708,12 +602,12 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | [COLLISION.md](COLLISION.md) | Collision detection and raycasting |
 | [PHYSICS.md](PHYSICS.md) | Physics engine: gravity, bounce, impulse, timestep |
 | [SCENE_SYSTEM.md](SCENE_SYSTEM.md) | Scene/world management |
-| [MENU_SYSTEM.md](MENU_SYSTEM.md) | Menu overlay system |
+| [MENU_SYSTEM.md](MENU_SYSTEM.md) | Menu overlay system and the settings table |
 | [UI.md](UI.md) | UI styles, cached text layers, primitives, menu view |
 | [DIALOG.md](DIALOG.md) | Dialog: JSON conversations, the runner, the text box |
 | [INPUT.md](INPUT.md) | Controller input handling |
 | [EXTENDING.md](EXTENDING.md) | How-to recipes and the contribution stage gate |
-| [DEBUGGING.md](DEBUGGING.md) | Debug tab, logs, RDP validator and capture, crashes, unit tests |
+| [DEBUGGING.md](DEBUGGING.md) | Debug tab, logs, remote restart, RDP validator and capture, crashes, unit tests |
 | [PROFILING.md](PROFILING.md) | Profiler, stats, memory, frame time, RDP load, CSV rows |
 | [BENCHMARKS.md](BENCHMARKS.md) | Benchmark scene and measured results |
 | [HARDWARE.md](HARDWARE.md) | Analogue 3D + SummerCart64 facts, RDP rules, CPU caches |

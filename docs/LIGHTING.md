@@ -1,0 +1,490 @@
+# Lighting, Shadows, the Floor and Atmosphere
+
+How a scene is lit and what surrounds it: the sun, the ambient light and up to four point lights (`lighting.h`), shadows on the ground (`shadow.h`), the engine's floor grid (`floor.h`), fog and the sky gradient (`atmosphere.h`), and the full-screen colour grade and scene fade (`postfx.h`, `postfx_grade.h`). This page is the reference for those six headers: what each part is for, every public type and function, the order a scene's draw must call them in, a minimal scene that uses them, their limits and what they cost on the Analogue 3D.
+
+Related pages, not repeated here:
+
+- [SKY.md](SKY.md): the sky panorama over the gradient, the colour grade's presets and why the grade costs what it does.
+- [LIGHT_ANIM.md](LIGHT_ANIM.md): point lights that flicker, pulse, orbit or follow a path.
+- [RENDERING.md](RENDERING.md#smooth-shading-gouraud): smooth (Gouraud) shading inside `mesh_draw()`; [RENDERING.md](RENDERING.md#triangle-formats) for the triangle formats fog and shading select.
+- [PARTICLES.md](PARTICLES.md): particles, which take the fog but not the lights.
+- [SCENE_SYSTEM.md](SCENE_SYSTEM.md#per-frame-draw): the scene draw the calls below sit in.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `src/render/lighting.h`, `lighting.c` | `LightConfig` (sun, ambient, specular, point lights, shadow settings), `PointLight`, `ShadowConfig`; `lighting_init()`, `lighting_calculate()` (the flat path); the per-vertex lighting of smooth materials (`LightVertex`, `lighting_vertex_setup()`, `lighting_vertex()`, `lighting_spec_squarings()`). Host-tested: `tests/host/test_lighting.c` |
+| `src/render/shadow.h`, `shadow.c` | `ShadowCaster`; `shadow_begin()`, `shadow_draw_blob()`, `shadow_draw_projected()`, `shadow_end()` |
+| `src/render/floor.h`, `floor.c` | `floor_draw()` and `FLOOR_Y`: the checkered ground grid |
+| `src/render/atmosphere.h`, `atmosphere.c` | `FogConfig`, `SkyConfig`, the seven `AtmospherePreset`s; fog and sky setters and getters; `fog_calculate_factor()`, `fog_blend_color()`; `sky_draw()`, `sky_covers_screen()` |
+| `src/render/postfx.h`, `postfx.c` | the full-screen blended rectangle: `postfx_fill()`, `postfx_draw_grade()`, `postfx_draw_fade()`, `postfx_scene_grade()`, `postfx_stats_take()` |
+| `src/render/postfx_grade.h`, `postfx_grade.c` | the grade presets (`GradeId`, `GradeDef`) and the frame's grade (`grade_set()` and the rest). Host-tested: `tests/host/test_sky.c` |
+
+## Where the state lives
+
+| State | Owner | Lifetime | Set it |
+|---|---|---|---|
+| Sun, ambient, specular, point lights, shadow settings (`LightConfig`) | each scene: `Scene.lighting` | reset to the defaults by `scene_init()` (`lighting_init()`) before the scene's `on_init`; kept across frames | in `on_init` and `on_update`, on `scene->lighting` |
+| Fog (`FogConfig`) and sky (`SkyConfig`) | the engine: one global copy each in `atmosphere.c` | from `atmosphere_init()` (in `engine_init()`: fog off, sky off) until changed; **survives scene switches** | `atmosphere_set_*()`, `atmosphere_apply_preset()` |
+| The colour grade and who draws it | the engine: `postfx_grade.c` | off at boot; **survives scene switches** | `grade_set()`, `grade_set_color()`, `grade_set_deferred()` |
+| The background colour when the sky is off | each scene: `Scene.bg_color` | the scene's | in the `Scene` initialiser or `on_init` |
+| The panorama, the shading override | the engine (`skybox.c`, `mesh.c`) | **survive scene switches** | [SKY.md](SKY.md#api), [RENDERING.md](RENDERING.md#smooth-shading-gouraud) |
+| The camera and lighting a frame is drawn with | the engine: pinned copies made by `scene_draw()` before `on_draw` | one frame | read them with `scene_view_camera()` / `scene_view_light()` |
+
+A scene that changes the fog, the sky, the grade, the panorama or the shading override must put them back in its `on_cleanup`: the next scene starts with whatever is left (the Showcase saves them in `on_init` and restores them; the example below does the same). The roadmap tracks making the scene manager reset a documented set instead ([ROADMAP_v2.md](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03), F23).
+
+Draw code passes the renderers the frame's copies, `scene_view_camera()` and `scene_view_light()`, never `&scene->camera` or `&scene->lighting`: the renderers read them per vertex, per face group and per object, and the copies sit at a fixed D-cache colour where those reads evict nothing the render path needs (D35, [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). Object `on_draw` callbacks receive the same copies as their `cam` and `light` arguments. A change to `scene->lighting` in `on_update` therefore shows in the same frame; one made during the draw shows in the next.
+
+## The frame: call order
+
+```
+scene_draw()                                   engine (scene.c)
+  view copies of scene->camera and scene->lighting
+  sky_draw(cam, L)  if sky_covers_screen()     the background; else rdpq_clear(scene->bg_color)
+  rdpq_clear_z()
+  scene->on_draw(scene)                        yours, in this order:
+    floor_draw(cam, L)                           the floor (Z read and write)
+    shadow_begin(cam, L)                         shadows (Z read, no Z write) ...
+      shadow_draw_blob() / shadow_draw_projected()   ... one call per caster
+    shadow_end()
+    mesh_draw(...)                               objects you draw yourself
+  each visible object's on_draw(obj, cam, L)   objects drawn through Scene.objects
+  postfx_scene_grade()                         the grade, unless deferred
+  scene->on_post_draw(scene)                   yours: particle_draw(cam), then
+                                                 postfx_draw_grade() if you deferred the grade,
+                                                 then HUD, dialog box, Start menu
+scene_manager_draw()
+  postfx_draw_fade(...)                        the transition fade, over everything
+```
+
+The order rules:
+
+- **The sky is the engine's.** `scene_draw()` draws it instead of the colour clear whenever `sky_covers_screen()` is true; a scene never calls `sky_draw()` itself.
+- **Floor, then shadows, then objects.** `shadow.h` requires it. A shadow is depth-tested against what is already drawn (the floor) but writes no depth, so every object drawn after it paints over it where they overlap. `shadow_begin()` sets the RDP mode and colour once for all casters and the draw functions do not set it again: draw nothing else between `shadow_begin()` and `shadow_end()`.
+- **The grade after the 3-D picture, before the HUD.** By default `scene_draw()` draws it right after the objects. A scene that draws 3-D content in its post-draw (particles) calls `grade_set_deferred(true)` and draws the grade itself after that content ([below](#colour-grade-and-fade)).
+- **The fade is the scene manager's.** Transitions draw it over the whole frame, HUD included.
+
+## Lighting (`LightConfig`)
+
+Every lit surface takes its colour from one formula, Blinn-Phong with a directional sun, a constant ambient and diffuse-only point lights, evaluated on the CPU. The result (clamped to 0..1 per channel) multiplies the material's `base_color`, and for a textured material the texture too.
+
+```
+light = ambient
+      + sun_color * sun_intensity * max(0, n·direction)
+      + specular_intensity * max(0, n·h)^shininess                      (white: not tinted by the sun)
+      + Σ active point lights within radius:
+          color * intensity * (1 - (d/radius)²)² * max(0, n·l)          (diffuse only)
+
+h = normalize(direction + Camera.view_dir)     the same vector for every surface of a frame
+```
+
+`n` is the surface's unit normal in world space, `d` and `l` the distance and unit direction from the surface point to the light.
+
+`Camera.view_dir` is the camera's forward direction (from the camera to its target, `camera.c`). Textbook Blinn-Phong builds the half vector from the direction towards the viewer, the opposite sign, so the highlights here do not sit where that formula puts them: a face turned straight at the camera never gets one. This is how the engine lights today (flat and smooth paths alike); whether to flip the sign is an open question, and flipping it would change every highlight.
+
+**Where it is evaluated** (inside `mesh_draw()`, [RENDERING.md](RENDERING.md#lighting)):
+
+| Surface | Evaluated | Point lights measured from |
+|---|---|---|
+| Flat material, planar face group (a pillar side, a cube face) | once per group, with the group's normal | the group's centre |
+| Flat material, curved group (sphere bands) | once per drawn triangle, with the average of its vertex normals | the triangle's centre |
+| Smooth material (Phase 3 S5) | once per vertex of each visible group; the RDP interpolates | each vertex |
+| The floor | the sun, ambient and specular once per frame for the whole floor; point lights once per tile | each tile's centre |
+
+### Fields and defaults
+
+`lighting_init()` sets these (`scene_init()` calls it for `Scene.lighting`):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `direction[3]` | normalize(1, 1, 1) | unit vector **towards** the sun; `lighting_calculate()` does not normalise it, so set a unit vector. It also aims the projected shadows, and a `y` below 0.05 turns them off (below) |
+| `sun_color[3]` | 0.85, 0.80, 0.70 | RGB 0..1 |
+| `sun_intensity` | 1.0 | multiplier (the header suggests 0..2; nothing clamps it) |
+| `ambient[3]` | 0.15, 0.15, 0.20 | RGB added everywhere, also on faces turned away from every light |
+| `specular_intensity` | 0.5 | strength of the white highlight, 0..1 |
+| `shininess` | 8 | specular exponent. Use a power of two: smooth materials raise to the largest power of two not above it (12 is lit as 8), and debug builds assert on any other value when a smooth material is drawn; the flat path takes any integer |
+| `point_lights[MAX_POINT_LIGHTS]` | all zero | the point lights (below) |
+| `point_light_count` | 0 | how many entries from the start of `point_lights[]` are considered; keep it at most `MAX_POINT_LIGHTS` (the flat path and the floor do not clamp it) |
+| `shadow` | mode `SHADOW_OFF`, darkness 0.6, `floor_y` −100, `blob_radius` 80 | the shadow settings (below) |
+
+`PointLight`:
+
+| Field | Meaning |
+|---|---|
+| `position` | world position |
+| `color[3]` | RGB 0..1 |
+| `intensity` | multiplier (the header suggests 0..2; nothing clamps it: Bench = Lights uses 4) |
+| `radius` | world units; the light adds nothing at or beyond it, and falls off smoothly towards it |
+| `active` | an inactive light is skipped; it still counts in `point_light_count` |
+
+A light lights a surface point within its radius whose normal faces it; there is no shadowing between objects (light passes through them) and no specular from point lights. The floor switches to its per-tile path whenever `point_light_count` is above 0, active or not.
+
+### API
+
+| Declaration | What it does |
+|---|---|
+| `#define MAX_POINT_LIGHTS 4` | point lights per `LightConfig` |
+| `void lighting_init(LightConfig *config)` | zeroes the config and sets the defaults above |
+| `color_t lighting_calculate(const LightConfig *config, float normal[3], float view_dir[3], const float *world_pos)` | the formula for one unit world-space normal, clamped and scaled to 0..255 (alpha 255). `world_pos` NULL leaves the point lights out. The flat path and the floor call it; a game can call it for its own geometry |
+| `typedef struct LightVertex` | one draw's per-vertex lighting setup for smooth materials: inputs (`cfg`, `model`, `cof`, `view_dir`, the bounding sphere) filled by the caller, the rest by the setup. `mesh_draw()` keeps it on its stack |
+| `enum { LIGHT_SPACE_NONE, LIGHT_SPACE_OBJECT, LIGHT_SPACE_WORLD }` | the space a `LightVertex` lights in |
+| `void lighting_vertex_setup(LightVertex *lv, bool allow_object)` | picks object space (when the model's 3×3 part is a rotation times a uniform scale) or world space, takes the sun, the half vector and the point lights that reach the object's bounding sphere into it |
+| `static inline int lighting_spec_squarings(int shininess)` | how often `lighting_vertex()` squares n·h: log2 of the largest power of two not above `shininess` |
+| `static inline void lighting_vertex(const LightVertex *lv, const float n[3], const float p[3], float rgb[3])` | the formula at one vertex, unclamped, in the setup's space; equal to `lighting_calculate()` before its clamp and 8-bit rounding (host-tested) |
+
+The per-vertex functions are what `mesh_draw()` uses for smooth materials; a game normally only fills `LightConfig` and sets `Material.shading`.
+
+### Smooth shading: what changes
+
+A material with `shading = MATERIAL_SHADE_SMOOTH` (from the mesh file or the builder) is lit per vertex and drawn with the shade triangle formats; flat materials keep their path bit for bit. For lighting this means ([RENDERING.md](RENDERING.md#smooth-shading-gouraud) has the details):
+
+- the highlight is evaluated at every vertex, so `shininess` must be a power of two (above);
+- point lights are culled once per draw: a light whose sphere misses the object's bounding sphere is left out;
+- lighting runs in object space when the model matrix has a uniform scale and in world space otherwise, which costs 38 % more on smooth spheres: keep scales uniform on smooth meshes;
+- `mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat (a global switch: put it back in `on_cleanup` if you change it);
+- the floor and the shadows are not affected.
+
+### Animated point lights
+
+`light_anim_update()` (`light_anim.h`) rewrites the position, intensity and radius of `scene->lighting.point_lights[]` once per frame in `on_update`; the renderers see the result through `scene_view_light()` and know nothing about animation. Flicker, pulse, orbit and path, frame-rate independent, about 25 µs a frame for four lights on the console: [LIGHT_ANIM.md](LIGHT_ANIM.md).
+
+## Shadows
+
+Dark shapes on the ground plane under the objects that cast them. Two kinds, chosen per call, so a scene can mix them (the Showcase gives its relic a projected shadow and could give small props blobs):
+
+- **Blob** (`shadow_draw_blob()`): a dark square of two triangles centred under the caster's position, sized by `ShadowConfig.blob_radius` times the caster's `bound_radius / 80` (clamped to 0.5–2×). Drawn only while the caster is between the floor and 400 units above it. Cheap, and it does not depend on the light.
+- **Projected** (`shadow_draw_projected()`): the caster's mesh flattened onto the plane `y = floor_y` along the sun's `direction`. One matrix per caster takes each vertex straight to its shadow's screen position; each vertex is projected at most once; for a closed mesh (`backface_cull` on) only the faces turned towards the sun are drawn, which cover the silhouette exactly. Nothing is drawn when the sun is within about 3 degrees of the horizon (`direction[1] < 0.05`) or when the shadow is off screen.
+
+### Types and functions
+
+`ShadowConfig` (in `LightConfig.shadow`):
+
+| Field | Default | Read by |
+|---|---|---|
+| `mode` | `SHADOW_OFF` | nobody in the engine: the scene reads it to decide what to call (`SHADOW_OFF`, `SHADOW_BLOB`, `SHADOW_PROJECTED`), as the Legacy scene and the benchmark do |
+| `darkness` | 0.6 | `shadow_begin()`: the shadow's grey, RGB 45, 45, 49 at 0 down to 5, 5, 9 at 1 (21, 21, 25 at the default). The header's "0.0 = invisible" is not what the code does |
+| `floor_y` | −100 | both draw functions: the plane the shadows lie on. Set it to the height of the ground you draw (`FLOOR_Y` for the engine's floor) |
+| `blob_radius` | 80 | `shadow_draw_blob()`: half the blob's side before the caster's scale |
+
+`ShadowCaster`, built by the scene per caster and per frame:
+
+| Field | Meaning |
+|---|---|
+| `mesh` | the mesh to project (its draw header; any finalized `Mesh`, loaded or built) |
+| `model` | its model matrix, the one it is drawn with |
+| `position` | where the blob is centred, and the height the blob's visibility is judged by |
+| `bound_radius` | the caster's world-space radius, for the blob's size |
+
+| Function | What it does |
+|---|---|
+| `void shadow_begin(const Camera *cam, const LightConfig *light)` | sets standard (1-cycle) mode, the flat combiner, Z read without Z write, and the shadow colour from `darkness`. Call after `floor_draw()`, before any object |
+| `void shadow_draw_blob(const Camera *cam, const LightConfig *light, const ShadowCaster *caster)` | one blob (2 triangles) |
+| `void shadow_draw_projected(const Camera *cam, const LightConfig *light, const ShadowCaster *caster)` | one projected shadow (the caster's light-facing triangles) |
+| `void shadow_end(void)` | ends the pass; it does nothing today (the next drawing sets its own mode), but keep the call |
+
+Which objects cast is the scene's choice. The engine's convention is the `SCENE_OBJ_CASTS_SHADOW` flag on scene objects ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#object-flags)), but nothing in the engine walks the objects for you: each scene that draws shadows has its own caster loop. A plain loop in the scene's `on_draw` is what most scenes need (the Showcase's is one). The Legacy scene's `demo_draw_shadows()` and the benchmark's are pinned (`ENGINE_HOT_HEAD`), which is a cache-layout change only the integrator can make and pays only with many casters ([SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide)); an engine-owned caster pass is roadmap item F6.
+
+### How they look, and their limits
+
+- A shadow is an **opaque** dark grey, not a darkening of what is under it: each of R and G is 5 + 40 × (1 − darkness), B is 4 more, whatever the floor's colour, the light or the fog. Shadows are not fogged, so in thick fog they stand out against the fogged floor.
+- Shadows fall only on the plane `y = floor_y`: not on other objects, not on the caster itself, not on uneven ground. A projected shadow passes through anything between the caster and the plane (the Showcase's relic casts its shadow beside its pedestal, not on it).
+- The projected shadow's scratch holds `MESH_MAX_VERTICES` (512) vertices, the most a mesh has.
+- **How a shadow stays above the floor (changes with Phase 3 S8).** Today the shadow lies 0.01 units above `floor_y` (`SHADOW_Y_OFFSET`, `shadow.c`) and the floor pushes its own depth back by 0.005 of the depth range (`Z_BIAS`, `floor.c`), so the shadow wins the depth test against the floor without Z-fighting at most distances. Phase 3 S8 replaces both with the RDP's decal Z mode for shadows, and adds translucent materials (today a material is opaque or alpha-cutout, `Material.alpha_cutout`); this paragraph and the floor's Z-bias below describe the engine before S8.
+
+## The floor
+
+`floor_draw(cam, light)` draws the engine's ground: a 10 × 10 checkerboard of light and dark grey tiles (0xB0 and 0x50 before lighting), 1,000 × 1,000 world units centred on the origin, at height `FLOOR_Y` (−100), untextured, 200 triangles when all of it is on screen. It is what the Showcase, the Legacy scene, the viewer and some benchmark kinds stand on.
+
+- **Lighting.** The sun, the ambient and the specular are computed once per frame for the whole floor (normal straight up). Point lights are added per tile, at the tile's centre, so a light shows as a pool of lit squares.
+- **Fog** is applied per tile on the CPU (`fog_blend_color()` at the tile's average depth): the grid shares its vertices between tiles, and per-vertex shade colours cannot give neighbouring tiles different checker colours.
+- **Two paths.** With no point lights (`point_light_count` 0) and no fog, all light tiles are drawn with one colour and then all dark ones with another (2 colour changes a frame). Otherwise each tile gets its own colour, set only when it differs from the last.
+- **Depth.** Z read and write. Its depth is pushed back by `Z_BIAS` (0.005) so objects standing on it and the shadows win against it (changes with Phase 3 S8, above).
+- **Collision.** The floor draws; it collides with nothing. Give a scene a ground collider whose top is at `FLOOR_Y` (the example in [SCENE_SYSTEM.md](SCENE_SYSTEM.md#scene-implementation)).
+
+Everything about the floor's shape and colours is compile-time and engine-wide: `FLOOR_Y` in `floor.h`; `FLOOR_HALF_SIZE` (500), `TILE_COUNT` (10), `Z_BIAS` and the `TILE_LIGHT_*` / `TILE_DARK_*` colours as file-local defines in `floor.c`. The grid's static arrays are pinned in the D-cache (`src/engine/hot_data.ld`), so `TILE_COUNT` is part of the cache layout. `lighting_init()` repeats −100 as the default `shadow.floor_y` instead of using `FLOOR_Y`. Named, overridable floor settings and a colour setter are roadmap item F16. A game that wants other ground today draws its own mesh instead of calling `floor_draw()`, and sets `shadow.floor_y` to that ground's height.
+
+## Atmosphere: fog and the sky
+
+The atmosphere is two pieces of engine-wide state: **fog**, which fades distant geometry towards a colour, and the **sky**, a vertical gradient that replaces the frame's colour clear. Seven presets set both at once, matched to each other.
+
+### Fog
+
+```c
+typedef struct {
+    bool    enabled;
+    color_t color;           // the colour distant things fade to (also the RDP fog colour)
+    float   near_distance;   // camera-space depth where fog starts (0 %)
+    float   far_distance;    // camera-space depth where fog is 100 %
+} FogConfig;
+```
+
+The fog factor is linear in the camera-space depth (`clip.w`) between `near_distance` and `far_distance` (`fog_calculate_factor()`; a range under 1 unit counts as 1). Each renderer applies it its own way:
+
+| Renderer | How |
+|---|---|
+| `mesh_draw()` | the RDP's fog blender: the shade triangle formats carry `1 − factor` per vertex in shade alpha, and the fog colour is set once per draw. It switches every material to the shaded formats and combiners ([RENDERING.md](RENDERING.md#triangle-formats)) |
+| `floor_draw()` | per tile on the CPU (`fog_blend_color()`) |
+| `particle_draw()` | on the CPU: additive particles are dimmed, alpha particles thinned ([PARTICLES.md](PARTICLES.md)) |
+| the sky panorama | its palette fades towards the horizon colour as `far_distance` shrinks ([SKY.md](SKY.md#fog-the-band-fades-into-the-horizon-colour)) |
+| shadows, UI | not fogged |
+
+Keep the fog colour equal to the sky's bottom band and to `Scene.bg_color` (every preset does): distant geometry then fades into the horizon without a seam.
+
+### Sky
+
+```c
+#define SKY_MAX_BANDS  5
+
+typedef struct {
+    bool    enabled;
+    int     band_count;                   // gradient stops, top to bottom (1..SKY_MAX_BANDS)
+    color_t band_colors[SKY_MAX_BANDS];
+} SkyConfig;
+```
+
+While the sky is enabled with at least one band (`sky_covers_screen()`), `scene_draw()` calls `sky_draw()` instead of clearing to `Scene.bg_color`. The gradient is 4-pixel strips interpolated between evenly spaced stops; strips that come out the same 16-bit colour are merged (Clear Day: 28 fill rectangles). One band fills the screen with one colour. A loaded panorama ([SKY.md](SKY.md)) is drawn over the gradient, and the gradient stops at the panorama's bottom row, below which the last band fills the screen.
+
+### Presets
+
+`atmosphere_apply_preset(id)` copies the preset's fog and sky into the engine's state. It does **not** set the scene's background colour, its light or the grade: the preset carries suggestions for those (`bg_color`, a `LightingHint` and a `grade`), and the scene applies what it wants (the example below applies all three).
+
+| `AtmospherePresetID` | Name | Fog near–far | Sky bands | Sun intensity (hint) | Grade (for a menu's Auto) |
+|---|---|---|---|---|---|
+| `ATMOSPHERE_CLEAR_DAY` | Clear Day | 400–1400 | 4, deep to pale blue | 1.0 | Off |
+| `ATMOSPHERE_OVERCAST` | Overcast | 250–1000 | 3, greys | 0.6 | Cool |
+| `ATMOSPHERE_FOGGY` | Foggy | 100–600 | 2, grey | 0.4 | Off |
+| `ATMOSPHERE_DENSE_FOG` | Dense Fog | 50–350 | 2, white-grey | 0.2 | Off |
+| `ATMOSPHERE_SUNSET` | Sunset | 300–1200 | 5, purple to orange | 0.7 | Warm |
+| `ATMOSPHERE_DUSK` | Dusk | 200–900 | 4, dark purple | 0.3 | Dusk |
+| `ATMOSPHERE_NIGHT` | Night | 300–1000 | 3, near black | 0.05 | Night |
+
+Every preset turns fog and sky on, and its bottom band, fog colour and `bg_color` are the same colour. The presets are a closed table in `atmosphere.c` (`ATMOSPHERE_PRESET_COUNT`, 7, in `atmosphere.h`); a game's own atmosphere goes through the setters instead (example below). Applying a preset by pointer, so a game can define its own, is roadmap item F18.
+
+### API
+
+| Declaration | What it does |
+|---|---|
+| `void atmosphere_init(void)` | fog off (grey, 200–1200), sky off (a 4-band blue gradient). `engine_init()` calls it |
+| `void atmosphere_set_fog_enabled(bool)`, `bool atmosphere_get_fog_enabled(void)` | fog on or off |
+| `void atmosphere_set_fog_color(color_t)` | the fog colour (no getter of its own: `atmosphere_get_fog()->color`) |
+| `void atmosphere_set_fog_near(float)`, `float atmosphere_get_fog_near(void)` | where fog starts |
+| `void atmosphere_set_fog_far(float)`, `float atmosphere_get_fog_far(void)` | where fog is complete |
+| `const FogConfig *atmosphere_get_fog(void)` | the current fog (the renderers read it once per draw) |
+| `void atmosphere_set_sky_enabled(bool)`, `bool atmosphere_get_sky_enabled(void)` | sky on or off |
+| `void atmosphere_set_sky_config(const SkyConfig *)` | replaces the whole sky, `enabled` included |
+| `const SkyConfig *atmosphere_get_sky(void)` | the current sky |
+| `const AtmospherePreset *atmosphere_get_preset(AtmospherePresetID)` | a preset's table entry (Clear Day for an id out of range) |
+| `void atmosphere_apply_preset(AtmospherePresetID)` | the preset's fog and sky become current |
+| `float fog_calculate_factor(float camera_depth)` | 0 (no fog) to 1 (all fog) at a camera-space depth; 0 while fog is off |
+| `color_t fog_blend_color(color_t original, float camera_depth)` | a colour moved towards the fog colour by that factor (alpha kept) |
+| `void sky_draw(const Camera *cam, const LightConfig *light)` | the gradient and the panorama. `scene_draw()` calls it; scenes do not |
+| `bool sky_covers_screen(void)` | true when `sky_draw()` paints every pixel (sky on, at least one band) |
+
+`AtmospherePreset` holds `name`, `fog`, `sky`, `bg_color`, `lighting` (a `LightingHint`: `sun_intensity`, `ambient[3]`, `sun_color[3]`) and `grade` (a `GradeId`).
+
+## Colour grade and fade
+
+The **colour grade** pulls the whole 3-D picture a little towards one colour (a warm sunset, a cold night) with one blended full-screen rectangle: every pixel moves `a`/255 of the way to the tint's RGB. The **scene fade** of transitions is the same rectangle in black or white. Both cost a full read-modify-write of the framebuffer on the RDP, about 1.6 ms, which is why the grade is off unless a scene turns it on. The presets, their strengths and the cost analysis are in [SKY.md](SKY.md#colour-grade).
+
+| `GradeId` | Tint RGB | Strength (alpha) |
+|---|---|---|
+| `GRADE_OFF` | — | 0: no pass at all |
+| `GRADE_WARM` | FF 90 30 | 0x28 |
+| `GRADE_COOL` | 30 70 FF | 0x28 |
+| `GRADE_DUSK` | A0 40 90 | 0x38 |
+| `GRADE_NIGHT` | 20 30 70 | 0x30 |
+
+| Declaration | What it does |
+|---|---|
+| `GRADE_COUNT`, `#define GRADE_AUTO (-1)` | the number of presets; a menu choice meaning "the atmosphere preset's grade" |
+| `typedef struct { const char *name; color_t tint; } GradeDef` | a preset |
+| `const GradeDef *grade_def(int id)` | a preset's entry (Off for an id out of range) |
+| `GradeId grade_resolve(int choice, int preset_grade)` | a menu choice to a grade: `GRADE_AUTO` gives `preset_grade`, anything else itself |
+| `void grade_set(GradeId id)` | the frame's grade from a preset |
+| `void grade_set_color(color_t tint)` | the frame's grade as any colour; alpha 0 draws nothing |
+| `color_t grade_color(void)`, `bool grade_active(void)` | the current grade; whether it draws |
+| `void grade_set_deferred(bool deferred)`, `bool grade_deferred(void)` | true: the scene draws the grade itself (`postfx_draw_grade()` in its post-draw), `scene_draw()` does not |
+| `void postfx_draw_grade(void)` | draws the grade if one is active |
+| `void postfx_scene_grade(void)` | `scene_draw()`'s hook after the objects: the grade unless deferred |
+| `void postfx_draw_fade(color_t c)` | the transition fade (the scene manager calls it); nothing when `c.a` is 0 |
+| `void postfx_fill(color_t c)` | the rectangle itself: standard mode, flat combiner, the multiply blender; leaves the RDP in standard mode |
+| `typedef struct { int passes; uint32_t us; } PostfxStats`, `PostfxStats postfx_stats_take(void)` | full-screen passes and their CPU time since the last take |
+
+Defer the grade when the scene draws 3-D content after the objects, so the grade covers it too; draw the HUD after the grade so it stays ungraded:
+
+```c
+#include "../scene/scene.h"
+#include "../render/particle.h"
+#include "../render/postfx.h"
+
+static void my_post_draw(Scene *scene) {
+    (void)scene;
+    particle_draw(scene_view_camera());
+    postfx_draw_grade();                             // over the particles, under the HUD
+    // HUD and menu after this
+}
+// in on_init:    grade_set_deferred(true);  grade_set(GRADE_DUSK);
+// in on_cleanup: grade_set(GRADE_OFF);      grade_set_deferred(false);
+```
+
+## A minimal lit scene
+
+A pillar from the shape library on the engine's floor at sunset: the Sunset preset's fog, sky, light and grade, a projected shadow and a warm point light. It saves the fog and sky it finds and puts them back when it ends. Register it like any scene ([EXTENDING.md](EXTENDING.md#add-a-scene)).
+
+```c
+// src/scenes/lit_scene.c: a pillar on the engine's floor at sunset, with a
+// projected shadow, a warm point light, fog, the sky and the Warm grade
+#include <libdragon.h>
+#include "../scene/scene.h"
+#include "../render/floor.h"
+#include "../render/shadow.h"
+#include "../render/atmosphere.h"
+#include "../render/postfx.h"
+#include "../render/mesh_defs.h"
+
+#define PILLAR_HALF_HEIGHT 100.0f   // the pillar mesh spans y -1..1
+
+static const vec3_t pillar_pos = {0.0f, FLOOR_Y + PILLAR_HALF_HEIGHT, 0.0f};
+static mat4_t       pillar_model;
+static FogConfig    saved_fog;      // fog, sky and grade are engine-wide:
+static SkyConfig    saved_sky;      // put back what the scene before had
+
+static void lit_init(Scene *scene) {
+    camera_init(&scene->camera, &CAMERA_DEFAULT);
+    mesh_defs_init();
+    const vec3_t scale = {40.0f, PILLAR_HALF_HEIGHT, 40.0f};
+    mat4_from_srt(&pillar_model, &scale, 0.0f, 0.0f, 0.0f, &pillar_pos);
+
+    // Fog and sky from a preset; the background and the light are ours to set
+    saved_fog = *atmosphere_get_fog();
+    saved_sky = *atmosphere_get_sky();
+    const AtmospherePreset *p = atmosphere_get_preset(ATMOSPHERE_SUNSET);
+    atmosphere_apply_preset(ATMOSPHERE_SUNSET);
+    scene->bg_color = p->bg_color;
+    grade_set((GradeId)p->grade);
+
+    // scene_init() has just reset scene->lighting with lighting_init()
+    LightConfig *L = &scene->lighting;
+    L->sun_intensity = p->lighting.sun_intensity;
+    for (int i = 0; i < 3; i++) {
+        L->sun_color[i] = p->lighting.sun_color[i];
+        L->ambient[i] = p->lighting.ambient[i];
+    }
+    L->shadow.mode = SHADOW_PROJECTED;
+    L->shadow.floor_y = FLOOR_Y;                     // the plane floor_draw() draws
+    L->point_lights[0] = (PointLight){
+        .position = {120.0f, FLOOR_Y + 60.0f, 80.0f}, .color = {1.0f, 0.6f, 0.3f},
+        .intensity = 1.5f, .radius = 400.0f, .active = true,
+    };
+    L->point_light_count = 1;
+}
+
+static void lit_draw(Scene *scene) {
+    (void)scene;
+    const Camera *cam = scene_view_camera();         // the frame's pinned copies,
+    const LightConfig *L = scene_view_light();       // never &scene->camera (D35)
+    const Mesh *pillar = mesh_defs_get_pillar();
+
+    floor_draw(cam, L);                              // writes Z
+    if (L->shadow.mode != SHADOW_OFF) {              // reads Z, writes none
+        ShadowCaster c = {
+            .mesh = pillar, .model = &pillar_model, .position = pillar_pos,
+            .bound_radius = pillar->bound_radius * PILLAR_HALF_HEIGHT,
+        };
+        shadow_begin(cam, L);
+        if (L->shadow.mode == SHADOW_BLOB) shadow_draw_blob(cam, L, &c);
+        else                               shadow_draw_projected(cam, L, &c);
+        shadow_end();
+    }
+    mesh_draw(pillar, &pillar_model, cam, L);        // covers its shadow's foot
+}
+// scene_draw() then draws the grade: after on_draw and the objects, before on_post_draw
+
+static void lit_cleanup(Scene *scene) {
+    (void)scene;
+    mesh_defs_cleanup();
+    grade_set(GRADE_OFF);
+    atmosphere_set_fog_enabled(saved_fog.enabled);
+    atmosphere_set_fog_color(saved_fog.color);
+    atmosphere_set_fog_near(saved_fog.near_distance);
+    atmosphere_set_fog_far(saved_fog.far_distance);
+    atmosphere_set_sky_config(&saved_sky);
+}
+
+static Scene lit_scene = {
+    .name = "Lit",
+    .on_init = lit_init,
+    .on_draw = lit_draw,
+    .on_cleanup = lit_cleanup,
+};
+
+Scene *lit_scene_get(void) {
+    return &lit_scene;
+}
+```
+
+This scene has no `on_update` and pushes no controls, so its camera stays where `CAMERA_DEFAULT` puts it (orbital, 300 units from the origin); add an update and an action context to move it ([INPUT.md](INPUT.md#quick-start)). It also pushes no context and makes no `game_menu_*` calls, so a game booted into it has no Start menu and cannot reach Debug → Scene: a scene that offers the menu makes the four `game_menu` calls of [EXTENDING.md](EXTENDING.md#add-a-scene), and [SHOWCASE.md](SHOWCASE.md#how-a-scene-like-this-is-built) walks through a whole scene built that way. One `mesh_draw()` from `on_draw` is fine, and so is a plain loop over many objects, which is what most scenes need: pinning such a loop beside the render path is a cache-layout change only the integrator can make ([SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide)).
+
+Fog and sky without a preset, in `on_init` (the bottom band, the fog colour and the background are one colour):
+
+```c
+#include "../scene/scene.h"
+#include "../render/atmosphere.h"
+
+void my_custom_atmosphere(Scene *scene) {
+    const color_t haze = RGBA32(0xA0, 0xA0, 0xA8, 0xFF);
+    atmosphere_set_fog_enabled(true);
+    atmosphere_set_fog_color(haze);
+    atmosphere_set_fog_near(150.0f);                 // camera-space depth: no fog before
+    atmosphere_set_fog_far(900.0f);                  // all fog from here
+    atmosphere_set_sky_config(&(SkyConfig){
+        .enabled = true,
+        .band_count = 3,                             // top to bottom
+        .band_colors = {RGBA32(0x50, 0x60, 0x90, 0xFF), RGBA32(0x80, 0x88, 0xA0, 0xFF), haze},
+    });
+    scene->bg_color = haze;                          // bottom band = fog colour = background
+}
+```
+
+## Limits and compile-time constants
+
+| What | Value | Where | Notes |
+|---|---|---|---|
+| Point lights per scene | 4 | `MAX_POINT_LIGHTS`, `lighting.h` | the size of `LightConfig`, which the engine copies to a pinned D-cache colour every frame, and of `LightVertex` on `mesh_draw()`'s stack: a cache-layout change, not a tunable |
+| Directional lights | 1 (the sun) | `LightConfig` | |
+| Specular | white, from the sun only | `lighting.c` | point lights are diffuse only |
+| Shininess | a power of two for smooth materials | `lighting_spec_squarings()` | debug builds assert |
+| Shadow planes | 1, `y = shadow.floor_y` | `ShadowConfig` | shadows fall on nothing else |
+| Shadow lift above the plane | 0.01 | `SHADOW_Y_OFFSET`, `shadow.c` | changes with Phase 3 S8 |
+| Blob sizing and range | radius × `bound_radius / 80`, clamped 0.5–2×; caster at most 400 above the plane | literals in `shadow_draw_blob()` | not configurable |
+| Projected-shadow cut-off | sun `direction[1] < 0.05`: no shadow | literal in `shadow_draw_projected()` | |
+| Projected-shadow vertices | 512 | `MESH_MAX_VERTICES`, `mesh.h` | the scratch is pinned in the D-cache |
+| Floor | 10 × 10 tiles, ±500, y = −100, two greys, depth bias 0.005 | `FLOOR_Y` (`floor.h`); `TILE_COUNT`, `FLOOR_HALF_SIZE`, `Z_BIAS`, `TILE_*` (`floor.c`) | one floor, engine-wide; the grid is pinned data (F16) |
+| Sky bands | 5 | `SKY_MAX_BANDS`, `atmosphere.h` | |
+| Sky strip height | 4 pixels | `SKY_STRIP_H`, `sky_band.h` | |
+| Atmosphere presets | 7, a closed table | `ATMOSPHERE_PRESET_COUNT`, `atmosphere.h` (the table in `atmosphere.c`) | F18 |
+| Panorama haze thresholds | fog far 1400 (clear) to 350 (hidden) | `SKY_HAZE_CLEAR_FAR`, `SKY_HAZE_HIDDEN_FAR`, `sky_band.h` | tuned to the demo's world scale (F18) |
+| Grade presets | 5 including Off | `GRADE_COUNT`, `postfx_grade.h` (the table in `postfx_grade.c`) | any colour through `grade_set_color()` |
+| Fog | one, linear, camera-space depth | `atmosphere.c` | no height fog, no exponential fog |
+
+All the state on this page is set at run time through the structs and functions above; the floor's shape and colours, the shadow constants and the preset tables are compile-time.
+
+## Cost
+
+Measured on the Analogue 3D (3Dos 1.7.0, Unleashed+ overclock), debug ROMs, CPU time per frame at 60 FPS unless noted.
+
+| What | Cost | Source |
+|---|---|---|
+| Point lights on flat meshes | 16 pillars with 0 / 1 / 2 / 4 point lights in reach: 4.46 / 4.58 / 4.71 / 5.00 ms (about 8 µs per pillar per light) | Bench = All, Lights steps: [BENCHMARKS.md](BENCHMARKS.md#phase-3--s6-the-tmem-owner-and-ci4-textures-and-the-waves-final-tree-2026-12-03-debug-build-analogue-3d-3dos-170-unleashed), file `2026-12-03-p3-s6-all-bootbench-debug-a3d.csv` |
+| Smooth against flat shading | spheres 0.93×, with fog 0.85×, with four point lights 1.08×; world-space lighting (non-uniform scale) +38 % | [BENCHMARKS.md](BENCHMARKS.md#phase-3--s5-gouraud-shading-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S5" |
+| Fog on meshes | flat spheres 20.6 → 24.1 µs per drawn triangle (+17 %), smooth 19.3 → 20.5 µs | "Phase 3 · S5" (Bench = Shade) |
+| Blob shadows | 16 casters: +0.36 ms CPU (32 triangles), RDP busy 2.46 → 3.47 ms | Bench = All, Shadows steps (as for the lights) |
+| Projected shadows | 16 pillars: +2.78 ms CPU (256 shadow triangles, about 11 µs each), RDP busy 2.46 → 4.02 ms; the Showcase's relic: 0.31 ms (22 triangles) | Bench = All, Shadows steps; the Showcase tour, `2026-12-03-p3-s6-showcase-debug-a3d.csv` (`shadows_us`) |
+| Floor, per-tile path (fog and point lights) | 1.79–2.11 ms with all 200 triangles on screen, 1.26–1.78 ms with 132–166; fog and 1–4 point lights | the Showcase tour, same file (`floor_us`) |
+| Floor, batched path (no fog, no point lights) | no current console figure; 2.79 ms at the Phase 1 baseline (2026-09-23, before Phase 2 and in the console's earlier timing mode: an upper bound) | [BENCHMARKS.md](BENCHMARKS.md#baseline--cpu-profile-demo-scene-2026-09-23-commit-after-p13-debug-build-analogue-3d) |
+| Sky gradient | about 200 µs CPU (28 rectangles); with the panorama 230–255 µs and +0.27 ms of RDP | [BENCHMARKS.md](BENCHMARKS.md#phase-3--s9-sky-panorama-and-colour-grade-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S9" |
+| Colour grade, scene fade | 1.62 and 1.68 ms of RDP per frame they are drawn; a few µs of CPU | "Phase 3 · S9" |
+| Four animated point lights | 25.4 µs a frame | [BENCHMARKS.md](BENCHMARKS.md#phase-3--s10-mesh-lod-and-animated-point-lights-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S10" |
+
+The engine is CPU-bound in most scenes, so the RDP time of the grade and the shadows usually fits beside the CPU work; the floor (about 2 ms) and projected shadows of many-sided casters are the parts of this page that show in a frame's CPU budget.
