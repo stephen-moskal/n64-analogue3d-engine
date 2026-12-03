@@ -26,6 +26,7 @@ Correctness first: does the code do what the brief asks, on every path, includin
 - **Build hygiene.** Values only `debugf` uses are cast to `(void)`. Screen size, buffer counts and the guard band come from `engine_config.h`, not literals. No generated asset is committed. `git -C <worktree> ls-files --eol` shows no `w/crlf`.
 - **Benchmarks.** The `BENCH` row keeps its 15 fields; a new kind's params are unique; new kinds are not added to All unless the brief says so.
 - **Tests and docs.** Pure logic has host tests that would fail if the logic were wrong (not only that it runs). The subsystem's doc describes what was built. `docs/ROADMAP_v2.md`, `docs/BENCHMARKS.md` and `CLAUDE.md` are untouched.
+- **An engine for other developers.** Could someone who did not write this use it from the docs alone? The subsystem's doc has the purpose, the API, a minimal example that matches the real headers, limits and cost; `docs/EXTENDING.md` has a recipe where a developer adds content or code. Nothing game-, demo- or scene-specific (paths, counts, tables, scene names) sits in the engine's directories (`src/engine`, `render`, `ui`, `input`, `audio`, `scene`, `physics`, `collision`, `dialog`); tunables are named and in one place, not literals; the feature can be left unused without cost or breakage. Report each hardcoded value or undocumented entry point as a finding.
 - **Scope.** The diff stays inside the brief's ownership list; shared files carry only the insertions the brief describes.
 
 ## Your report
