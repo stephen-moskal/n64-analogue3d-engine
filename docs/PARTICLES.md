@@ -96,7 +96,23 @@ static const ParticleEmitterDef fire_effect = {
 };
 ```
 
-**The emitter keeps the `def` pointer; it does not copy the definition.** Definitions therefore need static storage: `static const` for fixed effects, or a static variable you edit, like the benchmark's `step_particles`, which is copied from `bench_particles` and given a new `spawn_rate` for each step. A definition on the stack leaves the emitter reading a dead stack frame: the first benchmark run drew no particles at all for that reason.
+**The emitter keeps the `def` pointer; it does not copy the definition.** Definitions therefore need static storage: `static const` for fixed effects, or a static variable you edit, like the benchmark's `step_particles`, which is copied from `bench_particles` and given a new `spawn_rate` for each step. A definition on the stack leaves the emitter reading a dead stack frame: the first benchmark run drew no particles at all for that reason. Since Wave 5 (F38) debug builds assert when the definition lies on the stack, at the `particle_emitter_create()` call, with a message that says it needs static storage: the check is the definition's address against the live stack (from the call's frame to the top of RDRAM, where libdragon's stack starts).
+
+### Start from the defaults
+
+A zero-initialised definition shows nothing and says nothing: no burst and no rate, so nothing spawns, and what would spawn dies at once, at size 0 and transparent (finding F21). `PARTICLE_EMITTER_DEF(...)` (`particle.h`) starts from a definition that shows: soft white additive puffs that rise a little and fade, 10 per burst and 10 a second while active, 0.8–1.2 s each, size 6 shrinking to 2. Name the fields that make your effect after it:
+
+```c
+#include "../render/particle.h"
+
+static const ParticleEmitterDef dust = PARTICLE_EMITTER_DEF(
+    .spawn_rate = 6.0f, .burst_count = 0,
+    .color_start = {150, 140, 120, 160}, .color_end = {170, 160, 140, 0},
+    .scale_start = 4.0f, .scale_end = 14.0f, .blend_mode = PARTICLE_BLEND_ALPHA);
+static const ParticleEmitterDef glint = {PARTICLE_EMITTER_DEF_DEFAULT_FIELDS, .burst_count = 4, .spawn_rate = 0.0f};
+```
+
+`PARTICLE_EMITTER_DEF_DEFAULT` is the defaults alone. The first form initialises a `static const` from a compound literal, a GCC extension the engine's build accepts; the second, `{ PARTICLE_EMITTER_DEF_DEFAULT_FIELDS, ... }`, is the same in plain C. A later field wins: set `.spawn_rate = 0.0f` for a burst-only effect and `.burst_count = 0` for a stream only.
 
 ## Pool and emitters
 
@@ -108,7 +124,7 @@ particle_pool[128]
                                                                            ^ particle_pool_allocated = 128
 ```
 
-- `particle_emitter_create()` returns -1 when `particle_init()` hasn't run, `def` is NULL, fewer than `pool_size` particles are free at the end of the pool, or all 8 emitters exist.
+- `particle_emitter_create()` returns -1 when `particle_init()` hasn't run, `def` is NULL, `pool_size` is negative, fewer than `pool_size` particles are free at the end of the pool, or all 8 emitters exist. Running out is a normal condition (an effect started while others play): nothing asserts, and debug builds log each cause once per boot, naming its limit: `particle_emitter_create: the pool is full (PARTICLE_MAX_POOL = 128, 124 reserved): -1 (logged once)`, `... every emitter in use (PARTICLE_MAX_EMITTERS = 8) ...`. Check the -1 (the calls taking a handle ignore it).
 - `particle_emitter_destroy()` kills the emitter's particles, frees its slot, and lowers `particle_pool_allocated` to the end of the highest remaining emitter. **Space is reclaimed only from the tail:** destroying `fire` above would leave 0–39 unused until every emitter after it is gone too. The demo's torches come and go with the Pt Lights item and sit at the tail, so their space comes back.
 - Size a slice for its peak: at least `burst_count` for a burst (a burst fills only the dead slots of its own slice), about `spawn_rate × lifetime` for a continuous emitter (the benchmark sizes it exactly).
 
@@ -118,7 +134,7 @@ particle_pool[128]
 |---|---|
 | `particle_init()` | clears the pool and the emitters and seeds `rand()`; call it in `on_init`, before creating emitters |
 | `particle_cleanup()` | clears everything; call it in `on_cleanup` (every handle becomes invalid) |
-| `particle_emitter_create(def, position, pool_size)` | handle 0–7, or -1; the new emitter is **inactive** |
+| `particle_emitter_create(def, position, pool_size)` | handle 0–7, or -1 (debug builds log why, once per cause); the new emitter is **inactive**. `def` needs static storage (debug builds assert on a stack address) |
 | `particle_emitter_destroy(handle)` | kills its particles and frees its slot |
 | `particle_emitter_set_position(handle, pos)` | moves the spawn point; live particles stay where they are |
 | `particle_emitter_burst(handle)` | spawns up to `burst_count` particles at once, active or not |
@@ -271,7 +287,7 @@ About 22 µs of CPU per particle, the same for both blend modes (the 128 step ne
 
 - **Alpha particles are not depth-sorted** (see Rendering), and all alpha particles are drawn before all additive ones, whatever their depth.
 - **Slices are reclaimed only from the tail** (see Pool and emitters), and a slice's size is fixed when the emitter is created.
-- 128 particles (`PARTICLE_MAX_POOL`) and 8 emitters (`PARTICLE_MAX_EMITTERS`) in total, for the whole engine (`src/render/particle.h`). The pool is pinned to a fixed D-cache colour (`src/engine/hot_data.ld`), so a larger one is a cache-layout change ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)).
+- 128 particles (`PARTICLE_MAX_POOL`) and 8 emitters (`PARTICLE_MAX_EMITTERS`) in total, for the whole engine (`src/render/particle.h`). The pool is pinned to a fixed D-cache colour (`src/engine/hot_data.ld`), so a larger one is a cache-layout change ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)). Past either, `particle_emitter_create()` returns -1 and debug builds log the limit once.
 - Flat-coloured squares: no texture, rotation or animation, and scene lights don't affect them. The sheet logic for animated particles exists ([SPRITE_ANIM.md](SPRITE_ANIM.md)); drawing it is Phase 3 S7b, planned.
 - No clipping: a particle whose centre is nearer than the near plane is dropped whole, and so is a quad crossing the guard band. All four corners share the centre's depth.
 - libdragon's `rdpq_mode.h` notes that the RDP's additive blend doesn't saturate: a sum above 1.0 wraps around to 0. Many bright particles over a bright background may show dark pixels. ares shows it as coloured noise in the benchmark's dense clusters of bright orange particles; it hasn't been characterised on the A3D yet.

@@ -9,6 +9,17 @@
 #define FONT_UI_MONO     3    // assets/fonts/monogram.ttf, plain (cached UI text)
 #define FONT_UI_VAR      4    // assets/fonts/at01.ttf, plain (cached UI text)
 
+// Ids a game loads its own fonts into (text_load_font): FONT_GAME(0) ..
+// FONT_GAME(FONT_GAME_COUNT - 1). The engine never registers anything there.
+// A game that needs more raises FONT_GAME_COUNT (one 4-byte pointer and a
+// 5-byte colour cache entry per id; ids stop at 255).
+#define FONT_GAME_FIRST  5
+#ifndef FONT_GAME_COUNT
+#define FONT_GAME_COUNT  4
+#endif
+#define FONT_GAME(n)     (FONT_GAME_FIRST + (n))
+_Static_assert(FONT_GAME_FIRST + FONT_GAME_COUNT - 1 <= 255, "font ids are bytes");
+
 typedef struct {
     float x, y;              // Screen position (text baseline)
     int16_t width;           // Bounding box width in px (0 = unbounded)
@@ -33,6 +44,29 @@ void text_draw_fmt(const TextBoxConfig *config, const char *fmt, ...);
 // rdpq_paragraph_render: it sets the render mode first (see begin_text in
 // text.c; rendering right after a fill-mode clear breaks later text).
 void text_render_paragraph(const rdpq_paragraph_t *p, float x, float y);
+
+// --- A game's own fonts (docs/UI.md, "Fonts") ---
+
+// Loads a font64 file ("rom:/fonts/<name>.font64", built by the Makefile from
+// assets/fonts/<name>.ttf) and registers it under a game font id
+// (FONT_GAME(n)), after engine_init(), from init or update code (on_init,
+// on_update, the app's on_frame), never from a draw callback. A font already
+// in that id is freed first. Usable at once by text_draw(), UI layers and HUD
+// lines (by id) and, through a UiStyle's font fields, by the menu and the
+// text box. False, with a debug log and nothing registered, when the id is
+// not a game id, the file does not exist, or a frame is being drawn; a file
+// of another libdragon version asserts in libdragon.
+bool text_load_font(int id, const char *rom_path);
+// Unregisters a game font and frees it once the RDP is past every frame that
+// used it (engine_call_after_rdp). Nothing for an empty or non-game id. What
+// then happens to text that still names the id: text_draw() and UI layers
+// (menu rows, HUD lines) draw nothing (debug builds log it once); the text
+// box draws in its built-in dialog font (FONT_UI_VAR) instead.
+void text_free_font(int id);
+// Whether a font is registered under the id (built-in or game)
+bool text_font_loaded(int id);
+
+// Frees every font, the game's included
 void text_cleanup(void);
 
 #endif

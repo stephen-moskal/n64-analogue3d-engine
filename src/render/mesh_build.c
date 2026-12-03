@@ -72,11 +72,22 @@ static bool grow_array(void **array, int *capacity, int needed, int initial,
             "MATERIAL_FLAT()/MATERIAL_TEX() (mesh.h); a field-by-field stack Material holds 0xFE in every " \
             "field not set", (mat).flags)
 
+// A mesh past a build limit cannot come out as written (a group without its
+// material, triangles in the group before or missing, a vertex its triangles
+// cannot name), so debug builds stop there; the assert's message also reaches
+// the USB log of an unattended run. Release builds fail the call as before.
+#define MESH_LIMIT_HIT(what, define, value) \
+    assertf(0, "%s: the mesh has " define " (%d) already: split it, or raise the limit (mesh.h, " \
+            "docs/CONFIG.md)", what, value)
+
 int mesh_add_material(Mesh *mesh, Material mat) {
     assertf(!mesh->finalized, "mesh_add_material() after mesh_finalize()");
     ASSERT_MATERIAL_FLAGS(mat);
     if (mesh->finalized) return -1;
-    if (mesh->material_count >= MESH_MAX_MATERIALS) return -1;
+    if (mesh->material_count >= MESH_MAX_MATERIALS) {
+        MESH_LIMIT_HIT("mesh_add_material", "MESH_MAX_MATERIALS", MESH_MAX_MATERIALS);
+        return -1;
+    }
     int idx = mesh->material_count++;
     mesh->materials[idx] = mat;
     return idx;
@@ -104,6 +115,11 @@ void mesh_set_material(Mesh *mesh, int index, Material mat) {
 int mesh_add_vertex(Mesh *mesh, MeshVertex vert) {
     assertf(!mesh->finalized, "mesh_add_vertex() after mesh_finalize()");
     if (mesh->finalized) return -1;
+    if (mesh->vertex_count >= MESH_MAX_VERTICES) {
+        MESH_LIMIT_HIT("mesh_add_vertex", "MESH_MAX_VERTICES", MESH_MAX_VERTICES);
+        return -1;
+    }
+    // Within the limit only a failed allocation fails (the heap is full)
     if (!grow_array((void **)&mesh->vertices, &mesh->vertex_capacity,
                     mesh->vertex_count + 1, MESH_INITIAL_VERTICES,
                     MESH_MAX_VERTICES, sizeof(MeshVertex))) return -1;
@@ -116,6 +132,10 @@ int mesh_add_vertex(Mesh *mesh, MeshVertex vert) {
 void mesh_add_triangle(Mesh *mesh, uint16_t i0, uint16_t i1, uint16_t i2) {
     assertf(!mesh->finalized, "mesh_add_triangle() after mesh_finalize()");
     if (mesh->finalized) return;
+    if (mesh->index_count + 3 > MESH_MAX_INDICES) {
+        MESH_LIMIT_HIT("mesh_add_triangle", "MESH_MAX_INDICES", MESH_MAX_INDICES);
+        return;
+    }
     if (!grow_array((void **)&mesh->indices, &mesh->index_capacity,
                     mesh->index_count + 3, MESH_INITIAL_INDICES,
                     MESH_MAX_INDICES, sizeof(uint16_t))) return;
@@ -131,7 +151,12 @@ void mesh_add_triangle(Mesh *mesh, uint16_t i0, uint16_t i1, uint16_t i2) {
 }
 
 int mesh_begin_group(Mesh *mesh, int material_index) {
-    if (mesh->group_count >= MESH_MAX_GROUPS) return -1;
+    // Past the limit the triangles that follow would land in the group
+    // before, drawn with its material
+    if (mesh->group_count >= MESH_MAX_GROUPS) {
+        MESH_LIMIT_HIT("mesh_begin_group", "MESH_MAX_GROUPS", MESH_MAX_GROUPS);
+        return -1;
+    }
 
     int idx = mesh->group_count++;
     mesh->groups[idx].material_index = material_index;

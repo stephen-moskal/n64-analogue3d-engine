@@ -79,7 +79,9 @@ typedef struct CollisionWorld {
 void collision_world_init(CollisionWorld *world);
 
 // --- Collider management ---
-// Returns handle (index) or -1 if full
+// Returns handle (index) or -1 if full (COLLISION_MAX_COLLIDERS; debug builds
+// log the first time). `mask` 0 tests against nothing: COLLISION_LAYER_ALL
+// tests against every layer.
 int  collision_add_sphere(CollisionWorld *world, vec3_t center, float radius,
                           uint16_t layer, uint16_t mask, void *userdata);
 int  collision_add_aabb(CollisionWorld *world, vec3_t min, vec3_t max,
@@ -93,7 +95,9 @@ void collision_update_sphere(CollisionWorld *world, int handle, vec3_t center);
 void collision_update_aabb(CollisionWorld *world, int handle, vec3_t min, vec3_t max);
 
 // --- Queries ---
-// Test all pairs, fill results buffer. Returns number of collisions.
+// Test all pairs, fill results buffer. Returns number of collisions, at most
+// COLLISION_MAX_RESULTS: pairs past it are not reported that frame (debug
+// builds log the first time the buffer fills).
 int  collision_test_all(CollisionWorld *world);
 
 // Test a single pair

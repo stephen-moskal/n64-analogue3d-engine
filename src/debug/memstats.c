@@ -2,9 +2,15 @@
 #include <libdragon.h>
 #include <string.h>
 
-// libdragon reserves 64 KiB for the stack at the top of RDRAM (src/system.c
-// STACK_SIZE, private); the boot code starts $sp at the top of RDRAM - 0x10.
-#define STACK_SIZE_BYTES  0x10000
+// libdragon keeps the top of RDRAM for the stack (STACK_SIZE in its
+// src/system.c, private: 64 KiB at 39d0d6096) and starts $sp at the top of
+// RDRAM - 0x10. The size is derived at init rather than copied, from what
+// libdragon reports publicly: its heap runs from the end of .bss
+// (HEAP_START_ADDR) to the stack's floor, and sys_get_heap_stats() gives that
+// span as `total`, fixed once the heap is first used.
+#define STACK_SIZE_EXPECTED 0x10000     // libdragon's value at 39d0d6096: a change is logged, not an error
+#define STACK_SIZE_MAX      0x40000     // a larger result means the derivation broke: the paint would hit the heap
+#define STACK_TOP_GAP     0x10          // the boot code's gap above the first frame
 #define STACK_PAINT       0x5AC0FFEEu
 #define STACK_MARGIN      2048          // don't paint the live frames near $sp
 
@@ -12,13 +18,32 @@ static MemStats ms;
 static int      heap_baseline = -1;
 static uint32_t frame_counter = 0;
 static bool     header_sent = false;
+static int      stack_size = STACK_SIZE_EXPECTED;
+
+static uintptr_t rdram_top(void) {
+    return (uintptr_t)KSEG0_START_ADDR + (uint32_t)__boot_memsize;
+}
+
+// Called after display_init(), whose framebuffers start the heap
+static int derive_stack_size(void) {
+    heap_stats_t hs;
+    sys_get_heap_stats(&hs);
+    int size = (int)(rdram_top() - (uintptr_t)HEAP_START_ADDR) - hs.total;
+    bool plausible = hs.total > 0 && size > 0 && size % 16 == 0 && size <= STACK_SIZE_MAX;
+    assertf(plausible, "memstats: a stack of %d bytes derived from a heap of %d makes no sense: libdragon's "
+            "heap layout changed (src/system.c)", size, hs.total);
+    if (!plausible) return STACK_SIZE_EXPECTED;          // release builds: the old assumption, never the heap
+    if (size != STACK_SIZE_EXPECTED)
+        debugf("memstats: libdragon's stack is %d bytes (0x%x expected)\n", size, STACK_SIZE_EXPECTED);
+    return size;
+}
 
 static uint32_t *stack_floor(void) {
-    return (uint32_t *)(0x80000000u + (uint32_t)__boot_memsize - STACK_SIZE_BYTES);
+    return (uint32_t *)(rdram_top() - (uintptr_t)stack_size);
 }
 
 static uint32_t *stack_top(void) {
-    return (uint32_t *)(0x80000000u + (uint32_t)__boot_memsize - 0x10);
+    return (uint32_t *)(rdram_top() - STACK_TOP_GAP);
 }
 
 static void paint_stack(void) {
@@ -43,7 +68,8 @@ void memstats_init(int fb_count, int width, int height) {
     ms.expansion_pak = is_memory_expanded();
     ms.fb_bytes      = fb_count * width * height * 2;   // 16-bit color
     ms.zbuf_bytes    = width * height * 2;
-    ms.stack_size    = STACK_SIZE_BYTES;
+    stack_size       = derive_stack_size();
+    ms.stack_size    = stack_size;
     paint_stack();
     heap_baseline = -1;
 }

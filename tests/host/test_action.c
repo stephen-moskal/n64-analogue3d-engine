@@ -295,6 +295,27 @@ static void test_repeat(void) {
     CHECK(fired[0] && !fired[1] && fired[2] && !fired[3] && fired[4] && !fired[5]);
 }
 
+// action_init()'s defaults are the named ones in action.h: repeat after
+// ACTION_REPEAT_DELAY_DEFAULT (0.30 s: between the 2nd and 3rd update of
+// 0.125 s), then every ACTION_REPEAT_INTERVAL_DEFAULT (under one update);
+// every player's dead zone STICK_DEADZONE_DEFAULT
+static void test_defaults(void) {
+    reset_all();
+    action_init();                                  // reset_all() sets its own repeat timing
+    CHECK(ACTION_REPEAT_DELAY_DEFAULT > 2 * DT && ACTION_REPEAT_DELAY_DEFAULT <= 3 * DT);
+    CHECK(ACTION_REPEAT_INTERVAL_DEFAULT <= DT);
+    static const ActionBinding b[] = { BIND(ACT_A, BTN_D_DOWN) };
+    game_context(b, 1);
+    want[0] = PAD_BIT(BTN_D_DOWN);
+    int fired[5];
+    for (int i = 0; i < 5; i++) {
+        update();
+        fired[i] = action_repeat(0, ACT_A);
+    }
+    CHECK(fired[0] && !fired[1] && !fired[2] && fired[3] && fired[4]);
+    for (int p = 0; p < ACTION_PLAYERS; p++) CHECK(action_stick(p)->deadzone == STICK_DEADZONE_DEFAULT);
+}
+
 // Players read their own port; any port can be any player's
 static void test_players(void) {
     reset_all();
@@ -395,6 +416,7 @@ void run_action_tests(void) {
     RUN_TEST(test_stick_dirs);
     RUN_TEST(test_axis);
     RUN_TEST(test_repeat);
+    RUN_TEST(test_defaults);
     RUN_TEST(test_players);
     RUN_TEST(test_ui_input);
     RUN_TEST(test_context_data);

@@ -51,22 +51,41 @@ Scene *my_scene_get(void);
 #include "my_scene.h"
 #include "../input/action.h"
 #include "../render/floor.h"
+#include "../render/mesh_defs.h"
+
+enum { ACT_JUMP = ACTION_GAME_FIRST };   // your actions (INPUT.md); bound in a context you push
+
+// One pillar from the shape library, drawn by the scene through its object
+static void pillar_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
+    mat4_t model;
+    mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
+    mesh_draw(obj->mesh, &model, cam, light);
+}
 
 static void my_init(Scene *scene) {
-    // Declared textures are already loaded. scene_init() does not set up the
-    // camera: every scene calls camera_init().
-    camera_init(&scene->camera, &CAMERA_DEFAULT);
+    // Declared textures are already loaded, and scene_init() has reset the
+    // camera to CAMERA_DEFAULT: set your own view here
+    CameraConfig view = CAMERA_DEFAULT;
+    view.distance = 500.0f;
+    camera_init(&scene->camera, &view);
 
     // Ground collider, top at FLOOR_Y
     collision_add_aabb(&scene->collision,
         (vec3_t){-500, -180, -500}, (vec3_t){500, -100, 500},
         COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV,
         COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV, NULL);
+
+    // An object: start from SCENE_OBJECT() (visible, active, scale 1), never
+    // from a zeroed SceneObject, which is invisible, inactive and at scale 0
+    mesh_defs_init();
+    scene_add_object(scene, &SCENE_OBJECT(
+        .position = {0.0f, FLOOR_Y + 100.0f, 0.0f}, .scale = {40.0f, 100.0f, 40.0f},
+        .mesh = mesh_defs_get_pillar(), .on_draw = pillar_draw, .flags = SCENE_OBJ_CASTS_SHADOW));
 }
 
 static void my_update(Scene *scene, float dt) {
     // The engine polled the controllers just before (input_poll): read actions
-    if (action_pressed(0, ACT_JUMP)) jump();
+    if (action_pressed(0, ACT_JUMP)) scene->objects[0].position.y += 10.0f;
 }
 
 static void my_draw(Scene *scene) {
@@ -79,6 +98,7 @@ static void my_post_draw(Scene *scene) {
 
 static void my_cleanup(Scene *scene) {
     // Free what on_init allocated by hand (declared textures are freed for you)
+    mesh_defs_cleanup();
 }
 
 static Scene my_scene = {
@@ -118,12 +138,16 @@ scene_init(scene)
 ├── scene_objects_init()     — No objects; empty collision and physics worlds
 ├── mesh_placement_reset()   — Mesh geometry placement restarts at the colour window's start
 ├── lighting_init()          — Default lighting
+├── camera_init(CAMERA_DEFAULT) — Default camera (Wave 5, F24)
 ├── texture_load_slot()      — For each declared texture (texture_paths / texture_slots)
 ├── scene->on_init()         — Scene-specific setup
+├── mesh_placement_trim()    — The last geometry page gives back what it reserved past the scene's meshes
 └── scene->loaded = true
 ```
 
 Because the placement restarts at every init, the meshes `on_init` builds take the same D-cache colours after every boot and every reset ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26), D26).
+
+**What a scene starts from.** Everything in the `Scene` is reset to a default before `on_init`: no objects, colliders or bodies, `lighting_init()`'s light, and the camera from `CAMERA_DEFAULT` (orbital, 300 units from the origin, 60° field of view). Until Wave 5 the camera was not reset, so a scene that set none drew from wherever the previous scene had left it (finding F24); every shipped scene calls `camera_init()` itself, so nothing they show changed. Engine-wide state is **not** reset: fog, sky, colour grade, panorama and the shading override outlive the scene ([LIGHTING.md](LIGHTING.md#where-the-state-lives)), so a scene that changes them puts them back in `on_cleanup`.
 
 ### Per-Frame Update
 
@@ -217,11 +241,35 @@ typedef struct SceneObject {
 } SceneObject;               // 80 bytes on the N64 (static assert: the pinned loops index the array)
 ```
 
+### Defaults: start from `SCENE_OBJECT()`
+
+A zero-initialised `SceneObject` is invisible, inactive and at scale 0: it is added without complaint and never drawn or updated (finding F21). Start every object from the defaults in `scene.h` instead: visible, active, scale (1, 1, 1), at the origin, no collider or body, no callbacks, no flags.
+
+| Form | Use |
+|---|---|
+| `SCENE_OBJECT_DEFAULT` | the defaults as a value: `SceneObject o = SCENE_OBJECT_DEFAULT;` then set fields |
+| `SCENE_OBJECT(.position = p, .on_draw = f, ...)` | the defaults with the fields you name; a later field wins, so `.scale = {2, 2, 2}` replaces the default scale and `.scale.y = 4` only its y |
+| `{ SCENE_OBJECT_DEFAULT_FIELDS, .position = p }` | the same as a plain braced initialiser, for a static table of objects |
+
+```c
+// Before (Wave 4): every field the scene forgets is 0, scale and visibility included
+SceneObject crate = {.position = p, .scale = {1, 1, 1}, .active = true, .visible = true,
+                     .on_draw = crate_draw, .mesh = &crate_mesh};
+scene_add_object(scene, &crate);
+
+// After
+scene_add_object(scene, &SCENE_OBJECT(.position = p, .on_draw = crate_draw, .mesh = &crate_mesh));
+```
+
+Both forms are compound literals: `scene_add_object()` copies the object, so a temporary is fine.
+
 ### Object Management
 
 ```c
-// Add an object (copied into the scene; returns index or -1 if full). The
-// copy starts without a collider or body, whatever the handles held.
+// Add an object (copied into the scene; returns index or -1 if full: debug
+// builds log "scene_add_object: scene '<name>' is full (SCENE_MAX_OBJECTS = 32)"
+// the first time). The copy starts without a collider or body, whatever the
+// handles held.
 int idx = scene_add_object(scene, &obj);
 
 // Access by index (NULL if out of range)
@@ -447,13 +495,16 @@ A ray from the look-at point toward the camera snaps the camera in front of the 
 
 ## Limits
 
-| Limit | Value |
-|-------|-------|
-| Max objects per scene | 32 (`SCENE_MAX_OBJECTS`; at most 255: the draw list indexes objects in bytes) |
-| Max declared textures per scene | 16 (`SCENE_MAX_TEXTURES`) |
-| Max colliders per scene | 64 |
-| Max physics bodies per scene | 32 (`PHYSICS_MAX_BODIES`) |
-| Max collision results | 32 |
+| Limit | Value | When it is reached |
+|-------|-------|---|
+| Max objects per scene | 32 (`SCENE_MAX_OBJECTS`; at most 255: the draw list indexes objects in bytes) | `scene_add_object()` returns -1 |
+| Max declared textures per scene | 16 (`SCENE_MAX_TEXTURES`) | the `Scene` initialiser does not compile |
+| Max colliders per scene | 64 (`COLLISION_MAX_COLLIDERS`) | `collision_add_*()` returns -1 ([COLLISION.md](COLLISION.md#limits)) |
+| Max physics bodies per scene | 32 (`PHYSICS_MAX_BODIES`) | `physics_body_add()` returns -1 ([PHYSICS.md](PHYSICS.md#limits)) |
+| Max collision results | 32 (`COLLISION_MAX_RESULTS`) | `collision_test_all()` stops; later pairs are not reported that frame |
+| Point lights drawn | 4 (`MAX_POINT_LIGHTS`) | a larger `point_light_count` is drawn as 4 ([LIGHTING.md](LIGHTING.md#fields-and-defaults)) |
+
+**Limits speak (Wave 5, F22).** Each limit above that a running game can reach returns its failure code as before, and debug builds print one line the first time, naming the limit's define and its value, for example `scene_add_object: scene 'Arena' is full (SCENE_MAX_OBJECTS = 32): not added, -1 (logged once)`. Running out of objects, colliders or bodies is a state a game may reach on purpose (spawning until full), so nothing asserts; check the -1. The rule across the engine: a log where the caller gets a failure it can handle, a debug assert only where the call cannot fail cleanly and the result would come out wrong (a mesh built past its group limit, [MESH_SYSTEM.md](MESH_SYSTEM.md); an emitter definition on the stack, [PARTICLES.md](PARTICLES.md)). The logs say "logged once": each limit is reported once per boot, whichever scene hits it.
 
 ## Memory
 

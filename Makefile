@@ -245,7 +245,7 @@ filesystem/fonts/%.font64: assets/fonts/%.ttf
 	@echo "    [FONT] $@"
 	@$(N64_MKFONT) $(MKFONT_FLAGS) -o $(dir $@) "$<"
 
-filesystem/dialog/%.dlg: assets/dialog/%.json tools/dialog_build.py
+filesystem/dialog/%.dlg: assets/dialog/%.json tools/dialog_build.py $(SOURCE_DIR)/dialog/dialog.h $(SOURCE_DIR)/ui/ui_layer.h
 	@mkdir -p $(dir $@)
 	@echo "    [DIALOG] $@"
 	@python3 tools/dialog_build.py "$<" -o $@

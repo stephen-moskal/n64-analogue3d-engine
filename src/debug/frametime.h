@@ -16,8 +16,9 @@
  * What the player sees is measured separately (S6.2): the engine's vblank
  * handler reports how many vblanks each presented frame stayed on screen
  * (frametime_record_present). At a steady 60 FPS every frame shows for 1
- * vblank; a frame shown longer than the target interval (1 at 60, 2 at 30)
- * is "late": a visible hitch. A flip that happens after the VI has started
+ * vblank; a frame shown longer than the target interval (the budget in
+ * vblanks: 1 at 60, 2 at 30, 3 at 20 on a 60 Hz display) is "late": a
+ * visible hitch. A flip that happens after the VI has started
  * scanning the picture is "torn": the lines below it come from the new frame,
  * the lines above from the old one (D18: the RDP validator delays the vblank
  * interrupt this way).
@@ -70,6 +71,12 @@ void frametime_record_present(int vblanks, int torn_halfline);
 void frametime_record_lag(int vblanks);
 void frametime_get(FrameTimeStats *out, float budget_ms);
 void frametime_reset(void);
+
+// The display's rate (Hz), with which frametime_get() turns its budget into
+// the vblanks a frame is meant to be shown for (engine/frame_rate.h): a frame
+// shown longer is late. engine_init() sets it; 60 until then.
+#define FRAMETIME_REFRESH_HZ_DEFAULT 60
+void frametime_set_refresh_hz(int hz);
 void frametime_dump_csv(uint32_t frame_index, float budget_ms);
 
 #endif

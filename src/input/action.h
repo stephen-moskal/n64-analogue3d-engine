@@ -166,15 +166,21 @@ bool  action_any_pressed(ActionId a, int *player);
 // The engine's UI actions as a UiInput (directions repeat)
 UiInput action_ui(int player);
 
-// Repeat timing for action_repeat (default 0.30 s, then every 0.10 s)
+// Repeat timing for action_repeat: the first repeat this long after the
+// press, then one every interval. action_init() sets these defaults.
+#define ACTION_REPEAT_DELAY_DEFAULT     0.30f   // seconds
+#define ACTION_REPEAT_INTERVAL_DEFAULT  0.10f   // seconds
 void action_set_repeat(float delay_s, float interval_s);
 
 // ============================================================
 // Analog processing (per player: sticks wear differently)
 // ============================================================
 
+// The dead zone every player starts with (action_init)
+#define STICK_DEADZONE_DEFAULT  0.10f
+
 typedef struct {
-    float deadzone;     // 0..1 of full deflection that reads as centred (default 0.10)
+    float deadzone;     // 0..1 of full deflection that reads as centred (default STICK_DEADZONE_DEFAULT)
     float outer;        // raw value that counts as full deflection; 0: by controller (N64 80, GameCube 90)
     float curve;        // response exponent: 1 linear (default), 2 finer control near the centre
     bool  axial;        // a deadzone per axis (a cross) instead of radial (a circle)

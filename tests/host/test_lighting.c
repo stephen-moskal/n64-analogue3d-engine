@@ -330,7 +330,33 @@ static void test_specular_side(void) {
     CHECK(rgb[0] == 0.0f);
 }
 
+// A default point light lights what faces it within its radius (F21); a
+// zeroed one adds nothing
+static void test_point_light_default(void) {
+    LightConfig cfg;
+    lighting_init(&cfg);
+    cfg.specular_intensity = 0.0f;
+    float up[3] = {0.0f, 1.0f, 0.0f};
+    float view[3] = {VIEW[0], VIEW[1], VIEW[2]};
+    const float p[3] = {0.0f, 0.0f, 0.0f};
+    color_t base = lighting_calculate(&cfg, up, view, p);
+
+    const PointLight d = POINT_LIGHT_DEFAULT;
+    CHECK(d.active && d.intensity == 1.0f && d.radius == POINT_LIGHT_DEFAULT_RADIUS);
+    CHECK(d.color[0] == 1.0f && d.color[1] == 1.0f && d.color[2] == 1.0f);
+    cfg.point_lights[0] = POINT_LIGHT(.position = {0.0f, 100.0f, 0.0f}, .color = {1.0f, 0.5f, 0.0f});
+    CHECK(cfg.point_lights[0].intensity == 1.0f && cfg.point_lights[0].color[1] == 0.5f);
+    cfg.point_light_count = 1;
+    color_t lit = lighting_calculate(&cfg, up, view, p);
+    CHECK(lit.r > base.r && lit.g > base.g && lit.b == base.b);
+
+    cfg.point_lights[0] = (PointLight){.position = {0.0f, 100.0f, 0.0f}};
+    color_t zero = lighting_calculate(&cfg, up, view, p);
+    CHECK(zero.r == base.r && zero.g == base.g && zero.b == base.b);
+}
+
 void run_lighting_tests(void) {
+    RUN_TEST(test_point_light_default);
     RUN_TEST(test_object_space);
     RUN_TEST(test_world_space);
     RUN_TEST(test_terms);

@@ -4,7 +4,7 @@ A multi-mode camera system with perspective projection, frustum culling, collisi
 
 ## Set up a camera for your scene
 
-Every `Scene` owns a `Camera` (`scene->camera`). `scene_init()` does not reset it: a scene sets it up in its `on_init` with `camera_init()` and a `CameraConfig`, moves it in `on_update` through the `camera_*` setters, and leaves the rest to the engine: `scene_update()` calls `camera_update()` after `on_update`, which rebuilds the matrices only when something changed. Draw code reads the frame's copy, `scene_view_camera()`, never `&scene->camera`.
+Every `Scene` owns a `Camera` (`scene->camera`). `scene_init()` resets it to `CAMERA_DEFAULT` before `on_init` (Wave 5, F24: until then a scene that set no camera drew from wherever the previous scene left it): a scene sets its own view in `on_init` with `camera_init()` and a `CameraConfig`, moves it in `on_update` through the `camera_*` setters, and leaves the rest to the engine: `scene_update()` calls `camera_update()` after `on_update`, which rebuilds the matrices only when something changed. Draw code reads the frame's copy, `scene_view_camera()`, never `&scene->camera`.
 
 ```c
 #include <math.h>
@@ -260,7 +260,7 @@ const CameraConfig CAMERA_DEFAULT = {
 void camera_init(Camera *cam, const CameraConfig *config);  // also builds the matrices once
 ```
 
-`scene_init()` does not initialize the camera: every scene calls `camera_init()` in its `on_init`.
+`scene_init()` initialises the camera with `CAMERA_DEFAULT` before `on_init`; a scene that wants another view calls `camera_init()` in its `on_init`.
 
 ### Orbital Controls
 

@@ -135,11 +135,19 @@ int sky_gradient_runs(const color_t *bands, int band_count, int screen_h, int st
 
 // --- Fog and light on the band ---
 
-// The fog's far distances at which the band shows its own colours (Clear
-// Day's fog, the light the image is painted for), and at which it is gone in
-// the horizon colour (Dense Fog's); linear in between
-#define SKY_HAZE_CLEAR_FAR   1400.0f
-#define SKY_HAZE_HIDDEN_FAR  350.0f
+// The fog's far distances (world units) at which the band shows its own
+// colours and at which it is gone in the horizon colour; linear in between.
+// The defaults are Clear Day's fog (the light the image is painted for) and
+// Dense Fog's, at the demo's world scale (a floor 1,000 units across): a game
+// whose world is larger or smaller sets its own with sky_haze_set_range().
+#define SKY_HAZE_CLEAR_FAR_DEFAULT   1400.0f
+#define SKY_HAZE_HIDDEN_FAR_DEFAULT  350.0f
+
+// The haze range sky_haze() uses, engine-wide until changed (it is not reset
+// by a scene switch). False, and the range unchanged, unless
+// clear_far > hidden_far >= 0 (debug builds log why).
+bool sky_haze_set_range(float clear_far, float hidden_far);
+void sky_haze_get_range(float *clear_far, float *hidden_far);
 
 // How far the band is faded towards the horizon colour: 0 its own colours,
 // 255 hidden. Without fog, 0.

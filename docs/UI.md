@@ -9,7 +9,7 @@ The menu model and its API are in [MENU_SYSTEM.md](MENU_SYSTEM.md), the dialog f
 
 | Module | Role |
 |---|---|
-| `text.c/h` | Font registry, `text_draw()` / `text_draw_fmt()` (immediate text, one print per call) and `text_render_paragraph()` |
+| `text.c/h` | Font registry (the engine's four fonts and a game's own: `text_load_font()`), `text_draw()` / `text_draw_fmt()` (immediate text, one print per call) and `text_render_paragraph()` |
 | `ui_style.c/h` | `UiStyle`: fonts, colours, layout metrics and decorations. Built in: `ui_style_debug`, `ui_style_classic`, `ui_style_minimal` |
 | `ui_draw.c/h` | Immediate primitives: `ui_rect()`, `ui_vgradient()`, `ui_frame()`, `ui_gauge()` |
 | `ui_layer.c/h` | `UiLayer`: retained text slots, cached in an offscreen surface |
@@ -85,7 +85,70 @@ So cached text uses plain monochrome builds of the same two fonts, which use the
 | `FONT_DEBUG_MONO`, `FONT_DEBUG_VAR` | libdragon built-ins (outlined) | direct text: demo HUD, benchmark status line, overlay |
 | `FONT_UI_MONO`, `FONT_UI_VAR` | `assets/fonts/monogram.ttf`, `at01.ttf` (CC0; licences beside them) | cached UI text |
 
-The Makefile converts every `assets/fonts/*.ttf` to `filesystem/fonts/*.font64` with `mkfont --monochrome --range 20-7F` (`MKFONT_FLAGS`). A new font must be monochrome and not outlined to be usable in a layer.
+The Makefile converts every `assets/fonts/*.ttf` to `filesystem/fonts/*.font64` with `mkfont --monochrome --range 20-7F` (`MKFONT_FLAGS`). A new font must be monochrome and not outlined to be usable in a layer. A game loads its own with `text_load_font()` ([Fonts](#fonts)).
+
+## Fonts
+
+Every font has an id (1–255; libdragon reserves 0) that `TextBoxConfig.font_id`, `ui_layer_add()`, `hud_panel_line()` and a `UiStyle`'s font fields name. The engine registers four in `text_init()` (from `engine_init()`) and never touches the ids above them:
+
+| Id | What | Who loads it |
+|---|---|---|
+| `FONT_DEBUG_MONO` (1), `FONT_DEBUG_VAR` (2) | libdragon's built-in debug fonts, outlined: direct text only | the engine |
+| `FONT_UI_MONO` (3), `FONT_UI_VAR` (4) | `rom:/fonts/monogram.font64`, `rom:/fonts/at01.font64`, plain: the built-in styles' fonts | the engine |
+| `FONT_GAME(0)` .. `FONT_GAME(FONT_GAME_COUNT - 1)` (5–8) | the game's own | `text_load_font()` |
+
+| Declaration | What it does |
+|---|---|
+| `bool text_load_font(int id, const char *rom_path)` | loads a `.font64` and registers it under a game id, after `engine_init()`, from init or update code (`on_init`, `on_update`, the app's `on_frame`), never from a draw callback: loading builds rspq blocks, which libdragon refuses while the engine records a frame. A font already in that id is freed first. False, with a debug log and nothing registered, when the id is not a game id, the file does not exist, or a frame is being drawn; a file of another libdragon version asserts in libdragon (rebuild it: `make clean`) |
+| `void text_free_font(int id)` | unregisters the font at once and frees it once the RDP is past every frame that used it (`engine_call_after_rdp()`, [ENGINE.md](ENGINE.md)). Nothing for an empty id. Text that still names the id: `text_draw()`, UI layers (menu rows, HUD lines) draw nothing, and debug builds log it once; the text box draws in its built-in dialog font (`FONT_UI_VAR`) instead, logged once |
+| `bool text_font_loaded(int id)` | whether any font, built-in or game, is registered under the id |
+| `FONT_GAME_FIRST` (5), `FONT_GAME_COUNT` (4), `FONT_GAME(n)` | the game's ids; `FONT_GAME_COUNT` has an `#ifndef` guard: a game that needs more defines it larger for the whole build (each id costs a 4-byte pointer and a 5-byte colour cache entry) |
+
+A minimal use, a title font loaded once and printed directly:
+
+```c
+#include "../ui/text.h"
+
+#define FONT_TITLE FONT_GAME(0)
+
+void my_fonts_init(void) {          // after engine_init(), from init code; title.ttf -> rom:/fonts/title.font64
+    if (!text_load_font(FONT_TITLE, "rom:/fonts/title.font64")) {
+        // missing file: the log says which; fall back to an engine font
+    }
+}
+
+void my_title_draw(void) {          // in on_post_draw
+    TextBoxConfig t = {.x = 40, .y = 60, .font_id = FONT_TITLE, .color = RGBA32(0xFF, 0xE0, 0x70, 0xFF)};
+    text_draw(&t, "Harbour of Dawn");
+}
+```
+
+**In the menu and the text box.** These take their fonts from a `UiStyle`, which names them by id (`font_title` and `font_body` for the menu, `font_dialog` for the text box). The built-in styles are `const`, so a game that wants its font there makes a style of its own: copy a built-in one into a static `UiStyle` once the font is loaded, change the font fields, and hand the copy to the widget (`menu_view_set_style()`, `textbox_draw(tb, style)`; a style needs static storage: widgets keep the pointer). **A HUD panel** names each line's font itself: `hud_panel_line(&hud, x, baseline, w, FONT_GAME(0), ALIGN_LEFT)`.
+
+**When the font is not there** (not loaded yet, or freed): menu rows and HUD lines draw nothing in it, and debug builds log `text_draw: no font registered under id N` once. The text box, which lays its pages out through libdragon's paragraph builder (an assert on a missing font), draws in `FONT_UI_VAR` instead, logged once, and lays itself out again in the style's font once that is loaded.
+
+```c
+#include "../ui/text.h"
+#include "../ui/ui_style.h"
+#include "../ui/menu_view.h"
+
+static UiStyle my_style;
+
+void my_style_init(MenuView *view) {
+    my_style = ui_style_classic;                     // colours, layout and decorations as they are
+    my_style.name = "Harbour";
+    if (text_font_loaded(FONT_GAME(0))) {
+        my_style.font_title = FONT_GAME(0);
+        my_style.font_body = FONT_GAME(0);
+    }
+    menu_view_set_style(view, &my_style);            // re-lays out and re-renders the menu
+}
+```
+
+What such a font must be:
+- **Plain monochrome.** Menus, HUD panels and the text box cache their text in UI layers, which need full-coverage glyphs ([Fonts for cached text](#fonts-for-cached-text)). The Makefile's default `MKFONT_FLAGS` builds every `assets/fonts/*.ttf` that way; `text_draw()` takes any font, outlined ones included.
+- **About the size of the built-in ones.** The widgets lay out their text boxes for the 8–10 px UI fonts: a menu row's box reaches 9 px above its baseline and 5 below (`ASC`, `DESC` in `menu_view.c`), a HUD line's 8 above (10 for `FONT_UI_VAR`) and 4 below (`ui_hud.c`), the text box's choice rows 9 above (`textbox.c`), and the style's `row_h` (18) spaces the menu rows. A taller font is clipped at those boxes; give it a style with larger metrics and check it in ares. `MKFONT_FLAGS` applies to every font in `assets/fonts/` (no per-font flags yet): a font whose size must differ from the default is built at its own size by changing the flag for all, or outside the Makefile.
+- **Printable ASCII (0x20–0x7E)**, the range the Makefile builds: the dialog tool refuses other characters ([DIALOG.md](DIALOG.md)).
 
 ### Text and the render mode
 
@@ -194,6 +257,7 @@ Steps 40/41 draw a demo-like HUD direct or cached; steps 50/51 play the demo con
 
 ## Limits
 
+- Fonts: ids 1–4 are the engine's, `FONT_GAME_COUNT` (4) more for the game (`text.h`, raise it with a define); the widgets' text boxes fit fonts of the built-in fonts' size ([Fonts](#fonts)).
 - Cached text needs plain monochrome fonts, and RGBA16 layers keep 1-bit alpha: anti-aliased fonts would lose their smooth edges.
 - A change frame still pays the full text cost of what changed. With the RDP validator on, text costs ~4× more, so cursor moves can overrun the frame, and the screen tears while the validator is on (D18, DEBUGGING.md).
 - 24 slots per layer, 39 bytes of text per slot.

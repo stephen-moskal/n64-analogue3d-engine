@@ -120,6 +120,8 @@ A fog-coloured sky with sharp mountains in it looks wrong, so the band is faded 
 | far between 1400 and 350 | linearly faded: haze = (1400 − far) / 1050 |
 | far ≤ 350 (Dense Fog's) | not drawn: the ground fill alone |
 
+1400 and 350 are the defaults (`SKY_HAZE_CLEAR_FAR_DEFAULT`, `SKY_HAZE_HIDDEN_FAR_DEFAULT`), sized for the demo's world; a game with a larger or smaller world sets its own range once with `sky_haze_set_range(clear_far, hidden_far)` ([LIGHTING.md](LIGHTING.md#the-panoramas-haze-range)).
+
 The fade is a palette rewrite, not a pass: each palette entry is multiplied by the light (the scene's sun and ambient against Clear Day's, at most 1: a Night band is dark) and moved `haze` of the way to the horizon colour. Entry 1 is the **haze entry**: it is always exactly the horizon colour, so the band's bottom rows meet the ground fill and the far floor without a seam in any atmosphere. The palette is rewritten only when the fog, the light or the horizon colour changes, into the next slot of a ring of `ENGINE_FB_COUNT + 1` (four: a frame still queued for the RDP keeps reading the palette it was recorded with, and each such frame holds a framebuffer), and loaded with the band each frame. Every preset has fog, so the presets show the band: Clear Day in its own colours, Sunset 19 % faded, Overcast and Night 38 %, Dusk 48 %, Foggy 76 %, Dense Fog not at all; each under its own light (Night's band is dark blue).
 
 The panorama does not use the RDP's fog (it is drawn in copy mode, which has no fog, and is at infinity anyway).

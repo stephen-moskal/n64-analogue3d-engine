@@ -49,6 +49,19 @@ static void test_presents(void) {
     CHECK(s.torn == 2 && s.torn_worst_halfline == 120);
     frametime_get(&s, 33.33f);                            // 30 FPS target: 2 vblanks are on time
     CHECK(s.late == 2);
+    frametime_get(&s, 50.0f);                             // 20 FPS (F33): 3 vblanks are on time
+    CHECK(s.late == 1);
+    frametime_get(&s, 1000.0f / 12.0f);                   // 12 FPS: 5 vblanks
+    CHECK(s.late == 1);
+    frametime_set_refresh_hz(50);                         // PAL: 25 FPS is 2 vblanks
+    frametime_get(&s, 40.0f);
+    CHECK(s.late == 2);
+    frametime_get(&s, 20.0f);                             // 50 FPS: 1 vblank
+    CHECK(s.late == 3);
+    frametime_set_refresh_hz(0);                          // ignored: no rate
+    frametime_get(&s, 40.0f);
+    CHECK(s.late == 2);
+    frametime_set_refresh_hz(FRAMETIME_REFRESH_HZ_DEFAULT);
     frametime_reset();
     frametime_get(&s, 16.67f);
     CHECK(s.presents == 0 && s.late == 0 && s.torn == 0);

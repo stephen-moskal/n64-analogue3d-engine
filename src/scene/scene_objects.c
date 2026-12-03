@@ -1,6 +1,7 @@
 #include "scene.h"
 #include "../render/draw_order.h"
 #include "../engine/hot.h"
+#include "../debug/engine_debug.h"
 #include <string.h>
 
 // Scene objects and what is attached to them: colliders in the scene's
@@ -16,7 +17,17 @@ void scene_objects_init(Scene *scene) {
 // --- Object management ---
 
 int scene_add_object(Scene *scene, const SceneObject *obj) {
-    if (scene->object_count >= SCENE_MAX_OBJECTS) return -1;
+    if (scene->object_count >= SCENE_MAX_OBJECTS) {
+        // A full scene is a state a game may run into (spawning until full):
+        // the caller gets -1, and the log says which limit it was
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            ENGINE_LOG("scene_add_object: scene '%s' is full (SCENE_MAX_OBJECTS = %d): not added, -1 "
+                       "(logged once)\n", scene->name ? scene->name : "?", SCENE_MAX_OBJECTS);
+        }
+        return -1;
+    }
     int idx = scene->object_count;
     SceneObject *o = &scene->objects[idx];
     *o = *obj;

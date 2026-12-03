@@ -137,6 +137,17 @@ typedef struct {
 | `gravity_scale` | any | 0 = floating, 1 = normal gravity, 2 = heavy, negative = anti-gravity |
 | `radius` | >0 | Sphere radius for ground raycast origin offset and penetration check |
 
+**Start from the defaults** (Wave 5, F21). A zero-initialised definition has `gravity_scale` 0 and `radius` 0: the body floats where it was put and checks the ground from its centre, which is rarely what was meant, and nothing says so. `PHYSICS_BODY_DEF(...)` (`physics.h`) starts from a body that falls and lands (mass 1, restitution 0.3, friction 0.5, damping 0.02, gravity scale 1, radius 20) and takes the fields to change after it; `PHYSICS_BODY_DEF_DEFAULT` is the defaults alone, `{ PHYSICS_BODY_DEF_DEFAULT_FIELDS, ... }` the same as a plain initialiser:
+
+```c
+#include "../physics/physics.h"
+
+static const PhysicsBodyDef crate = PHYSICS_BODY_DEF(.mass = 4.0f, .radius = 30.0f, .restitution = 0.1f);
+static const PhysicsBodyDef pebble = {PHYSICS_BODY_DEF_DEFAULT_FIELDS, .radius = 4.0f};
+```
+
+The first form initialises a `static const` from a compound literal, a GCC extension the engine's build accepts; the second is the same in plain C. Naming a field the defaults already set (`.radius` here) is what they are for, but `-Wextra` warns about it (`-Woverride-init`, not on in this build): a game that builds with `-Wextra` adds `-Wno-override-init`. `physics_body_add()` copies the definition, so a temporary works too: `physics_body_add(&scene->physics, &PHYSICS_BODY_DEF(.mass = 2.0f), pos)`.
+
 ### PhysicsBody
 
 Runtime state for a single physics object.
@@ -271,7 +282,9 @@ void physics_world_update(PhysicsWorld *world, float dt);
 ### Body Management
 
 ```c
-// Create a body from a definition at the given position. Returns handle or -1.
+// Create a body from a definition (copied) at the given position. Returns
+// handle, or -1 when PHYSICS_MAX_BODIES bodies exist (debug builds log
+// "physics_body_add: the world is full (PHYSICS_MAX_BODIES = 32)" once).
 int physics_body_add(PhysicsWorld *world, const PhysicsBodyDef *def, vec3_t position);
 
 // Remove a body by handle
@@ -442,7 +455,7 @@ At 60 FPS with 1 step/frame and 32 bodies: ~9,600 cycles/frame = ~0.1ms. Physics
 
 | Limit | Value | Rationale |
 |-------|-------|-----------|
-| `PHYSICS_MAX_BODIES` | 32 | Matches scene object limit, pool-based |
+| `PHYSICS_MAX_BODIES` | 32 | Matches scene object limit, pool-based. Past it `physics_body_add()` returns -1 and debug builds log the limit once (Wave 5, F22): a state a game may reach, so nothing asserts |
 | `PHYSICS_MAX_STEPS` | 4 | Prevents spiral of death below 15 FPS |
 | Raycasts per step | 1 per body | Ground detection only |
 | Max raycast distance | 3× body radius | Balances detection range vs performance |

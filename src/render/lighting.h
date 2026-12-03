@@ -19,6 +19,20 @@ typedef struct {
     bool   active;          // Whether this light contributes
 } PointLight;
 
+// A light that shines (audit finding F21): white, intensity 1, active, with
+// POINT_LIGHT_DEFAULT_RADIUS. A zero-initialised PointLight is off, black and
+// has no reach. Name the position and anything else after the defaults:
+//   L->point_lights[0] = POINT_LIGHT(.position = {0, 60, 0}, .color = {1.0f, 0.6f, 0.3f});
+//   L->point_light_count = 1;                  // a light past the count is not considered
+// The radius is in world units: 400 suits a world the size of the engine's
+// floor (1,000 across); scale it with yours. Overriding a default (.color
+// above) warns under -Wextra (-Woverride-init; not on in this build).
+#define POINT_LIGHT_DEFAULT_RADIUS 400.0f
+#define POINT_LIGHT_DEFAULT_FIELDS \
+    .color = {1.0f, 1.0f, 1.0f}, .intensity = 1.0f, .radius = POINT_LIGHT_DEFAULT_RADIUS, .active = true
+#define POINT_LIGHT(...)     ((PointLight){POINT_LIGHT_DEFAULT_FIELDS, __VA_ARGS__})
+#define POINT_LIGHT_DEFAULT  POINT_LIGHT()
+
 // --- Shadow Configuration ---
 
 typedef enum {
@@ -41,12 +55,20 @@ typedef enum {
 #define SHADOW_OFFSET_DEFAULT     0.01f     // ShadowConfig.offset: world units above floor_y
 #define SHADOW_DEPTH_BIAS_DEFAULT 0.0f      // ShadowConfig.depth_bias
 
+// ShadowConfig.darkness's range. The frame's copy of the lighting is clamped
+// to it (scene_draw(), scene.h): past 1.125 the grey below would go negative
+// before its 8-bit cast, and the shadow code is pinned, so it does not check
+#define SHADOW_DARKNESS_MIN 0.0f
+#define SHADOW_DARKNESS_MAX 1.0f
+
 typedef struct {
     // The two modes are bytes in one word: the LightConfig the frame is drawn
     // with is a pinned copy with no room to spare (see the size assert below)
     uint8_t    mode;        // ShadowMode
     uint8_t    depth_mode;  // ShadowDepthMode (Phase 3 S8): the Z mode, standard (OFFSET) or decal (DECAL)
-    float      darkness;    // 0.0: the lightest shadow, 1.0: nearly black (shadow.c, shadow_color_from_darkness)
+    float      darkness;    // an opaque grey, not a darkening (shadow.c, shadow_color_from_darkness): RGB
+                            // 5 + 40 * (1 - darkness) each, blue 4 more: 45, 45, 49 at 0 (the lightest),
+                            // 5, 5, 9 at 1 (the darkest); SHADOW_DARKNESS_MIN..MAX
     float      floor_y;     // Y-plane for projection
     float      blob_radius; // Blob shadow size (world units)
     // Phase 3 S8. The shadow code applies offset and depth_bias as they are
@@ -73,7 +95,9 @@ typedef struct {
     float specular_intensity;   // Specular highlight strength [0.0, 1.0]
     uint8_t shininess;          // Specular exponent, a power of two (4, 8, 16, 32, 64; lighting_spec_squarings)
 
-    // Point lights (the count shares shininess's word)
+    // Point lights (the count shares shininess's word). The first
+    // point_light_count entries are considered, at most MAX_POINT_LIGHTS (the
+    // frame's copy is clamped to it, scene.h)
     uint8_t    point_light_count;
     PointLight point_lights[MAX_POINT_LIGHTS];
 

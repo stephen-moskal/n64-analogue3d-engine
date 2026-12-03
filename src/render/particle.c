@@ -1,4 +1,5 @@
 #include "particle_internal.h"
+#include "../debug/engine_debug.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -48,10 +49,50 @@ void particle_cleanup(void) {
 
 // --- Emitter management ---
 
+#if defined(N64) && !defined(NDEBUG)
+// Whether p lies in the live stack: from this function's frame up to the top
+// of RDRAM, where libdragon starts $sp (the stack src/debug/memstats.c
+// measures). A caller's local variable is there; static data and the heap
+// lie below it, so a definition with static storage never is.
+static bool on_stack(const void *p) {
+    uintptr_t a = (uintptr_t)p;
+    uintptr_t top = (uintptr_t)KSEG0_START_ADDR + (uint32_t)__boot_memsize;
+    return a >= (uintptr_t)__builtin_frame_address(0) && a < top;
+}
+#endif
+
+// Running out of emitters or pool is a normal condition (an effect spawned
+// while others play): the caller gets -1, and debug builds name the limit
+// the first time each is hit
+static int create_failed(int why) {
+    static bool logged[3];
+    if (!logged[why]) {
+        logged[why] = true;
+        if (why == 0)
+            ENGINE_LOG("particle_emitter_create: before particle_init(), without a definition or with a "
+                       "negative pool_size: -1 (logged once)\n");
+        else if (why == 1)
+            ENGINE_LOG("particle_emitter_create: every emitter in use (PARTICLE_MAX_EMITTERS = %d): -1 "
+                       "(logged once)\n", PARTICLE_MAX_EMITTERS);
+        else
+            ENGINE_LOG("particle_emitter_create: the pool is full (PARTICLE_MAX_POOL = %d, %d reserved): -1 "
+                       "(logged once)\n", PARTICLE_MAX_POOL, particle_pool_allocated);
+    }
+    return -1;
+}
+
 int particle_emitter_create(const ParticleEmitterDef *def, vec3_t position,
                             int pool_size) {
-    if (!particle_initialized || !def) return -1;
-    if (particle_pool_allocated + pool_size > PARTICLE_MAX_POOL) return -1;
+#if defined(N64) && !defined(NDEBUG)
+    // The emitter keeps the pointer: a definition on the stack is garbage
+    // once its function returns, and the particles then come out wrong or not
+    // at all, with nothing to say why (F38)
+    assertf(!def || !on_stack(def), "particle_emitter_create: the ParticleEmitterDef at %p is on the stack. "
+            "The emitter keeps the pointer, so the definition needs static storage (static const "
+            "ParticleEmitterDef ... at file scope or in the function)", (const void *)def);
+#endif
+    if (!particle_initialized || !def || pool_size < 0) return create_failed(0);
+    if (particle_pool_allocated + pool_size > PARTICLE_MAX_POOL) return create_failed(2);
 
     // Find free emitter slot
     int handle = -1;
@@ -61,7 +102,7 @@ int particle_emitter_create(const ParticleEmitterDef *def, vec3_t position,
             break;
         }
     }
-    if (handle < 0) return -1;
+    if (handle < 0) return create_failed(1);
 
     ParticleEmitter *em = &particle_emitters[handle];
     em->def = def;

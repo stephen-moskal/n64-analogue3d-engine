@@ -489,7 +489,7 @@ static void court_init(Scene *scene) {
     court_lights(scene);
     scene->lighting.shadow.floor_y = FLOOR_Y;
 
-    camera_init(&scene->camera, &CAMERA_DEFAULT);              // scene_init() does not reset the camera
+    camera_init(&scene->camera, &CAMERA_DEFAULT);              // as scene_init() left it; the zoom below is the view
     camera_zoom(&scene->camera, 340.0f);                       // 640 units out
     court_sunset = false;
     court_time_of_day(scene, ATMOSPHERE_CLEAR_DAY);

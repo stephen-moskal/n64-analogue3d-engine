@@ -11,7 +11,11 @@
 typedef struct UiStyle {
     const char *name;
 
-    // Fonts (ids registered with rdpq_text, see text.h)
+    // Fonts (ids registered with rdpq_text, see text.h): the built-in
+    // FONT_UI_* or a game's FONT_GAME(n) from text_load_font(). The menu and
+    // the text box cache their text in UI layers, so a font here must be
+    // plain monochrome (mkfont --monochrome, the Makefile's default) and fit
+    // the widgets' text boxes (docs/UI.md, "Fonts")
     uint8_t font_title;
     uint8_t font_body;
     uint8_t font_dialog;       // text box body and speaker name

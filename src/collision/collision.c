@@ -1,5 +1,6 @@
 #include "collision.h"
 #include "../debug/stats.h"
+#include "../debug/engine_debug.h"
 #include <string.h>
 #include <math.h>
 
@@ -28,9 +29,17 @@ void collision_world_init(CollisionWorld *world) {
 
 // --- Collider management ---
 
+// -1 when the world is full: the collision_add_* call returns it, and debug
+// builds say which limit it was, once
 static int find_free_slot(CollisionWorld *world) {
     for (int i = 0; i < COLLISION_MAX_COLLIDERS; i++) {
         if (!world->colliders[i].active) return i;
+    }
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        ENGINE_LOG("collision_add_*: the world is full (COLLISION_MAX_COLLIDERS = %d): not added, -1 "
+                   "(logged once)\n", COLLISION_MAX_COLLIDERS);
     }
     return -1;
 }
@@ -473,11 +482,14 @@ bool collision_raycast_single(const Collider *collider, const Ray *ray,
 int collision_test_all(CollisionWorld *world) {
     world->result_count = 0;
 
+    // With the buffer full the scan goes on only until it meets one more
+    // colliding pair: that pair, and any after it, is dropped
+    bool dropped = false;
     const int high = world->high;
-    for (int i = 0; i < high && world->result_count < COLLISION_MAX_RESULTS; i++) {
+    for (int i = 0; i < high && !dropped; i++) {
         if (!world->colliders[i].active) continue;
 
-        for (int j = i + 1; j < high && world->result_count < COLLISION_MAX_RESULTS; j++) {
+        for (int j = i + 1; j < high; j++) {
             if (!world->colliders[j].active) continue;
 
             const Collider *a = &world->colliders[i];
@@ -495,6 +507,10 @@ int collision_test_all(CollisionWorld *world) {
             // Narrowphase
             CollisionResult result;
             if (collision_test_pair(a, b, &result)) {
+                if (world->result_count == COLLISION_MAX_RESULTS) {
+                    dropped = true;
+                    break;
+                }
                 result.id_a = i;
                 result.id_b = j;
                 world->results[world->result_count++] = result;
@@ -502,6 +518,14 @@ int collision_test_all(CollisionWorld *world) {
         }
     }
 
+    if (dropped) {
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            ENGINE_LOG("collision_test_all: more than COLLISION_MAX_RESULTS (%d) overlapping pairs: the later "
+                       "ones are not reported that frame (logged once)\n", COLLISION_MAX_RESULTS);
+        }
+    }
     return world->result_count;
 }
 

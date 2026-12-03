@@ -371,20 +371,46 @@ static void test_plan_vertical(void) {
 // Fog fades the band into the horizon colour: none without fog, hidden at
 // the densest fog
 static void test_haze(void) {
+    float c, h;
+    sky_haze_get_range(&c, &h);
+    CHECK(c == SKY_HAZE_CLEAR_FAR_DEFAULT && h == SKY_HAZE_HIDDEN_FAR_DEFAULT);
     CHECK(sky_haze(false, 400.0f) == 0);
-    CHECK(sky_haze(true, SKY_HAZE_CLEAR_FAR) == 0);
+    CHECK(sky_haze(true, SKY_HAZE_CLEAR_FAR_DEFAULT) == 0);
     CHECK(sky_haze(true, 5000.0f) == 0);
-    CHECK(sky_haze(true, SKY_HAZE_HIDDEN_FAR) == 255);
+    CHECK(sky_haze(true, SKY_HAZE_HIDDEN_FAR_DEFAULT) == 255);
     CHECK(sky_haze(true, 100.0f) == 255);
-    int mid = sky_haze(true, 0.5f * (SKY_HAZE_CLEAR_FAR + SKY_HAZE_HIDDEN_FAR));
+    int mid = sky_haze(true, 0.5f * (SKY_HAZE_CLEAR_FAR_DEFAULT + SKY_HAZE_HIDDEN_FAR_DEFAULT));
     CHECK(mid >= 126 && mid <= 129);
     int last = -1, mono = 1;
     for (float far = 2000.0f; far >= 350.0f; far -= 50.0f) {
-        int h = sky_haze(true, far);
-        if (h < last) mono = 0;
-        last = h;
+        int hz = sky_haze(true, far);
+        if (hz < last) mono = 0;
+        last = hz;
     }
     CHECK(mono);
+}
+
+// A game with a larger world sets its own range (F18); a bad range is refused
+// and leaves the one before
+static void test_haze_range(void) {
+    CHECK(sky_haze_set_range(14000.0f, 3500.0f));
+    CHECK(sky_haze(true, 14000.0f) == 0);
+    CHECK(sky_haze(true, 3500.0f) == 255);
+    CHECK(sky_haze(true, 1400.0f) == 255);                  // the default's clear distance: hidden here
+    int mid = sky_haze(true, 0.5f * (14000.0f + 3500.0f));
+    CHECK(mid >= 126 && mid <= 129);
+
+    CHECK(!sky_haze_set_range(300.0f, 300.0f));             // no range
+    CHECK(!sky_haze_set_range(300.0f, 900.0f));             // reversed
+    CHECK(!sky_haze_set_range(900.0f, -1.0f));              // negative
+    CHECK(!sky_haze_set_range(NAN, 100.0f));
+    float c, h;
+    sky_haze_get_range(&c, &h);
+    CHECK(c == 14000.0f && h == 3500.0f);                   // unchanged by the refusals
+    sky_haze_get_range(NULL, NULL);                         // either may be NULL
+
+    CHECK(sky_haze_set_range(SKY_HAZE_CLEAR_FAR_DEFAULT, SKY_HAZE_HIDDEN_FAR_DEFAULT));   // the default back
+    CHECK(sky_haze(true, SKY_HAZE_HIDDEN_FAR_DEFAULT) == 255);
 }
 
 // The light on the band against Clear Day's
@@ -510,6 +536,7 @@ void run_sky_tests(void) {
     RUN_TEST(test_scroll_and_wrap);
     RUN_TEST(test_plan_vertical);
     RUN_TEST(test_haze);
+    RUN_TEST(test_haze_range);
     RUN_TEST(test_light_mul);
     RUN_TEST(test_tint);
     RUN_TEST(test_gradient_runs);

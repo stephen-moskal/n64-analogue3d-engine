@@ -365,7 +365,88 @@ static void test_draw_order_scene(void) {
     mesh_cleanup(&solid_mesh);
 }
 
+// A default object draws and updates (F21); the variadic form names more
+// fields after the defaults, and a later one wins
+static SceneObject static_crates[2] = {
+    {SCENE_OBJECT_DEFAULT_FIELDS, .position = {1, 2, 3}},
+    {SCENE_OBJECT_DEFAULT_FIELDS, .scale = {2, 2, 2}},
+};
+static void draw_nothing(SceneObject *obj, const Camera *cam, const LightConfig *light) {
+    (void)obj; (void)cam; (void)light;
+}
+
+static void test_object_default(void) {
+    SceneObject d = SCENE_OBJECT_DEFAULT;
+    CHECK(d.visible && d.active);
+    CHECK(d.scale.x == 1.0f && d.scale.y == 1.0f && d.scale.z == 1.0f);
+    CHECK(d.position.x == 0.0f && d.position.y == 0.0f && d.position.z == 0.0f);
+    CHECK(d.collider_handle == -1 && d.body_handle == -1);
+    CHECK(d.flags == 0 && d.on_draw == NULL && d.on_update == NULL && d.mesh == NULL && d.data == NULL);
+    CHECK(d.sort_offset == 0.0f);
+
+    SceneObject o = SCENE_OBJECT(.position = {5, 6, 7}, .on_draw = draw_nothing, .scale = {3, 3, 3});
+    CHECK(o.position.y == 6.0f && o.on_draw == draw_nothing && o.scale.z == 3.0f && o.visible && o.active);
+    SceneObject y = SCENE_OBJECT(.scale.y = 4.0f);         // one component: the others stay 1
+    CHECK(y.scale.x == 1.0f && y.scale.y == 4.0f && y.scale.z == 1.0f);
+    CHECK(static_crates[0].visible && static_crates[0].position.z == 3.0f && static_crates[0].scale.x == 1.0f);
+    CHECK(static_crates[1].active && static_crates[1].scale.y == 2.0f);
+
+    scene_objects_init(&scene);
+    int idx = scene_add_object(&scene, &SCENE_OBJECT(.position = {0, 50, 0}, .on_draw = draw_nothing));
+    CHECK(idx == 0 && scene.objects[0].visible && scene.objects[0].position.y == 50.0f);
+    // ... and it is drawn: in the draw list, where a zeroed object is not
+    scene_add_object(&scene, &(SceneObject){.on_draw = draw_nothing});
+    Camera cam;
+    camera_init(&cam, &CAMERA_DEFAULT);
+    camera_update(&cam);
+    SceneDrawList list = {0};
+    scene_order_objects(&scene, &cam, &list);
+    CHECK(list.count == 1 && list.index[0] == 0);
+    scene_objects_init(&scene);
+}
+
+// SCENE_MAX_OBJECTS reached: -1 every time after it (logged once in debug
+// builds), and the objects already there stay as they were
+static void test_add_when_full(void) {
+    scene_objects_init(&scene);
+    for (int i = 0; i < SCENE_MAX_OBJECTS; i++)
+        CHECK(scene_add_object(&scene, &SCENE_OBJECT(.position = {(float)i, 0, 0})) == i);
+    CHECK(scene_add_object(&scene, &SCENE_OBJECT_DEFAULT) == -1);
+    CHECK(scene_add_object(&scene, &SCENE_OBJECT_DEFAULT) == -1);
+    CHECK(scene.object_count == SCENE_MAX_OBJECTS);
+    CHECK(scene.objects[SCENE_MAX_OBJECTS - 1].position.x == (float)(SCENE_MAX_OBJECTS - 1));
+    scene_remove_object(&scene, 0);
+    CHECK(scene_add_object(&scene, &SCENE_OBJECT_DEFAULT) == SCENE_MAX_OBJECTS - 1);
+    scene_objects_init(&scene);
+}
+
+// The ranges scene_draw() enforces on the frame's copy of the lighting (the
+// pinned renderers read point_light_count lights and cast the shadow grey)
+static void test_light_clamp(void) {
+    LightConfig L;
+    lighting_init(&L);
+    CHECK(scene_light_clamp(&L) == 0);                          // the defaults are in range
+    L.point_light_count = MAX_POINT_LIGHTS;
+    L.shadow.darkness = SHADOW_DARKNESS_MAX;
+    CHECK(scene_light_clamp(&L) == 0 && L.point_light_count == MAX_POINT_LIGHTS);
+    L.point_light_count = MAX_POINT_LIGHTS + 3;
+    CHECK(scene_light_clamp(&L) == SCENE_LIGHT_CLAMPED_COUNT && L.point_light_count == MAX_POINT_LIGHTS);
+    L.shadow.darkness = 1.5f;                                   // its grey would go negative
+    CHECK(scene_light_clamp(&L) == SCENE_LIGHT_CLAMPED_DARKNESS && L.shadow.darkness == SHADOW_DARKNESS_MAX);
+    L.shadow.darkness = -0.2f;
+    L.point_light_count = 255;
+    CHECK(scene_light_clamp(&L) == (SCENE_LIGHT_CLAMPED_COUNT | SCENE_LIGHT_CLAMPED_DARKNESS));
+    CHECK(L.shadow.darkness == SHADOW_DARKNESS_MIN && L.point_light_count == MAX_POINT_LIGHTS);
+    L.shadow.darkness = NAN;
+    CHECK(scene_light_clamp(&L) == SCENE_LIGHT_CLAMPED_DARKNESS && L.shadow.darkness == SHADOW_DARKNESS_MIN);
+    L.shadow.darkness = 0.6f;
+    CHECK(scene_light_clamp(&L) == 0 && L.shadow.darkness == 0.6f);
+}
+
 void run_scene_tests(void) {
+    RUN_TEST(test_light_clamp);
+    RUN_TEST(test_object_default);
+    RUN_TEST(test_add_when_full);
     RUN_TEST(test_draw_order_scene);
     RUN_TEST(test_add_clears_handles);
     RUN_TEST(test_remove_frees_attachments);

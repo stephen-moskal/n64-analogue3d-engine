@@ -40,25 +40,85 @@ Node text is compiled for rdpq_text: colours become ^NN style switches (^ and
 $ are escaped), pauses become 0x01 <units of 20 ms>, page breaks 0x02.
 """
 import json
+import os
 import re
 import struct
 import sys
+import tempfile
 
 VERSION = 1
 NONE32 = 0xFFFFFFFF
 NONE16 = 0xFFFF
 # Style palette: name -> rdpq style id (text.c registers ids 2..6 per UiStyle)
 PALETTE = {"text": 2, "accent": 3, "hilite": 4, "title": 5, "dim": 6}
-PAUSE_UNIT_MS = 20
-MAX_TEXT = 480          # bytes of compiled text per line (runtime buffer is 512)
-MAX_CHOICES = 4
-MAX_SHORT = 36          # choice texts and speaker names (runtime slots hold 40 bytes with the "> " cursor)
 VAR_RE = re.compile(r"[a-z_][a-z0-9_]*$")
+
+# The limits are the engine's, read from its headers so they cannot drift
+# (as mesh_build.py and anim_build.py read theirs): src/dialog/dialog.h for
+# the runner's buffers and the pause unit, src/ui/ui_layer.h for the UI slot a
+# choice or speaker name is shown in. Below the buffers the tool keeps
+# deliberate margins:
+TEXT_MARGIN = 32        # bytes of DIALOG_TEXT_MAX left free for {variable} substitution at run time
+CHOICE_CURSOR = 2       # the text box prints "> " (or two spaces) before a choice, in the same slot (textbox.c)
+SHORT_SPARE = 1         # one byte of UI_SLOT_TEXT kept free besides the cursor and the terminator
+TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_DIALOG_H = os.path.normpath(os.path.join(TOOL_DIR, "..", "src", "dialog", "dialog.h"))
+DEFAULT_UI_LAYER_H = os.path.normpath(os.path.join(TOOL_DIR, "..", "src", "ui", "ui_layer.h"))
+# Set by use_limits() (main and selftest; build() loads the defaults if nobody did)
+PAUSE_UNIT_MS = None    # DIALOG_PAUSE_UNIT_MS: the unit of a compiled [p=ms] pause
+MAX_TEXT = None         # DIALOG_TEXT_MAX - TEXT_MARGIN: bytes of compiled text per line
+MAX_CHOICES = None      # DIALOG_CHOICE_MAX
+MAX_SHORT = None        # choice texts and speaker names: what fits a UI slot after the cursor, and the
+                        # runner's choice buffer (DIALOG_CHOICE_TEXT), terminators included
 ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class DialogError(Exception):
     pass
+
+
+def read_define(path, name):
+    """The value of '#define NAME <number>' in a header."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError as e:
+        raise DialogError(f"{path}: cannot read the engine's dialog limits ({e.strerror})")
+    m = re.search(r"^[ \t]*#[ \t]*define[ \t]+" + name + r"[ \t]+(\d+)\b", text, re.M)
+    if not m:
+        raise DialogError(f"{path}: no '#define {name} <number>' (the limits are read from this header)")
+    return int(m.group(1))
+
+
+def read_limits(dialog_h=DEFAULT_DIALOG_H, ui_layer_h=DEFAULT_UI_LAYER_H):
+    """The tool's limits from the engine's headers, with the margins above."""
+    text_max = read_define(dialog_h, "DIALOG_TEXT_MAX")
+    choice_max = read_define(dialog_h, "DIALOG_CHOICE_MAX")
+    choice_text = read_define(dialog_h, "DIALOG_CHOICE_TEXT")
+    pause_unit = read_define(dialog_h, "DIALOG_PAUSE_UNIT_MS")
+    slot = read_define(ui_layer_h, "UI_SLOT_TEXT")
+    limits = {
+        "PAUSE_UNIT_MS": pause_unit,
+        "MAX_TEXT": text_max - TEXT_MARGIN,
+        "MAX_CHOICES": choice_max,
+        "MAX_SHORT": min(slot - CHOICE_CURSOR - 1 - SHORT_SPARE, choice_text - 1),
+    }
+    # What DLG1 version 1 can hold: a node's choice count is a byte, a pause a byte of units
+    if not 1 <= choice_max <= 255:
+        raise DialogError(f"{dialog_h}: DIALOG_CHOICE_MAX = {choice_max} does not fit DLG1 (1..255)")
+    for name in ("PAUSE_UNIT_MS", "MAX_TEXT", "MAX_SHORT"):
+        if limits[name] < 1:
+            raise DialogError(f"{dialog_h}, {ui_layer_h}: {name} would be {limits[name]}: the buffers are "
+                              f"smaller than the tool's margins")
+    return limits
+
+
+def use_limits(limits):
+    global PAUSE_UNIT_MS, MAX_TEXT, MAX_CHOICES, MAX_SHORT
+    PAUSE_UNIT_MS = limits["PAUSE_UNIT_MS"]
+    MAX_TEXT = limits["MAX_TEXT"]
+    MAX_CHOICES = limits["MAX_CHOICES"]
+    MAX_SHORT = limits["MAX_SHORT"]
 
 
 def compile_text(src, where, allow_markup=True):
@@ -166,6 +226,8 @@ class Strings:
 
 
 def build(doc, name="<dialog>"):
+    if MAX_TEXT is None:
+        use_limits(read_limits())
     if not isinstance(doc, dict):
         raise DialogError(f"{name}: the top level must be an object")
     unknown = set(doc) - {"speakers", "conversations"}
@@ -316,6 +378,25 @@ def build(doc, name="<dialog>"):
 
 
 def selftest():
+    use_limits(read_limits())
+    # The limits follow the headers, and a header without one is an error that names it
+    with tempfile.TemporaryDirectory() as tmp:
+        dh, uh = os.path.join(tmp, "dialog.h"), os.path.join(tmp, "ui_layer.h")
+        with open(dh, "w") as f:
+            f.write("#define DIALOG_TEXT_MAX 256\n#define DIALOG_CHOICE_MAX 3\n"
+                    "#define DIALOG_CHOICE_TEXT 24\n#define DIALOG_PAUSE_UNIT_MS 10\n")
+        with open(uh, "w") as f:
+            f.write("#define UI_SLOT_TEXT        64      // x\n")
+        lim = read_limits(dh, uh)
+        assert lim == {"PAUSE_UNIT_MS": 10, "MAX_TEXT": 224, "MAX_CHOICES": 3, "MAX_SHORT": 23}, lim
+        with open(dh, "w") as f:
+            f.write("#define DIALOG_TEXT_MAX 256\n")
+        try:
+            read_limits(dh, uh)
+        except DialogError as e:
+            assert "DIALOG_CHOICE_MAX" in str(e), str(e)
+        else:
+            raise AssertionError("expected an error for a missing define")
     doc = {
         "speakers": {"guide": {"name": "Guide", "color": "accent"}},
         "conversations": {
@@ -359,6 +440,7 @@ def main(argv):
         return 2
     src, dst = argv[1], argv[3]
     try:
+        use_limits(read_limits())
         with open(src, encoding="utf-8") as f:
             doc = json.load(f)
         data = build(doc, src)

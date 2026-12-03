@@ -20,4 +20,10 @@ void engine_frame_queue_release(void);
 uint32_t engine_frame_serial(void);
 bool     engine_frames_ran(uint32_t serial);
 
+// Whether a frame is being recorded into the frame queue now (scene draw and
+// overlay code runs then). Calls that build rspq blocks or wait for the RSP
+// (rspq_wait, a font or sprite upload block) assert while it records: loaders
+// check this and refuse (text_load_font)
+bool     engine_frame_recording(void);
+
 #endif

@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "frame_rate.h"
 #include "../input/input.h"
 #include "../ui/text.h"
 #include "../audio/audio.h"
@@ -16,7 +17,7 @@
 #include <string.h>
 
 // libdragon display APIs still marked preview at 39d0d6096, used here only:
-// display_set_fps_limit, display_get_delta_time, display_get_zbuf,
+// display_set_fps_limit, display_get_refresh_rate, display_get_delta_time, display_get_zbuf,
 // display_change, vi_install_vblank_handler, vi_get_scanline and vi_read; rspq's queues
 // (rspq_queue_*, the frame queue) and rdpq_call_deferred. With
 // LIBDRAGON_PREVIEW=1 each use warns
@@ -25,8 +26,10 @@
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 
 #define PACE_TIMEOUT_MS 100      // low-latency pacing never waits longer for a frame to show
+#define REFRESH_HZ_BEFORE_INIT 60   // the display's rate for the frame budget before display_init()
 
 static int          fps_limit = 0;     // 0 = display rate
+static float        frame_budget_ms = 1000.0f / REFRESH_HZ_BEFORE_INIT;   // for fps_limit (frame_budget_update)
 static EnginePacing pacing = ENGINE_PACING_THROUGHPUT;
 static surface_t   *zbuf;
 
@@ -117,17 +120,41 @@ static void display_update(void) {
     }
 }
 
-void engine_set_fps_limit(int fps) {
-    if (fps == fps_limit) return;
+// The display's rate in whole frames per second: 60 for NTSC and MPAL, 50 for
+// PAL (frame_rate.h). Before display_init() libdragon reports 0.
+static int refresh_hz(void) {
+    return frame_rate_hz(display_get_refresh_rate(), REFRESH_HZ_BEFORE_INIT);
+}
+
+// The budget is kept rather than computed where it is read: engine_run()
+// reads it three times a frame, and a division and a call inlined there grew
+// the loop's stack frame, which moves every render frame below it to other
+// D-cache colours (engine/hot_data.ld). Set by engine_init() once the
+// display's rate is known, and by every accepted cap.
+static void frame_budget_update(void) {
+    frame_budget_ms = frame_rate_budget_ms(fps_limit, refresh_hz());
+}
+
+bool engine_set_fps_limit(int fps) {
+    // A cap that does not divide the display's rate would alternate frames
+    // of one and two vblanks (libdragon allows it): uneven motion, and no
+    // single budget to judge a frame against
+    const int hz = refresh_hz();
+    if (!frame_rate_cap_valid(fps, hz)) {
+        ENGINE_LOG("engine_set_fps_limit(%d): not 0 or a divisor of the display's %d Hz: the cap stays %d\n",
+                   fps, hz, fps_limit);
+        return false;
+    }
+    if (fps == fps_limit) return true;
     fps_limit = fps;
     display_set_fps_limit((float)fps);
+    frame_budget_update();
+    return true;
 }
 
 int engine_fps_limit(void) { return fps_limit; }
 
-float engine_frame_budget_ms(void) {
-    return (fps_limit == 30) ? 33.33f : 16.67f;
-}
+float engine_frame_budget_ms(void) { return frame_budget_ms; }
 
 void engine_set_pacing(EnginePacing p) { pacing = p; }
 EnginePacing engine_pacing(void) { return pacing; }
@@ -229,6 +256,7 @@ void engine_frame_queue_release(void) {
 }
 
 uint32_t engine_frame_serial(void) { return fq_serial + (frame_recording ? 1 : 0); }
+bool engine_frame_recording(void) { return frame_recording; }
 
 // A queue reused for a later frame had finished the one before, so only the
 // queues whose last run is at or before `serial` need their syncpoint
@@ -340,6 +368,10 @@ void engine_init(void) {
                  (filter_options_t)display_filter_preset(DISPLAY_FILTER_DEFAULT));
     debugf("DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok\n");
     display_log("boot");
+    // The display's rate is known from here: the frame budget and the
+    // presented-frame statistics follow it (50 Hz on PAL)
+    frame_budget_update();
+    frametime_set_refresh_hz(refresh_hz());
 
     // Memory stats: RDRAM size, heap, stack high-water mark (paints the stack now)
     memstats_init(ENGINE_FB_COUNT, ENGINE_SCREEN_W, ENGINE_SCREEN_H);

@@ -107,7 +107,7 @@ An `ActionId` is a small number: the engine owns 0–15 (`ACTION_UI_*`, `ACTION_
 | `action_pressed(p, a)` | a bound input went down this frame (a tap counts) |
 | `action_held(p, a)` | an active binding is down |
 | `action_released(p, a)` | it was held and is not any more, or a tap ended |
-| `action_repeat(p, a)` | on the press, then every 0.10 s after 0.30 s held (`action_set_repeat`) |
+| `action_repeat(p, a)` | on the press, then every 0.10 s after 0.30 s held (`ACTION_REPEAT_INTERVAL_DEFAULT`, `ACTION_REPEAT_DELAY_DEFAULT` in `action.h`; `action_set_repeat(delay_s, interval_s)` changes both for every player) |
 | `action_value(p, a)` | -1..1: the strongest active binding (digital: its sign; axis: the processed value), 0 when idle |
 | `action_held_time(p, a)` | seconds since the press, 0 when idle |
 | `action_chord_pressed(p, a, b)` | both held, one of them pressed this frame |
@@ -175,7 +175,7 @@ Sticks are processed per player (sticks wear differently) with a `StickConfig` (
 
 | Field | Default | |
 |---|---|---|
-| `deadzone` | 0.10 | fraction of full deflection that reads as centred |
+| `deadzone` | 0.10 (`STICK_DEADZONE_DEFAULT`) | fraction of full deflection that reads as centred |
 | `outer` | 0 = by controller | raw value counted as full deflection: N64 80, GameCube 90 |
 | `curve` | 1 | response exponent (2: finer near the centre) |
 | `axial` | false | a deadzone per axis (a cross) instead of radial (a circle) |

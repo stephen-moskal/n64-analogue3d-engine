@@ -1,5 +1,6 @@
 #include "physics.h"
 #include "../debug/stats.h"
+#include "../debug/engine_debug.h"
 #include <math.h>
 #include <string.h>
 
@@ -54,6 +55,12 @@ int physics_body_add(PhysicsWorld *world, const PhysicsBodyDef *def, vec3_t posi
             world->body_count++;
             return i;
         }
+    }
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        ENGINE_LOG("physics_body_add: the world is full (PHYSICS_MAX_BODIES = %d): not added, -1 "
+                   "(logged once)\n", PHYSICS_MAX_BODIES);
     }
     return -1;
 }

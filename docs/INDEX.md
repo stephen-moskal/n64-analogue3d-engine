@@ -88,8 +88,8 @@ Engine files that still hold game data or game assumptions (each with its findin
 | F15 | `src/scenes/viewer_scene.c`, `asset_view.c` | the reusable mesh texture resolver lives in the viewer, and the Showcase borrows it |
 | F16 | `src/render/floor.c/h`, `lighting.c` | one fixed floor (y −100, ±500, 10×10, two greys); `lighting_init()` repeats −100 and 80 ([LIGHTING.md](LIGHTING.md#the-floor)) |
 | F17 | `src/render/camera.c` | orbit limits are file statics shared by every camera |
-| F18 | `src/render/atmosphere.c`, `sky_band.h` | presets are a closed table applied by id; the panorama's haze thresholds fit the demo's world scale |
-| F19 | `src/ui/text.c/h` | four fixed fonts, no call to register a game's own |
+| F18 | `src/render/atmosphere_preset.c`, `sky_band.h` | the seven built-in presets and the panorama's default haze range are tuned to the demo's world scale. Since Wave 5 a game defines its own `AtmospherePreset` and applies it in one call (`scene_apply_atmosphere()`, `atmosphere_apply()`), and sets its own haze range (`sky_haze_set_range()`): [LIGHTING.md](LIGHTING.md#presets) |
+| F19 | `src/ui/text.c/h` | the four engine fonts loaded at boot include the demo's two UI fonts (`monogram`, `at01`; which ones `engine_init()` loads is F3). Since Wave 5 a game loads its own into `FONT_GAME(n)` with `text_load_font()` and uses them in text, HUD lines and its own `UiStyle`: [UI.md](UI.md#fonts) |
 | F34 | `Makefile` | every ROM links the benchmark, viewer and Showcase; the game's title and ROM names are in the shared Makefile |
 
 ## Every document

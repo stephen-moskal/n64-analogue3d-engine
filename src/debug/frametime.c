@@ -1,4 +1,5 @@
 #include "frametime.h"
+#include "../engine/frame_rate.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -34,6 +35,14 @@ static volatile int     lag_count = 0;
 #define PRESENT_LOCK()   ((void)0)
 #define PRESENT_UNLOCK() ((void)0)
 #endif
+
+// The display's rate: how many vblanks a frame of the budget is meant to stay
+// on screen (engine_init() sets it once the display is up)
+static int refresh_hz = FRAMETIME_REFRESH_HZ_DEFAULT;
+
+void frametime_set_refresh_hz(int hz) {
+    if (hz > 0) refresh_hz = hz;
+}
 
 void frametime_record_present(int vblanks, int torn_halfline) {
     if (vblanks < 1) vblanks = 1;
@@ -84,7 +93,7 @@ static void present_stats(FrameTimeStats *out, float budget_ms) {
     int n = present_count;
     for (int i = 0; i < n; i++) { snap[i] = ring_present[i]; torn[i] = ring_torn[i]; }
     PRESENT_UNLOCK();
-    int target = budget_ms > 25.0f ? 2 : 1;          // 30 or 60 FPS
+    int target = frame_rate_target_vblanks(budget_ms, refresh_hz);   // 1 at 60 FPS, 3 at 20 ...
     uint32_t sum = 0;
     for (int i = 0; i < n; i++) {
         int v = snap[i];

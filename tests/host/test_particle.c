@@ -98,7 +98,76 @@ static void test_particle_batches(void) {
     CHECK(particle_batches(batch) == 0);
 }
 
+// Running out is a normal condition (F22): -1 from every call past a limit
+// (debug builds log each limit once), and nothing already reserved changes
+static void test_particle_limits(void) {
+    particle_cleanup();
+    CHECK(particle_emitter_create(&def_fall, VEC3_ZERO, 4) == -1);        // before particle_init()
+    particle_init();
+    CHECK(particle_emitter_create(NULL, VEC3_ZERO, 4) == -1);
+    CHECK(particle_emitter_create(&def_fall, VEC3_ZERO, -1) == -1);
+    CHECK(particle_pool_allocated == 0);
+
+    // Every emitter in use
+    for (int i = 0; i < PARTICLE_MAX_EMITTERS; i++)
+        CHECK(particle_emitter_create(&def_fall, VEC3_ZERO, 1) == i);
+    CHECK(particle_emitter_create(&def_fall, VEC3_ZERO, 1) == -1);
+    CHECK(particle_emitter_create(&def_rise, VEC3_ZERO, 1) == -1);
+    CHECK(particle_pool_allocated == PARTICLE_MAX_EMITTERS);
+    particle_cleanup();
+
+    // The pool full
+    particle_init();
+    int a = particle_emitter_create(&def_fall, VEC3_ZERO, PARTICLE_MAX_POOL - 4);
+    CHECK(a == 0);
+    CHECK(particle_emitter_create(&def_rise, VEC3_ZERO, 5) == -1);
+    CHECK(particle_emitter_create(&def_rise, VEC3_ZERO, 5) == -1);
+    CHECK(particle_emitter_create(&def_rise, VEC3_ZERO, 4) == 1);          // exactly what is left
+    CHECK(particle_pool_allocated == PARTICLE_MAX_POOL);
+    CHECK(particle_emitter_create(&def_rise, VEC3_ZERO, 1) == -1);
+    particle_cleanup();
+}
+
+// The default definition shows something (F21): a burst of visible
+// particles, and a stream while active; a zeroed one shows nothing
+static const ParticleEmitterDef def_default = PARTICLE_EMITTER_DEF_DEFAULT;
+static const ParticleEmitterDef def_sparks = PARTICLE_EMITTER_DEF(.burst_count = 3, .spawn_rate = 0.0f,
+                                                                  .color_start = {255, 200, 80, 255});
+static const ParticleEmitterDef def_plain_c = {PARTICLE_EMITTER_DEF_DEFAULT_FIELDS, .scale_start = 9.0f};
+static const ParticleEmitterDef def_zero;
+
+static void test_particle_default(void) {
+    CHECK(def_default.burst_count > 0 && def_default.spawn_rate > 0.0f);
+    CHECK(def_default.lifetime_min > 0.0f && def_default.lifetime_max >= def_default.lifetime_min);
+    CHECK(def_default.color_start[3] > 0 && def_default.scale_start > 0.0f);
+    CHECK(def_sparks.burst_count == 3 && def_sparks.spawn_rate == 0.0f && def_sparks.color_start[1] == 200);
+    CHECK(def_sparks.lifetime_max == def_default.lifetime_max && def_sparks.scale_end == def_default.scale_end);
+    CHECK(def_plain_c.scale_start == 9.0f && def_plain_c.burst_count == def_default.burst_count);
+
+    particle_init();
+    int e = particle_emitter_create(&def_default, VEC3_ZERO, 32);
+    int z = particle_emitter_create(&def_zero, VEC3_ZERO, 32);
+    particle_emitter_burst(e);
+    particle_emitter_burst(z);
+    CHECK(particle_alive_count() == def_default.burst_count);
+    particle_update(0.1f);
+    int visible = 0;
+    for (int i = 0; i < 32; i++) {
+        const Particle *p = &particle_pool[i];
+        visible += p->alive && p->scale > 0.0f && p->color[3] > 0 && p->position.y > 0.0f;   // rising
+    }
+    CHECK(visible == def_default.burst_count);
+    particle_emitter_set_active(e, true);
+    particle_emitter_set_active(z, true);
+    particle_update(0.5f);
+    CHECK(particle_alive_count() > def_default.burst_count);   // the stream adds to it
+    for (int i = 32; i < 64; i++) CHECK(!particle_pool[i].alive);   // the zeroed one: nothing ever
+    particle_cleanup();
+}
+
 void run_particle_tests(void) {
+    RUN_TEST(test_particle_limits);
+    RUN_TEST(test_particle_default);
     RUN_TEST(test_particle_emitters);
     RUN_TEST(test_particle_continuous);
     RUN_TEST(test_particle_batches);

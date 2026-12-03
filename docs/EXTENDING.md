@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [contributing a change](#contributing-a-change)
+**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -21,7 +21,7 @@ A scene is a static `Scene` (`src/scene/scene.h`) whose callbacks the scene mana
 
 | Member | Used by | When |
 |---|---|---|
-| `on_init` | `scene_init()` | after `scene_objects_init()` (no objects, empty collision and physics worlds), `mesh_placement_reset()` (the scene's meshes are placed from the geometry window's start), `lighting_init()` and the declared textures are loaded |
+| `on_init` | `scene_init()` | after `scene_objects_init()` (no objects, empty collision and physics worlds), `mesh_placement_reset()` (the scene's meshes are placed from the geometry window's start), `lighting_init()`, `camera_init(&scene->camera, &CAMERA_DEFAULT)` and the declared textures are loaded |
 | `on_update` | `scene_update()` | every frame, after each active object's `on_update`, before the physics step, the body and collider sync, `camera_update()` and `collision_test_all()` |
 | `on_draw` | `scene_draw()` | after the background (the sky, or a clear to `bg_color`) and the Z clear, before each visible object's `on_draw` |
 | `on_post_draw` | `scene_draw()` | after all object draws: particles, HUD, menu |
@@ -41,7 +41,7 @@ static const ActionBinding my_bindings[] = { BIND(ACT_RESET, BTN_B) };
 static ActionContext my_controls;
 
 static void my_init(Scene *scene) {
-    camera_init(&scene->camera, &CAMERA_DEFAULT);   // scene_init() does not reset the camera
+    camera_init(&scene->camera, &CAMERA_DEFAULT);   // scene_init() did this already; set your own CameraConfig here
     mesh_defs_init();
     action_context_init(&my_controls, "My Scene", 0, CTX_CONSUME, my_bindings, ARRAY_LEN(my_bindings));
     action_push_context(0, &my_controls);           // player 1's controls while the scene runs
@@ -754,6 +754,45 @@ Gotchas:
 - The dialog font (`FONT_UI_VAR`) covers ASCII 0x20–0x7E only; the compiler rejects anything else.
 - A text box covers the bottom of the screen: hide or move HUD elements under it (the demo hides its bottom band).
 - Render any other laid-out paragraph with `text_render_paragraph()`, not `rdpq_paragraph_render()` (UI.md, "Text and the render mode").
+
+---
+
+## Add a font
+
+**Files:** `assets/fonts/<name>.ttf` (and its licence beside it), the game code that loads it. Background: [UI.md](UI.md#fonts).
+
+1. Put the TTF in `assets/fonts/` with its licence (`<name>.txt`, as `monogram.txt` and `at01.txt` are). The Makefile converts every `assets/fonts/*.ttf` to `rom:/fonts/<name>.font64` with `MKFONT_FLAGS` (`--monochrome --range 20-7F`): plain, no outline, printable ASCII. Nothing to register in the build.
+2. Load it once after `engine_init()`, into a game font id, from init or update code (`main()` after `engine_init()`, `on_init`, `on_update`, the app's `on_frame`), never from a draw callback (it returns false there: loading builds rspq blocks): `text_load_font(FONT_GAME(0), "rom:/fonts/<name>.font64")`. Ids `FONT_GAME(0)` to `FONT_GAME(FONT_GAME_COUNT - 1)` (5–8) are the game's; the engine's four stay as they are. Check the result: a missing file returns false with a log line, and nothing is registered.
+3. Use it: `TextBoxConfig.font_id = FONT_GAME(0)` for direct text, `hud_panel_line(..., FONT_GAME(0), ...)` for a HUD line, and for the menu and the text box a `UiStyle` of your own whose `font_title` / `font_body` / `font_dialog` name it (copy a built-in style into a static `UiStyle`, change the fonts, `menu_view_set_style()`; UI.md shows it).
+4. Free it with `text_free_font(id)` when it is no longer needed (it is freed once the RDP is past the frames that used it); fonts a game keeps for its whole run need nothing. After a free, text that still names the id draws nothing (the text box falls back to `FONT_UI_VAR`): switch styles and HUD lines to another font first.
+5. Build and look at it in ares in every place it is used: menu rows, HUD lines and choice rows have fixed text boxes.
+
+Gotchas:
+
+- The widgets' text boxes are laid out for the 8–10 px built-in fonts (menu rows 9 px above the baseline and 5 below, HUD lines 8 and 4): a taller font is clipped. Larger text needs a style with larger metrics, or direct `text_draw()`.
+- A font in a menu, HUD panel or text box must be monochrome (the Makefile's default): those cache their text in UI layers, where an outlined or anti-aliased font loses its pixels (UI.md, "Fonts for cached text").
+- `MKFONT_FLAGS` applies to every font in `assets/fonts/`; there are no per-font flags yet.
+- More than four game fonts: define `FONT_GAME_COUNT` larger for the whole build (`text.h` guards it with `#ifndef`).
+- Generated fonts are git-ignored and tied to the libdragon version: after a submodule change run `libdragon make clean` (a stale file asserts in libdragon's loader).
+
+---
+
+## Add an atmosphere preset
+
+**Files:** the scene (or a game file) that defines and applies it. Background: [LIGHTING.md](LIGHTING.md#presets).
+
+1. Define an `AtmospherePreset` with static storage: `name`, `fog` (enabled, colour, near and far distances in world units), `sky` (enabled, 1–5 bands top to bottom), `bg_color`, `lighting` (sun intensity, sun colour, ambient, and optionally `direction`, towards the sun; left all zero, the scene keeps its own light) and `grade` (a `GradeId`, or `ATMOSPHERE_GRADE_KEEP` to leave the grade alone). LIGHTING.md has a complete one.
+2. Make the bottom sky band, the fog colour and `bg_color` one colour: distant geometry then fades into the horizon without a seam.
+3. Apply it where the time of day changes, in `on_init` or `on_update`: `scene_apply_atmosphere(scene, &my_preset)` sets fog, sky, grade, the scene's sun and ambient, and its background. For only the engine-wide part (fog, sky, grade) call `atmosphere_apply(&my_preset)`; for only the light, `atmosphere_preset_light(&my_preset, &scene->lighting)`.
+4. Fog, sky and grade outlive the scene: save them in `on_init` (`*atmosphere_get_fog()`, `*atmosphere_get_sky()`) and put them back in `on_cleanup`, or set the next scene's own; turn the grade off (`grade_set(GRADE_OFF)`) if the next scene should not have it.
+5. Look at it in ares from far and near: the fog distances are world units, and the panorama's haze follows the fog's far distance.
+
+Gotchas:
+
+- The colour grade costs about 1.6 ms of RDP time per frame while it is on (LIGHTING.md, "Colour grade and fade"): `GRADE_OFF` when the preset does not need it.
+- A world much larger or smaller than the demo's (a floor 1,000 units across) also needs the panorama's haze range scaled: `sky_haze_set_range()` once after `engine_init()` (LIGHTING.md, "The panorama's haze range").
+- A `direction` of all zeros keeps the scene's sun direction; any other is normalised. The sun's height also aims the projected shadows: below `direction[1]` 0.05 there are none.
+- The built-in seven are `atmosphere_presets[]` (by id: `atmosphere_get_preset()`); a game's presets need no table or count, and `ATMOSPHERE_PRESET_COUNT` stays 7.
 
 ---
 

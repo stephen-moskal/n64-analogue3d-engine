@@ -39,9 +39,12 @@ void engine_init(void);
 // loop's own wall time, which jitters under triple buffering (D19).
 void engine_run(const EngineApp *app);
 
-// Frame rate cap: 30, or 0 for the display rate (60). The display module
-// enforces it (display_set_fps_limit): display_get() waits, no busy loop.
-void engine_set_fps_limit(int fps);
+// Frame rate cap: 0 for the display's rate (60 NTSC, 50 PAL), or a divisor of
+// it (NTSC: 30, 20, 15, 12, 10 ...), so that every frame is shown for the
+// same number of vblanks. Anything else is refused: false, a debug log, and
+// the cap stays. The display module enforces it (display_set_fps_limit):
+// display_get() waits, no busy loop.
+bool engine_set_fps_limit(int fps);
 int  engine_fps_limit(void);
 
 // Frame pacing. THROUGHPUT renders ahead into the free framebuffer (triple
@@ -57,7 +60,12 @@ typedef enum {
 void         engine_set_pacing(EnginePacing pacing);
 EnginePacing engine_pacing(void);
 
-// Frame budget in ms for the current cap (16.67 or 33.33)
+// Frame budget in ms for the current cap: 1000 / cap, or 1000 / the display's
+// rate without one (16.67 at 60 FPS, 33.33 at 30, 50 at 20; 20 on PAL).
+// INPUT_SYNC_AUTO compares the CPU's work against it; the frame-time
+// statistics count a frame late when it stays on screen longer than the
+// budget's vblanks (1 at 60, 2 at 30, 3 at 20 on NTSC; frame_rate.h). Kept
+// up to date by engine_set_fps_limit() and engine_init(): a load.
 float engine_frame_budget_ms(void);
 
 // Display options (docs/DISPLAY.md): the VI's output filter and gamma. The

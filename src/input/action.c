@@ -40,8 +40,8 @@ typedef struct {
 _Static_assert(ACTION_MAX <= 64, "Signals keeps one bit per action");
 
 static Player players[ACTION_PLAYERS];
-static float  repeat_delay    = 0.30f;
-static float  repeat_interval = 0.10f;
+static float  repeat_delay    = ACTION_REPEAT_DELAY_DEFAULT;
+static float  repeat_interval = ACTION_REPEAT_INTERVAL_DEFAULT;
 static const char *names[ACTION_MAX];
 static const PadState empty_pad;            // PAD_NONE, nothing held
 
@@ -79,7 +79,7 @@ static const char *const engine_names[ACTION_ENGINE_COUNT] = {
     [ACTION_DEBUG_DUMP]    = "Dump",
 };
 
-static const StickConfig stick_default = { .deadzone = 0.10f, .outer = 0.0f, .curve = 1.0f, .axial = false };
+static const StickConfig stick_default = { .deadzone = STICK_DEADZONE_DEFAULT, .outer = 0.0f, .curve = 1.0f, .axial = false };
 
 static bool valid_player(int p) { return p >= 0 && p < ACTION_PLAYERS; }
 
@@ -149,8 +149,8 @@ void action_init(void) {
     action_context_init(&action_ctx_debug, "Debug", -100, CTX_CONSUME,
                         debug_defaults, ARRAY_LEN(debug_defaults));
     memset(names, 0, sizeof(names));
-    repeat_delay = 0.30f;
-    repeat_interval = 0.10f;
+    repeat_delay = ACTION_REPEAT_DELAY_DEFAULT;
+    repeat_interval = ACTION_REPEAT_INTERVAL_DEFAULT;
 }
 
 void action_set_port(int player, int port) {

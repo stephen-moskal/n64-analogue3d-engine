@@ -7,6 +7,7 @@
 #include "../math/vec3.h"
 #include "../render/camera.h"
 #include "../render/lighting.h"
+#include "../render/atmosphere.h"
 #include "../render/mesh.h"
 #include "../collision/collision.h"
 #include "../physics/physics.h"
@@ -66,6 +67,21 @@ typedef struct SceneObject {
 // more). Host tests have 8-byte pointers.
 _Static_assert(sizeof(void *) != 4 || sizeof(SceneObject) == 80,
                "SceneObject: keep the size a sum of two powers of two");
+
+// An object that is drawn and updated: visible, active, scale 1, at the
+// origin, no collider or body, no callbacks (audit finding F21). A
+// zero-initialised SceneObject is invisible, inactive and at scale 0, so it
+// silently draws nothing: start from these instead.
+//   SceneObject o = SCENE_OBJECT_DEFAULT;
+//   scene_add_object(scene, &SCENE_OBJECT(.position = p, .on_draw = crate_draw, .mesh = &crate));
+// SCENE_OBJECT(...) takes further designated fields after the defaults (a
+// later one wins: .scale = {2, 2, 2}); SCENE_OBJECT_DEFAULT_FIELDS starts a
+// braced initialiser of your own, for a static object table. Overriding a
+// default warns under -Wextra (-Woverride-init; not on in this build).
+#define SCENE_OBJECT_DEFAULT_FIELDS \
+    .scale = {1.0f, 1.0f, 1.0f}, .active = true, .visible = true, .collider_handle = -1, .body_handle = -1
+#define SCENE_OBJECT(...)     ((SceneObject){SCENE_OBJECT_DEFAULT_FIELDS, __VA_ARGS__})
+#define SCENE_OBJECT_DEFAULT  SCENE_OBJECT()
 
 // Whether the scene draws the object in its translucent pass (Phase 3 S8):
 // flagged so, or its mesh is translucent
@@ -136,6 +152,12 @@ typedef struct {
 } SceneManager;
 
 // --- Scene lifecycle ---
+
+// Starts a scene from defaults, then runs its on_init: no objects, empty
+// collision and physics worlds, lighting_init() on scene->lighting,
+// camera_init(&scene->camera, &CAMERA_DEFAULT) (a scene that sets no camera
+// does not inherit the previous scene's), the declared textures loaded.
+// Engine-wide state (fog, sky, grade, panorama) is not reset here.
 void scene_init(Scene *scene);
 void scene_update(Scene *scene, float dt);
 void scene_draw(Scene *scene);
@@ -150,14 +172,48 @@ void scene_cleanup(Scene *scene);
 // callbacks receive them as their cam and light arguments.
 const Camera      *scene_view_camera(void);
 const LightConfig *scene_view_light(void);
+// The copy is also where the lighting's ranges are enforced, because the
+// pinned renderers do not check them: point_light_count above
+// MAX_POINT_LIGHTS reads as MAX_POINT_LIGHTS and shadow.darkness is clamped
+// to SHADOW_DARKNESS_MIN..MAX (debug builds log each the first time).
+// scene->lighting itself keeps what was written.
+
+// That clamp, on any LightConfig: returns what it changed
+// (SCENE_LIGHT_CLAMPED_* bits, 0 when the light was in range). NaN darkness
+// becomes the lightest shadow. Pure (host-tested).
+enum { SCENE_LIGHT_CLAMPED_COUNT = 1 << 0, SCENE_LIGHT_CLAMPED_DARKNESS = 1 << 1 };
+static inline unsigned scene_light_clamp(LightConfig *light) {
+    unsigned changed = 0;
+    if (light->point_light_count > MAX_POINT_LIGHTS) {
+        light->point_light_count = MAX_POINT_LIGHTS;
+        changed |= SCENE_LIGHT_CLAMPED_COUNT;
+    }
+    const float d = light->shadow.darkness;
+    if (!(d >= SHADOW_DARKNESS_MIN && d <= SHADOW_DARKNESS_MAX)) {
+        light->shadow.darkness = d > SHADOW_DARKNESS_MAX ? SHADOW_DARKNESS_MAX : SHADOW_DARKNESS_MIN;
+        changed |= SCENE_LIGHT_CLAMPED_DARKNESS;
+    }
+    return changed;
+}
+
+// A time of day or weather for this scene in one call (docs/LIGHTING.md,
+// "Presets"): atmosphere_apply() (fog, sky and the preset's grade, which are
+// engine-wide and outlive the scene), atmosphere_preset_light() into
+// scene->lighting, and the preset's background colour
+static inline void scene_apply_atmosphere(Scene *scene, const AtmospherePreset *preset) {
+    atmosphere_apply(preset);
+    atmosphere_preset_light(preset, &scene->lighting);
+    if (preset) scene->bg_color = preset->bg_color;
+}
 
 // --- Objects, colliders and bodies (scene_objects.c, host-tested) ---
 
 // No objects; empty collision and physics worlds (first step of scene_init)
 void scene_objects_init(Scene *scene);
 
-// Copies the object and returns its index, or -1 if the scene is full. The
-// copy starts without a collider or body (handles -1): attach them with
+// Copies the object and returns its index, or -1 if the scene is full
+// (SCENE_MAX_OBJECTS; debug builds log the first time). The copy starts
+// without a collider or body (handles -1): attach them with
 // scene_object_set_collider() / scene_object_set_body().
 int  scene_add_object(Scene *scene, const SceneObject *obj);
 // Removes the object's collider and body, then shifts later objects down

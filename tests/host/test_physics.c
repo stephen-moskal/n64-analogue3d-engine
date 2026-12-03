@@ -167,7 +167,37 @@ static void test_steps_follow_time(void) {
     CHECK(steps >= 599 && steps <= 600);                 // 9.9957 s x 60 = 599.7
 }
 
+// The default definition falls (F21), where a zeroed one floats; a full
+// world returns -1 every time (debug builds log once)
+static const PhysicsBodyDef DEF_CRATE = PHYSICS_BODY_DEF(.mass = 4.0f, .radius = 30.0f);
+static const PhysicsBodyDef DEF_PLAIN_C = {PHYSICS_BODY_DEF_DEFAULT_FIELDS, .restitution = 0.0f};
+
+static void test_default_def_and_limit(void) {
+    const PhysicsBodyDef d = PHYSICS_BODY_DEF_DEFAULT;
+    CHECK(d.gravity_scale == 1.0f && d.mass > 0.0f && d.radius > 0.0f);
+    CHECK(DEF_CRATE.mass == 4.0f && DEF_CRATE.radius == 30.0f && DEF_CRATE.gravity_scale == 1.0f);
+    CHECK(DEF_PLAIN_C.restitution == 0.0f && DEF_PLAIN_C.friction == d.friction);
+
+    static CollisionWorld cw;
+    static PhysicsWorld pw;
+    collision_world_init(&cw);
+    physics_world_init(&pw, &cw);
+    int fall = physics_body_add(&pw, &d, (vec3_t){0, 1000, 0});
+    int floaty = physics_body_add(&pw, &(PhysicsBodyDef){0}, (vec3_t){100, 1000, 0});
+    for (int i = 0; i < 30; i++) physics_world_update(&pw, PHYSICS_DT);
+    CHECK(pw.bodies[fall].position.y < 900.0f);
+    CHECK(pw.bodies[floaty].position.y == 1000.0f);
+
+    for (int i = 2; i < PHYSICS_MAX_BODIES; i++) CHECK(physics_body_add(&pw, &DEF_CRATE, VEC3_ZERO) == i);
+    CHECK(physics_body_add(&pw, &DEF_CRATE, VEC3_ZERO) == -1);
+    CHECK(physics_body_add(&pw, &DEF_CRATE, VEC3_ZERO) == -1);
+    CHECK(pw.body_count == PHYSICS_MAX_BODIES);
+    physics_body_remove(&pw, 5);
+    CHECK(physics_body_add(&pw, &DEF_CRATE, VEC3_ZERO) == 5);
+}
+
 void run_physics_tests(void) {
+    RUN_TEST(test_default_def_and_limit);
     RUN_TEST(test_free_fall);
     RUN_TEST(test_bounce_and_rest);
     RUN_TEST(test_max_steps_clamp);

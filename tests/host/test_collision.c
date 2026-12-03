@@ -93,7 +93,32 @@ static void test_sparse_slots(void) {
     CHECK(collision_test_all(&w) == 0);
 }
 
+// COLLISION_MAX_COLLIDERS reached: -1 from both add calls, every time (debug
+// builds log once), nothing overwritten; a removal makes room again. A full
+// result buffer stops at COLLISION_MAX_RESULTS pairs.
+static CollisionWorld full_world;   // ~5 KB
+
+static void test_limits(void) {
+    CollisionWorld *w = &full_world;
+    collision_world_init(w);
+    for (int i = 0; i < COLLISION_MAX_COLLIDERS; i++)
+        CHECK(collision_add_sphere(w, (vec3_t){0, 0, 0}, 10.0f + i, COLLISION_LAYER_DEFAULT,
+                                   COLLISION_LAYER_DEFAULT, NULL) == i);
+    CHECK(collision_add_sphere(w, VEC3_ZERO, 1, COLLISION_LAYER_DEFAULT, COLLISION_LAYER_DEFAULT, NULL) == -1);
+    CHECK(collision_add_aabb(w, VEC3_ZERO, (vec3_t){1, 1, 1}, COLLISION_LAYER_DEFAULT,
+                             COLLISION_LAYER_DEFAULT, NULL) == -1);
+    CHECK(w->count == COLLISION_MAX_COLLIDERS);
+    CHECK(w->colliders[COLLISION_MAX_COLLIDERS - 1].shape.sphere.radius == 10.0f + COLLISION_MAX_COLLIDERS - 1);
+    // 64 overlapping spheres are 2,016 pairs: the buffer holds the first ones
+    CHECK(collision_test_all(w) == COLLISION_MAX_RESULTS);
+    CHECK(collision_test_all(w) == COLLISION_MAX_RESULTS);
+    collision_remove(w, 7);
+    CHECK(collision_add_aabb(w, VEC3_ZERO, (vec3_t){1, 1, 1}, COLLISION_LAYER_DEFAULT,
+                             COLLISION_LAYER_DEFAULT, NULL) == 7);
+}
+
 void run_collision_tests(void) {
+    RUN_TEST(test_limits);
     RUN_TEST(test_sparse_slots);
     RUN_TEST(test_sphere_sphere);
     RUN_TEST(test_sphere_aabb);

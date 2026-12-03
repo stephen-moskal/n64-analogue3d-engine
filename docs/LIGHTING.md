@@ -17,7 +17,7 @@ Related pages, not repeated here:
 | `src/render/lighting.h`, `lighting.c` | `LightConfig` (sun, ambient, specular, point lights, shadow settings), `PointLight`, `ShadowConfig`; `lighting_init()`, `lighting_calculate()` (the flat path); the per-vertex lighting of smooth materials (`LightVertex`, `lighting_vertex_setup()`, `lighting_vertex()`, `lighting_spec_squarings()`). Host-tested: `tests/host/test_lighting.c` |
 | `src/render/shadow.h`, `shadow.c` | `ShadowCaster`; `shadow_begin()`, `shadow_draw_blob()`, `shadow_draw_projected()`, `shadow_end()` |
 | `src/render/floor.h`, `floor.c` | `floor_draw()` and `FLOOR_Y`: the checkered ground grid |
-| `src/render/atmosphere.h`, `atmosphere.c` | `FogConfig`, `SkyConfig`, the seven `AtmospherePreset`s; fog and sky setters and getters; `fog_calculate_factor()`, `fog_blend_color()`; `sky_draw()`, `sky_covers_screen()` |
+| `src/render/atmosphere.h`, `atmosphere.c`, `atmosphere_preset.c` | `FogConfig`, `SkyConfig`, `AtmospherePreset`; fog and sky setters and getters; `atmosphere_apply()`; `fog_calculate_factor()`, `fog_blend_color()`; `sky_draw()`, `sky_covers_screen()`. `atmosphere_preset.c` holds the seven built-in presets (`atmosphere_presets[]`) and `atmosphere_preset_light()`, without rendering code. Host-tested: `tests/host/test_atmosphere.c` |
 | `src/render/postfx.h`, `postfx.c` | the full-screen blended rectangle: `postfx_fill()`, `postfx_draw_grade()`, `postfx_draw_fade()`, `postfx_scene_grade()`, `postfx_stats_take()` |
 | `src/render/postfx_grade.h`, `postfx_grade.c` | the grade presets (`GradeId`, `GradeDef`) and the frame's grade (`grade_set()` and the rest). Host-tested: `tests/host/test_sky.c` |
 
@@ -26,8 +26,9 @@ Related pages, not repeated here:
 | State | Owner | Lifetime | Set it |
 |---|---|---|---|
 | Sun, ambient, specular, point lights, shadow settings (`LightConfig`) | each scene: `Scene.lighting` | reset to the defaults by `scene_init()` (`lighting_init()`) before the scene's `on_init`; kept across frames | in `on_init` and `on_update`, on `scene->lighting` |
-| Fog (`FogConfig`) and sky (`SkyConfig`) | the engine: one global copy each in `atmosphere.c` | from `atmosphere_init()` (in `engine_init()`: fog off, sky off) until changed; **survives scene switches** | `atmosphere_set_*()`, `atmosphere_apply_preset()` |
-| The colour grade and who draws it | the engine: `postfx_grade.c` | off at boot; **survives scene switches** | `grade_set()`, `grade_set_color()`, `grade_set_deferred()` |
+| Fog (`FogConfig`) and sky (`SkyConfig`) | the engine: one global copy each in `atmosphere.c` | from `atmosphere_init()` (in `engine_init()`: fog off, sky off) until changed; **survives scene switches** | `atmosphere_set_*()`, `atmosphere_apply()`, `atmosphere_apply_preset()` |
+| The colour grade and who draws it | the engine: `postfx_grade.c` | off at boot; **survives scene switches** | `grade_set()`, `grade_set_color()`, `grade_set_deferred()`, `atmosphere_apply()` (a preset's grade) |
+| The panorama's haze range | the engine: `sky_band.c` | `SKY_HAZE_CLEAR_FAR_DEFAULT` to `SKY_HAZE_HIDDEN_FAR_DEFAULT` at boot; **survives scene switches** | `sky_haze_set_range()` ([below](#the-panoramas-haze-range)) |
 | The background colour when the sky is off | each scene: `Scene.bg_color` | the scene's | in the `Scene` initialiser or `on_init` |
 | The panorama, the shading override | the engine (`skybox.c`, `mesh.c`) | **survive scene switches** | [SKY.md](SKY.md#api), [RENDERING.md](RENDERING.md#smooth-shading-gouraud) |
 | The camera and lighting a frame is drawn with | the engine: pinned copies made by `scene_draw()` before `on_draw` | one frame | read them with `scene_view_camera()` / `scene_view_light()` |
@@ -76,12 +77,12 @@ light = ambient
       + Σ active point lights within radius:
           color * intensity * (1 - (d/radius)²)² * max(0, n·l)          (diffuse only)
 
-h = normalize(direction + Camera.view_dir)     the same vector for every surface of a frame
+h = normalize(direction - Camera.view_dir)     the same vector for every surface of a frame
 ```
 
 `n` is the surface's unit normal in world space, `d` and `l` the distance and unit direction from the surface point to the light.
 
-`Camera.view_dir` is the camera's forward direction (from the camera to its target, `camera.c`). Textbook Blinn-Phong builds the half vector from the direction towards the viewer, the opposite sign, so the highlights here do not sit where that formula puts them: a face turned straight at the camera never gets one. This is how the engine lights today (flat and smooth paths alike); whether to flip the sign is an open question, and flipping it would change every highlight.
+`Camera.view_dir` is the camera's forward direction (from the camera to its target, `camera.c`), so `-view_dir` points towards the viewer and `h` is the textbook Blinn-Phong half vector: the highlight sits on faces turned between the sun and the camera. Until 2026-12-03 the engine added `+view_dir`, which put the highlights on faces turned away from the camera (D45, fixed in the flat and the smooth path alike; `tests/host/test_lighting.c` pins the side).
 
 **Where it is evaluated** (inside `mesh_draw()`, [RENDERING.md](RENDERING.md#lighting)):
 
@@ -105,7 +106,7 @@ h = normalize(direction + Camera.view_dir)     the same vector for every surface
 | `specular_intensity` | 0.5 | strength of the white highlight, 0..1 |
 | `shininess` | 8 | specular exponent. Use a power of two: smooth materials raise to the largest power of two not above it (12 is lit as 8), and debug builds assert on any other value when a smooth material is drawn; the flat path takes any integer |
 | `point_lights[MAX_POINT_LIGHTS]` | all zero | the point lights (below) |
-| `point_light_count` | 0 | how many entries from the start of `point_lights[]` are considered; keep it at most `MAX_POINT_LIGHTS` (the flat path and the floor do not clamp it) |
+| `point_light_count` | 0 | how many entries from the start of `point_lights[]` are considered, at most `MAX_POINT_LIGHTS`. The renderers do not check it (pinned code), so the frame's copy is clamped: a larger count is drawn as `MAX_POINT_LIGHTS`, and debug builds log `point_light_count N above MAX_POINT_LIGHTS (4)` once (Wave 5; before, the flat path and the floor read past the array) |
 | `shadow` | mode `SHADOW_OFF`, darkness 0.6, `floor_y` −100, `blob_radius` 80 | the shadow settings (below) |
 
 `PointLight`:
@@ -119,6 +120,18 @@ h = normalize(direction + Camera.view_dir)     the same vector for every surface
 | `active` | an inactive light is skipped; it still counts in `point_light_count` |
 
 A light lights a surface point within its radius whose normal faces it; there is no shadowing between objects (light passes through them) and no specular from point lights. The floor switches to its per-tile path whenever `point_light_count` is above 0, active or not.
+
+**Start a light from `POINT_LIGHT()`** (`lighting.h`, Wave 5, F21). A zero-initialised `PointLight` is inactive, black and has no reach, so it adds nothing and says nothing. `POINT_LIGHT_DEFAULT` is a white light of intensity 1, active, with radius `POINT_LIGHT_DEFAULT_RADIUS` (400 world units, sized for a world like the engine's floor, 1,000 units across: scale it with yours); `POINT_LIGHT(...)` takes the fields to change after the defaults, and `{ POINT_LIGHT_DEFAULT_FIELDS, ... }` is the same as a plain initialiser. A light past `point_light_count` is not considered: raise the count with it.
+
+```c
+#include "../scene/scene.h"
+
+void my_torch(Scene *scene, vec3_t at) {
+    LightConfig *L = &scene->lighting;
+    L->point_lights[0] = POINT_LIGHT(.position = at, .color = {1.0f, 0.6f, 0.3f}, .intensity = 1.5f);
+    L->point_light_count = 1;
+}
+```
 
 ### API
 
@@ -163,7 +176,7 @@ Dark shapes on the ground plane under the objects that cast them. Two kinds, cho
 | Field | Default | Read by |
 |---|---|---|
 | `mode` | `SHADOW_OFF` | nobody in the engine: the scene reads it to decide what to call (`SHADOW_OFF`, `SHADOW_BLOB`, `SHADOW_PROJECTED`), as the Legacy scene and the benchmark do |
-| `darkness` | 0.6 | `shadow_begin()`: the shadow's grey, RGB 45, 45, 49 at 0 down to 5, 5, 9 at 1 (21, 21, 25 at the default). The header's "0.0 = invisible" is not what the code does |
+| `darkness` | 0.6 | `shadow_begin()`: the shadow's grey, RGB 45, 45, 49 at 0 down to 5, 5, 9 at 1 (21, 21, 25 at the default). The range is `SHADOW_DARKNESS_MIN`..`SHADOW_DARKNESS_MAX` (0..1): the frame's copy is clamped to it (above 1.125 the grey went negative before its 8-bit cast and wrapped to a light colour; NaN reads as 0), and debug builds log a value outside it once |
 | `floor_y` | −100 | both draw functions: the plane the shadows lie on. Set it to the height of the ground you draw (`FLOOR_Y` for the engine's floor) |
 | `blob_radius` | 80 | `shadow_draw_blob()`: half the blob's side before the caster's scale |
 
@@ -247,9 +260,57 @@ While the sky is enabled with at least one band (`sky_covers_screen()`), `scene_
 
 ### Presets
 
-`atmosphere_apply_preset(id)` copies the preset's fog and sky into the engine's state. It does **not** set the scene's background colour, its light or the grade: the preset carries suggestions for those (`bg_color`, a `LightingHint` and a `grade`), and the scene applies what it wants (the example below applies all three).
+A preset (`AtmospherePreset`) is a time of day or a weather in one struct: fog, sky, the background colour, the sun and ambient light (`LightingHint`), and a colour grade, all matched to each other. The engine has seven; a game defines its own the same way (Wave 5, F18).
 
-| `AtmospherePresetID` | Name | Fog near–far | Sky bands | Sun intensity (hint) | Grade (for a menu's Auto) |
+| Call | What it sets |
+|---|---|
+| `scene_apply_atmosphere(scene, preset)` (`scene.h`) | everything, in one call: the next two rows and `scene->bg_color` |
+| `atmosphere_apply(preset)` | fog and sky, and the preset's grade unless its `grade` is `ATMOSPHERE_GRADE_KEEP` (any negative value): engine-wide state, which outlives the scene |
+| `atmosphere_preset_light(preset, &scene->lighting)` | `sun_intensity`, `sun_color` and `ambient`, unless the preset gives none of them (all three zero, a zeroed `LightingHint`: the scene's sun and ambient stay, so a fog-and-sky-only preset does not light the scene black), and the sun's `direction` when the preset gives one (normalised; all zero keeps the scene's). Point lights, specular and shadows are left alone. Pure code, host-tested |
+| `atmosphere_apply_preset(id)` | a built-in preset's fog and sky only, not its grade: the call before Wave 5, kept for the Legacy scene's Environ tab, whose Grade option sets the grade itself |
+
+Before Wave 5 a scene repeated the parts by hand (the Legacy scene and the Showcase still do, Wave 5 migrated no scene):
+
+```c
+// Before
+const AtmospherePreset *p = atmosphere_get_preset(ATMOSPHERE_SUNSET);
+atmosphere_apply_preset(ATMOSPHERE_SUNSET);              // fog and sky
+scene->bg_color = p->bg_color;
+grade_set((GradeId)p->grade);
+scene->lighting.sun_intensity = p->lighting.sun_intensity;
+for (int i = 0; i < 3; i++) {
+    scene->lighting.sun_color[i] = p->lighting.sun_color[i];
+    scene->lighting.ambient[i] = p->lighting.ambient[i];
+}
+
+// After
+scene_apply_atmosphere(scene, atmosphere_get_preset(ATMOSPHERE_SUNSET));
+```
+
+**A game's own preset** is an `AtmospherePreset` with static storage. Keep the bottom sky band, the fog colour and `bg_color` one colour, as every built-in does, so distant geometry fades into the horizon without a seam. Give a `direction` to move the sun with the time of day, and `ATMOSPHERE_GRADE_KEEP` when the game sets the grade itself (an option, say); `GRADE_OFF` turns the grade off. The recipe is in [EXTENDING.md](EXTENDING.md#add-an-atmosphere-preset).
+
+```c
+#include "../scene/scene.h"
+
+static const AtmospherePreset harbour_dawn = {
+    .name = "Harbour Dawn",
+    .fog = {.enabled = true, .color = {0xB8, 0x98, 0x90, 0xFF}, .near_distance = 300.0f, .far_distance = 1300.0f},
+    .sky = {.enabled = true, .band_count = 3,
+            .band_colors = {{0x40, 0x50, 0x90, 0xFF}, {0xC0, 0x90, 0x80, 0xFF}, {0xB8, 0x98, 0x90, 0xFF}}},
+    .bg_color = {0xB8, 0x98, 0x90, 0xFF},                   // = the bottom band = the fog colour
+    .lighting = {.sun_intensity = 0.8f, .ambient = {0.20f, 0.18f, 0.20f}, .sun_color = {1.0f, 0.75f, 0.6f},
+                 .direction = {-0.8f, 0.3f, 0.2f}},         // low, from the -X side
+    .grade = GRADE_WARM,
+};
+
+void harbour_morning(Scene *scene) {                       // from on_init or on_update
+    scene_apply_atmosphere(scene, &harbour_dawn);
+}
+```
+
+The built-in presets (`AtmospherePresetID`, by id through `atmosphere_get_preset()`, or as the table `atmosphere_presets[ATMOSPHERE_PRESET_COUNT]`):
+
+| `AtmospherePresetID` | Name | Fog near–far | Sky bands | Sun intensity (hint) | Grade |
 |---|---|---|---|---|---|
 | `ATMOSPHERE_CLEAR_DAY` | Clear Day | 400–1400 | 4, deep to pale blue | 1.0 | Off |
 | `ATMOSPHERE_OVERCAST` | Overcast | 250–1000 | 3, greys | 0.6 | Cool |
@@ -259,7 +320,21 @@ While the sky is enabled with at least one band (`sky_covers_screen()`), `scene_
 | `ATMOSPHERE_DUSK` | Dusk | 200–900 | 4, dark purple | 0.3 | Dusk |
 | `ATMOSPHERE_NIGHT` | Night | 300–1000 | 3, near black | 0.05 | Night |
 
-Every preset turns fog and sky on, and its bottom band, fog colour and `bg_color` are the same colour. The presets are a closed table in `atmosphere.c` (`ATMOSPHERE_PRESET_COUNT`, 7, in `atmosphere.h`); a game's own atmosphere goes through the setters instead (example below). Applying a preset by pointer, so a game can define its own, is roadmap item F18.
+Every built-in preset turns fog and sky on, and its bottom band, fog colour and `bg_color` are the same colour (`tests/host/test_atmosphere.c` checks it). None gives a sun direction, so applying one keeps the scene's. Their grades are what the Legacy scene's Grade = Auto picks; `atmosphere_apply()` sets them, `atmosphere_apply_preset()` does not.
+
+### The panorama's haze range
+
+The sky panorama ([SKY.md](SKY.md)) fades into the horizon colour as the fog thickens: it shows its own colours while the fog's far distance is at least the *clear* distance, is hidden at the *hidden* distance, and fades linearly between. The defaults, `SKY_HAZE_CLEAR_FAR_DEFAULT` (1400, Clear Day's fog) and `SKY_HAZE_HIDDEN_FAR_DEFAULT` (350, Dense Fog's), fit the demo's world, whose floor is 1,000 units across. A game whose world is ten times larger sets ten times the range once, after `engine_init()`:
+
+```c
+#include "../render/sky_band.h"
+
+void my_world_scale(void) {
+    sky_haze_set_range(14000.0f, 3500.0f);   // false, and the range kept, unless clear > hidden >= 0
+}
+```
+
+The range is engine-wide and is not reset by a scene switch (`sky_haze_get_range()` reads it).
 
 ### API
 
@@ -272,16 +347,21 @@ Every preset turns fog and sky on, and its bottom band, fog colour and `bg_color
 | `void atmosphere_set_fog_far(float)`, `float atmosphere_get_fog_far(void)` | where fog is complete |
 | `const FogConfig *atmosphere_get_fog(void)` | the current fog (the renderers read it once per draw) |
 | `void atmosphere_set_sky_enabled(bool)`, `bool atmosphere_get_sky_enabled(void)` | sky on or off |
-| `void atmosphere_set_sky_config(const SkyConfig *)` | replaces the whole sky, `enabled` included |
+| `void atmosphere_set_sky_config(const SkyConfig *)` | replaces the whole sky, `enabled` included; a `band_count` above `SKY_MAX_BANDS` is clamped to it (debug builds log it once; before Wave 5 `sky_draw()` read past the array) |
 | `const SkyConfig *atmosphere_get_sky(void)` | the current sky |
-| `const AtmospherePreset *atmosphere_get_preset(AtmospherePresetID)` | a preset's table entry (Clear Day for an id out of range) |
-| `void atmosphere_apply_preset(AtmospherePresetID)` | the preset's fog and sky become current |
+| `const AtmospherePreset *atmosphere_get_preset(AtmospherePresetID)` | a built-in preset's table entry (Clear Day for an id out of range) |
+| `extern const AtmospherePreset atmosphere_presets[ATMOSPHERE_PRESET_COUNT]` | the built-in presets as a table (a picker, a loop) |
+| `void atmosphere_apply(const AtmospherePreset *)` | any preset, a game's included: its fog and sky become current, and its grade unless `grade` < 0 (`ATMOSPHERE_GRADE_KEEP`) |
+| `void atmosphere_preset_light(const AtmospherePreset *, LightConfig *)` | the preset's sun and ambient into a light (above) |
+| `void scene_apply_atmosphere(Scene *, const AtmospherePreset *)` | `scene.h`, inline: `atmosphere_apply()`, `atmosphere_preset_light()` into `scene->lighting`, and `scene->bg_color` |
+| `void atmosphere_apply_preset(AtmospherePresetID)` | a built-in preset's fog and sky become current (not its grade) |
+| `bool sky_haze_set_range(float clear_far, float hidden_far)`, `void sky_haze_get_range(float *, float *)` | `sky_band.h`: the panorama's haze range ([above](#the-panoramas-haze-range)) |
 | `float fog_calculate_factor(float camera_depth)` | 0 (no fog) to 1 (all fog) at a camera-space depth; 0 while fog is off |
 | `color_t fog_blend_color(color_t original, float camera_depth)` | a colour moved towards the fog colour by that factor (alpha kept) |
 | `void sky_draw(const Camera *cam, const LightConfig *light)` | the gradient and the panorama. `scene_draw()` calls it; scenes do not |
 | `bool sky_covers_screen(void)` | true when `sky_draw()` paints every pixel (sky on, at least one band) |
 
-`AtmospherePreset` holds `name`, `fog`, `sky`, `bg_color`, `lighting` (a `LightingHint`: `sun_intensity`, `ambient[3]`, `sun_color[3]`) and `grade` (a `GradeId`).
+`AtmospherePreset` holds `name`, `fog`, `sky`, `bg_color`, `lighting` (a `LightingHint`: `sun_intensity`, `ambient[3]`, `sun_color[3]`, and since Wave 5 `direction[3]`, towards the sun, all zero for none) and `grade` (a `GradeId`, or `ATMOSPHERE_GRADE_KEEP`).
 
 ## Colour grade and fade
 
@@ -356,27 +436,18 @@ static void lit_init(Scene *scene) {
     const vec3_t scale = {40.0f, PILLAR_HALF_HEIGHT, 40.0f};
     mat4_from_srt(&pillar_model, &scale, 0.0f, 0.0f, 0.0f, &pillar_pos);
 
-    // Fog and sky from a preset; the background and the light are ours to set
+    // The Sunset preset: fog, sky and grade (engine-wide: saved here, put back
+    // in cleanup), its sun and ambient into scene->lighting (which
+    // scene_init() has just reset with lighting_init()), and the background
     saved_fog = *atmosphere_get_fog();
     saved_sky = *atmosphere_get_sky();
-    const AtmospherePreset *p = atmosphere_get_preset(ATMOSPHERE_SUNSET);
-    atmosphere_apply_preset(ATMOSPHERE_SUNSET);
-    scene->bg_color = p->bg_color;
-    grade_set((GradeId)p->grade);
+    scene_apply_atmosphere(scene, atmosphere_get_preset(ATMOSPHERE_SUNSET));
 
-    // scene_init() has just reset scene->lighting with lighting_init()
     LightConfig *L = &scene->lighting;
-    L->sun_intensity = p->lighting.sun_intensity;
-    for (int i = 0; i < 3; i++) {
-        L->sun_color[i] = p->lighting.sun_color[i];
-        L->ambient[i] = p->lighting.ambient[i];
-    }
     L->shadow.mode = SHADOW_PROJECTED;
     L->shadow.floor_y = FLOOR_Y;                     // the plane floor_draw() draws
-    L->point_lights[0] = (PointLight){
-        .position = {120.0f, FLOOR_Y + 60.0f, 80.0f}, .color = {1.0f, 0.6f, 0.3f},
-        .intensity = 1.5f, .radius = 400.0f, .active = true,
-    };
+    L->point_lights[0] = POINT_LIGHT(.position = {120.0f, FLOOR_Y + 60.0f, 80.0f},
+                                     .color = {1.0f, 0.6f, 0.3f}, .intensity = 1.5f);
     L->point_light_count = 1;
 }
 
@@ -451,7 +522,9 @@ void my_custom_atmosphere(Scene *scene) {
 
 | What | Value | Where | Notes |
 |---|---|---|---|
-| Point lights per scene | 4 | `MAX_POINT_LIGHTS`, `lighting.h` | the size of `LightConfig`, which the engine copies to a pinned D-cache colour every frame, and of `LightVertex` on `mesh_draw()`'s stack: a cache-layout change, not a tunable |
+| Point lights per scene | 4 | `MAX_POINT_LIGHTS`, `lighting.h` | the size of `LightConfig`, which the engine copies to a pinned D-cache colour every frame, and of `LightVertex` on `mesh_draw()`'s stack: a cache-layout change, not a tunable. A larger `point_light_count` is drawn as 4 (debug builds log it once) |
+| Point light defaults | white, intensity 1, radius 400, active | `POINT_LIGHT_DEFAULT_RADIUS`, `POINT_LIGHT()`, `lighting.h` | the radius suits the demo's world scale |
+| Shadow darkness | 0..1 | `SHADOW_DARKNESS_MIN`, `SHADOW_DARKNESS_MAX`, `lighting.h` | the frame's copy is clamped to it |
 | Directional lights | 1 (the sun) | `LightConfig` | |
 | Specular | white, from the sun only | `lighting.c` | point lights are diffuse only |
 | Shininess | a power of two for smooth materials | `lighting_spec_squarings()` | debug builds assert |
@@ -461,14 +534,14 @@ void my_custom_atmosphere(Scene *scene) {
 | Projected-shadow cut-off | sun `direction[1] < 0.05`: no shadow | literal in `shadow_draw_projected()` | |
 | Projected-shadow vertices | 512 | `MESH_MAX_VERTICES`, `mesh.h` | the scratch is pinned in the D-cache |
 | Floor | 10 × 10 tiles, ±500, y = −100, two greys, depth bias 0.005 | `FLOOR_Y` (`floor.h`); `TILE_COUNT`, `FLOOR_HALF_SIZE`, `Z_BIAS`, `TILE_*` (`floor.c`) | one floor, engine-wide; the grid is pinned data (F16) |
-| Sky bands | 5 | `SKY_MAX_BANDS`, `atmosphere.h` | |
+| Sky bands | 5 | `SKY_MAX_BANDS`, `atmosphere.h` | a larger `band_count` is clamped (debug builds log it once) |
 | Sky strip height | 4 pixels | `SKY_STRIP_H`, `sky_band.h` | |
-| Atmosphere presets | 7, a closed table | `ATMOSPHERE_PRESET_COUNT`, `atmosphere.h` (the table in `atmosphere.c`) | F18 |
-| Panorama haze thresholds | fog far 1400 (clear) to 350 (hidden) | `SKY_HAZE_CLEAR_FAR`, `SKY_HAZE_HIDDEN_FAR`, `sky_band.h` | tuned to the demo's world scale (F18) |
+| Built-in atmosphere presets | 7 | `ATMOSPHERE_PRESET_COUNT`, `atmosphere.h` (the table `atmosphere_presets[]` in `atmosphere_preset.c`) | a game applies its own with `atmosphere_apply()` (F18, Wave 5) |
+| Panorama haze range | fog far 1400 (clear) to 350 (hidden) by default | `SKY_HAZE_CLEAR_FAR_DEFAULT`, `SKY_HAZE_HIDDEN_FAR_DEFAULT`, `sky_band.h` | the demo's world scale; at run time `sky_haze_set_range()` (F18, Wave 5) |
 | Grade presets | 5 including Off | `GRADE_COUNT`, `postfx_grade.h` (the table in `postfx_grade.c`) | any colour through `grade_set_color()` |
 | Fog | one, linear, camera-space depth | `atmosphere.c` | no height fog, no exponential fog |
 
-All the state on this page is set at run time through the structs and functions above; the floor's shape and colours, the shadow constants and the preset tables are compile-time.
+All the state on this page is set at run time through the structs and functions above, a game's own atmosphere presets included; the floor's shape and colours, the shadow constants and the built-in preset table are compile-time.
 
 ## Cost
 

@@ -21,6 +21,20 @@ typedef struct {
     float radius;          // Collision sphere radius for ground detection
 } PhysicsBodyDef;
 
+// A body that falls and lands (audit finding F21): mass 1, a little bounce
+// and friction, full gravity, radius 20. A zero-initialised PhysicsBodyDef
+// has gravity_scale 0 and radius 0: it floats where it is put, which is
+// rarely what was meant. Name the fields to change after the defaults:
+//   static const PhysicsBodyDef crate = PHYSICS_BODY_DEF(.mass = 4.0f, .radius = 30.0f);
+// (a static const initialised from it uses GCC's constant compound literal
+// extension; { PHYSICS_BODY_DEF_DEFAULT_FIELDS, .mass = 4.0f } is plain C).
+// Overriding a default warns under -Wextra (-Woverride-init; not on here).
+// PHYSICS_DEF_BALL / _HEAVY / _FLOATY below are ready-made alternatives.
+#define PHYSICS_BODY_DEF_DEFAULT_FIELDS \
+    .mass = 1.0f, .restitution = 0.3f, .friction = 0.5f, .damping = 0.02f, .gravity_scale = 1.0f, .radius = 20.0f
+#define PHYSICS_BODY_DEF(...)     ((PhysicsBodyDef){PHYSICS_BODY_DEF_DEFAULT_FIELDS, __VA_ARGS__})
+#define PHYSICS_BODY_DEF_DEFAULT  PHYSICS_BODY_DEF()
+
 // --- Runtime physics body ---
 
 typedef struct {
@@ -64,7 +78,9 @@ void physics_world_update(PhysicsWorld *world, float dt);
 
 // --- Body management ---
 
-// Add a body with the given definition at position. Returns handle or -1 if full.
+// Add a body with the given definition at position (the definition is
+// copied). Returns handle or -1 if full (PHYSICS_MAX_BODIES; debug builds log
+// the first time).
 int  physics_body_add(PhysicsWorld *world, const PhysicsBodyDef *def, vec3_t position);
 void physics_body_remove(PhysicsWorld *world, int handle);
 PhysicsBody *physics_body_get(PhysicsWorld *world, int handle);

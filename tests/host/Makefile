@@ -29,6 +29,7 @@ ENGINE_SRCS := \
 	$(SRC)/input/pad.c \
 	$(SRC)/physics/physics.c \
 	$(SRC)/render/anim_sprite.c \
+	$(SRC)/render/atmosphere_preset.c \
 	$(SRC)/render/camera.c \
 	$(SRC)/render/draw_order.c \
 	$(SRC)/render/light_anim.c \
@@ -80,7 +81,7 @@ $(BUILD):
 
 # The dialog tests load a bank compiled from JSON by the real tool
 DIALOG_BANK := $(BUILD)/test_dialog.dlg
-$(DIALOG_BANK): data/test_dialog.json ../../tools/dialog_build.py | $(BUILD)
+$(DIALOG_BANK): data/test_dialog.json ../../tools/dialog_build.py $(SRC)/dialog/dialog.h $(SRC)/ui/ui_layer.h | $(BUILD)
 	python3 ../../tools/dialog_build.py $< -o $@
 
 # The mesh loader tests load MSH1 files built by the real tool: every

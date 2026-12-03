@@ -182,7 +182,9 @@ void collision_world_init(CollisionWorld *world);
 ### Collider Management
 
 ```c
-// Add colliders (returns handle or -1 if full)
+// Add colliders (returns handle, or -1 if full: debug builds log
+// "collision_add_*: the world is full (COLLISION_MAX_COLLIDERS = 64)" once).
+// mask 0 tests against nothing; COLLISION_LAYER_ALL against every layer
 int collision_add_sphere(CollisionWorld *world, vec3_t center, float radius,
                          uint16_t layer, uint16_t mask, void *userdata);
 int collision_add_aabb(CollisionWorld *world, vec3_t min, vec3_t max,
@@ -260,12 +262,14 @@ A collider attached to a scene object (`scene_object_set_collider()`) follows it
 
 ## Limits
 
-| Limit | Value |
-|-------|-------|
-| Max colliders per world | 64 (`COLLISION_MAX_COLLIDERS`) |
-| Max results per frame | 32 (`COLLISION_MAX_RESULTS`; `collision_test_all()` stops when full) |
+| Limit | Value | When it is reached |
+|-------|-------|---|
+| Max colliders per world | 64 (`COLLISION_MAX_COLLIDERS`) | `collision_add_sphere()` / `_aabb()` return -1; the colliders already there are untouched |
+| Max results per frame | 32 (`COLLISION_MAX_RESULTS`) | `collision_test_all()` keeps the first 32 pairs; once it meets a 33rd it stops, and that pair and any after it are not reported that frame |
 
-Host tests: `tests/host/test_collision.c` (shape tests, layers, raycasts, sparse slots).
+Both are states a game may reach (a crowded scene), so they return as before and nothing asserts; debug builds print one line the first time each is reached (for the results: the first time a pair is really dropped), naming the define and its value (Wave 5, F22). A game that relies on every pair being reported keeps fewer overlapping colliders than the result limit, or raises it ([CONFIG.md](CONFIG.md#collision-and-physics-srccollision-srcphysics)).
+
+Host tests: `tests/host/test_collision.c` (shape tests, layers, raycasts, sparse slots, both limits).
 
 ## Source Files
 

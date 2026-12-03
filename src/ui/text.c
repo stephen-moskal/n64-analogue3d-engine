@@ -1,6 +1,9 @@
 #include "text.h"
 #include "../render/tmem.h"
+#include "../engine/engine.h"
+#include "../debug/engine_debug.h"
 #include <stdarg.h>
+#include <stdio.h>
 
 // The display boots with FILTERS_RESAMPLE (no VI anti-aliasing), so rdpq_text's
 // default "AA fix" (a transparent rectangle drawn behind every print, with its
@@ -17,9 +20,13 @@ static rdpq_font_t *font_var = NULL;
 static rdpq_font_t *font_ui_mono = NULL;
 static rdpq_font_t *font_ui_var = NULL;
 
+// The game's fonts (text_load_font), by FONT_GAME(n)
+static rdpq_font_t *font_game[FONT_GAME_COUNT];
+
 // Style 1 is rewritten per call with the call's colour; remember the last
-// colour per font so an unchanged colour skips the write
-#define TEXT_MAX_FONTS 8
+// colour per font so an unchanged colour skips the write. Every id the engine
+// or a game registers has an entry.
+#define TEXT_MAX_FONTS (FONT_GAME_FIRST + FONT_GAME_COUNT)
 static uint32_t style1_color[TEXT_MAX_FONTS];
 static bool     style1_valid[TEXT_MAX_FONTS];
 
@@ -60,9 +67,18 @@ void text_set_style(uint8_t font_id, uint8_t style_id, color_t color) {
 }
 
 // Point style 1 of the font at the colour; false if the font is not loaded
+// (the text is then not drawn: debug builds say so once)
 static bool use_color(uint8_t font_id, color_t color) {
     rdpq_font_t *font = font_of(font_id);
-    if (!font) return false;
+    if (!font) {
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            ENGINE_LOG("text_draw: no font registered under id %d: text for it is not drawn (a game font not "
+                       "loaded yet or freed? text_load_font) (logged once)\n", font_id);
+        }
+        return false;
+    }
     uint32_t packed = color_to_packed32(color);
     if (font_id < TEXT_MAX_FONTS && style1_valid[font_id] && style1_color[font_id] == packed)
         return true;
@@ -118,6 +134,68 @@ void text_render_paragraph(const rdpq_paragraph_t *p, float x, float y) {
     rdpq_paragraph_render(p, x, y);
 }
 
+// --- A game's own fonts ---
+
+static bool game_font_id(int id) {
+    return id >= FONT_GAME_FIRST && id < FONT_GAME_FIRST + FONT_GAME_COUNT;
+}
+
+// libdragon's loader asserts on a missing file; a game's font is content the
+// game may get wrong, so the check is here and fails softly
+static bool file_exists(const char *path) {
+    FILE *f = path ? fopen(path, "rb") : NULL;
+    if (!f) return false;
+    fclose(f);
+    return true;
+}
+
+// The glyph atlases may still be read by frames the RDP has not drawn yet
+static void font_free_after_rdp(void *font) {
+    rdpq_font_free(font);
+}
+
+bool text_load_font(int id, const char *rom_path) {
+    if (!game_font_id(id)) {
+        ENGINE_LOG("text_load_font(%d, %s): not a game font id (FONT_GAME(0)..FONT_GAME(%d), %d..%d; "
+                   "FONT_GAME_COUNT = %d)\n", id, rom_path ? rom_path : "NULL", FONT_GAME_COUNT - 1,
+                   FONT_GAME_FIRST, FONT_GAME_FIRST + FONT_GAME_COUNT - 1, FONT_GAME_COUNT);
+        return false;
+    }
+    // Loading builds the font's rspq blocks, which libdragon refuses (an
+    // assert) while the engine records a frame: draw callbacks run then
+    if (engine_frame_recording()) {
+        ENGINE_LOG("text_load_font(%d, %s): called while a frame is drawn: load fonts from init or update "
+                   "code (on_init, on_update, on_frame), not from a draw callback\n", id,
+                   rom_path ? rom_path : "NULL");
+        return false;
+    }
+    if (!file_exists(rom_path)) {
+        ENGINE_LOG("text_load_font(%d, %s): no such file (fonts are built from assets/fonts/*.ttf into "
+                   "rom:/fonts/*.font64)\n", id, rom_path ? rom_path : "NULL");
+        return false;
+    }
+    text_free_font(id);
+    rdpq_font_t *font = rdpq_font_load(rom_path);
+    font_game[id - FONT_GAME_FIRST] = font;
+    rdpq_text_register_font((uint8_t)id, font);
+    style1_valid[id] = false;
+    return true;
+}
+
+void text_free_font(int id) {
+    if (!game_font_id(id)) return;
+    rdpq_font_t *font = font_game[id - FONT_GAME_FIRST];
+    if (!font) return;
+    rdpq_text_unregister_font((uint8_t)id);
+    font_game[id - FONT_GAME_FIRST] = NULL;
+    style1_valid[id] = false;
+    engine_call_after_rdp(font_free_after_rdp, font);
+}
+
+bool text_font_loaded(int id) {
+    return id > 0 && id <= 255 && font_of((uint8_t)id) != NULL;
+}
+
 void text_cleanup(void) {
     if (font_mono) {
         rdpq_text_unregister_font(FONT_DEBUG_MONO);
@@ -138,6 +216,12 @@ void text_cleanup(void) {
         rdpq_text_unregister_font(FONT_UI_VAR);
         rdpq_font_free(font_ui_var);
         font_ui_var = NULL;
+    }
+    for (int i = 0; i < FONT_GAME_COUNT; i++) {
+        if (!font_game[i]) continue;
+        rdpq_text_unregister_font((uint8_t)FONT_GAME(i));
+        rdpq_font_free(font_game[i]);
+        font_game[i] = NULL;
     }
     for (int i = 0; i < TEXT_MAX_FONTS; i++) style1_valid[i] = false;
 }

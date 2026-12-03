@@ -1,6 +1,7 @@
 #include "textbox.h"
 #include "ui_draw.h"
 #include "text.h"
+#include "../debug/engine_debug.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,6 +10,24 @@
 #define CHOICE_ROW_H    12
 #define CHOICE_BOX_W   136
 #define UI_H           (NAME_PLATE_H + DIALOG_CHOICE_MAX * CHOICE_ROW_H + 12)
+
+// The font the box falls back to when its style names one that is not loaded
+// (a game font not loaded yet, or freed): the built-in styles' dialog font
+#define TEXTBOX_FALLBACK_FONT  FONT_UI_VAR
+
+// The font the box draws in: the style's, else the fallback, else 0 (none:
+// the box draws nothing). libdragon's paragraph layout asserts on a font id
+// with nothing registered, so the box never hands it one.
+static uint8_t dialog_font(const UiStyle *st) {
+    if (text_font_loaded(st->font_dialog)) return st->font_dialog;
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        ENGINE_LOG("textbox: the style's dialog font %d is not loaded: drawn in font %d instead (logged once)\n",
+                   st->font_dialog, TEXTBOX_FALLBACK_FONT);
+    }
+    return text_font_loaded(TEXTBOX_FALLBACK_FONT) ? TEXTBOX_FALLBACK_FONT : 0;
+}
 
 // --- Text scanning ---------------------------------------------------------
 
@@ -89,7 +108,7 @@ void textbox_init(TextBox *tb) {
     tb->blip_every = 3;
 }
 
-static void setup_layers(TextBox *tb, const UiStyle *st) {
+static void setup_layers(TextBox *tb, const UiStyle *st, uint8_t font) {
     ui_layer_free(&tb->body);
     ui_layer_free(&tb->ui);
     int inner_w = st->tb_x1 - st->tb_x0 - 2 * st->tb_pad;
@@ -100,12 +119,12 @@ static void setup_layers(TextBox *tb, const UiStyle *st) {
     ui_layer_init(&tb->ui, w, UI_H, true);
     // Name plate text, bottom-left of the area above the box
     tb->s_name = ui_layer_add(&tb->ui, st->tb_pad, UI_H - NAME_PLATE_H + 1, 160, NAME_PLATE_H - 2,
-                              UI_H - 4, st->font_dialog, ALIGN_LEFT);
+                              UI_H - 4, font, ALIGN_LEFT);
     // Choice rows, bottom-up, right side (row r's baseline r rows above the box)
     for (int r = 0; r < DIALOG_CHOICE_MAX; r++) {
         int base = UI_H - 6 - r * CHOICE_ROW_H;
         tb->s_choice[r] = ui_layer_add(&tb->ui, w - CHOICE_BOX_W + 8, base - 9, CHOICE_BOX_W - 12,
-                                       CHOICE_ROW_H, base, st->font_dialog, ALIGN_LEFT);
+                                       CHOICE_ROW_H, base, font, ALIGN_LEFT);
     }
     tb->style = st;
     tb->page_ready = false;
@@ -215,12 +234,12 @@ void textbox_update(TextBox *tb, const UiInput *in, float dt) {
 // --- Draw -------------------------------------------------------------------
 
 // Style palette on the dialog font: ids 2..6 (see dialog.h)
-static void bind_palette(const UiStyle *st) {
-    text_set_style(st->font_dialog, DIALOG_COL_TEXT,   st->dialog_text);
-    text_set_style(st->font_dialog, DIALOG_COL_ACCENT, st->hud_accent);
-    text_set_style(st->font_dialog, DIALOG_COL_HILITE, st->hilite);
-    text_set_style(st->font_dialog, DIALOG_COL_TITLE,  st->title);
-    text_set_style(st->font_dialog, DIALOG_COL_DIM,    st->disabled);
+static void bind_palette(const UiStyle *st, uint8_t font) {
+    text_set_style(font, DIALOG_COL_TEXT,   st->dialog_text);
+    text_set_style(font, DIALOG_COL_ACCENT, st->hud_accent);
+    text_set_style(font, DIALOG_COL_HILITE, st->hilite);
+    text_set_style(font, DIALOG_COL_TITLE,  st->title);
+    text_set_style(font, DIALOG_COL_DIM,    st->disabled);
 }
 
 static color_t palette(const UiStyle *st, int id) {
@@ -234,7 +253,7 @@ static color_t palette(const UiStyle *st, int id) {
 }
 
 // Lay out and render the current page into the body layer; record its lines
-static void build_page(TextBox *tb) {
+static void build_page(TextBox *tb, uint8_t font) {
     const UiStyle *st = tb->style;
     // Skip the whitespace a page break left at the start of the page
     while (tb->page_start < tb->clean_len &&
@@ -243,13 +262,13 @@ static void build_page(TextBox *tb) {
     int seg_end = segment_end(tb, tb->page_start);
     int nbytes = seg_end - tb->page_start;
 
-    bind_palette(st);
+    bind_palette(st, font);
     rdpq_textparms_t parms = {
         .style_id = (int16_t)style_at(tb->clean, tb->page_start),
         .width = tb->body.w, .height = tb->body.h,
         .wrap = WRAP_WORD, .disable_aa_fix = true,
     };
-    rdpq_paragraph_t *p = rdpq_paragraph_build(&parms, st->font_dialog,
+    rdpq_paragraph_t *p = rdpq_paragraph_build(&parms, font,
                                                tb->clean + tb->page_start, &nbytes);
     tb->page_end = tb->page_start + (nbytes > 0 ? nbytes : seg_end - tb->page_start);
 
@@ -325,13 +344,18 @@ static int measure(uint8_t font, const char *s) {
 
 void textbox_draw(TextBox *tb, const UiStyle *st) {
     if (tb->state == TB_CLOSED || !tb->runner || !dialog_running(tb->runner)) return;
-    bool relayout = st != tb->style;              // first draw, or the style changed
-    if (relayout) setup_layers(tb, st);
+    const uint8_t font = dialog_font(st);
+    if (!font) return;                            // no font to lay text out with
+    // First draw, the style changed, or its font came or went (the layers
+    // name the font they were laid out for)
+    bool relayout = st != tb->style ||
+                    (tb->s_name >= 0 && tb->s_name < tb->ui.slot_count && tb->ui.slots[tb->s_name].font_id != font);
+    if (relayout) setup_layers(tb, st, font);
     if (!tb->page_ready) {
         TextBoxState was = tb->state;
         int sel = tb->sel;
-        build_page(tb);
-        tb->name_w = measure(st->font_dialog, dialog_speaker(tb->runner));
+        build_page(tb, font);
+        tb->name_w = measure(font, dialog_speaker(tb->runner));
         // A page that was already fully shown stays shown (and keeps the
         // highlighted choice) when a style change lays it out again
         if (relayout && was != TB_REVEAL) {

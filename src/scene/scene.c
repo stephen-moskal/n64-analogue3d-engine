@@ -8,6 +8,7 @@
 #include "../engine/engine_config.h"
 #include "../engine/frame_queue.h"
 #include "../engine/hot.h"
+#include "../debug/engine_debug.h"
 #include <string.h>
 
 // The camera and lighting the frame is drawn with (scene_view_camera/light),
@@ -42,6 +43,29 @@ static ENGINE_HOT_LOOP void scene_draw_objects(Scene *scene) {
     }
 }
 
+// The pinned renderers trust the lighting they are given: the flat path and
+// the floor read point_light_count lights, and the shadow's grey is a uint8_t
+// of an expression of darkness. The frame's copy is the one cold place every
+// drawn frame passes, so the ranges are enforced there (scene_light_clamp,
+// scene.h); the scene's own LightConfig keeps what was written. Two
+// compares a frame.
+static void view_light_clamp(const Scene *scene) {
+    static bool lights_logged, darkness_logged;
+    const unsigned changed = scene_light_clamp(&view_light);
+    if ((changed & SCENE_LIGHT_CLAMPED_COUNT) && !lights_logged) {
+        lights_logged = true;
+        ENGINE_LOG("scene '%s': point_light_count %d above MAX_POINT_LIGHTS (%d): drawn with %d (logged once)\n",
+                   scene->name, scene->lighting.point_light_count, MAX_POINT_LIGHTS, MAX_POINT_LIGHTS);
+    }
+    if ((changed & SCENE_LIGHT_CLAMPED_DARKNESS) && !darkness_logged) {
+        darkness_logged = true;
+        ENGINE_LOG("scene '%s': shadow.darkness %.3f outside SHADOW_DARKNESS_MIN..MAX (%.1f..%.1f): clamped "
+                   "(logged once)\n", scene->name, (double)scene->lighting.shadow.darkness,
+                   (double)SHADOW_DARKNESS_MIN, (double)SHADOW_DARKNESS_MAX);
+    }
+    (void)scene;   // only the logs read it, and they are compiled out of release builds
+}
+
 // --- Scene lifecycle ---
 
 void scene_init(Scene *scene) {
@@ -53,6 +77,10 @@ void scene_init(Scene *scene) {
 
     // Initialize lighting
     lighting_init(&scene->lighting);
+
+    // And the camera: a scene whose on_init sets none would otherwise draw
+    // from wherever the previous scene left it (F24)
+    camera_init(&scene->camera, &CAMERA_DEFAULT);
 
     // Load scene textures
     for (int i = 0; i < scene->texture_count; i++) {
@@ -114,6 +142,7 @@ void scene_draw(Scene *scene) {
     // The frame's camera and lighting, at their pinned colour
     view_camera = scene->camera;
     view_light = scene->lighting;
+    view_light_clamp(scene);
 
     // Background: the sky (gradient and panorama, for this frame's view)
     // when it covers the screen, otherwise a colour clear (never both: the

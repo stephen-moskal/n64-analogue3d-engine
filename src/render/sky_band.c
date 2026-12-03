@@ -1,4 +1,5 @@
 #include "sky_band.h"
+#include "../debug/engine_debug.h"
 #include <math.h>
 
 #define SKY_TWO_PI      6.28318530718f
@@ -171,9 +172,29 @@ int sky_gradient_runs(const color_t *bands, int band_count, int screen_h, int st
     return n;
 }
 
+static float haze_clear_far  = SKY_HAZE_CLEAR_FAR_DEFAULT;
+static float haze_hidden_far = SKY_HAZE_HIDDEN_FAR_DEFAULT;
+
+bool sky_haze_set_range(float clear_far, float hidden_far) {
+    // Also false for NaN: sky_haze() divides by the difference
+    if (!(clear_far > hidden_far && hidden_far >= 0.0f)) {
+        ENGINE_LOG("sky_haze_set_range(%.1f, %.1f): needs clear_far > hidden_far >= 0; the range stays "
+                   "%.1f..%.1f\n", clear_far, hidden_far, haze_clear_far, haze_hidden_far);
+        return false;
+    }
+    haze_clear_far = clear_far;
+    haze_hidden_far = hidden_far;
+    return true;
+}
+
+void sky_haze_get_range(float *clear_far, float *hidden_far) {
+    if (clear_far) *clear_far = haze_clear_far;
+    if (hidden_far) *hidden_far = haze_hidden_far;
+}
+
 int sky_haze(bool fog_on, float fog_far) {
     if (!fog_on) return 0;
-    float t = (SKY_HAZE_CLEAR_FAR - fog_far) / (SKY_HAZE_CLEAR_FAR - SKY_HAZE_HIDDEN_FAR);
+    float t = (haze_clear_far - fog_far) / (haze_clear_far - haze_hidden_far);
     if (t <= 0.0f) return 0;
     if (t >= 1.0f) return 255;
     return (int)(t * 255.0f + 0.5f);

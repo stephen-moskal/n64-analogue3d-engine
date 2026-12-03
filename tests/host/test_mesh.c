@@ -365,7 +365,41 @@ static void test_mesh_group_ranges(void) {
     mesh_cleanup(&m);
 }
 
+// Up to the limits the builder accepts every material and group (F22: one
+// more asserts in debug builds, which the host tests cannot catch, so only
+// the edge is checked here), each group keeping its own triangles
+static void test_mesh_build_limits(void) {
+    Mesh m;
+    mesh_init(&m);
+    for (int i = 0; i < MESH_MAX_MATERIALS; i++)
+        CHECK(mesh_add_material(&m, MATERIAL_FLAT((uint8_t)(i * 20), 0, 0)) == i);
+    for (int v = 0; v < 3; v++)
+        mesh_add_vertex(&m, (MeshVertex){.position = {(float)v, 0, (float)(v & 1)}, .normal = {0, 1, 0}});
+    for (int g = 0; g < MESH_MAX_GROUPS; g++) {
+        CHECK(mesh_begin_group(&m, g % MESH_MAX_MATERIALS) == g);
+        mesh_add_triangle(&m, 0, 2, 1);
+        mesh_end_group(&m);
+    }
+    CHECK(m.material_count == MESH_MAX_MATERIALS && m.group_count == MESH_MAX_GROUPS);
+    for (int g = 0; g < MESH_MAX_GROUPS; g++)
+        CHECK(m.groups[g].index_start == 3 * g && m.groups[g].index_count == 3 &&
+              m.groups[g].material_index == g % MESH_MAX_MATERIALS);
+    mesh_cleanup(&m);
+
+    // Every vertex and index up to MESH_MAX_VERTICES / MESH_MAX_INDICES
+    mesh_init(&m);
+    int last = -1;
+    for (int v = 0; v < MESH_MAX_VERTICES; v++)
+        last = mesh_add_vertex(&m, (MeshVertex){.position = {(float)v, 0, 0}, .normal = {0, 1, 0}});
+    CHECK(last == MESH_MAX_VERTICES - 1 && m.vertex_count == MESH_MAX_VERTICES);
+    mesh_begin_group(&m, mesh_add_material(&m, MATERIAL_FLAT(1, 2, 3)));
+    for (int t = 0; t < MESH_MAX_INDICES / 3; t++) mesh_add_triangle(&m, 0, 1, 2);
+    CHECK(m.index_count == MESH_MAX_INDICES / 3 * 3 && m.groups[0].index_count == m.index_count);
+    mesh_cleanup(&m);
+}
+
 void run_mesh_tests(void) {
+    RUN_TEST(test_mesh_build_limits);
     RUN_TEST(test_mesh_finalize);
     RUN_TEST(test_mesh_group_ranges);
     RUN_TEST(test_mesh_placement);
