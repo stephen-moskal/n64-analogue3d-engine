@@ -39,6 +39,7 @@ typedef enum {
     SETTING_UI_STYLE,           // int: index into ui_styles[]
     SETTING_LATENCY,            // int: LatencyChoice
     SETTING_RUMBLE,             // bool
+    SETTING_LOD,                // int: 0 off, 1 on, 2 on with each level tinted (scenes/demo_lod.c)
     // Sound tab
     SETTING_SOUND,              // bool: master on/off
     SETTING_SFX_VOLUME,         // float 0..1
@@ -54,6 +55,7 @@ typedef enum {
     SETTING_POINT_COLOR,        // vec3: RGB
     SETTING_POINT_INTENSITY,    // float
     SETTING_POINT_RADIUS,       // float: world units
+    SETTING_LIGHT_ANIM,         // bool: a flickering and a moving point light (scenes/demo_light_anim.c)
     // Environ tab
     SETTING_ATMOSPHERE,         // int: AtmospherePresetID, -1 = Custom
     SETTING_FOG,                // bool (Custom)

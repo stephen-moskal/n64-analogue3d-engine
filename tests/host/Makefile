@@ -28,9 +28,11 @@ ENGINE_SRCS := \
 	$(SRC)/input/pad.c \
 	$(SRC)/physics/physics.c \
 	$(SRC)/render/camera.c \
+	$(SRC)/render/light_anim.c \
 	$(SRC)/render/mesh_build.c \
 	$(SRC)/render/mesh_defs.c \
 	$(SRC)/render/mesh_load.c \
+	$(SRC)/render/mesh_lod.c \
 	$(SRC)/render/particle.c \
 	$(SRC)/render/postfx_grade.c \
 	$(SRC)/render/sky_band.c \

@@ -33,8 +33,8 @@
  * its bench_<kind>.c (docs/EXTENDING.md, "Add a benchmark kind").
  *
  * Not in All: Overload (D18), Layout (D26), Audio, UI, Latency (S9), Mesh
- * (Phase 3 S1, S3), RSP (Phase 3 S2, D38), Assets (Phase 3 S4) and Sky
- * (Phase 3 S9).
+ * (Phase 3 S1, S3), RSP (Phase 3 S2, D38), Assets (Phase 3 S4), Sky
+ * (Phase 3 S9) and LOD (Phase 3 S10).
  */
 #define BENCH_KINDS(X)                                                                                  \
     X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
@@ -53,6 +53,7 @@
     X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
     X(ASSETS,    "assets",    "Assets",    OPS(bench_assets_ops), "%d: variant*1000+objects (0 C pillar, 1 pillar.mesh, 2+ files)") \
     X(SKY,       "sky",       "Sky",       OPS(bench_sky_ops),  "%d: variant*1000+objects (0 gradient, 1 ci4, 2 +grade, 3 fade, 4 ci8, 5 rgba16, 6 32 rows, 7 2x)") \
+    X(LOD,       "lod",       "LOD",       OPS(bench_lod_ops),  "%d: variant*1000+objects (0 off, 1 on, 2 bias, 3-4 lights, 5-6 barrels, 7 pick, 8 warm)") \
     /* new kinds go above this line */
 
 typedef enum {

@@ -64,6 +64,10 @@ static const char *const latency_names[] = {"Classic", "Low", "Lowest"};
 static const int latency_values[] = {LATENCY_CLASSIC, LATENCY_LOW, LATENCY_LOWEST};
 CHOICE_TABLE(latency_names, latency_values);
 
+static const char *const lod_names[] = {"Off", "On", "Tint"};
+static const int lod_values[] = {0, 1, 2};         // scenes/demo_lod.c: DEMO_LOD_*
+CHOICE_TABLE(lod_names, lod_values);
+
 // --- Sound tab ---
 
 static const char *const volume_names[] = {
@@ -195,6 +199,7 @@ static const SettingDef defs[SETTING_BINDING_FIRST] = {
     [SETTING_UI_STYLE]        = { G, "UI Style",     CHOICES(ui_style_names),   0, VALUES(SETTING_TYPE_INT, ui_style_values) },
     [SETTING_LATENCY]         = { G, "Latency",      CHOICES(latency_names),    1, VALUES(SETTING_TYPE_INT, latency_values) },  // Low
     [SETTING_RUMBLE]          = { G, "Rumble",       CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
+    [SETTING_LOD]             = { G, "LOD",          CHOICES(lod_names),        1, VALUES(SETTING_TYPE_INT, lod_values) },    // On
 
     [SETTING_SOUND]           = { S, "Master",       CHOICES(on_off),           1, VALUES(SETTING_TYPE_BOOL, on_off_values) },   // Off
     [SETTING_SFX_VOLUME]      = { S, "SFX Vol",      CHOICES(volume_names),     8, VALUES(SETTING_TYPE_FLOAT, volume_values) },  // 80%
@@ -210,6 +215,7 @@ static const SettingDef defs[SETTING_BINDING_FIRST] = {
     [SETTING_POINT_COLOR]     = { L, "Pt Color",     CHOICES(point_color_names), 0, VALUES(SETTING_TYPE_VEC3, point_color_values) },
     [SETTING_POINT_INTENSITY] = { L, "Pt Intensity", CHOICES(point_intensity_names), 2, VALUES(SETTING_TYPE_FLOAT, point_intensity_values) }, // 1.2
     [SETTING_POINT_RADIUS]    = { L, "Pt Radius",    CHOICES(point_radius_names), 2, VALUES(SETTING_TYPE_FLOAT, point_radius_values) },       // 300
+    [SETTING_LIGHT_ANIM]      = { L, "Light Anim",   CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
 
     [SETTING_ATMOSPHERE]      = { E, "Preset",       CHOICES(atmosphere_names), 0, VALUES(SETTING_TYPE_INT, atmosphere_values) },  // Custom
     [SETTING_FOG]             = { E, "Fog",          CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },

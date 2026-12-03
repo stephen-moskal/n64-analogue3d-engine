@@ -13,7 +13,7 @@ The mesh shown, the light preset, the atmosphere and the turntable survive a sof
 ## The list
 
 1. The built-in shapes: `pillar`, `platform`, `pyramid`, `sphere` (`mesh_defs`), `cube` (textured, the six face sprites, declared by the scene in slots 0–5). They are built when the viewer starts and freed when it ends.
-2. Every regular file whose name ends in `.mesh` in `rom:/meshes/`, sorted by name (byte order), scanned each time the viewer starts. At most 32 (`ASSET_LIST_MAX`); a name of 48 bytes or more, or a file past the 32 first in name order, is left out and counted in the `VIEWER_LIST` row. With the meshes of Phase 3 S4 that is 13 entries: the five built-ins, then `arch`, `barrel`, `crate`, `pillar`, `platform`, `pyramid`, `rock`, `sphere`.
+2. Every regular file whose name ends in `.mesh` in `rom:/meshes/`, sorted by name (byte order), scanned each time the viewer starts. At most 32 (`ASSET_LIST_MAX`); a name of 48 bytes or more, or a file past the 32 first in name order, is left out and counted in the `VIEWER_LIST` row. With the meshes of Phase 3 S4 that is 13 entries: the five built-ins, then `arch`, `barrel`, `crate`, `pillar`, `platform`, `pyramid`, `rock`, `sphere`. Phase 3 S10 adds `boulder` and the LOD levels `barrel_lod1/2`, `boulder_lod1/2`, `sphere_lod1/2` ([LOD.md](LOD.md)), each its own entry, so a level can be looked at alone: 20 entries.
 
 D-Left / D-Right step through the list and wrap around. A file is loaded when it is selected and freed when another is: one loaded mesh at a time. Each load starts with `mesh_placement_reset()`, so a loaded mesh is placed exactly as the first mesh of a scene would be (its block starts at the window's first colour, `ENGINE_GEOMETRY_COLOUR_LO`), and then calls `mesh_load()`.
 
@@ -111,9 +111,10 @@ The same files, measured: Debug → Bench = **Assets**, then Scene = Benchmark, 
 |---|---|---|
 | 0 | the C pillar (`mesh_defs_get_pillar()`) | 16, 32, 64 |
 | 1 | `rom:/meshes/pillar.mesh`, at the C pillar's scale | 16, 32, 64, each right after the C pillar step with as many |
-| 2.. | the other `.mesh` files in name order, at most 8, each scaled so its bounding sphere is 55 units in radius (half the grid spacing) | 16 |
+| 2–8 | the other files of Phase 3 S4, at fixed variants: `arch` 2, `barrel` 3, `crate` 4, `platform` 5, `pyramid` 6, `rock` 7, `sphere` 8; each scaled so its bounding sphere is 55 units in radius (half the grid spacing) | 16 |
+| 9 | files added since, in name order, up to 8 files in all (Phase 3 S10: `boulder`); LOD levels (`<name>_lod<k>.mesh`, Bench = LOD's) are left out and counted as skipped | 16 |
 
-So at most 14 steps (with the S4 meshes: 6 + 7). Every step with a file loads it again after `mesh_placement_reset()`, so it sits at the window's first colour, where the scene's C pillar lands too. A file that does not load (no `pillar.mesh` in the ROM, or a corrupt file) gives a step with no objects, named `… (not loaded: nothing drawn)` on screen. Besides its `BENCH` row each step prints
+So at most 14 steps (with the meshes of Phase 3 S10: 6 + 8). The S4 files keep their variants whatever is added (`bench_compare.py` matches steps by param); one that is missing leaves its variant out. Every step with a file loads it again after `mesh_placement_reset()`, so it sits at the window's first colour, where the scene's C pillar lands too. A file that does not load (no `pillar.mesh` in the ROM, or a corrupt file) gives a step with no objects, named `… (not loaded: nothing drawn)` on screen. Besides its `BENCH` row each step prints
 
 ```
 BENCH_ASSET_HDR,kind,step,param,name,file_bytes,status,load_us,heap_bytes,verts,tris,groups,block_bytes,colour_lo,colour_hi,tex_heap,past_max,tex_missing,tex_size

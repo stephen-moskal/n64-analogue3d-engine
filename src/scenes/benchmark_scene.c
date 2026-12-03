@@ -34,7 +34,7 @@
 // Configuration
 // ------------------------------------------------------------------------
 
-#define WARMUP_FRAMES    60
+#define WARMUP_FRAMES    BENCH_WARMUP_FRAMES     // bench_kind.h
 #define MEASURE_FRAMES  240
 #define MAX_STEPS        48
 #define MAX_INSTANCES    64
@@ -359,6 +359,11 @@ void bench_set_instance(int i, const Mesh *mesh, vec3_t scale) {
     assertf(i >= 0 && i < instance_count, "bench_set_instance(%d): %d instances", i, instance_count);
     bench_instances[i].mesh = mesh;
     bench_instances[i].scale = scale;
+}
+
+void bench_set_instance_pos(int i, vec3_t pos) {
+    assertf(i >= 0 && i < instance_count, "bench_set_instance_pos(%d): %d instances", i, instance_count);
+    bench_instances[i].pos = pos;
 }
 
 const Mesh *bench_tex_box(int slot) {

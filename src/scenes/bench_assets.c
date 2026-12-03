@@ -2,7 +2,10 @@
 // against the C pillar in one ROM, drawn by the benchmark scene's object loop
 // (bench_kind.h). param = variant*1000 + objects: variant 0 the C pillar,
 // 1 rom:/meshes/pillar.mesh (at 16, 32 and 64 objects, interleaved with the
-// C pillar), 2.. the other .mesh files in name order at 16 objects.
+// C pillar), 2.. the other .mesh files at 16 objects: the ones measured since
+// Phase 3 S4 at their S4 variants (2-8, so bench_compare.py keeps matching
+// them), then any added since in name order. LOD levels (<name>_lod<k>.mesh,
+// Bench = LOD's) are left out.
 //
 // Every step loads its mesh again after mesh_placement_reset(), so a loaded
 // mesh sits at the window's first colour, where the scene's C pillar landed
@@ -17,9 +20,17 @@
 #include "viewer_scene.h"
 #include "asset_view.h"
 #include "../render/mesh_defs.h"
+#include "../render/mesh_lod.h"
 
 #define ASSETS_PILLAR      "pillar.mesh"
 #define ASSETS_MAX_OTHERS  8          // files besides the pillar (steps: 6 + 8 = 14)
+// The files of Phase 3 S4, in their variants' order (2, 3, ...): a file
+// added later must not move them (bench_compare.py matches steps by param)
+static const char *const s4_files[] = {
+    "arch.mesh", "barrel.mesh", "crate.mesh", "platform.mesh", "pyramid.mesh", "rock.mesh", "sphere.mesh",
+};
+#define S4_FILES ((int)(sizeof(s4_files) / sizeof(s4_files[0])))
+_Static_assert(S4_FILES <= ASSETS_MAX_OTHERS, "the S4 files must fit the variants");
 // Scale of a mesh other than the pillar: uniform, its bounding sphere 55
 // units in radius, half the grid spacing (110), so neighbours do not overlap.
 // pillar.mesh gets the C pillar's BENCH_PILLAR_SCALE, so variants 0 and 1
@@ -27,7 +38,7 @@
 #define ASSETS_RADIUS      55.0f
 
 static const AssetList *files;        // scanned when the steps are built
-static int           others[ASSETS_MAX_OTHERS];   // their indices in `files`, pillar.mesh left out
+static int           others[ASSETS_MAX_OTHERS];   // per variant from 2: its index in `files`, -1 none
 static int           other_count;
 static AssetLoad     load;            // of the step's mesh
 static const Mesh   *step_mesh;       // drawn; NULL when its load failed
@@ -38,13 +49,18 @@ static bool          hdr_printed;
 
 static void assets_build_steps(void) {
     files = viewer_scan_meshes();
-    other_count = 0;
-    int skipped = 0;
+    int skipped = 0, slots = S4_FILES;
+    for (int v = 0; v < ASSETS_MAX_OTHERS; v++) others[v] = v < S4_FILES ? asset_list_find(files, s4_files[v]) : -1;
     for (int i = 0; i < files->count; i++) {
-        if (strcmp(files->names[i], ASSETS_PILLAR) == 0) continue;
-        if (other_count < ASSETS_MAX_OTHERS) others[other_count++] = i;
-        else skipped++;
+        const char *name = files->names[i];
+        bool s4 = false;
+        for (int k = 0; k < S4_FILES; k++) s4 = s4 || strcmp(name, s4_files[k]) == 0;
+        if (s4 || strcmp(name, ASSETS_PILLAR) == 0) continue;
+        if (mesh_lod_is_level_file(name) || slots >= ASSETS_MAX_OTHERS) skipped++;
+        else others[slots++] = i;
     }
+    other_count = 0;
+    for (int v = 0; v < ASSETS_MAX_OTHERS; v++) other_count += others[v] >= 0;
     (void)skipped;
     debugf("BENCH_ASSET_LIST,files=%d,others=%d,skipped=%d,pillar=%s\n", files->count, other_count,
            skipped + files->dropped, asset_list_find(files, ASSETS_PILLAR) >= 0 ? "yes" : "no");
@@ -56,7 +72,8 @@ static void assets_build_steps(void) {
         bench_add_step(BENCH_ASSETS, 0 * 1000 + n[i]);
         bench_add_step(BENCH_ASSETS, 1 * 1000 + n[i]);
     }
-    for (int v = 0; v < other_count; v++) bench_add_step(BENCH_ASSETS, (2 + v) * 1000 + 16);
+    for (int v = 0; v < ASSETS_MAX_OTHERS; v++)
+        if (others[v] >= 0) bench_add_step(BENCH_ASSETS, (2 + v) * 1000 + 16);
 }
 
 // A HUD format with one %d: a file name with a '%' must not become a conversion

@@ -1,6 +1,8 @@
 #include "demo_scene.h"
 #include "demo_controls.h"
 #include "demo_sky.h"
+#include "demo_lod.h"
+#include "demo_light_anim.h"
 #include <string.h>
 #include <stdio.h>
 #include "../render/cube.h"
@@ -42,9 +44,11 @@ typedef struct {
     float rotate_speed_x;
     float rotate_speed_y;
 } ObjectData;
+_Static_assert(offsetof(ObjectData, mesh) == 0, "demo_lod.c rewrites the mesh pointer through SceneObject.data");
 
-// Static ObjectData storage (avoids heap allocation per object)
-#define MAX_OBJECT_DATA 8
+// Static ObjectData storage (avoids heap allocation per object): six shapes,
+// four boulders (demo_lod.c) and the ball
+#define MAX_OBJECT_DATA 12
 static ObjectData object_data[MAX_OBJECT_DATA];
 static int object_data_count = 0;
 
@@ -661,6 +665,9 @@ static void demo_init(Scene *scene) {
         COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV, NULL);
     collision_set_static(&scene->collision, ground, true);
 
+    // Level-of-detail chains, and the boulders around the play area
+    demo_lod_init(scene, spawn_object);
+
     // --- Billboard objects (decorative, not selectable) ---
     billboard_init();
 
@@ -695,6 +702,7 @@ static void demo_init(Scene *scene) {
         (vec3_t){-250.0f, 115.0f, 0.0f}, 16);   // over the fire; with the torches the pool is full (128)
     emitter_torch_l = -1;
     emitter_torch_r = -1;
+    demo_light_anim_init(scene);
 
     // Background music: the Sound tab first, so a muted start never decodes
     apply_sound_settings();
@@ -1074,6 +1082,8 @@ static void demo_update(Scene *scene, float dt) {
         apply_lighting(scene);
     if (settings_take_range(SETTING_POINT_LIGHTS, SETTING_POINT_RADIUS))
         apply_point_lights(scene);
+    demo_light_anim_update(scene, dt);         // Light Anim: moves the lights just applied
+    demo_lod_update(scene);                    // LOD: a level per mesh object
 
     // Controls tab: player 1's button for each remappable action
     for (int a = DEMO_REMAP_FIRST; a < DEMO_REMAP_FIRST + DEMO_REMAP_COUNT; a++) {
@@ -1345,6 +1355,8 @@ static void demo_cleanup(Scene *scene) {
     emitter_torch_r = -1;
     billboard_cleanup();
     demo_sky_cleanup();
+    demo_lod_cleanup();
+    demo_light_anim_cleanup(scene);
     cube_cleanup();
     mesh_defs_cleanup();
     object_data_count = 0;

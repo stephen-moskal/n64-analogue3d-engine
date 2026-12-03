@@ -45,6 +45,10 @@ BENCH_KINDS(BENCH_KIND_OPS_DECL)
 #undef OPS
 #undef NO_OPS
 
+// Every step's warm-up frames before the measured ones: an update hook's
+// step_frame from this one on is measured
+#define BENCH_WARMUP_FRAMES 60
+
 // A step of `kind` with `param`; params must be unique within the kind
 // (bench_compare.py matches steps by kind and param). Asserts past the limit
 // of 48 steps per run.
@@ -60,6 +64,8 @@ void bench_add_step(BenchKind kind, int param);
 #define BENCH_BOX_SCALE    ((vec3_t){40.0f, 40.0f, 40.0f})
 int  bench_layout_grid(int n);
 void bench_set_instance(int i, const Mesh *mesh, vec3_t scale);
+// One instance moved off the grid (Bench = LOD's deep field)
+void bench_set_instance_pos(int i, vec3_t pos);
 
 // Unit boxes with all six faces textured from one slot, slot 0..BENCH_TEX_BOXES-1
 // (the six cube faces, the marker and the tree)
