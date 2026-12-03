@@ -62,7 +62,7 @@ What works today: write your scenes in `src/scenes/` beside the demo's, use the 
 | `src/render/` | **engine**: camera, meshes (builder, loader, LOD, draw), lighting, shadows, floor, atmosphere, sky panorama, post-effects, textures and the TMEM owner, billboards, particles, animated lights, sprite-sheet animation |
 | `src/scene/` | **engine**: scenes, objects, the scene manager, transitions |
 | `src/input/` | **engine**: pads, players, action contexts, bindings |
-| `src/audio/` | **engine**: the sound module; but `sound_bank.c/h` is the demo's list of sounds (F4) |
+| `src/audio/` | **engine**: the sound module; the game registers its own sound bank with `snd_set_bank()` (the demo's is `src/scenes/game_sounds.c/h`) |
 | `src/ui/` | **engine**: text, the menu model and view, UI layers, styles, HUD panels, the text box; but `settings.c/h` is the demo's option table (F1) |
 | `src/dialog/` | **engine**: the dialog runner |
 | `src/physics/`, `src/collision/` | **engine**: bodies, colliders, raycasts |
@@ -80,7 +80,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | F1, F36 | `src/ui/settings.c/h` | the demo's options (tabs Settings, Sound, Lighting, Environ, Controls) and its action ids (`#include "../scenes/demo_controls.h"`); only the Legacy scene's player-1 actions can be remapped |
 | F2 | `src/debug/debug_menu.c` | the Debug tab's Scene list (Showcase, Benchmark, Viewer, Legacy) and the benchmark kinds; its Dialog item is the Legacy scene's |
 | F3 | `src/engine/engine.c`, `src/ui/text.c`, `src/audio/audio.c` | `engine_init()` always starts audio and loads two fixed TTF fonts and every sound in the bank; `engine_run()` prints a fixed banner |
-| F4 | `src/audio/sound_bank.c/h`; `src/scenes/game_menu.c` | the demo's sound list; the menu's sounds are hardwired `SFX_MENU_*` |
+| F4 | `src/scenes/game_menu.c` | the menu's sounds are hardwired `SFX_MENU_*` from the demo's bank (the bank itself is game data since Wave 5: `snd_set_bank()`, [AUDIO.md](AUDIO.md#the-sound-bank)) |
 | F5 | `tools/hot_text.py`, `tools/hot_data.py`, `src/engine/hot_data.ld` | the layout checkers' roots are demo, benchmark and Showcase functions |
 | F6 | `src/scenes/demo_scene.c`, `showcase_scene.c`, `benchmark_scene.c` | no engine-owned pinned draw loop for mesh objects, shadow casters or the instance table |
 | F13 | `src/debug/testbed.c` | Menu Sweep skips the demo's Controls and Debug tabs and its Reset Scene item by their label strings |

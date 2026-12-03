@@ -4,7 +4,7 @@
 #include "../input/input.h"
 #include "../engine/engine.h"
 #include "../audio/audio.h"
-#include "../audio/sound_bank.h"
+#include "game_sounds.h"
 #include "../debug/profiler.h"
 
 extern Menu start_menu;                 // main.c

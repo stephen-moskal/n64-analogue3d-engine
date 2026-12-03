@@ -30,7 +30,7 @@
 #include "../render/particle.h"
 #include "../render/atmosphere.h"
 #include "../audio/audio.h"
-#include "../audio/sound_bank.h"
+#include "game_sounds.h"
 #include "../physics/physics.h"
 
 // ============================================================

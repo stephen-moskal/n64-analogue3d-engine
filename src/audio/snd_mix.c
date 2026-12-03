@@ -1,6 +1,18 @@
 #include "snd_mix.h"
 #include <math.h>
 
+int snd_bank_size(const SoundDef *bank, int count, int max) {
+    if (!bank || count <= 0 || max <= 0) return 0;
+    return count < max ? count : max;
+}
+
+int snd_bank_effect_count(const SoundDef *bank, int count) {
+    int n = 0;
+    for (int i = 0; bank && i < count; i++)
+        if (bank[i].path && bank[i].bus == SND_BUS_SFX) n++;
+    return n;
+}
+
 int snd_voice_choose(const SndVoiceSlot *slots, int count, int priority) {
     for (int i = 0; i < count; i++) {
         if (!slots[i].active) return i;

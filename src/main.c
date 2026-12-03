@@ -19,6 +19,7 @@
 #include "scenes/benchmark_scene.h"
 #include "scenes/viewer_scene.h"
 #include "scenes/showcase_scene.h"
+#include "scenes/game_sounds.h"
 #include "debug/debug_menu.h"
 #include "debug/testbed.h"
 #include "engine/util.h"
@@ -115,6 +116,7 @@ static void app_frame(float dt) {
 }
 
 int main(void) {
+    snd_set_bank(game_sounds, SOUND_COUNT);     // the game's sounds: engine_init() opens them
     engine_init();
 
     // The Legacy scene's action names (the Input overlay page shows them;

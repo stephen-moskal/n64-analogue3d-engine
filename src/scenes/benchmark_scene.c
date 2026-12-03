@@ -31,6 +31,7 @@
 #include "../debug/rdp_debug.h"
 #include "../debug/remote.h"
 #include "../audio/audio.h"
+#include "game_sounds.h"
 
 // ------------------------------------------------------------------------
 // Configuration

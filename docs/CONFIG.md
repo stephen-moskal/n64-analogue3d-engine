@@ -167,15 +167,18 @@ Collision layers are the bits of a 16-bit mask (`COLLISION_LAYER_DEFAULT`, `_ENV
 
 | Limit | Value | Where | What it sizes (memory per unit) | Change |
 |---|---|---|---|---|
-| `AUDIO_FREQ` | `22050` | `src/audio/audio.c:20` | the output rate (Hz); the placeholder sounds are recorded at it | **safe**; a higher rate costs RSP time per mixed buffer: rerun Bench = Audio ([AUDIO.md](AUDIO.md#setup-and-channels)) |
-| `AUDIO_BUFFERS` | `4` | `src/audio/audio.c:21` | output latency in units of 40 ms (~160 ms: seven 512-sample stereo buffers, ~14 KB) | **safe**; less slack hides less of the RSP's delay before the asynchronous mix (D38) |
-| `MUSIC_SLOTS` | `2` | `src/audio/audio.c:22` | music tracks playing at once (the current one and the one fading out): two mixer channels each | **safe** |
-| `SND_VOICES` | `8` | `src/audio/audio.c:23` | sound-effect voices: one mixer channel each | **safe** |
-| `MIN_RAMP_S` | `0.05f` | `src/audio/audio.c:31` | the shortest volume ramp (s): no clicks | **safe** |
-| `PRIO_UI` | `20` | `src/audio/sound_bank.c:14` | the game's priority for UI sounds | **safe**: game data in an engine file (F4) |
-| `PRIO_WORLD` | `10` | `src/audio/sound_bank.c:15` | ... and for world sounds | **safe** (F4) |
+The five limits in `audio.h` are guarded by `#ifndef`: a game sets one for the whole build with a line such as `CFLAGS += -DSND_MAX_SOUNDS=128` in the Makefile, then rebuilds from clean (make does not track `CFLAGS`). Every file must see the same value, so never `#define` one in a single source file ([AUDIO.md](AUDIO.md#limits-and-their-defines)).
 
-The sound list itself (`SoundId`, `SOUND_COUNT`) is an enum in `src/audio/sound_bank.h`; [AUDIO.md](AUDIO.md#the-sound-bank) says what a game edits.
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `SND_MAX_SOUNDS` | `64` | `src/audio/audio.h:20` | rows of the game's sound bank the module takes: 3 B of static RAM per row (a flag and an effect's slot), 192 B at 64. The open effects are one heap block sized to the bank (64 B per effect: 512 B for the demo's eight), and each also holds an open file and libdragon's decoder state on the heap | **safe**; a larger bank asserts when it loads in debug builds and is cut there in release builds; the demo's bank (12 rows) checks it at compile time (`src/scenes/game_sounds.c:14`) |
+| `SND_VOICES` | `8` | `src/audio/audio.h:25` | sound-effect voices: one mixer channel each (a sample ring on the heap once it has played), each playing voice mixed on the RSP | **safe**; `2 × SND_MUSIC_SLOTS + SND_VOICES` must stay within libdragon's 32 mixer channels (static assert in `audio.c`) |
+| `SND_MUSIC_SLOTS` | `2` | `src/audio/audio.h:29` | music tracks playing at once (the current one and the one fading out): two mixer channels each | **safe**; 1 = a new track cuts the old one (no crossfade; it still fades in) |
+| `SND_OUTPUT_HZ` | `22050` | `src/audio/audio.h:34` | the output rate (Hz); the placeholder sounds are recorded at it | **safe**; a higher rate costs RSP time per mixed buffer: rerun Bench = Audio ([AUDIO.md](AUDIO.md#setup-and-channels)) |
+| `SND_OUTPUT_LATENCY` | `4` | `src/audio/audio.h:37` | output latency in units of 40 ms (~160 ms: seven 512-sample stereo buffers, ~14 KB) | **safe**; less slack hides less of the RSP's delay before the asynchronous mix (D38) |
+| `MIN_RAMP_S` | `0.05f` | `src/audio/audio.c:34` | the shortest volume ramp (s): no clicks | **safe** (no `#ifndef`: edit the line) |
+
+The sound list is the game's: a table of `SoundDef` rows registered with `snd_set_bank()` ([AUDIO.md](AUDIO.md#the-sound-bank)). The demo's ids are an enum in `src/scenes/game_sounds.h`, its rows and its priorities (`PRIO_UI` 20, `PRIO_WORLD` 10) in `src/scenes/game_sounds.c`.
 
 ### UI, text, dialog (`src/ui/`, `src/dialog/`)
 
@@ -280,9 +283,10 @@ Options a game sets through the API, at any time unless the row says otherwise. 
 | Stick processing | `action_set_stick(player, &cfg)` | deadzone 0.10, full deflection by controller, curve 1, radial (`action.c:82`) | per player; [INPUT.md](INPUT.md#analog) |
 | Repeat timing | `action_set_repeat(delay_s, interval_s)` | 0.30 s, then every 0.10 s (`action.c:43-44`) | |
 | Player to port | `action_set_port(player, port)` | player n reads port n | |
+| Sound bank | `snd_set_bank(bank, count)` or `SND_BANK(table)`, before `engine_init()` or later to switch banks | none: every sound call is silent | the game's sounds; [AUDIO.md](AUDIO.md#the-sound-bank) |
 | Volumes | `snd_set_volume(SND_VOL_MASTER, v, fade_s)`, `SND_VOL_MUSIC`, `SND_VOL_SFX` | 1.0 each after `snd_init()` | this game's Sound tab boots with Master Off; [AUDIO.md](AUDIO.md#volumes) |
-| Audio mix | `snd_set_mix_mode(SND_MIX_SYNC)` | `SND_MIX_ASYNC` (`audio.c:82`) | [AUDIO.md](AUDIO.md#mix-mode-waiting-for-the-rsp-or-not-phase-3-s2-d38) |
-| Audio poll point | `snd_set_poll_point(SND_POLL_BEFORE_DISPLAY)` ... | `SND_POLL_AFTER_DISPLAY` (`audio.c:81`) | |
+| Audio mix | `snd_set_mix_mode(SND_MIX_SYNC)` | `SND_MIX_ASYNC` (`audio.c:96`) | [AUDIO.md](AUDIO.md#mix-mode-waiting-for-the-rsp-or-not-phase-3-s2-d38) |
+| Audio poll point | `snd_set_poll_point(SND_POLL_BEFORE_DISPLAY)` ... | `SND_POLL_AFTER_DISPLAY` (`audio.c:95`) | |
 | Smooth shading | `mesh_set_shading_override(MESH_SHADING_FLAT)` | `MESH_SHADING_MATERIAL` (each material as authored) | global; [RENDERING.md](RENDERING.md#smooth-shading-gouraud) |
 | Levels of detail | `mesh_lod_set_ratio(&lod, level, ratio)`, `mesh_lod_set_hysteresis(&lod, h)`; the `bias` argument of `mesh_lod_eye()` and `mesh_lod_bands()` | level 1 from 8 radii, each next level twice as far, ±10 %; bias is the caller's (1: none) | [LOD.md](LOD.md) |
 | Fog | `atmosphere_set_fog_enabled()`, `_color()`, `_near()`, `_far()` | off; grey (0x80, 0x80, 0x90); 200–1200 (`atmosphere.c:219-223`) | global; [LIGHTING.md](LIGHTING.md) |
@@ -318,10 +322,10 @@ Options a game sets through the API, at any time unless the row says otherwise. 
 
 The audit of 2026-12-03 ([ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)) lists what stands between this engine and a game that is not the demo. Until its work packages land:
 
-- **`engine_init()` takes no configuration** (F3). It always brings up the display at 320×240, 16 bit, three framebuffers; DFS; input; text, loading the two UI fonts `rom:/fonts/monogram.font64` and `rom:/fonts/at01.font64`; audio, where `snd_init()` opens every sound effect of the bank (a missing file asserts in debug builds); and the atmosphere. `engine_run()` prints the engine's banner when the loop starts. A game without audio or with other fonts cannot leave them out. Planned: `engine_init_ex(const EngineConfig *)`.
+- **`engine_init()` takes no configuration** (F3). It always brings up the display at 320×240, 16 bit, three framebuffers; DFS; input; text, loading the two UI fonts `rom:/fonts/monogram.font64` and `rom:/fonts/at01.font64`; audio, where `snd_init()` opens every sound effect of the registered bank (a missing file is logged and stays silent); and the atmosphere. `engine_run()` prints the engine's banner when the loop starts. A game without audio or with other fonts cannot leave them out. Planned: `engine_init_ex(const EngineConfig *)`.
 - **Every ROM links every scene** (F34). The Makefile compiles every `src/*.c` and `src/*/*.c`, so the benchmark, the mesh viewer, the showcase and the Legacy scene are in every ROM, and the ROM's title and file names are in the shared Makefile. Planned: `ENGINE_DEMO=0`, `GAME_TITLE`.
 - **The game's option table is an engine file** (F1). `src/ui/settings.c` holds this game's Start menu options and includes `scenes/demo_controls.h`; the Debug tab lists this game's scenes and the benchmark kinds (F2), and the menu driver `src/scenes/game_menu.c` uses `main.c`'s global `start_menu` (F35).
-- **The sound bank is an engine file** (F4). `src/audio/sound_bank.h` / `.c` hold this game's sounds; a game replaces them there, and the menu driver plays `SFX_MENU_*` by name ([AUDIO.md](AUDIO.md#the-sound-bank)).
+- **The menu driver plays this game's menu sounds by name** (F4). The sound bank is the game's since Wave 5 (`snd_set_bank()`, the demo's in `src/scenes/game_sounds.c/h`), but `src/scenes/game_menu.c` plays the demo's `SFX_MENU_*` ids ([AUDIO.md](AUDIO.md#the-demos-bank)).
 - **The layout checkers require this game's scenes** (F5). `tools/hot_text.py` and `tools/hot_data.py` name the demo's, the benchmark's and the showcase's draw functions as roots, so CI fails without them.
 - **A game's fast drawing is pinned code** (F6). There is no engine-owned draw path for many mesh objects: a scene that wants a stable per-object cost writes a pinned loop, which is a layout change ([SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide)).
 - **Other fixed parts:** `texture_init()` loads this game's cube faces into slots 0–5 (F14); the floor is one fixed grid (F16); the orbit limits apply to every camera (F17); the atmosphere presets are a closed list and the panorama's haze thresholds are tuned to this game's world (F18); the fonts are fixed (F19); the frame budget knows 30 and 60 FPS only (F33); billboards and the cube assume 32×32 textures (F37); every `Scene` embeds its object, collision and physics arrays, ~11 KB of BSS per scene (F39).

@@ -3,11 +3,86 @@
 
 // Sound module (snd_*): music with crossfades, sound-effect voices with
 // priority-based stealing, positional sound, and master/music/SFX volumes.
-// Built on libdragon's stable mixer API. See docs/AUDIO.md.
+// Built on libdragon's stable mixer API. The module knows no particular
+// sound: the game registers its sound bank (snd_set_bank), and a sound's id
+// is its row in that table. See docs/AUDIO.md.
 
 #include <stdbool.h>
-#include "sound_bank.h"
 #include "../math/vec3.h"
+#include "../engine/util.h"
+
+// --- Configuration ---
+// Compile-time limits. Override one for the whole build with -D<NAME>=<value>
+// in the Makefile's CFLAGS (every file that includes this header must see the
+// same value). Costs: docs/CONFIG.md, "Audio".
+
+#ifndef SND_MAX_SOUNDS
+#define SND_MAX_SOUNDS      64      // rows of a bank the module takes: 3 B of static RAM each (a
+                                    // flag, an effect's slot); the open effects are one heap
+                                    // block sized to the bank (64 B per effect)
+#endif
+#ifndef SND_VOICES
+#define SND_VOICES          8       // sound-effect voices: one mixer channel each, mixed on the
+                                    // RSP while they play
+#endif
+#ifndef SND_MUSIC_SLOTS
+#define SND_MUSIC_SLOTS     2       // tracks at once (the current one, the one fading out): two
+                                    // mixer channels each; with 1 a new track cuts the old one
+                                    // (and still fades in over fade_s)
+#endif
+#ifndef SND_OUTPUT_HZ
+#define SND_OUTPUT_HZ       22050   // output rate: a higher one costs RSP time per mixed buffer
+#endif
+#ifndef SND_OUTPUT_LATENCY
+#define SND_OUTPUT_LATENCY  4       // audio_init()'s latency in units of 40 ms: 4 = seven buffers
+                                    // of 512 samples (~160 ms, ~14 KB), the slack that hides the
+                                    // RSP's delay before an asynchronous mix (D38)
+#endif
+
+#define SND_NONE            (-1)    // no sound: what snd_music_current() returns without a track
+
+// --- The sound bank: the game's data ---
+
+// Mix bus a sound plays on (its volume is the bus volume times the master)
+typedef enum {
+    SND_BUS_SFX,        // a one-shot effect on a voice; opened when the bank loads (mono)
+    SND_BUS_MUSIC,      // a looped track in a music slot; opened when it starts
+} SndBus;
+
+// One row of a sound bank. A sound's id is its row index (0 is a sound like
+// any other); a row without a path is an unused id and stays silent. The
+// game names its ids in an enum of its own (docs/AUDIO.md, "The sound bank").
+typedef struct {
+    const char *path;   // DFS path, e.g. "rom:/audio/sfx/menu_open.wav64"
+    SndBus bus;
+    float volume;       // 0..1, multiplied with the bus and master volumes
+    int priority;       // SFX: when every voice is busy, a sound replaces the
+                        // oldest voice of equal or lower priority (else it is dropped)
+    float min_dist;     // positional SFX (snd_play_at): full volume within
+    float max_dist;     //   min_dist, silent beyond max_dist (world units)
+} SoundDef;
+
+// Register the game's sound bank: `count` rows, read in place (the table must
+// have static storage). The bank loads when the module is up: at snd_init()
+// (engine_init()) when registered before it, the usual order, else in this
+// call. Loading opens every effect of the bank and keeps it open (headers
+// and sample buffers are reused by every play, nothing is opened during
+// play) and looks up every track and reads its rate; tracks are opened when
+// they start. A file not in the ROM is logged once (debug builds) and its
+// sound stays silent. NULL or 0 rows: no bank, every call is silent. Rows
+// past SND_MAX_SOUNDS are ignored (debug builds assert when the bank loads).
+// Registering again switches banks: every sound stops at once (music is cut,
+// not faded: snd_music_stop(fade_s) first), the previous bank's effects close,
+// and from then on ids name the new bank's rows. A switch does a file lookup
+// per row and an open per effect: call it outside drawing, during a
+// transition or a loading screen.
+void snd_set_bank(const SoundDef *bank, int count);
+
+// snd_set_bank() with the count taken from the table's declared size, so a
+// count larger than the table cannot be passed (a pointer does not compile)
+#define SND_BANK(table)     snd_set_bank((table), ARRAY_LEN(table))
+
+// --- Mixing ---
 
 // Volume controls, each 0..1 (the effective volume multiplies master and bus)
 typedef enum {
@@ -49,6 +124,8 @@ typedef struct {
     bool music_paused;         // music silent, its decoding stopped
 } SndStats;
 
+// Bring up audio and the mixer and load the registered bank (if any).
+// engine_init() calls it.
 void snd_init(void);
 void snd_cleanup(void);
 
@@ -61,25 +138,29 @@ SndPollPoint snd_get_poll_point(void);
 void snd_set_mix_mode(SndMixMode mode);
 SndMixMode snd_get_mix_mode(void);
 
-// True if the sound's file is in this ROM (the benchmark-only tracks are
-// packed into debug ROMs only). Looks the file up: not for every frame.
-bool snd_available(SoundId id);
+// True if the sound's file was found in this ROM when the bank loaded (for a
+// file that only some ROMs pack); false for an unused or unknown id, and
+// before the bank has loaded. A flag, no file lookup.
+bool snd_available(int id);
 
-// Sound effects. Return the voice used, or -1 if the sound was dropped
-// (every voice busy with more important sounds) or is silent.
-int  snd_play(SoundId id);
-// Positional: attenuated with distance (sound_bank min/max_dist) and panned
+// Sound effects (ids of SND_BUS_SFX rows). Return the voice used, or -1 if
+// the sound was dropped (every voice busy with more important sounds) or is
+// silent (unknown id, a music row, its file missing, no bank).
+int  snd_play(int id);
+// Positional: attenuated with distance (the row's min/max_dist) and panned
 // relative to the listener set by snd_set_listener(); gain scales it (0..1).
-int  snd_play_at(SoundId id, vec3_t pos, float gain);
+int  snd_play_at(int id, vec3_t pos, float gain);
 void snd_stop(int voice);
 void snd_stop_all_sfx(void);
 void snd_set_listener(vec3_t position, vec3_t right);
 
-// Music: crossfades from the current track over fade_s seconds (0 = cut).
-// Muted music (volume 0) stops decoding and restarts from the top when heard again.
-void    snd_music_play(SoundId id, float fade_s);
-void    snd_music_stop(float fade_s);
-SoundId snd_music_current(void);
+// Music (ids of SND_BUS_MUSIC rows): crossfades from the current track over
+// fade_s seconds (0 = cut). Muted music (volume 0) stops decoding and
+// restarts from the top when heard again. An unknown id or a missing file
+// leaves the current track playing.
+void snd_music_play(int id, float fade_s);
+void snd_music_stop(float fade_s);
+int  snd_music_current(void);           // SND_NONE without a track
 
 // Volumes ramp to the new value over fade_s seconds (0 = immediately)
 void  snd_set_volume(SndVolume which, float vol, float fade_s);

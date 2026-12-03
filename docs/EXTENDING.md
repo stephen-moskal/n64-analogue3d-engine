@@ -710,25 +710,28 @@ Gotchas:
 
 ## Add a sound
 
-**Files:** `assets/audio/sfx/` or `assets/audio/music/`, `src/audio/sound_bank.h`, `src/audio/sound_bank.c`, and the code that plays the sound. Background: [AUDIO.md](AUDIO.md).
+**Files:** `assets/audio/sfx/` or `assets/audio/music/`, the game's sound bank (the demo's: `src/scenes/game_sounds.h` for the ids, `src/scenes/game_sounds.c` for the rows), and the code that plays the sound. Nothing in the engine's `src/audio/` changes. Background: [AUDIO.md](AUDIO.md#the-sound-bank).
 
 1. Put the WAV in `assets/audio/sfx/` (effects, **mono**) or `assets/audio/music/` (music). The Makefile converts it with `audioconv64` (VADPCM by default: `AUDIOCONV_SFX_FLAGS` / `AUDIOCONV_MUSIC_FLAGS`) to `filesystem/audio/<sfx|music>/<name>.wav64`.
-2. Add an id to `SoundId` in `sound_bank.h`: an effect next to the other effects (between `SFX_MENU_OPEN` and `SFX_COLLISION` it joins the Bench = Audio effect load), music next to `BGM_DEMO`.
-3. Add its row to `sound_bank[]` in `sound_bank.c`: path, bus, volume (0–1), priority, and for a positional effect the distance at which it starts to fade and the distance at which it is silent (0, 0 otherwise):
+2. Add an id to the game's enum (the demo's `SoundId` in `game_sounds.h`): in the demo, an effect next to the other effects (between `SFX_MENU_OPEN` and `SFX_COLLISION` it joins the Bench = Audio effect load), music next to `BGM_DEMO`. The id is the row's index, so the enum and the table must list the same rows.
+3. Add its row to the bank (the demo's `game_sounds[]` in `game_sounds.c`): path, bus, volume (0–1), priority, and for a positional effect the distance at which it starts to fade and the distance at which it is silent (0, 0 otherwise):
 
    ```c
    [SFX_DOOR_OPEN] = { "rom:/audio/sfx/door_open.wav64", SND_BUS_SFX, 0.80f, PRIO_WORLD, 150.0f, 1200.0f },
    [BGM_TOWN]      = { "rom:/audio/music/town.wav64",    SND_BUS_MUSIC, 0.65f, 0, 0, 0 },
    ```
 4. Play it: `snd_play(id)` (UI sounds, centred), `snd_play_at(id, position, gain)` (world sounds, panned and attenuated from the listener), or `snd_music_play(id, fade_s)` (music: loops and crossfades from the current track).
-5. Build, then listen with Sound → Master = On: the demo boots muted.
+5. Build, then listen with Sound → Master = On: the demo boots muted. The debug log's `Sound bank: … effects open, … tracks, … missing` line, right before `Audio initialized`, counts what was found.
+
+A game of your own starts its bank the same way, in its own files: an enum of ids, a `const SoundDef` table, and `SND_BANK(table)` in `main()` before `engine_init()` (the two-sound example in [AUDIO.md](AUDIO.md#define-a-bank)). A game that switches banks between levels keeps the sounds every level plays in the same rows of every bank ([AUDIO.md](AUDIO.md#switching-banks-between-levels)).
 
 Gotchas:
 
-- A missing file, or a path naming the `.wav` instead of the `.wav64`, asserts in debug builds (at boot for an effect, since `snd_init()` opens every SFX; when it starts for music). Release builds skip the sound.
-- Effects must be mono (debug builds assert at boot otherwise; a stereo effect would take the next voice's channel) and share one encoding: a voice's sample ring is reused from effect to effect, and libdragon asserts when a ring moves between encodings after Opus or ULC (D31). Music can mix encodings.
-- Any sample rate plays: `snd_init()` raises the channel limits to the fastest sound (D30). Rates above the 22,050 Hz output only cost memory and mixer time, so resample them (`--wav-resample 22050` in the `AUDIOCONV_*` flags) unless the source needs them.
-- An effect only takes a voice from a sound of equal or lower priority; when all eight voices hold more important sounds it is dropped (`snd_stats()`). UI sounds use `PRIO_UI`, world sounds `PRIO_WORLD`.
+- A missing file, or a path naming the `.wav` instead of the `.wav64`, is one debug log line when the bank loads (`Sound bank: id <n>: <path> not in the ROM, silent`), and the sound stays silent; nothing asserts. Read the log when a new sound is not heard.
+- Effects must be mono (debug builds assert when the bank loads otherwise; a stereo effect would take the next voice's channel) and share one encoding: a voice's sample ring is reused from effect to effect, and libdragon asserts when a ring moves between encodings after Opus or ULC (D31). Music can mix encodings. Keep effects VADPCM (the default): an Opus effect playing on two voices at once asserts (`opus decode error`, [AUDIO.md](AUDIO.md#setup-and-channels)).
+- A bank holds at most `SND_MAX_SOUNDS` rows (64; the demo's `game_sounds.c` checks its count at compile time). For more, add `CFLAGS += -DSND_MAX_SOUNDS=128` to the Makefile and rebuild from clean ([AUDIO.md](AUDIO.md#limits-and-their-defines)).
+- Any sample rate plays: loading the bank raises the channel limits to the fastest sound (D30). Rates above the 22,050 Hz output only cost memory and mixer time, so resample them (`--wav-resample 22050` in the `AUDIOCONV_*` flags) unless the source needs them.
+- An effect only takes a voice from a sound of equal or lower priority; when all eight voices hold more important sounds it is dropped (`snd_stats()`). The demo's UI sounds use `PRIO_UI`, its world sounds `PRIO_WORLD` (`game_sounds.c`).
 - Positional gains are set when the sound starts; keep the listener current with `snd_set_listener()` every frame (the demo passes its camera).
 - Music must be wav64: the Makefile also converts `*.xm` to `.xm64`, but nothing plays it. Opus music needs `SND_OPUS=1` (AUDIO.md).
 - Generated audio is git-ignored and tied to the libdragon version: after a submodule change run `libdragon make clean` (a stale file asserts `invalid version`). Changing an `AUDIOCONV_*` flag does not re-encode files that already exist; clean then too.

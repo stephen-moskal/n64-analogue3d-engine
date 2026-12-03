@@ -1,20 +1,24 @@
 // ============================================================
-// Sound bank: data only
+// The demo game's sound bank: data only
 //
-// Maps SoundId to its file and mix settings. Replacing a sound is a file
-// swap in assets/audio/ and a rebuild; no code changes. The encoding of each
-// file is set by the Makefile per directory (SFX and music), see AUDIO.md.
+// Maps each SoundId to its file and mix settings (SoundDef, audio.h).
+// Replacing a sound is a file swap in assets/audio/ and a rebuild; no code
+// changes. The encoding of each file is set by the Makefile per directory
+// (SFX and music), see AUDIO.md.
 // ============================================================
 
-#include "sound_bank.h"
+#include "game_sounds.h"
 #include <stddef.h>
+
+// The engine takes at most SND_MAX_SOUNDS rows (audio.h; -DSND_MAX_SOUNDS=N raises it)
+_Static_assert(SOUND_COUNT <= SND_MAX_SOUNDS, "game_sounds: more sounds than SND_MAX_SOUNDS");
 
 // Priorities: UI feedback outranks world sounds, so a burst of collisions
 // never silences the menu.
 #define PRIO_UI     20
 #define PRIO_WORLD  10
 
-const SoundDef sound_bank[SOUND_COUNT] = {
+const SoundDef game_sounds[SOUND_COUNT] = {
     [SOUND_NONE]       = { NULL, SND_BUS_SFX, 0.0f, 0, 0, 0 },
 
     // Menu sounds
@@ -34,7 +38,7 @@ const SoundDef sound_bank[SOUND_COUNT] = {
     // Music (placeholder track)
     [BGM_DEMO]         = { "rom:/audio/music/demo.wav64",       SND_BUS_MUSIC, 0.65f, 0, 0, 0 },
 
-    // Benchmark-only encodings of the same track
+    // Benchmark-only encodings of the same track (debug ROMs; demo_opus with SND_OPUS=1)
     [BGM_BENCH_RAW]    = { "rom:/audio/bench/demo_raw.wav64",   SND_BUS_MUSIC, 0.65f, 0, 0, 0 },
     [BGM_BENCH_OPUS]   = { "rom:/audio/bench/demo_opus.wav64",  SND_BUS_MUSIC, 0.65f, 0, 0, 0 },
 };
