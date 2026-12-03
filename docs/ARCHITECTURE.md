@@ -426,7 +426,7 @@ Particles use `RDPQ_BLENDER_ADDITIVE`. Combining with `RDPQ_FOG_STANDARD` requir
 
 ### Sky Gradient
 
-`sky_draw()` renders a smooth vertical gradient using 60 horizontal fill rectangle strips (4px each). Band colors from `SkyConfig` are treated as evenly-spaced gradient stops; each strip's color is linearly interpolated between the two nearest stops. This produces smooth transitions instead of hard-edged flat bands. Fill mode is set once; each strip only changes the fill colour. A one-band sky is a single full-screen rectangle.
+`sky_draw()` renders a smooth vertical gradient from 60 horizontal strips of 4 pixels, drawn as fill rectangles; neighbouring strips that come out the same 16-bit colour are merged (28 rectangles for Clear Day), and a horizon panorama can follow ([SKY.md](SKY.md)). Band colors from `SkyConfig` are treated as evenly-spaced gradient stops; each strip's color is linearly interpolated between the two nearest stops. This produces smooth transitions instead of hard-edged flat bands. Fill mode is set once; each strip only changes the fill colour. A one-band sky is a single full-screen rectangle.
 
 The sky is the frame's background: `scene_draw()` calls `sky_draw()` instead of the colour clear whenever `sky_covers_screen()` (sky enabled with at least one band), and clears to `bg_color` otherwise. Scenes do not draw the sky themselves.
 
@@ -458,7 +458,7 @@ Each preset includes a `LightingHint` with `sun_intensity`, `ambient` color, and
 
 ### Menu Integration
 
-ENVIRON tab (tab 3) with 6 items: Preset (8 options), Fog On/Off, Fog Near, Fog Far, Fog Color, Sky On/Off. Named presets auto-enable fog+sky and sync menu toggles. Custom mode allows individual control; with a named preset the five sub-items are disabled (the demo updates the disabled states only when the preset changes).
+ENVIRON tab (tab 3) with 8 items: Preset (8 options), Fog On/Off, Fog Near, Fog Far, Fog Color, Sky On/Off, Panorama On/Off, Grade (Off, Auto and the grade presets; [SKY.md](SKY.md)). Named presets auto-enable fog+sky and sync menu toggles. Custom mode allows individual control; with a named preset the five sub-items are disabled (the demo updates the disabled states only when the preset changes).
 
 ## Input and Actions
 

@@ -4,6 +4,7 @@
 #include "../render/texture.h"
 #include "../render/mesh.h"
 #include "../render/atmosphere.h"
+#include "../render/postfx.h"
 #include "../engine/engine_config.h"
 #include "../engine/frame_queue.h"
 #include "../engine/hot.h"
@@ -103,11 +104,12 @@ void scene_draw(Scene *scene) {
     view_camera = scene->camera;
     view_light = scene->lighting;
 
-    // Background: the sky when it covers the screen, otherwise a colour
-    // clear (never both: the clear would be overdrawn; D14)
+    // Background: the sky (gradient and panorama, for this frame's view)
+    // when it covers the screen, otherwise a colour clear (never both: the
+    // clear would be overdrawn; D14)
     if (sky_covers_screen()) {
         PROF_BEGIN(PROF_SKY);
-        sky_draw();
+        sky_draw(&view_camera, &view_light);
         PROF_END(PROF_SKY);
     } else {
         rdpq_clear(scene->bg_color);
@@ -123,6 +125,10 @@ void scene_draw(Scene *scene) {
     PROF_BEGIN(PROF_OBJECTS);
     scene_draw_objects(scene);
     PROF_END(PROF_OBJECTS);
+
+    // The colour grade over the 3-D picture, under the HUD (postfx.h); a
+    // scene with 3-D content in its post-draw draws the grade itself
+    postfx_scene_grade();
 
     // Post-draw: HUD, overlays, 2D elements (after all 3D geometry)
     if (scene->on_post_draw) {
@@ -245,34 +251,10 @@ void scene_manager_draw(SceneManager *mgr) {
         if (alpha_f > 1.0f) alpha_f = 1.0f;
         uint8_t alpha = (uint8_t)(alpha_f * 255.0f);
 
-        if (alpha > 0) {
-            // Choose overlay color based on transition type
-            color_t overlay;
-            if (mgr->transition_type == TRANSITION_FADE_WHITE) {
-                overlay = RGBA32(0xFF, 0xFF, 0xFF, alpha);
-            } else {
-                overlay = RGBA32(0x00, 0x00, 0x00, alpha);
-            }
-
-            // Draw fullscreen overlay using triangles in 1-cycle mode
-            // (fill mode only works with rectangles on real hardware)
-            rdpq_set_mode_standard();
-            rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
-            rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-            rdpq_mode_zbuf(false, false);
-            rdpq_set_prim_color(overlay);
-
-            // Fullscreen quad as two triangles
-            // TRIFMT_FILL: {X, Y}
-            const float w = ENGINE_SCREEN_W, h = ENGINE_SCREEN_H;
-            float v0[] = {0.0f, 0.0f};
-            float v1[] = {w,    0.0f};
-            float v2[] = {w,    h};
-            float v3[] = {0.0f, h};
-            rdpq_triangle(&TRIFMT_FILL, v0, v1, v2);
-            rdpq_triangle(&TRIFMT_FILL, v0, v2, v3);
-            STATS_ADD(tris_ui, 2);
-        }
+        // Black or white over the whole frame, HUD included: the colour
+        // grade's blended rectangle (postfx.h)
+        uint8_t level = mgr->transition_type == TRANSITION_FADE_WHITE ? 0xFF : 0x00;
+        postfx_draw_fade(RGBA32(level, level, level, alpha));
     }
 }
 

@@ -42,7 +42,7 @@ assets/stone.png
 assets/stone.mksprite      --format CI4
 ```
 
-No sidecar exists yet: every sprite is RGBA16. A new format is untested in the engine until a stage measures it: `texture_load_slot()` asserts that the sprite fits TMEM, and a CI format also uploads its palette, a path no benchmark has run.
+The first sidecar is the sky panorama's (`assets/sky_panorama.mksprite`: `--format CI4`, Phase 3 S9, [SKY.md](SKY.md)); it is not a texture slot, the sky loads and draws it itself. Every slot texture is still RGBA16. A new format is untested in the slot path until a stage measures it: `texture_load_slot()` asserts that the sprite fits TMEM, and a CI format also uploads its palette, a path no slot texture has run (the sky's CI4/CI8 blits have, Bench = Sky).
 
 The `.sprite` files are bundled into a DFS filesystem archive (`.dfs`) which is appended to the ROM. They are generated, not committed; `libdragon make clean` deletes them.
 
@@ -80,6 +80,17 @@ A texture loaded by hand with `texture_load_slot()` is **not** freed by `scene_c
 `mesh_draw()` calls `texture_upload(material->texture_slot, TILE0)` for each textured face group that survives back-face culling, unless an earlier group of the same draw already uploaded that slot with no RDP mode reset in between: a box whose six faces share one texture uploads it once per draw. Each call issues `rdpq_sprite_upload()`, which loads the pixels into TMEM and configures the tile descriptor. Nothing stays resident across draws (TMEM residency is planned in ROADMAP_v2 P3.3), so every `mesh_draw()` that shows a texture uploads it again.
 
 `texture_upload()` is deliberately left out of the hot-text block: its libdragon upload path (~7 KB of code) would not fit next to `mesh_draw()` in the I-cache, which is why `mesh_draw()` avoids redundant uploads ([HARDWARE.md](HARDWARE.md)).
+
+### Other TMEM clients
+
+Slot textures are not the only thing in TMEM. Code that keeps a texture resident across draws (ROADMAP_v2 P3.3, Phase 3 S6) must treat these as clobbering all of it:
+
+| Client | When in the frame | What TMEM holds afterwards |
+|---|---|---|
+| Sky panorama (`skybox_draw()`, from `sky_draw()`, [SKY.md](SKY.md)) | first, before `rdpq_clear_z()`, while the sky is on and a panorama is set | its last piece in the lower half (up to 2 KB from address 0; up to 4 KB for an RGBA16 panorama), its tinted palette at 0x800 (palette 0, 16 entries for CI4), TILE0 configured for the piece, TLUT mode in the sky's own render mode |
+| Text (`text_draw()`, fonts; cached `UiLayer` text) | HUD and menus, after the 3-D picture | glyph pages and their palettes |
+
+The sky draws before any 3-D content each frame, so within one frame nothing uploaded later is lost to it; a residency scheme that carries a texture over from the previous frame must re-upload after `sky_draw()` (or treat the sky as a mode reset). The colour grade and the scene fade (`postfx.c`) use no texture.
 
 ## Render Mode for Textures
 

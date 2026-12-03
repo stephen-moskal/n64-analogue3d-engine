@@ -4,6 +4,7 @@
 #include "../render/camera.h"
 #include "../render/lighting.h"
 #include "../render/atmosphere.h"
+#include "../render/postfx_grade.h"
 #include "../engine/util.h"
 
 // The game's options (settings.h). Each option's choices and the values they
@@ -157,6 +158,11 @@ static const color_t fog_color_values[] = {
 };
 CHOICE_TABLE(fog_color_names, fog_color_values);
 
+static const char *const grade_names[] = {"Auto", "Off", "Warm", "Cool", "Dusk", "Night"};
+static const int grade_values[] = {GRADE_AUTO, GRADE_OFF, GRADE_WARM, GRADE_COOL, GRADE_DUSK, GRADE_NIGHT};
+CHOICE_TABLE(grade_names, grade_values);
+_Static_assert(ARRAY_LEN(grade_names) == GRADE_COUNT + 1, "Auto, then every grade");
+
 // --- Controls tab: built by settings_init() from the demo's actions ---
 
 // The buttons an action can be bound to, in the order the tab cycles through
@@ -211,6 +217,8 @@ static const SettingDef defs[SETTING_BINDING_FIRST] = {
     [SETTING_FOG_FAR]         = { E, "Fog Far",      CHOICES(fog_far_names),    4, VALUES(SETTING_TYPE_FLOAT, fog_far_values) },    // 1200
     [SETTING_FOG_COLOR]       = { E, "Fog Color",    CHOICES(fog_color_names),  0, VALUES(SETTING_TYPE_COLOR, fog_color_values) },
     [SETTING_SKY]             = { E, "Sky",          CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
+    [SETTING_PANORAMA]        = { E, "Panorama",     CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
+    [SETTING_GRADE]           = { E, "Grade",        CHOICES(grade_names),      1, VALUES(SETTING_TYPE_INT, grade_values) },   // Off (opt-in; Auto: the preset's)
 };
 
 #undef G

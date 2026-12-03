@@ -156,6 +156,7 @@ The tests run with fog and sky off (restored afterwards; Mesh variant 5 sets a f
 | latency | 0, 100, 200, 4, 104, 204, 8, 108, 208 | floor + 16 pillars + a CPU burn; param = latency setting × 100 + burn ms (0 Classic, 1 Low, 2 Lowest): input lag per setting at three loads. Not in All ([INPUT.md](INPUT.md)) |
 | rsp | 32, 48, 64 × variants 0–2 | pillars with the demo's music; param = variant × 1000 + pillars: the audio mix waited for and no frame queue (0, the pre-S2 frame), the mix not waited for (1), and the frame queue with it (2, the S2 default). The `BENCH_RSPSTATE` rows (every kind prints them) give the RSP and RDP state at each sound poll and the audio gaps. Not in All ([ENGINE.md](ENGINE.md), frame queue) |
 | assets | 16, 32, 64 × variants 0–1, then 16 × variants 2.. (at most 14 steps) | runtime meshes (Phase 3 S4); param = variant × 1000 + objects: the C pillar (0), `rom:/meshes/pillar.mesh` at the C pillar's scale (1, right after the C pillar step with as many objects), then the other `.mesh` files in name order, at most 8, each scaled to a 55-unit bounding sphere (2..). Each file is loaded after `mesh_placement_reset()`, so its block starts at the colour of the scene's first mesh. A file that does not load gives an empty step. One `BENCH_ASSET` row per step: `kind,step,param,name,file_bytes,status,load_us,heap_bytes,verts,tris,groups,block_bytes,colour_lo,colour_hi,tex_heap,past_max,tex_missing,tex_size` (`colour_hi` 0x2000: the block covers every D-cache colour), a `BENCH_ASSET_TEX` row per texture request and `BENCH_ASSET_LIST` once. Not in All ([VIEWER.md](VIEWER.md#bench--assets)) |
+| sky | 0 and 16 pillars × variants 0–7 | the sky and the full-screen passes (Phase 3 S9); param = variant × 1000 + pillars: gradient (0), panorama CI4 (1), + grade (2), fade at 50 % (3), CI8 (4), RGBA16 (5), 32 rows (6), half size at 2× (7); `BENCH_SKY` rows: `sky_us`, loads, texels, pass time |
 | mesh | 16, 32, 64 × variants 0–7 | `mesh_draw`'s costs (Phase 3 S1, S3); param = variant × 1000 + objects: pillars (0), pillars not submitted (1), spheres (2), spheres not submitted (3), pillars, spheres and textured boxes in turn (4), the same with fog (5), pillars and spheres without vertex reuse (6, 7: `mesh_debug_set_no_reuse`, every corner transformed as before S3). A not-submitted variant transforms, culls and lights every triangle but skips `rdpq_triangle()` (`mesh_debug_set_skip_submit`, debug builds): the difference in `mesh_tris` is the cost of submitting. Variants 4 and 5 use all four triangle formats (golden RDP captures, [DEBUGGING.md](DEBUGGING.md)). Not in All |
 
 ### Baseline (2026-09-23, debug build, Analogue 3D, `docs/benchmarks/2026-09-23-baseline-debug-a3d.csv`)
@@ -1138,3 +1139,30 @@ Before Wave 2's stages were measured, the sitting itself was automated, and the 
 - **Bench = UI against S12b's run:** −0.5 to +1.6 %, 0 regressions.
 
 This anchor's Bench = All and UI captures are the comparison point for S9, the first stage ROM of the wave.
+
+## Phase 3 · S9 sky panorama and colour grade (2026-12-02, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Wave 2, first stage ROM of an unattended chain (anchor → S9 → S10 → picture ROM → tour ROM; `tools/a3d_run.ps1`). Playlist All + UI + Sky; files `2026-12-02-p3-s9-{all,ui,sky}-bootbench-debug-a3d.csv`. A stage agent built it, a second one reviewed it (no must-fix; RDP load limits and tests tightened), the orchestrator made the panorama in Blender.
+
+**Bench = Sky** (empty scene / 16 pillars; `sky_us` is all of `sky_draw()`, RDP is `rdp_busy_ms`):
+
+| Variant | `sky_us` | TMEM loads | Texels | RDP ms | RDP over the gradient |
+|---|---|---|---|---|---|
+| gradient (28 rectangles) | 198 / 199 | 0 | 0 | 0.41 / 2.54 | — |
+| **panorama, CI4 1:1, 64 rows** | **230 / 233** | 6 | 21,442 | 0.68 / 2.81 | **+0.27** |
+| + grade (Dusk) | 230 / 233 | 6 | 21,442 | 2.30 / 4.44 | +1.62 for the grade |
+| scene fade at 50 % (no panorama) | 198 / 199 | 0 | 0 | 2.09 / 4.22 | +1.68 for the fade |
+| CI8 (two columns) | 261 / 264 | 11 | 20,929 | 0.76 / 2.89 | +0.35 |
+| RGBA16 (two columns) | 245 / 247 | 11 | 20,673 | 0.80 / 2.94 | +0.39 |
+| CI4, bottom 32 rows | 210 / 214 | 3.5 | 10,721 | 0.52 / 2.66 | +0.11 |
+| CI4 640×32 at 2× | 213 / 217 | 2.3 | 5,615 | 0.67 / 2.81 | +0.26 |
+
+- **Acceptance.** Sky CPU ≤ 0.3 ms: 0.23 ms. RDP ≤ 1.5 ms over the gradient: 0.27 ms. Fade and grade ≤ 1 ms of RDP each: **not met, 1.6–1.7 ms**, the cost of one blended full-screen pass (Bench = Fillrate's 1.63 ms per layer); 76,800 read-modify-write pixels take 1.23 ms at the RDP's rate before any overhead, so no single pass can meet it. The grade is therefore off by default; the fade cost the same before, as two triangles. A grade without an RDP pass (tinting light, fog, sky and palette colours) is a possible follow-up.
+- **The whole frame** with the panorama: CPU 1.06 → 1.14 ms on the empty scene, 4.54 → 4.61 ms with 16 pillars.
+- **ares against the console:** `sky_us` 378 against 230 (×1.64), close to the ×1.7 the agents assume for cold per-frame code.
+- **Bench = All against the anchor:** 0 regressions. Objects +0.4 to +0.7 %, lights and shadows +0.6 to +0.8 %, particles +0.6 to +1.9 %, the empty scene +0.01 ms; the texture steps +2.5 to +3.1 % (16 boxes 4.21 → 4.34 ms). The benchmark draws no sky, so this is layout: in the `LAYOUT_PAD=448` twin the mesh steps stay within +0.5 % of the plain build while textures (+2.2 %) and particles (+1.9 to +3.8 %) move. The pinned constants hold the triangle loop still; what still moves is the unpinned texture-upload code (about 3 µs per upload) and a remainder in the particle steps.
+- **Bench = UI against the anchor:** −3.2 to +0.3 %.
+- **The stack moved.** S9 changed frames above the scene's draw call, which raised every render stack range by 32 bytes (the release build's to 0x1E1F): the pinned constants went from 0x1E00 to 0x1E40 and `hot_data.py` now checks that gap.
+- **Follow-up in the same wave:** with exactly one row of the band on screen libdragon's RDP validator reported texels outside the tile; nothing was read outside it (the validator miscounts a one-row copy rectangle), and such a row is now drawn in 1-cycle mode with the same pixels. With that change `sky_us` is 255 µs with the panorama (the gradient 200), RDP unchanged.
+- **Pictures from the console** (`BENCH_SHOTS=1`, the tour ROM): the band behind the demo at day, sunset and night, tinted by each preset; a first version's foot showed as a row of dots (a two-colour dither into the haze), so the panorama now ends as a silhouette on the ground colour.
+- **Cost:** static RAM +8.2 KB, release ROM 496 → 528 KB, 41,328 B of heap while the panorama is shown; host tests 1,904 → 2,044.

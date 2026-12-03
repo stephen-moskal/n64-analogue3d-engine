@@ -155,10 +155,13 @@ scene_draw(scene)
 ├── rdpq_clear_z(ZBUF_MAX)   — Clear Z-buffer
 ├── scene->on_draw()         — Scene-level rendering (floor, shadows, 3D)
 ├── Per-object on_draw()     — Visible objects with a callback ("objects" profiler slot)
+├── postfx_scene_grade()     — The colour grade over the 3D picture, unless the scene
+│                              draws it itself after its own 3D post-draw work
+│                              (grade_set_deferred; SKY.md)
 └── scene->on_post_draw()    — After all 3D: particles, HUD, dialog box, menu
 ```
 
-The sky replaces the colour clear rather than drawing over it, so scenes never call `sky_draw()` themselves. `scene_manager_draw()` draws the transition fade on top.
+The sky replaces the colour clear rather than drawing over it, so scenes never call `sky_draw()` themselves. Since Phase 3 S9 it also draws the horizon panorama when one is loaded ([SKY.md](SKY.md)). `scene_manager_draw()` draws the transition fade on top.
 
 **Draw with the view copies.** `scene_draw()` copies the scene's camera and lighting once per frame to a pinned D-cache colour, and object `on_draw` callbacks receive the copies as `cam` and `light`. In `on_draw` and `on_post_draw`, pass the renderers `scene_view_camera()` and `scene_view_light()` rather than `&scene->camera` / `&scene->lighting`. The renderers read them per vertex, per object and per face group, and inside the `Scene` struct their colours move whenever the struct or the static data before it changes size: S7 grew `SceneObject` by 16 bytes, which moved them onto the render stack's cache lines and cost every mesh step 6–9 % (D35). Changes made to `scene->camera` during a draw reach the renderers the next frame; update code keeps using `scene->camera` as before.
 
@@ -328,7 +331,7 @@ Phase 2: Fade In
 └── When progress >= 1.0: transition complete
 ```
 
-The fade overlay is drawn as a fullscreen quad (two triangles in 1-cycle mode) with alpha blending. This is hardware-safe — fill mode only works with rectangles on real N64 hardware.
+The fade overlay is one full-screen blended rectangle in 1-cycle mode (`postfx_draw_fade()`, the pass the colour grade uses: [SKY.md](SKY.md)); until Phase 3 S9 it was two triangles. Fill mode cannot blend, so it is not used here.
 
 ### Querying Transition State
 

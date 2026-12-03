@@ -60,7 +60,8 @@ surface_t *zbuf = display_get_zbuf();   // top of RDRAM, away from the framebuff
 rdpq_attach(fb, zbuf);
 
 // scene_draw(): the sky replaces the colour clear when it covers the screen
-if (sky_covers_screen()) sky_draw(); else rdpq_clear(bg_color);
+// (gradient, then the horizon panorama when one is loaded: SKY.md)
+if (sky_covers_screen()) sky_draw(&view_camera, &view_light); else rdpq_clear(bg_color);
 rdpq_clear_z(ZBUF_MAX);
 
 // Enable Z-buffer read + write in render mode

@@ -3,6 +3,8 @@
 
 #include <libdragon.h>
 #include <stdbool.h>
+#include "camera.h"
+#include "lighting.h"
 
 // ============================================================
 // Fog Configuration
@@ -55,6 +57,7 @@ typedef struct {
     SkyConfig   sky;
     color_t     bg_color;       // Background clear color
     LightingHint lighting;      // Suggested lighting for this atmosphere
+    int         grade;          // colour grade a menu's Auto picks (GradeId, postfx_grade.h)
 } AtmospherePreset;
 
 // ============================================================
@@ -99,9 +102,12 @@ color_t fog_blend_color(color_t original, float camera_depth);
 // Rendering
 // ============================================================
 
-// Draw sky gradient bands. scene_draw() calls it as the frame background when
-// sky_covers_screen() (instead of the colour clear); scenes do not call it.
-void sky_draw(void);
+// Draw sky gradient bands, and over them the panorama when one is loaded
+// (skybox.h): below the panorama's band the gradient gives way to its last
+// colour, the horizon's. scene_draw() calls it as the frame background when
+// sky_covers_screen() (instead of the colour clear), with the frame's camera
+// and lighting; scenes do not call it.
+void sky_draw(const Camera *cam, const LightConfig *light);
 // True when sky_draw() paints every pixel (the frame needs no colour clear)
 bool sky_covers_screen(void);
 

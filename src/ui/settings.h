@@ -61,6 +61,8 @@ typedef enum {
     SETTING_FOG_FAR,            // float
     SETTING_FOG_COLOR,          // color
     SETTING_SKY,                // bool (Custom)
+    SETTING_PANORAMA,           // bool: the sky's panorama band (demo_sky.c)
+    SETTING_GRADE,              // int: GradeId, GRADE_AUTO = the atmosphere preset's
     // Controls tab: one per remappable demo action, in its order; int: PadButton
     SETTING_BINDING_FIRST,
     SETTING_COUNT = SETTING_BINDING_FIRST + DEMO_REMAP_COUNT

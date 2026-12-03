@@ -1,4 +1,6 @@
 #include "atmosphere.h"
+#include "skybox.h"
+#include "postfx_grade.h"
 #include "../engine/hot.h"
 #include "../engine/engine_config.h"
 #include "../debug/stats.h"
@@ -55,6 +57,7 @@ static const AtmospherePreset presets[ATMOSPHERE_PRESET_COUNT] = {
             .ambient = {0.20f, 0.20f, 0.25f},
             .sun_color = {0.85f, 0.80f, 0.70f},
         },
+        .grade = GRADE_OFF,
     },
     [ATMOSPHERE_OVERCAST] = {
         .name = "Overcast",
@@ -79,6 +82,7 @@ static const AtmospherePreset presets[ATMOSPHERE_PRESET_COUNT] = {
             .ambient = {0.25f, 0.25f, 0.28f},
             .sun_color = {0.70f, 0.70f, 0.75f},
         },
+        .grade = GRADE_COOL,
     },
     [ATMOSPHERE_FOGGY] = {
         .name = "Foggy",
@@ -102,6 +106,7 @@ static const AtmospherePreset presets[ATMOSPHERE_PRESET_COUNT] = {
             .ambient = {0.30f, 0.30f, 0.32f},
             .sun_color = {0.65f, 0.65f, 0.70f},
         },
+        .grade = GRADE_OFF,
     },
     [ATMOSPHERE_DENSE_FOG] = {
         .name = "Dense Fog",
@@ -125,6 +130,7 @@ static const AtmospherePreset presets[ATMOSPHERE_PRESET_COUNT] = {
             .ambient = {0.35f, 0.35f, 0.35f},
             .sun_color = {0.60f, 0.60f, 0.65f},
         },
+        .grade = GRADE_OFF,
     },
     [ATMOSPHERE_SUNSET] = {
         .name = "Sunset",
@@ -151,6 +157,7 @@ static const AtmospherePreset presets[ATMOSPHERE_PRESET_COUNT] = {
             .ambient = {0.15f, 0.10f, 0.10f},
             .sun_color = {1.00f, 0.55f, 0.25f},
         },
+        .grade = GRADE_WARM,
     },
     [ATMOSPHERE_DUSK] = {
         .name = "Dusk",
@@ -176,6 +183,7 @@ static const AtmospherePreset presets[ATMOSPHERE_PRESET_COUNT] = {
             .ambient = {0.08f, 0.06f, 0.12f},
             .sun_color = {0.50f, 0.30f, 0.50f},
         },
+        .grade = GRADE_DUSK,
     },
     [ATMOSPHERE_NIGHT] = {
         .name = "Night",
@@ -200,6 +208,7 @@ static const AtmospherePreset presets[ATMOSPHERE_PRESET_COUNT] = {
             .ambient = {0.03f, 0.03f, 0.06f},
             .sun_color = {0.20f, 0.20f, 0.40f},
         },
+        .grade = GRADE_NIGHT,
     },
 };
 
@@ -306,51 +315,47 @@ bool sky_covers_screen(void) {
     return g_sky.enabled && g_sky.band_count >= 1;
 }
 
-void sky_draw(void) {
+void sky_draw(const Camera *cam, const LightConfig *light) {
     if (!sky_covers_screen()) return;
+    sky_stats_begin();
+
+    // The panorama's band for this view (none without a panorama): the
+    // gradient ends at its bottom row and the horizon colour fills below it,
+    // so the band's opaque bottom rows meet the ground haze, and the far
+    // floor fades into the same colour
+    const color_t horizon = g_sky.band_colors[g_sky.band_count - 1];
+    SkyBandPlan band;
+    const int ground_y = skybox_begin(cam, light, horizon, &band);
 
     // Single color: fill entire screen
     if (g_sky.band_count == 1) {
         rdpq_set_mode_fill(g_sky.band_colors[0]);
         rdpq_fill_rectangle(0, 0, ENGINE_SCREEN_W, ENGINE_SCREEN_H);
         STATS_INC(fill_rects);
+        sky_stats_add_fills(1);
+        skybox_draw(&band);
         return;
     }
 
-    // Smooth gradient: subdivide into thin strips and interpolate
-    // between band colors (treated as evenly-spaced gradient stops).
-    // 4px strips = 60 fill rectangles — negligible RDP cost.
-    const int strip_h = 4;
-    const int num_strips = ENGINE_SCREEN_H / strip_h;
-    const int stops = g_sky.band_count;
+    // Smooth gradient: 4-pixel strips interpolating the band colours,
+    // neighbours of the same 16-bit colour merged into one rectangle (the
+    // same pixels from fewer commands; sky_band.c)
+    SkyRun runs[ENGINE_SCREEN_H / SKY_STRIP_H];
+    const int n = sky_gradient_runs(g_sky.band_colors, g_sky.band_count, ENGINE_SCREEN_H, ground_y, runs);
+    int fills = n;
 
     rdpq_set_mode_fill(g_sky.band_colors[0]);   // mode once; strips change only the colour
-    for (int s = 0; s < num_strips; s++) {
-        int y0 = s * strip_h;
-        int y1 = (s == num_strips - 1) ? ENGINE_SCREEN_H : y0 + strip_h;
-
-        // Normalized position [0, 1] across screen height
-        float t = (float)s / (float)(num_strips - 1);
-
-        // Map to gradient stop pair and fractional position between them
-        float seg = t * (stops - 1);
-        int idx = (int)seg;
-        if (idx >= stops - 1) idx = stops - 2;
-        float frac = seg - (float)idx;
-        float inv = 1.0f - frac;
-
-        color_t c0 = g_sky.band_colors[idx];
-        color_t c1 = g_sky.band_colors[idx + 1];
-
-        color_t c = RGBA32(
-            (uint8_t)(c0.r * inv + c1.r * frac),
-            (uint8_t)(c0.g * inv + c1.g * frac),
-            (uint8_t)(c0.b * inv + c1.b * frac),
-            0xFF
-        );
-
-        rdpq_set_fill_color(c);
-        rdpq_fill_rectangle(0, y0, ENGINE_SCREEN_W, y1);
+    for (int i = 0; i < n; i++) {
+        rdpq_set_fill_color(runs[i].c);
+        rdpq_fill_rectangle(0, runs[i].y0, ENGINE_SCREEN_W, runs[i].y1);
         STATS_INC(fill_rects);
     }
+    if (ground_y < ENGINE_SCREEN_H) {
+        rdpq_set_fill_color(horizon);
+        rdpq_fill_rectangle(0, ground_y, ENGINE_SCREEN_W, ENGINE_SCREEN_H);
+        STATS_INC(fill_rects);
+        fills++;
+    }
+    sky_stats_add_fills(fills);
+    skybox_draw(&band);
 }

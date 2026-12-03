@@ -1,5 +1,6 @@
 #include "demo_scene.h"
 #include "demo_controls.h"
+#include "demo_sky.h"
 #include <string.h>
 #include <stdio.h>
 #include "../render/cube.h"
@@ -590,6 +591,9 @@ static void demo_init(Scene *scene) {
     // below and loaded/freed by scene_init/scene_cleanup (fixes the reset leak D1).
     billboard_data_count = 0;
 
+    // Sky panorama and colour grade (Environ tab)
+    demo_sky_init();
+
     // Initialize cube mesh
     cube_init();
 
@@ -1086,6 +1090,9 @@ static void demo_update(Scene *scene, float dt) {
     else
         scene->bg_color = settings_color(SETTING_BG_COLOR);
 
+    // The sky panorama and the colour grade (after the atmosphere they follow)
+    demo_sky_update();
+
     // Ball bounce: falling velocity turned upward since the last update (the
     // scene steps physics and moves the ball after this function). The sound
     // is heard from the ball's position and scales with the impact speed.
@@ -1203,6 +1210,9 @@ static void demo_post_draw(Scene *scene) {
     PROF_BEGIN(PROF_PARTICLE_DRAW);
     particle_draw(scene_view_camera());
     PROF_END(PROF_PARTICLE_DRAW);
+
+    // The colour grade over the 3-D picture, particles included, under the HUD
+    demo_sky_post_draw();
 
     PROF_BEGIN(PROF_HUD);
     // Debug text overlay (HUD work only runs when the HUD is shown; defect D7).
@@ -1334,6 +1344,7 @@ static void demo_cleanup(Scene *scene) {
     emitter_torch_l = -1;
     emitter_torch_r = -1;
     billboard_cleanup();
+    demo_sky_cleanup();
     cube_cleanup();
     mesh_defs_cleanup();
     object_data_count = 0;

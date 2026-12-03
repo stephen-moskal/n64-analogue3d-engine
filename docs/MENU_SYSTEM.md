@@ -191,7 +191,7 @@ The benchmark scene has no menu (Start aborts the run). A new scene that wants t
 
 Game code addresses options by `SettingId` (`settings.h`), never by tab and item number; the Debug tab by the `DebugMenuItem` enum (`debug_menu.h`), whose order `debug_menu_init()` follows. Values live in the global menu, so they survive scene switches and Reset Scene.
 
-**Capacity:** all 6 tabs are used; Settings 9, Sound 3, Lighting 10, Environ 6, Controls 11 (one per remappable demo action) and Debug 12 of 12 items. The settings module asserts the limits at compile time. A seventh tab needs `MENU_MAX_TABS` raised.
+**Capacity:** all 6 tabs are used; Settings 9, Sound 3, Lighting 10, Environ 8, Controls 11 (one per remappable demo action) and Debug 12 of 12 items. The settings module asserts the limits at compile time. A seventh tab needs `MENU_MAX_TABS` raised.
 
 ## Settings
 
