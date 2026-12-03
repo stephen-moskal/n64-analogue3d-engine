@@ -1358,3 +1358,22 @@ The first stage of Wave 4, hot-neutral. One unattended chain: the wave's anchor 
 - **D44 (explained, no fix).** With VI Filter = Off the VI point-samples at libdragon's X_SCALE 0x201: pixels left of x ≈ 256 sit half an output dot right of where the filtered modes put them, pixels right of it half a dot left ([DISPLAY.md](DISPLAY.md)). Nothing in the VI's registers corrects half a dot. The owner's check at the TV (direction and size, in the mesh viewer) is open.
 - **The mesh viewer** offers the Start menu through the same four `game_menu` calls as the Showcase and is left through Debug → Scene.
 - Review: one must-fix, in the new debug check itself (the poison assumed full palettes and wrote past a sprite with a short one), fixed and shown in ares with an 8-colour CI4 sprite.
+
+## Phase 3 · S12c-2 mesh memory: the vertex-group split and geometry pages (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Hot-neutral. One unattended chain: an anchor (the tree before this stage, `BENCH_KIND="ALL MESH ASSETS LOD"`), this stage with the same playlist, its `make SHOWCASE=1` tour and its `make TOUR=1` ROM. Files `2026-12-03-p3-w4-anchor2-{all,mesh,assets,lod}-...`, `2026-12-03-p3-s12m-{all,mesh,assets,lod}-...`, `2026-12-03-p3-s12m-showcase-debug-a3d.csv`.
+
+| | Anchor | This stage |
+|---|---|---|
+| Bench = All, Mesh, Assets, LOD | | 0 regressions in all four (64 pillars 14.64 → 14.64 ms; 16 textured boxes 3.40 → 3.50 ms; the empty scene 0.97 → 1.00 ms) |
+| Showcase tour, ten views (CPU avg) | 8.10–10.92 ms (S6's run) | 8.10–10.92 ms, 60.0 FPS in every view |
+| Showcase: heap of the meshes (`SHOW_HEAP`) | 59,008 B | 46,552 B |
+| Showcase: heap in use during the tour (`heap_kb`) | 1,066 KB | 1,053 KB |
+| Legacy scene: geometry (`MESH_HEAP` heap / what one allocation per block would take) | 34,400 B | 21,168 B |
+| Benchmark scene: geometry | 38,768 B | 28,720 B |
+| Reset Soak in the Showcase | 0 B | 0 B; no geometry page alive after any cleanup |
+
+- **Geometry pages.** The blocks of one pass through the colour window share one 8 KB-aligned allocation with a reference count, at exactly the D-cache colours they had (the `SHOW_LOAD` and `BENCH_ASSET` colours are unchanged); `scene_init()` trims the open page once a scene's meshes are built. Saved: 12.5 KB in the Showcase, 13.2 KB in the Legacy scene, 10.0 KB in the benchmark scene. A scene that loads one mesh at a time (the viewer, Bench = Assets) costs what it did.
+- **The split.** A group over 32 vertices is cut into parts grown over adjacent triangles when that beats the cut in triangle order: Phase 3 S10's first Blender boulder (42 vertices, 80 triangles), which became 3 groups and 85 vertices and left the colour window, is now 2 groups and 53 vertices (the minimum for two parts is 52) in a 2,336-byte block inside it. The same algorithm runs in `mesh_finalize()` and in `tools/mesh_build.py` (compared bit for bit by the host tests); every one of the 25 shipped `.mesh` files is byte-identical to before. A worst-case split on the console (one group of 341 triangles built with the C builder) takes about 52 ms in ares; meshes from files are split at build time.
+- **Draw time:** unchanged within the gate. The texture steps moved +2.9 % (0.10 ms) with the bind path unpinned, as in every stage since S6; mesh, LOD and asset steps within ±0.5 %.
+- Review: no must-fix. Its findings that changed the stage: an open page kept the whole window reserved for the scene's lifetime (now trimmed), and a release build had no safe path on an allocator that moves a shrunk block (now probed once; such an allocator never shrinks).
