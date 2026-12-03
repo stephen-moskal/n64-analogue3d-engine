@@ -270,7 +270,8 @@ static void test_shininess_rounding(void) {
     expect_mismatch = false;
 }
 
-// Sun and view opposite: no half vector, no specular (lighting_calculate()
+// The camera looking straight at the sun (the direction to the sun equals
+// the view direction): no half vector, no specular (lighting_calculate()
 // skips it too)
 static void test_no_half_vector(void) {
     LightConfig cfg;
@@ -278,7 +279,7 @@ static void test_no_half_vector(void) {
     memset(cfg.ambient, 0, sizeof(cfg.ambient));
     cfg.sun_intensity = 0.0f;
     cfg.specular_intensity = 1.0f;
-    cfg.direction[0] = -VIEW[0]; cfg.direction[1] = -VIEW[1]; cfg.direction[2] = -VIEW[2];
+    cfg.direction[0] = VIEW[0]; cfg.direction[1] = VIEW[1]; cfg.direction[2] = VIEW[2];
     mat4_t model;
     vec3_t s = {10, 10, 10}, t = {0, 0, 0};
     mat4_from_srt(&model, &s, 0.0f, 0.0f, 0.0f, &t);
@@ -290,6 +291,45 @@ static void test_no_half_vector(void) {
     CHECK(rgb[0] == 0.0f && rgb[1] == 0.0f && rgb[2] == 0.0f);
 }
 
+// D45: the highlight belongs on the face turned to the viewer. The camera
+// looks along +Z with the sun behind it: a face whose normal points back at
+// the camera gets the full highlight, a face turned away none (until
+// 2026-12-03 it was the other way round)
+static void test_specular_side(void) {
+    LightConfig cfg;
+    lighting_init(&cfg);
+    memset(cfg.ambient, 0, sizeof(cfg.ambient));
+    cfg.sun_intensity = 0.0f;
+    cfg.specular_intensity = 1.0f;
+    cfg.point_light_count = 0;
+    cfg.direction[0] = 0.0f; cfg.direction[1] = 0.0f; cfg.direction[2] = -1.0f;
+    float view[3] = {0.0f, 0.0f, 1.0f};
+    float toward[3] = {0.0f, 0.0f, -1.0f}, away[3] = {0.0f, 0.0f, 1.0f};
+    color_t lit = lighting_calculate(&cfg, toward, view, NULL);
+    CHECK(lit.r == 255 && lit.g == 255 && lit.b == 255);
+    color_t dark = lighting_calculate(&cfg, away, view, NULL);
+    CHECK(dark.r == 0 && dark.g == 0 && dark.b == 0);
+
+    // The per-vertex path agrees (world space: the model is the identity)
+    mat4_t model;
+    vec3_t sc = {1, 1, 1}, t = {0, 0, 0};
+    mat4_from_srt(&model, &sc, 0.0f, 0.0f, 0.0f, &t);
+    LightVertex lv;
+    memset(&lv, 0, sizeof(lv));
+    lv.cfg = &cfg;
+    lv.model = &model;
+    mesh_normal_matrix(&model, lv.cof);
+    memcpy(lv.view_dir, view, sizeof(view));
+    vec3_t c = {0, 0, 0};
+    mesh_world_sphere(&c, 1.0f, &model, &lv.center, &lv.radius);
+    lighting_vertex_setup(&lv, true);
+    float p[3] = {0, 0, 0}, rgb[3];
+    lighting_vertex(&lv, toward, p, rgb);
+    CHECK_NEAR(rgb[0], 1.0, 1e-5);
+    lighting_vertex(&lv, away, p, rgb);
+    CHECK(rgb[0] == 0.0f);
+}
+
 void run_lighting_tests(void) {
     RUN_TEST(test_object_space);
     RUN_TEST(test_world_space);
@@ -297,4 +337,5 @@ void run_lighting_tests(void) {
     RUN_TEST(test_culled_light);
     RUN_TEST(test_shininess_rounding);
     RUN_TEST(test_no_half_vector);
+    RUN_TEST(test_specular_side);
 }

@@ -79,11 +79,15 @@ ENGINE_HOT color_t lighting_calculate(const LightConfig *config, float normal[3]
         b += config->sun_color[2] * ndotl * di;
     }
 
-    // Directional specular component (Blinn-Phong)
+    // Directional specular component (Blinn-Phong): the half vector between
+    // the direction to the sun and the direction to the viewer. view_dir is
+    // Camera.view_dir, from the camera to its target, so the viewer is at
+    // -view_dir (D45: the sum was taken with +view_dir until 2026-12-03, which
+    // put the highlights on faces turned away from the camera)
     float half_vec[3] = {
-        config->direction[0] + view_dir[0],
-        config->direction[1] + view_dir[1],
-        config->direction[2] + view_dir[2]
+        config->direction[0] - view_dir[0],
+        config->direction[1] - view_dir[1],
+        config->direction[2] - view_dir[2]
     };
     float half_len = sqrtf(half_vec[0] * half_vec[0] +
                            half_vec[1] * half_vec[1] +
@@ -184,9 +188,10 @@ void lighting_vertex_setup(LightVertex *lv, bool allow_object) {
             "lighting: shininess %d is not a power of two (smooth materials light it as %d)",
             cfg->shininess, 1 << lighting_spec_squarings(cfg->shininess));
     lv->spec_squarings = (uint8_t)lighting_spec_squarings(cfg->shininess);
-    // The half vector as lighting_calculate() makes it (none when L + V ~ 0)
+    // The half vector as lighting_calculate() makes it: sun direction minus
+    // the camera's view direction (none when the camera looks straight at the sun)
     float h[3];
-    for (int c = 0; c < 3; c++) h[c] = cfg->direction[c] + lv->view_dir[c];
+    for (int c = 0; c < 3; c++) h[c] = cfg->direction[c] - lv->view_dir[c];
     float h_len = sqrtf(dot3(h, h));
     to_space(lv->half, x, h, h_len > 0.001f ? k_dir / h_len : 0.0f);
 
