@@ -1442,3 +1442,22 @@ The third package of the engine/game boundary (ROADMAP_v2 §7.8: F18, F19, F21, 
 - **Plain against pad448:** +0.5 to +1.9 % on every step but the texture ones (−1.4 to −3.5 %). The 16-byte move of the render stack costs nothing that can be measured.
 - **The new limit logs stay silent:** no "(logged once)" line and no refused frame-rate cap in any of the five logs. The demo stays inside every limit it is given.
 - **What a game gets:** its own atmosphere presets (`atmosphere_apply()`, `scene_apply_atmosphere()`), its own fonts (`text_load_font()`, `FONT_GAME(n)`), initialisers with the engine's defaults (`SCENE_OBJECT()`, `POINT_LIGHT()`, `PARTICLE_EMITTER_DEF()`, `PHYSICS_BODY_DEF()`), any divisor of the display's rate as a frame-rate cap, and a log line in place of a silent drop when a pool runs out.
+
+## Wave 5 · WC5 the game's options, menu and Debug items as game data (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The fourth package of the engine/game boundary (ROADMAP_v2 §7.8: F1, F2, F7, F9–F13, F35, F36), hot-neutral (the pinned layout is identical to WC3's). One unattended chain after the WC3 ROM of the same sitting: WC5 with `BENCH_KIND="ALL AUDIO RSP UI"`, the `make SHOWCASE=1` tour, and the `make TOUR=1` tour, which from this stage on ends with a Menu Sweep in the Legacy scene. Files `2026-12-03-w5-wc5-{all,audio,rsp,ui}-...`.
+
+| | WC3 | WC5 |
+|---|---|---|
+| Bench = All, Audio, RSP, UI against WC3 | | 0 regressions in all four |
+| 64 pillars | 14.73 ms | 14.72 ms |
+| 16 textured boxes, 1 / 8 textures | 3.54 / 4.26 ms | 3.45 / 4.23 ms |
+| Bench = UI steps | | −0.5 to −3.6 % |
+| Showcase tour, ten views | 8.13–10.94 ms | 8.25–11.18 ms (+0.1 to +2.2 %), 60 FPS |
+| Menu Sweep in the Legacy scene (the tour ROM) | | `SWEEP,END,items=34,options=153`, no assert |
+| Reset Soak in the Showcase (the tour ROM) | 0 B | 0 B |
+| Heap free in the Showcase | 1,157,640 B | 1,153,552 B (−4,088 B: the option table's state and the menu driver) |
+
+- **Against WC3:** object, light and shadow steps −0.1 to +0.7 %, textures −0.7 to −2.5 %, fill rate +1.0 to +2.0 %, particles −0.3 to +1.9 %, the empty scene +2.0 % (0.02 ms).
+- **The Showcase's +2 % is code placement, and it is explained.** The stage adds no work to drawing (the scene calls `menu_driver_*` where it called `game_menu_*`). The smooth-shaded views draw their objects 3.2 % slower (hero 6,340 → 6,543 µs), the flat view does not (6,702 → 6,740 µs). Five more runs settle what it is: each ROM repeats within 0.01 ms; a `LAYOUT_PAD=448` twin and two `HEAP_PAD` twins (2,048 and 4,096) measure the same as the plain WC5 ROM, so it is neither the heap nor a general shift. The two cold functions that run once per smooth draw, `lighting_vertex_setup` (1,220 B) and `shade_records_cold` (1,960 B), moved with the 5.4 KB of new code: in the WC3 ROM they lie on I-cache lines 0x0420–0x10A8 (over the matrix helpers, the flat lighting and the head of `shade_records`), in the WC5 ROM on 0x0DE0–0x1A68 (over all of `shade_records`, `light_material`, `fill_records` and the first kilobyte of `mesh_draw`), so every smooth draw evicts the vertex and triangle code it is about to run: about 9 µs per draw, 22 draws. Padding by 448 bytes leaves them on `fill_records` and `mesh_draw`. The mesh phase leaves about 2 KB of I-cache lines free and these helpers need 3.2 KB, so some overlap is unavoidable, but which lines they take should not depend on the build: pinning the per-draw cold helpers (these two, `set_mode_special`, the texture bind path) at fixed, measured colours is part of WC8.
+- **What a game gets:** its options are its own table (`settings_init(menu, &table)`; the demo's is `src/scenes/game_settings.c`), the Start menu runs through the engine's `menu_driver` with a callback for its events, the Debug tab takes the game's scenes and items by registration, `engine_options_apply()` applies the system options a game names, and `tools/check_boundary.sh` (CI) fails when an engine directory includes, declares or links a game symbol.
