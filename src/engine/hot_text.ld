@@ -63,6 +63,7 @@
          * on one phase or another with each build: 40 lines of the shadow code
          * in S6.3, of the particle code in S7 (+3-4 %, D35). With the frame
          * queue (Phase 3 S2) it only moves on to the queue's next chunk */
+        __engine_hot_rare = .;          /* the "rare zone" the warm block is placed on (below) */
         *(.text.rspq_next_buffer)
         *(.text.__rspq_deferred_poll)
         *(.text.rspq_flush_internal)
@@ -76,6 +77,38 @@
          * mesh_draw (ENGINE_HOT_LOOP) wrap onto the head's shadow code */
         *(.text.engine_hot)
         __engine_hot_end = .;
+        /* ---- Warm code (Wave 5 WC8, docs/HARDWARE.md "Warm code") ----------
+         * Cold functions that run once per draw or per material change, in the
+         * middle of the mesh phase: the smooth-shading light setup, the
+         * translucent mode helper, the texture bind. They cannot join the hot
+         * block (the mesh phase has no 4.5 KB to give), and left to the linker
+         * they land on a different part of it with every build: on the lines
+         * of fill_records and mesh_draw the light setup cost the Showcase 2 %
+         * (WC5), the bind path 5 % of the texture steps (WC7).
+         *
+         * Here each gets a fixed I-cache colour, relative to the hot block:
+         * the light setup starts on the first line of the "rare zone", the
+         * ~1.6 KB of libdragon's buffer-switch code (__engine_hot_rare: with
+         * the frame queue it hardly ever runs, yet the mesh phase holds its
+         * lines), the bind path follows it (over the zone's rest, fog and the
+         * matrix helpers), and the two helpers whose bodies mostly do not run
+         * per draw end where the zone starts (over the mode-change code).
+         * Five layouts were measured on the console (BENCHMARKS.md, WC7).
+         *
+         * The two offsets are slots counted back from the zone: 0xD40 - 0x800
+         * bytes for set_mode_special, 0x800 for shade_records_cold. A function
+         * that outgrows its slot makes the next padding wrap by 16 KB, which
+         * tools/hot_text.py reports: raise both offsets by what it needs. */
+        . += (0x4000 - ((. - __engine_hot_rare + 0xd40) & 0x3fff)) & 0x3fff;
+        __engine_warm_start = .;
+        *render/mesh.o(.text.set_mode_special .text.set_mode_special.*)
+        . += (0x4000 - ((. - __engine_hot_rare + 0x800) & 0x3fff)) & 0x3fff;
+        *render/mesh.o(.text.shade_records_cold .text.shade_records_cold.*)
+        . += (0x4000 - ((. - __engine_hot_rare) & 0x3fff)) & 0x3fff;
+        *render/lighting.o(.text.lighting_vertex_setup)
+        *render/tmem.o(.text.tmem_bind)
+        *render/texture.o(.text.texture_bind)
+        __engine_warm_end = .;
         /* make LAYOUT_PAD=N: N bytes here move all other code (layout_pad.c) */
         KEEP(*(.text.engine_layout_pad))
         /* ---- end of engine hot text --------------------------------------- */

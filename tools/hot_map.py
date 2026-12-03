@@ -51,6 +51,14 @@ def hot_map(elf, icache=False):
                 extra = f"  icache {addr & ICACHE_MASK:#06x}..{(addr + size - 1) & ICACHE_MASK:#06x}"
             lines.append(f"T {addr - lo:6d} {size:5d} {name}{extra}")
     lines.append(f"T block {hi - lo} bytes")
+    # The warm block after it (hot_text.ld): fixed I-cache colours too, so a
+    # change there is a change of the pinned layout
+    if "__engine_warm_start" in marks and "__engine_warm_end" in marks:
+        wlo, whi = marks["__engine_warm_start"], marks["__engine_warm_end"]
+        for addr, size, kind, name in sized:
+            if kind in "tT" and wlo <= addr < whi:
+                lines.append(f"W {addr - lo:6d} {size:5d} {name}")
+        lines.append(f"W block {whi - wlo} bytes at {wlo - lo}")
     for start, end, colour, _names in hot_data.GROUPS:
         if start not in marks or end not in marks:
             lines.append(f"D {colour:#06x} group {start} missing")

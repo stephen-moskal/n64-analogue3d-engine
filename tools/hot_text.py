@@ -134,6 +134,17 @@ COLD_OK = {"shade_records_cold", "shade_records_cold.constprop.0",   # once per 
            # particle_draw groups the emitters by blend mode once, before its loops
            "particle_batches"}
 
+# Warm code: cold functions that run once per draw or per material change, in
+# the middle of the mesh phase (COLD_OK lets the phases call them). hot_text.ld
+# links them in a block of their own after the hot block, each at a fixed
+# I-cache colour (docs/HARDWARE.md "Warm code"). The anchor starts on the first
+# line of the rare zone (__engine_hot_rare: libdragon's buffer-switch code,
+# RARE below) and must share lines with no other code of the mesh phase.
+WARM = ["set_mode_special", "shade_records_cold", "lighting_vertex_setup", "tmem_bind", "texture_bind"]
+WARM_ANCHOR = "lighting_vertex_setup"
+RARE = {"rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal", "memset"}
+WARM_SPAN_MAX = 0x3000              # hot end to warm end: a wrapped padding adds 16 KB
+
 # Calls made through function pointers, which the disassembly scan cannot
 # follow: caller -> the targets this engine's data actually reaches (the
 # RGBA16 texture path loads with LOAD_BLOCK). Only matters for code in the block.
@@ -157,7 +168,8 @@ def read_symbols(elf):
         parts = line.split()
         if len(parts) == 4 and parts[2] in ("T", "t"):
             funcs.setdefault(parts[3], (int(parts[0], 16), int(parts[1], 16)))
-        elif len(parts) == 3 and parts[2] in ("__engine_hot_start", "__engine_hot_end"):
+        elif len(parts) == 3 and parts[2] in ("__engine_hot_start", "__engine_hot_end", "__engine_hot_rare",
+                                              "__engine_warm_start", "__engine_warm_end"):
             marks[parts[2]] = int(parts[0], 16)
     return funcs, marks
 
@@ -250,6 +262,50 @@ def phase_members(elf, funcs, marks):
     return result
 
 
+def check_warm(funcs, marks, phases, errors, notes, verbose):
+    """The warm block: its functions are in it, the anchor is on the rare zone
+    alone, no padding wrapped. Returns the summary text (lines each warm
+    function shares with the mesh phase's other code), or None without a block."""
+    if not all(m in marks for m in ("__engine_hot_rare", "__engine_warm_start", "__engine_warm_end")):
+        notes.append("no warm block in this ELF (hot_text.ld older than WC8)")
+        return None
+    rare, lo, hi = marks["__engine_hot_rare"], marks["__engine_warm_start"], marks["__engine_warm_end"]
+    span = hi - marks["__engine_hot_end"]
+    if span > WARM_SPAN_MAX:
+        errors.append(f"warm: the block ends {span} bytes after the hot block (limit {WARM_SPAN_MAX}): a function "
+                      "outgrew its slot, so the padding after it wrapped by 16 KB; raise the offsets in hot_text.ld")
+    members = {m: funcs[m] for m in phases.get("mesh", (set(), set(), []))[0] if m in funcs}
+    parts, absent = [], []
+    for w in WARM:
+        name = next((f for f in sorted(funcs) if f == w or f.startswith(w + ".")), None)
+        if name is None:
+            absent.append(w)
+            continue
+        a, s = funcs[name]
+        if not (lo <= a and a + s <= hi):
+            errors.append(f"warm: {name} at {a:#x} is outside the warm block (hot_text.ld selects it by object "
+                          "file and function name: renamed, moved or inlined?)")
+            continue
+        mine = lines_of(a, s)
+        shared = {m: collide(mine, lines_of(*r)) for m, r in members.items() if m not in RARE}
+        shared = {m: n for m, n in shared.items() if n}
+        total = sum(shared.values())
+        if w == WARM_ANCHOR:
+            if (a - rare) % (N_LINES * LINE_BYTES):
+                errors.append(f"warm: {name} does not start on the rare zone's first line "
+                              f"({a:#x}, zone colour {rare % (N_LINES * LINE_BYTES):#06x})")
+            if total:
+                errors.append(f"warm: {name} shares {total} lines with the mesh phase outside the rare zone: "
+                              + ", ".join(f"{m} ({n})" for m, n in sorted(shared.items())))
+        parts.append(f"{w} {total}")
+        if verbose:
+            print(f"  warm         {a:#010x} {s:6d}  {name}: " +
+                  (", ".join(f"{m} ({n})" for m, n in sorted(shared.items())) or "rare zone or free lines only"))
+    if absent:
+        notes.append("warm functions not in this ELF (not linked by this game): " + ", ".join(absent))
+    return f"warm {(hi - lo) / 1024:.1f} KB, lines shared with mesh code: " + ", ".join(parts)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("elf")
@@ -297,6 +353,10 @@ def main():
         if args.verbose:
             for m, (a, s) in ranges:
                 print(f"  {phase:12s} {a:#010x} {s:6d}  {m}")
+
+    warm = check_warm(funcs, marks, phases, errors, notes, args.verbose)
+    if warm:
+        summary.append(warm)
 
     block = hot_hi - hot_lo
     print(f"hot text {block / 1024:.1f} KB at {hot_lo:#x} | " + " | ".join(summary))
