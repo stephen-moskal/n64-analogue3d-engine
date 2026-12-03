@@ -875,6 +875,10 @@ static void bench_update(Scene *scene, float dt) {
     scene->camera.azimuth = step_frame * (CAMERA_SPIN / 60.0f);
     scene->camera.dirty = true;
 
+    // A kind's own per-frame work (LOD selection, animated lights)
+    const BenchKindOps *frame_ops = kind_ops[steps[step_index].kind];
+    if (frame_ops && frame_ops->update) frame_ops->update(scene, step_frame);
+
     if (step_frame == WARMUP_FRAMES) {
         frametime_reset();
         input_reset_timing();

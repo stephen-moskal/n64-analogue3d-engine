@@ -27,6 +27,9 @@ typedef struct {
     bool in_all;                                  // Bench = All runs its steps too (after the built-in kinds)
     void (*build_steps)(void);                    // bench_add_step() for each step, in run order
     void (*setup_step)(Scene *scene, int param);  // after the scene's reset for the step
+    void (*update)(Scene *scene, int step_frame); // optional: every frame of a step, in the scene's update after
+                                                  // the camera path moved (step_frame counts from 0: frame-locked,
+                                                  // so a kind that derives its state from it repeats exactly)
     void (*finish_step)(int step, int param);     // optional: after the step's rows (extra CSV rows)
     void (*teardown)(void);                       // optional: the run leaves the kind (next kind, end, abort)
     const char *(*describe)(int param, int *value); // optional: the HUD line, a format with one %d (*value,
