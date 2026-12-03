@@ -25,7 +25,7 @@ SceneManager
 |-----------|-------|----------|
 | Display, Z-buffer | `engine_init()` (`src/engine/engine.c`) | Application |
 | Input, fonts, audio | `engine_init()` (initialized once) | Application |
-| Start menu (global) | built in `main.c`, driven by the demo scene | Application |
+| Start menu (global) | built in `main.c`, driven by `scenes/game_menu.c` for the scenes that offer it (Showcase, Legacy) | Application |
 | Camera, lighting, collision, physics | Scene | Scene load/unload |
 | Objects, textures | Scene | Scene load/unload |
 
@@ -105,7 +105,7 @@ Two things a new scene must do itself:
 - **Push its controls.** Input is polled by the engine before every scene update (since S9), but a scene's actions only fire once it has pushed its contexts (`action_push_context`, usually in `on_init`, popped in `on_cleanup`; [INPUT.md](INPUT.md)). The Debug tab's D-Up/D-Down shortcuts work in every scene.
 - **Drive the Start menu, if it wants one.** The global menu is opened, updated and drawn by `demo_scene.c` only ([MENU_SYSTEM.md](MENU_SYSTEM.md)); the benchmark scene and the mesh viewer have none.
 
-A scene becomes active through `scene_manager_switch()`: `main.c` starts the demo and switches to the benchmark or the mesh viewer from the Debug tab's Scene item (Demo / Benchmark / Viewer). The scenes without a menu report that they are done (`benchmark_scene_finished()`, `viewer_scene_finished()`; the viewer when Start is pressed), and `app_frame()` in `main.c` then fades back to the demo and sets the Debug tab's Scene item back to Demo. The full recipe for adding and registering a scene is in [EXTENDING.md](EXTENDING.md).
+A scene becomes active through `scene_manager_switch()`: `main.c` starts the Showcase and switches to the benchmark, the mesh viewer or the Legacy scene from the Debug tab's Scene item (Showcase / Benchmark / Viewer / Legacy). The scenes without a menu report that they are done (`benchmark_scene_finished()`, `viewer_scene_finished()`; the viewer when Start is pressed), and `app_frame()` in `main.c` then fades back to the Showcase and sets the Debug tab's Scene item with it. The full recipe for adding and registering a scene is in [EXTENDING.md](EXTENDING.md).
 
 ## Scene Lifecycle
 
@@ -423,14 +423,14 @@ A ray from the look-at point toward the camera snaps the camera in front of the 
 
 Shared resources (framebuffers, Z-buffer, fonts, audio) persist across scene transitions; everything a scene loads should be freed by its cleanup. Measured numbers (heap in use after the demo loads, framebuffer and Z-buffer sizes, stack peak) are in [BENCHMARKS.md](BENCHMARKS.md), and the Memory overlay page shows them live, including the heap delta since boot ([PROFILING.md](PROFILING.md)). Design for 4 MB of RDRAM even though the Analogue 3D reports 8 MB.
 
-## Demo Scene
+## Legacy Scene (the original demo)
 
-The demo scene (`src/scenes/demo_scene.c`) exercises most of the engine:
+The Legacy scene (`src/scenes/demo_scene.c`; its code keeps the `demo_` names) was the engine's only game scene until the Showcase ([SHOWCASE.md](SHOWCASE.md)) became the one the game boots into (2026-12-03). It is entered with Debug → Scene = Legacy and exercises most of the engine:
 
 - Six mesh objects: textured rotating cube, two pillars, platform, rotating pyramid and a static sphere (the curved-surface test object), plus three billboards (a marker and two trees)
 - B spawns (then re-launches) a physics ball, a scene object with a body and a sphere collider that casts a shadow and can be selected, and fires particle bursts on the pillar tops; torch flames burn while point lights are on
 - Object selection (Z, D-Left/Right) and move/rotate/scale (A cycles the mode, stick and C-buttons manipulate). Colliders move with their objects: the platform's collider is its box, so the ball lands on the platform wherever it is moved. A ball being transformed is held in place (kinematic) and drops when the mode ends
-- The Start menu: background, lighting, shadows, point lights, atmosphere presets, camera mode and collision, frame rate, sound, control remapping, Reset Scene, and the Debug tab
+- The Start menu with every option in effect (the scene's scope is all of them): background, lighting, shadows, point lights, atmosphere presets, camera mode and collision, frame rate, sound, control remapping, Reset Scene, and the Debug tab, whose Dialog item only this scene enables
 - Its options (`src/ui/settings.c`) are applied when they change, and all of them after every (re)init, so the scene always matches the menu (D27)
 - HUD: title, object counts, triangles/uploads/collisions/raycast distance, FPS and CPU time, camera mode and position
 
@@ -438,7 +438,7 @@ The benchmark scene (`src/scenes/benchmark_scene.c`) is a second, menu-less scen
 
 ## Mesh Viewer
 
-The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is the third scene, a developer's tool without the Start menu: Start > Debug > Scene = Viewer enters it, Start leaves it for the demo. It shows one mesh at a time, the built-in shapes first and then every `.mesh` file in `rom:/meshes/`, on the floor grid with a projected shadow and an orbital camera, with the mesh's counts, load time, heap, geometry block colours and draw time in a HUD. It pushes its own action context (the demo's names come back on the Input overlay page when it is left) and loads and frees one mesh and its sprites at a time, so a soft reset or a switch away and back leaks nothing. Controls, HUD figures and limits: [VIEWER.md](VIEWER.md).
+The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is a developer's tool without the Start menu: Start > Debug > Scene = Viewer enters it, Start leaves it for the Showcase. It shows one mesh at a time, the built-in shapes first and then every `.mesh` file in `rom:/meshes/`, on the floor grid with a projected shadow and an orbital camera, with the mesh's counts, load time, heap, geometry block colours and draw time in a HUD. It pushes its own action context (the demo's names come back on the Input overlay page when it is left) and loads and frees one mesh and its sprites at a time, so a soft reset or a switch away and back leaks nothing. Controls, HUD figures and limits: [VIEWER.md](VIEWER.md).
 
 ## Source Files
 

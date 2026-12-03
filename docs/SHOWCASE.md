@@ -12,9 +12,9 @@ Sources:
 
 ## Entering and leaving
 
-Start → Debug → **Scene = Showcase**, close the menu with A: the demo fades to the courtyard. **Start** fades back to the demo and sets the Scene item back to Demo (`showcase_scene_finished()`, `app_frame()` in `src/main.c`). The scene has no Start menu of its own; the Debug tab's D-Up (overlay pages) and D-Down (CSV dump) work in it. `make SHOWCASE=1` boots straight into it (below).
+The Showcase is the scene the game boots into, and the one it comes back to when a benchmark ends or the mesh viewer is left (`main.c`; since 2026-12-03, before that the demo was, now the Legacy scene). **Start** opens the Start menu ([MENU_SYSTEM.md](MENU_SYSTEM.md); the driver is `src/scenes/game_menu.c`): its Debug tab switches to the other scenes (Scene = Benchmark / Viewer / Legacy) and back (Scene = Showcase). Of the game's options the scene applies the system ones (frame rate, UI style of the menu, latency, rumble, the Sound tab), **Debug Text** (its HUD) and **Reset Scene**; the others belong to the Legacy scene and are greyed out here, because the scene's own buttons set its time of day, shading and level tint. While the menu is open the courtyard keeps moving and the scene's buttons rest; a running tour ends when the menu opens (`SHOW,ABORTED`). The Debug tab's D-Up (overlay pages) and D-Down (CSV dump) work as everywhere, and Reset Soak resets this scene (0 B over ten resets). `make SHOWCASE=1` adds the measured tour at boot (below).
 
-The scene starts at the first view, by day, every time it is entered, with the materials' own shading: the demo's cleanup resets the shading override, and so does every boot. The scene saves the override it finds and puts it back when it ends.
+The scene starts at the first view, by day, every time it is entered, with the materials' own shading: the Legacy scene's cleanup resets the shading override, and so does every boot. The scene saves the override it finds and puts it back when it ends.
 
 ## Controls
 
@@ -27,9 +27,9 @@ The scene starts at the first view, by day, every time it is entered, with the m
 | C-Right | shading: smooth materials as authored, or every one flat (`mesh_set_shading_override`, as in the mesh viewer) |
 | R / L | next / previous view (the camera glides there; the time of day stays) |
 | Z | auto tour on / off (looping; it owns the camera, the time, the tint, the shading and the particles' blend while it runs) |
-| Start | back to the demo |
+| Start | the Start menu (any player; the opener drives it) |
 
-Player 1 drives the scene; any player's Start leaves it. The bindings are a context of the scene's own ("Showcase", consuming, pushed for every player in `on_init`, popped in `on_cleanup`); D-Up and D-Down stay free for the engine's debug context. The Input overlay page names the scene's actions while it runs. The HUD's second line names the view (`TOUR 3/10 relic`, `VIEW …` after L/R, `FREE CAMERA` after the stick) and what is in effect: `TINT`, `FLAT`, `ADD` (additive particles).
+Player 1 drives the scene; any player's Start opens the menu. The bindings are a context of the scene's own ("Showcase", consuming, pushed for every player in `on_init`, popped in `on_cleanup`); D-Up and D-Down stay free for the engine's debug context. The Input overlay page names the scene's actions while it runs. The HUD's second line names the view (`TOUR 3/10 relic`, `VIEW …` after L/R, `FREE CAMERA` after the stick) and what is in effect: `TINT`, `FLAT`, `ADD` (additive particles).
 
 ## The courtyard
 

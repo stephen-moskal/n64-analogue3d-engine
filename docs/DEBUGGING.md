@@ -29,13 +29,13 @@ Start → L/R to the **Debug** tab (the Start menu exists in the demo scene). Va
 | RDP Check | Off / On | runtime RDP validator (debug) |
 | Dump CSV | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
 | Reset Peaks | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
-| Scene | Demo / Benchmark / Viewer / Showcase | switches scene with a fade (Viewer: the mesh viewer, below; Showcase: [SHOWCASE.md](SHOWCASE.md)) |
+| Scene | Showcase / Benchmark / Viewer / Legacy | switches scene with a fade (Showcase: the scene the game boots into, [SHOWCASE.md](SHOWCASE.md); Viewer: the mesh viewer, below; Legacy: the original demo with every option) |
 | Bench | All / Objects / Particles / Lights / Textures / Shadows / Fillrate / Overload / Layout / Audio / UI / Latency / Mesh / RSP / Assets | which benchmark the Benchmark scene runs (BENCHMARKS.md) |
 | RDP Log | --- / Capture! | logs two frames of RDP commands (debug) |
 | Crash Test | --- / Assert! | triggers `assertf()` (debug) |
 | Reset Soak | --- / Run! | one warm-up and 10 measured scene resets, logs the heap delta (see below) |
 | Menu Sweep | --- / Run! | steps every menu option, restores the originals (see below) |
-| Dialog | --- / Talk! | starts the demo's conversation in the text box once the menu has closed (the demo scene only; [DIALOG.md](DIALOG.md)) |
+| Dialog | --- / Talk! | starts the conversation in the text box once the menu has closed; greyed out except in the Legacy scene, which runs it ([DIALOG.md](DIALOG.md)) |
 
 Shortcuts with the menu closed: **D-Up** cycles overlay pages, **D-Down** dumps CSV (with the same ~2 s delay). They are the engine's debug context (`action_ctx_debug`, [INPUT.md](INPUT.md)), which the Debug tab pushes for player 1 below every game context. A game binding on D-Up or D-Down (the Controls tab) therefore takes the button first, and so do a menu or a dialog, whose UI context is modal. They work in every scene, the benchmark's included.
 
@@ -54,7 +54,7 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 
 ## Screenshot tour
 
-`libdragon make TOUR=1` builds `engine-debug-tour.z64`: the demo walks itself through a fixed list of states on a timer, no controller needed (`src/scenes/demo_tour.c`). Each state logs `TOUR,<step>,<name>,<seconds since boot>` as it begins:
+`libdragon make TOUR=1` builds `engine-debug-tour.z64`: the game walks itself through a fixed list of states on a timer, no controller needed (`src/scenes/demo_tour.c`). This ROM boots into the Legacy scene, whose options most stops show, and ends in the Showcase. Each state logs `TOUR,<step>,<name>,<seconds since boot>` as it begins:
 
 | Step | Seconds | On screen |
 |---|---|---|
@@ -65,7 +65,10 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 | night | 21–26 | the Night preset with point lights (torches) |
 | profiler / frame / input | 26–41 | the three overlay pages, 5 s each (HUD off for the Profiler page) |
 | dialog | 41–48 | the demo conversation's first page |
-| benchmark | 48– | Bench = Objects (8 to 64 pillars), then back to the demo |
+| benchmark | 48–83 | Bench = Objects (8 to 64 pillars) |
+| showcase | 83–91 | Scene = Showcase from the Debug tab: the benchmark is cut short, the courtyard fades in |
+| showcase_menu | 91–96 | the Start menu in the Showcase, on the Debug tab |
+| showcase_soak | 96–116 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
 
 The README images are ares window captures taken in the middle of each state and cropped to the picture. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `menu_set_value`), so it also checks that those paths still reach the scene.
 

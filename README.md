@@ -4,11 +4,15 @@ A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/Dra
 
 **Verified on real hardware** (Analogue 3D via SummerCart64) and the ares emulator. Developed on Windows 11 and macOS. Every stage of the [roadmap](docs/ROADMAP_v2.md) is measured on the Analogue 3D before it is committed ([BENCHMARKS.md](docs/BENCHMARKS.md)).
 
-![The demo scene: textured cube, pillars, pyramid, sphere and billboard trees with projected shadows under the Clear Day sky, and the debug HUD](docs/images/demo-scene.png)
+![The showcase courtyard by day, the scene the game boots into: the relic cube on a round pedestal between stone columns, an arch behind it, barrels, a crate and pines, snow-capped mountains on the horizon](docs/images/showcase-hero.png)
+
+The game boots into the **Showcase** (above, the console's own framebuffer). The original demo scene, with every option of the Start menu in effect, is one menu choice away: Start → Debug → Scene = **Legacy**.
+
+![The Legacy scene: textured cube, pillars, pyramid, sphere and billboard trees with projected shadows under the Clear Day sky, and the debug HUD](docs/images/demo-scene.png)
 
 ## In Pictures
 
-All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGING.md](docs/DEBUGGING.md#screenshot-tour)). Timings on screen are ares's, about 2.5× the Analogue 3D's: on the console the demo's default view takes 4.1–4.7 ms of CPU per frame.
+All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGING.md](docs/DEBUGGING.md#screenshot-tour)), which runs in the Legacy scene. Timings on screen are ares's, about 2.5× the Analogue 3D's: on the console the Legacy scene's default view takes 4.1–4.7 ms of CPU per frame.
 
 | | |
 |---|---|
@@ -25,7 +29,7 @@ All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGIN
 
 ### The showcase scene, from the console
 
-Debug → Scene = Showcase: a courtyard of meshes made in Blender around the cube, now a relic in a bronze frame. These four pictures are the Analogue 3D's own framebuffer, sent over USB by the scene's measured tour (`make SHOWCASE=1`, [SHOWCASE.md](docs/SHOWCASE.md)); the numbers on screen are the console's.
+The scene the game boots into: a courtyard of meshes made in Blender around the cube, now a relic in a bronze frame. Start opens the Start menu in it. These four pictures are the Analogue 3D's own framebuffer, sent over USB by the scene's measured tour (`make SHOWCASE=1`, [SHOWCASE.md](docs/SHOWCASE.md)); the numbers on screen are the console's.
 
 | | |
 |---|---|

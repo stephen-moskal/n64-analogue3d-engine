@@ -36,7 +36,7 @@ int main(void) {
 |---|---|
 | `scenes` | the scene manager the loop updates and draws |
 | `menu` | the Start menu; the debug overlay hides while it is open (NULL: never hidden) |
-| `on_frame(dt)` | the game's per-frame logic outside scenes, called after the scene update and the debug tooling, before rendering. The demo switches scenes there (Debug → Scene, and back to the demo when a benchmark ends) |
+| `on_frame(dt)` | the game's per-frame logic outside scenes, called after the scene update and the debug tooling, before rendering. The game switches scenes there (Debug → Scene, and back to the Showcase when a benchmark ends or the viewer is left) |
 
 ## Build constants (`engine_config.h`)
 

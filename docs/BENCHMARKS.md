@@ -1246,3 +1246,22 @@ The closing stage of Wave 2. `make SHOWCASE=1` boots into the scene, waits 15 s,
 - **Heap:** 147 KB allocated by the scene's init (meshes 59 KB, sprites 16 KB, the panorama 41 KB, tables 30 KB) plus 34 KB of HUD cache; in ares the heap is the same at every one of ten entries and 0 B stay after leaving.
 - **Layout.** The scene's object loop (148 bytes) did not fit the mesh phase: S5 left about 110 bytes of I-cache. It sits in the head of the hot block instead, on the I-cache lines of the benchmark's object loop (`ENGINE_HOT_LOOP_ALT`): only one scene's loop runs at a time. Its table is the engine's pinned per-object block, shared with the benchmark.
 - **The final tree, Bench = All against the S5 ROM:** mesh, light and shadow steps +0.1 to +0.7 %, particles +0.0 to +1.3 %, textures +1.8 to +2.8 %, the empty scene 0.95 → 0.98 ms (cold per-frame code moved with 13 KB of new text). **Against the wave's anchor:** objects +1.2 to +1.5 % (64 pillars 14.46 → 14.64 ms), lights +1.0 to +1.1 %, shadows +0.7 to +1.4 %, particles +0.6 to +1.4 %; textures +4.3 to +5.2 % (two steps over the 5 % line by 0.01 ms; +1.2 to +2.2 % in the padded twin, so layout: the unpinned texture-upload code, which S6 reworks). **Plain against `LAYOUT_PAD=448`:** every mesh, light, shadow and particle step within −1.3 to −0.2 %; textures −3 %.
+
+## Phase 3 · Wave 3 base: the game boots into the Showcase (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Asked for by the owner before Wave 3: the Showcase is the scene the game boots into and returns to, and the original demo is the Legacy scene (Debug → Scene = Legacy). The Start menu's driver moved out of the demo scene into `src/scenes/game_menu.c`, so the Showcase offers the menu too; a scene's scope greys out the options it does not apply. One unattended chain of four ROMs (`tools\a3d_run.ps1`): the anchor (the Wave 2 final ROM), this commit's Bench = All and Shade, its `make SHOWCASE=1` tour, and its `make TOUR=1` tour, which now ends in the Showcase with the menu open and a Reset Soak. Files `2026-12-03-p3-w3-anchor-all-...`, `2026-12-03-p3-w3-base-{all,shade}-...`, `2026-12-03-p3-w3-base-showcase-debug-a3d.csv`.
+
+| | Anchor (Wave 2 final) | This commit |
+|---|---|---|
+| Bench = All, 28 steps | | 0 regressions: every step −0.3 to −1.0 % |
+| 64 pillars | 14.64 ms | 14.57 ms |
+| Textures 1 / 8 | 4.43 / 4.64 ms | 4.39 / 4.61 ms |
+| Bench = Shade, 26 steps | | 0 regressions: −0.2 to +0.6 % |
+| Showcase tour, ten views (CPU avg) | 8.25–11.10 ms (S15's run, 2026-12-02) | 8.21–11.04 ms, 60.0 FPS in every view |
+| Reset Soak in the Showcase (ten resets) | not run on the console before | 0 B |
+
+- **The anchor repeated yesterday's run of the same ROM** (64 pillars 14.64 ms in both sittings), so the two days compare.
+- **Hot-neutral:** `tools/hot_map.py` shows the pinned layout of the Wave 2 final build. The small gain on every step is unpinned per-frame code that moved (the empty scene 0.98 → 0.97 ms).
+- **The Showcase with the menu's driver in its update** costs what it cost without it: the driver is two tests per frame while the menu is closed. The system options (frame rate, latency, rumble, sound, UI style) are now applied by the Showcase's first update, with the defaults the engine boots with.
+- **Seen in the console's own pictures** (`build\shots\w3-base-tour`): the Legacy scene's menu and dialog as before; the Showcase with the Start menu on the Debug tab (Scene = Showcase, the bottom HUD panel resting under the menu's key line). After the boot benchmark the log shows `Scene loaded: Showcase`.
+- **Comparison point for Wave 3:** `2026-12-03-p3-w3-base-all-bootbench-debug-a3d.csv`.

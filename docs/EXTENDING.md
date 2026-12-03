@@ -87,12 +87,12 @@ Steps:
 3. Draw 3D geometry in `on_draw`, but don't clear the screen or draw the sky: `scene_draw()` already did. Particles, text and the menu go in `on_post_draw`. Pass the renderers `scene_view_camera()` and `scene_view_light()`, not `&scene->camera` / `&scene->lighting`: `scene_draw()` copies the scene's camera and lighting there each frame, at a pinned D-cache colour (D35).
 4. Free in `on_cleanup` everything `on_init` created: meshes, emitters, hand-loaded textures, the BGM.
 5. In `main.c` (at boot, or in `app_frame()`), include the header and switch with `scene_manager_switch(&scene_mgr, my_scene_get(), TRANSITION_FADE_BLACK, 3.0f)` (the speed is fade progress per second; `TRANSITION_CUT` switches at once).
-6. To pick the scene from Debug → Scene: add a name to `scene_options[]` in `debug_menu.c`, raise the Scene item's option count in `debug_menu_init()`, and handle the new index where `main.c` calls `debug_consume_scene_request()` (0 = demo, 1 = benchmark today; the `else` branch falls back to the demo). When `main.c` changes scene by itself, call `debug_menu_set_active_scene()` so the item follows, as the benchmark's return to the demo does.
+6. To pick the scene from Debug → Scene: add a value to `DebugScene` in `debug_menu.h` and its name to `scene_options[]` in `debug_menu.c` (a static assert keeps them the same length), and handle the value where `main.c` calls `debug_consume_scene_request()` (anything unhandled goes to the Showcase, the scene the game boots into). When `main.c` changes scene by itself, call `debug_menu_set_active_scene()` so the item follows, as `go_home()` does when a benchmark ends.
 7. Check for leaks with Debug → Reset Soak: one warm-up reset and 10 measured soft resets of the current scene, then a `SOAK,...,delta=` log line that should read 0.
 
 Gotchas:
 
-- **The Start menu belongs to the demo.** `demo_update()` opens and updates it and `demo_post_draw()` draws it. In any other scene Start doesn't open the menu (the benchmark uses it to abort), so the Debug tab (Scene, Reset Soak) is out of reach. Either drive the menu yourself, or give the scene an exit the way `benchmark_scene_finished()` does (`main.c` polls it and returns to the demo). The Settings, Sound, Lighting, Environ and Controls tabs are defined in `src/ui/settings.c` and only take effect in the demo, which applies them.
+- **A scene offers the Start menu through `src/scenes/game_menu.h`**, four calls: `game_menu_begin(scope, count)` in `on_init`, `game_menu_update(MY_MENU_ACTION, may_open)` and `game_menu_apply_system()` in `on_update`, `game_menu_draw()` last in `on_post_draw`, `game_menu_end()` in `on_cleanup`. The Showcase and the Legacy scene do; in a scene that doesn't, Start doesn't open the menu (the benchmark uses it to abort, the viewer to leave), so the Debug tab (Scene, Reset Soak) is out of reach and the scene needs an exit the way `benchmark_scene_finished()` gives one (`main.c` polls it and returns to the Showcase). The scope is the list of options (`SettingId`) the scene applies: every other option is greyed out while the scene runs. `GAME_MENU_SYSTEM_OPTIONS` are the ones no scene owns (frame rate, UI style, latency, rumble, the Sound tab), applied by `game_menu_apply_system()`; the Legacy scene passes `NULL` (it applies every option); the Showcase adds Debug Text and Reset Scene and reads them itself.
 
   ```c
   extern Menu start_menu;                          // owned by main.c
@@ -301,7 +301,7 @@ Gotchas:
 
 - Options apply while the menu is still open. B reverts every tab to the snapshot taken by `menu_open()`; the reverted options count as changed and are applied again. Reset Scene is acted on only after the menu closes.
 - The Controls tab is generated from the demo's actions (`src/scenes/demo_controls.c`): a new remappable action (inserted before `ACT_MENU`) gets its option automatically, and the tab has one slot left. Non-remappable actions go after `ACT_MENU`.
-- Only the demo drives the Start menu (see [Add a scene](#add-a-scene)).
+- A scene offers the Start menu through `scenes/game_menu.h` and greys out the options outside its scope (see [Add a scene](#add-a-scene)). An option every scene should honour goes into `GAME_MENU_SYSTEM_OPTIONS` and `game_menu_apply_system()`.
 
 ---
 

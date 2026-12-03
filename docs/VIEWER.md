@@ -6,7 +6,7 @@ Source: `src/scenes/viewer_scene.c` (the scene, and the file-system side of runt
 
 ## Entering and leaving
 
-Start → Debug → **Scene = Viewer**, close the menu with A: the demo fades to the viewer. **Start** in the viewer fades back to the demo and sets the Scene item back to Demo (`viewer_scene_finished()`, `app_frame()` in `src/main.c`). The viewer has no Start menu of its own; the Debug tab's D-Up / D-Down shortcuts (overlay pages, CSV dump) work in it, and the RDP validator, switched on in the demo before entering, stays on. Reset Soak needs the Debug tab, so it cannot be started in the viewer by hand: to check for leaks, watch the Memory overlay page's heap while stepping through the list, leaving and coming back. (A test build that started the soak with the textured crate shown reported `delta=0`.)
+Start → Debug → **Scene = Viewer**, close the menu with A: the scene fades to the viewer. **Start** in the viewer fades back to the Showcase, the scene the game boots into, and sets the Scene item back to Showcase (`viewer_scene_finished()`, `app_frame()` in `src/main.c`). The viewer has no Start menu of its own; the Debug tab's D-Up / D-Down shortcuts (overlay pages, CSV dump) work in it, and the RDP validator, switched on from the menu before entering, stays on. Reset Soak needs the Debug tab, so it cannot be started in the viewer by hand: to check for leaks, watch the Memory overlay page's heap while stepping through the list, leaving and coming back. (A test build that started the soak with the textured crate shown reported `delta=0`.)
 
 The mesh shown, the light preset, the atmosphere and the turntable survive a soft reset and leaving the viewer; the camera starts from its default view every time.
 
@@ -33,7 +33,7 @@ A file that does not load (missing, a bad file, over a limit: the loader's `Mesh
 | A | turntable on / off (on at first) |
 | B | reset the view (and the turntable's angle) |
 | C-Right | shading: smooth materials as authored, or all flat (the shading override, Phase 3 S5) |
-| Start | back to the demo |
+| Start | back to the Showcase |
 
 Player 1 drives the viewer; any player's Start leaves it. The bindings are a context of the viewer's own ("Viewer", consuming, pushed for every player in `on_init` and popped in `on_cleanup`; [INPUT.md](INPUT.md)); D-Up and D-Down stay free for the engine's debug context below it. While the viewer runs, the Input overlay page names its actions; the demo's names come back when it is left.
 
