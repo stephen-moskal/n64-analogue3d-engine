@@ -167,7 +167,7 @@ static void meter(int x, int row, float frac, color_t c) {
 
 static void page_stats(void) {
     const EngineStats *s = stats_get();
-    int rows = 11;
+    int rows = 12;
     panel(bar_col_x(TEXT_COLS), rows);
     int r = 0;
     line(r++, COL_HEAD, "STATS (last frame)");
@@ -183,6 +183,8 @@ static void page_stats(void) {
          (unsigned long)s->groups_drawn, (unsigned long)s->groups_culled_backface);
     line(r++, COL_TEXT, "Tex %lu (%luB) mode %lu",
          (unsigned long)s->tex_uploads, (unsigned long)s->tex_upload_bytes, (unsigned long)s->mode_changes);
+    line(r++, COL_TEXT, " TMEM hit %lu miss %lu",
+         (unsigned long)s->tex_hits, (unsigned long)s->tex_misses);
     line(r++, COL_TEXT, "Particles %lu drawn %lu",
          (unsigned long)s->particles_alive, (unsigned long)s->particles_drawn);
     line(r++, COL_TEXT, "Coll %lu pair %lu ray %lu",

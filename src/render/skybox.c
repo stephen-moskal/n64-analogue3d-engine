@@ -1,5 +1,6 @@
 #include "skybox.h"
 #include "atmosphere.h"
+#include "tmem.h"
 #include "../engine/engine.h"
 #include "../engine/engine_config.h"
 #include <malloc.h>
@@ -167,6 +168,10 @@ int skybox_begin(const Camera *cam, const LightConfig *light, color_t horizon, S
 
 void skybox_draw(const SkyBandPlan *p) {
     if (p->count == 0) return;
+    // Its pieces load up to the whole lower half (all of TMEM for an RGBA16
+    // image), its palette is palette 0 and it sets TILE0 and TILE1: nothing
+    // the TMEM owner placed is safe from it (tmem.h)
+    tmem_invalidate();
     if (p->copy) {
         rdpq_set_mode_copy(true);                // 1:1, transparent texels skipped
     } else {

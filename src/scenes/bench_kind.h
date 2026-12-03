@@ -76,6 +76,13 @@ void bench_set_instance_pos(int i, vec3_t pos);
 // (the six cube faces, the marker and the tree)
 #define BENCH_TEX_BOXES 8
 const Mesh *bench_tex_box(int slot);
+// Draw order by texture (Phase 3 S6): the instance table reordered so each
+// texture's instances follow each other, those whose texture TMEM holds at
+// the time of the call first (texture_order_table, render/texture.h); the
+// draw order changes, the picture does not. Called once at setup (Textures,
+// TMEM) it is a static grouping: one load per texture per frame while the
+// status line empties TMEM every frame (render/tmem.h, tmem_order).
+void bench_order_by_texture(void);
 
 // Shadows (LightConfig.shadow, off at the start of every step): the scene's
 // shadow loop draws a pillar's shadow for every instance, whatever its mesh.

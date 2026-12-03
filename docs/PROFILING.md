@@ -67,7 +67,8 @@ Per-frame counters written with `STATS_INC(field)`, `STATS_ADD(field, n)` and `S
 | `groups_drawn`, `groups_culled_backface` | face groups submitted / skipped as back-facing |
 | `tris_culled_backface` | curved-group triangles skipped by the per-triangle winding test (CSV column `tris_backface`) |
 | `mode_changes` | `rdpq_set_mode_standard()` in `mesh_draw` |
-| `tex_uploads`, `tex_upload_bytes` | texture loads issued (only for groups that survive culling) |
+| `tex_uploads`, `tex_upload_bytes` | texture loads issued (only for groups that survive culling, and since Phase 3 S6 only for textures that are not resident in TMEM) |
+| `tex_hits`, `tex_misses` | texture binds the TMEM owner answered without a load, and with one (Phase 3 S6, [TEXTURES.md](TEXTURES.md)) |
 | `fill_rects` | fill rectangles (sky, benchmark layers) |
 | `particles_alive / drawn` | particle pool usage |
 | `colliders`, `collision_pairs`, `raycasts` | collision world size, overlapping pairs, raycasts this frame |

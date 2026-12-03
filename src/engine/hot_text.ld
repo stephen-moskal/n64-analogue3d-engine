@@ -20,7 +20,7 @@
          * math), the floor (lighting).
          * tools/hot_text.py verifies every render phase after each build.
          *
-         * Texture uploads (texture_upload -> libdragon's sprite upload, ~7 KB)
+         * Texture loads (texture_bind -> libdragon's texture upload, ~7 KB)
          * are deliberately NOT here: with them the mesh phase needs ~17 KB and
          * would collide with rdpq_triangle_rsp. mesh_draw minimises uploads
          * instead (a texture already in TMEM is not uploaded again). */

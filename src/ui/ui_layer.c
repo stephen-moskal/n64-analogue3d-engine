@@ -2,6 +2,7 @@
 #include "text.h"
 #include "../debug/stats.h"
 #include "../engine/engine.h"
+#include "../render/tmem.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -172,6 +173,7 @@ void ui_layer_draw_part(UiLayer *layer, int x, int y, int sx, int sy, int sw, in
     rdpq_set_mode_copy(true);
     rdpq_tex_blit(&layer->surf, x + sx, y + sy,
                   &(rdpq_blitparms_t){ .s0 = sx, .t0 = sy, .width = sw, .height = sh });
+    tmem_invalidate();          // the blit loads strips over TMEM (render/tmem.h)
     STATS_INC(ui_blits);
 }
 
@@ -193,5 +195,6 @@ void ui_layer_draw(UiLayer *layer, int x, int y, int used_h) {
     // Copy mode: 4 pixels per RDP clock; alpha compare skips transparent texels
     rdpq_set_mode_copy(true);
     rdpq_tex_blit(&layer->surf, x, y, &(rdpq_blitparms_t){ .height = used_h });
+    tmem_invalidate();
     STATS_INC(ui_blits);
 }

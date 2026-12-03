@@ -655,7 +655,8 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/render/cube.c/h` | Cube geometry (textured, built on Mesh) |
 | `src/render/floor.c/h` | Checkered floor grid (dynamic, Z-biased, point light illumination) |
 | `src/render/lighting.c/h` | Blinn-Phong lighting, point lights, configurable sun |
-| `src/render/texture.c/h` | Texture slots, per-scene loading, TMEM upload ([TEXTURES.md](TEXTURES.md)) |
+| `src/render/texture.c/h` | Texture slots, per-scene loading, `texture_bind()` through the TMEM owner ([TEXTURES.md](TEXTURES.md)) |
+| `src/render/tmem.c/h` | The TMEM owner: what TMEM holds across draws, placement, eviction, draw order by texture (pure, host-tested) |
 | `src/render/billboard.c/h` | Billboard system: camera-facing textured quads ([BILLBOARDS.md](BILLBOARDS.md)) |
 | `src/render/shadow.c/h` | Shadow casting (blob + projected planar shadows) |
 | `src/render/particle.c/h` | Particle pool, emitters and update (host-tested); public API ([PARTICLES.md](PARTICLES.md)) |

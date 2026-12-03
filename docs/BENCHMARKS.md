@@ -1310,3 +1310,33 @@ Sheets and players without a renderer ([SPRITE_ANIM.md](SPRITE_ANIM.md)); the re
 - **Load:** a sheet is one allocation of the file's size (404 B for the placeholder, 408 B of heap) and loads in 0.42–0.44 ms; the four sheets in the ROM (the placeholder and the three rendered in Blender: gem_spin, flame, sparkle) load with status ok, CI4, 128×64, their 16 palette entries equal to the PNGs' and entry 0 transparent.
 - **Bench = All against the S11a ROM:** 0 regressions (64 pillars 14.56 → 14.53 ms). Hot-neutral. Release ROM 576 → 592 KB (the player and the loader 5.6 KB, the benchmark kind 2.6 KB, the sheets 4.8 KB).
 - **Found on the way:** with libdragon's `-ffast-math` GCC may run an FPU float-to-integer conversion ahead of the range check that guards it, and the VR4300 traps on converting NaN, infinity or an overflow. The player converts times and speeds from the float's bits with integer code.
+
+## Phase 3 · S6 the TMEM owner and CI4 textures, and the wave's final tree (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+`texture_bind()` loads a texture only when the TMEM owner (`src/render/tmem.c`) says it is not resident, and re-points TILE0 otherwise; the cube faces, the marker and the tree ship as CI4 ([TEXTURES.md](TEXTURES.md)). The wave's hot-changing stage, integrated last: this tree holds S11a and S7a too. One chain after the S7a ROM: `BENCH_KIND="ALL TMEM MESH"`, its `LAYOUT_PAD=448` twin (All and TMEM), the `make SHOWCASE=1` tour and the `make TOUR=1` tour. Files `2026-12-03-p3-s6-{all,tmem,mesh}-...`, `...-s6-pad448-{all,tmem}-...`, `2026-12-03-p3-s6-showcase-debug-a3d.csv`.
+
+Bench = All, Textures steps (16 textured boxes; before: the S7a ROM):
+
+| Distinct textures | Uploads per frame | CPU ms | RDP busy ms | `LAYOUT_PAD=448` twin, CPU ms |
+|---|---|---|---|---|
+| 1 | 16 → 1 | 4.33 → 3.38 (−22 %) | 1.23 → 1.08 | 3.45 |
+| 2 | 16 → 2 | 4.34 → 3.50 (−19 %) | 1.23 → 1.07 | 3.57 |
+| 4 | 16 → 4 | 4.52 → 3.74 (−17 %) | 1.23 → 1.09 | 3.81 |
+| 8 | 16 → 8 | 4.53 → 4.20 (−7 %) | 1.23 → 1.10 | 4.28 |
+
+Bench = TMEM (16 boxes, CPU ms; uploads per frame in brackets):
+
+| Textures | RGBA16 | RGBA16 grouped | CI4 | CI4 grouped |
+|---|---|---|---|---|
+| 1 | 3.30 (1) | 3.34 (1) | 3.33 (1) | 3.36 (1) |
+| 2 | 3.60 (2) | 3.46 (2) | 3.65 (2) | 3.48 (2) |
+| 4 | 4.92 (16) | 3.69 (4) | 4.03 (4) | 3.73 (4) |
+| 8 | 4.93 (16) | 4.13 (8) | 5.07 (16) | 4.19 (8) |
+
+- **Acceptance, as restated when the stage started** (uploads per frame at most the number of distinct textures, from 16): met, 1 / 2 / 4 / 8. The roadmap's "0 uploads" and "8 textures ≤ 4" are not reachable while text, HUD blits or the panorama write TMEM every frame: every frame starts with an empty TMEM, so each texture drawn loads once. A test build of the Showcase without HUD and panorama held 0.01 uploads per frame in ares.
+- **What an upload costs:** about 100 µs each with everything it evicts (4 textures ungrouped RGBA16, 16 loads: 4.92 ms; grouped, 4 loads: 3.69 ms). A re-pointed tile costs about 15 µs (2 textures ungrouped against grouped: 0.14 ms for 14 re-points), so grouping by texture pays even when everything is resident. CI4 against RGBA16 at the same upload count: +0.03 to +0.06 ms (one TLUT mode change per draw).
+- **Scenes** (uploads per frame, counted in ares): Legacy 5.8 → 4.8, the bytes loaded 11.8 → 2.5 KB; Showcase 4.9 → 3.9, 10 → 3.5 KB. The Showcase tour on the console: 8.10–10.92 ms (before: 8.21–11.04), 60.0 FPS in every view; its heap 1,074 → 1,066 KB (the CI4 sprites).
+- **Nothing drawn differently:** the golden RDP check in ares, 24 of 24 Bench = Mesh steps with identical triangle commands; the CI4 sprites decode to the same RGBA5551 texels as their RGBA16 versions (checked by the developer and again by the reviewer); the console's pictures of the Legacy scene, the relic and the crates look as before. The crate stays RGBA16 (16 colours shift 786 of its 1,024 texels).
+- **The rest of Bench = All against the S7a ROM:** +0.3 to +2.2 %, 0 regressions (64 pillars 14.53 → 14.63 ms; the anchor 14.57; the empty scene 0.93 → 0.95 ms). `mesh_draw` is the same 1,002 instructions; the stats block grew by 8 bytes (`tex_hits`, `tex_misses`) and the static data moved the render stack down by 32 bytes. **Plain against the padded twin:** objects, lights and shadows −0.4 to +0.2 %, particles +0.6 to +1.9 %, textures +1.9 to +2.1 % (the bind path and libdragon's load path are unpinned), TMEM steps alike.
+- **Reset Soak in the Showcase (ten resets, the tour ROM):** 0 B.
+- **Comparison point for Wave 4:** `2026-12-03-p3-s6-all-bootbench-debug-a3d.csv` (the wave's final tree).

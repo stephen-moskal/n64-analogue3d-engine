@@ -176,14 +176,18 @@ assets_anim      = $(addprefix filesystem/anim/,$(notdir $(assets_anim_json:%.js
 # Debug-only data, built under $(DEBUG_FS)/ instead of filesystem/: a debug ROM
 # packs a staging copy of filesystem/ plus these files, a release ROM packs
 # filesystem/ alone. Now: the demo track in the other encodings the audio
-# benchmark compares (Bench = Audio; it skips a track that is not packed).
+# benchmark compares (Bench = Audio; it skips a track that is not packed), and
+# the RGBA16 twins of the slot textures that ship as CI4 (Bench = TMEM,
+# rom:/tex16/<name>.sprite; it skips the RGBA16 steps without them).
 DEBUG_FS  := $(BUILD_DIR)/fs-debug
 DFS_STAGE := $(BUILD_DIR)/fs-stage
+TEX_TWINS := face_front face_back face_top face_bottom face_right face_left marker tree
 ifeq ($(BUILD),debug)
 debug_assets := $(DEBUG_FS)/audio/bench/demo_raw.wav64
 ifeq ($(SND_OPUS),1)
 debug_assets += $(DEBUG_FS)/audio/bench/demo_opus.wav64
 endif
+debug_assets += $(TEX_TWINS:%=$(DEBUG_FS)/tex16/%.sprite)
 endif
 
 # Audio encodings (audioconv64 --wav-compress: 0 raw, 1 VADPCM, 2 ULC, 3 Opus).
@@ -229,6 +233,12 @@ $(DEBUG_FS)/audio/bench/demo_opus.wav64: assets/audio/music/demo.wav
 	@echo "    [WAV64] $@"
 	@$(N64_AUDIOCONV) --wav-compress 3 -o $(BUILD_DIR)/audio_opus "$<"
 	@mv $(BUILD_DIR)/audio_opus/demo.wav64 $@
+
+# A texture's RGBA16 twin: the default flags, whatever its sidecar says
+$(DEBUG_FS)/tex16/%.sprite: assets/%.png
+	@mkdir -p $(dir $@)
+	@echo "    [SPRITE] $@"
+	@$(N64_MKSPRITE) $(MKSPRITE_FLAGS) -o $(dir $@) "$<"
 
 filesystem/fonts/%.font64: assets/fonts/%.ttf
 	@mkdir -p $(dir $@)

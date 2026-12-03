@@ -1,0 +1,130 @@
+#ifndef TMEM_H
+#define TMEM_H
+
+/*
+ * The TMEM owner (Phase 3 S6, docs/TEXTURES.md "TMEM residency").
+ *
+ * What the RDP's 4 KB of texture memory will hold, in command order: which
+ * textures are resident and where, and which of them the drawing tile (TILE0)
+ * describes. texture_bind() (texture.c) asks it at every texture switch of
+ * mesh_draw(), so a texture already in TMEM costs no load, also across draws
+ * and frames. This half is the planning and is pure (no libdragon, host-tested
+ * in tests/host/test_tmem.c): it decides, texture.c issues the RDP commands.
+ *
+ * TMEM is planned in 128-byte blocks, the size of one 16-colour palette (the
+ * RDP stores each palette entry four times: 8 bytes). The texels of a
+ * colour-indexed texture must lie in the lower half (blocks 0-15: the RDP
+ * reads palettes from the upper half), its palette in the upper half
+ * (palette p at 0x800 + 128 * p, p = 0..15); other formats go anywhere.
+ * A 32x32 RGBA16 texture takes 16 blocks, so two fit; a 32x32 CI4 texture
+ * takes 4 blocks of texels and one palette block, so four fit (with up to
+ * twelve palettes to spare); one RGBA16 texture at 0x600 and three CI4 ones
+ * fit together.
+ *
+ * Placement: texels first-fit from the bottom (aligned to 512 bytes when
+ * they take 512 or more), palettes from the top. When nothing is free, the
+ * placement that evicts the least recently used textures wins (LRU over
+ * binds; then the one that evicts fewer textures, then fewer blocks), so a
+ * texture the draw in progress has bound is evicted only when every resident
+ * texture has been bound by it. A sequence of more textures than fit,
+ * repeated (16 boxes cycling through 4 RGBA16 textures), then misses every
+ * time: order such draws by texture (tmem_order()).
+ *
+ * Every other TMEM client overwrites what it finds: it calls tmem_invalidate()
+ * (text, UI layer blits, the sky band). A recorded rspq block that binds
+ * textures must not be replayed: the plan is made when the commands are
+ * written.
+ */
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#define TMEM_BYTES        4096
+#define TMEM_BLOCK        128                       // bytes per planning block: one CI4 palette
+#define TMEM_BLOCKS       (TMEM_BYTES / TMEM_BLOCK)
+#define TMEM_PAL_BLOCK0   (TMEM_BLOCKS / 2)         // palette 0 at 0x800: the upper half
+#define TMEM_MAX_ENTRIES  16
+#define TMEM_KEY_NONE     (-1)
+
+// What TMEM holds. Struct of arrays: a bind scans the keys (two D-cache
+// lines) and touches the rest only for the entry it finds.
+typedef struct {
+    int16_t  key[TMEM_MAX_ENTRIES];        // texture key (texture.c: the slot), TMEM_KEY_NONE: unused
+    uint8_t  first[TMEM_MAX_ENTRIES];      // first texel block
+    uint8_t  count[TMEM_MAX_ENTRIES];      // texel blocks
+    uint8_t  pal_first[TMEM_MAX_ENTRIES];  // first palette block (TMEM_PAL_BLOCK0..), when pal_count
+    uint8_t  pal_count[TMEM_MAX_ENTRIES];  // palette blocks, 0: not colour-indexed
+    uint32_t stamp[TMEM_MAX_ENTRIES];      // the bind that used it last
+    uint32_t clock;                        // binds so far
+    int16_t  tile;                         // key TILE0 describes, TMEM_KEY_NONE: unknown
+} Tmem;
+
+// A texture as TMEM sees it
+typedef struct {
+    int16_t  key;
+    uint16_t bytes;           // texel bytes in TMEM (TMEM pitch x rows)
+    uint16_t pal_colors;      // palette entries loaded with it; 0: not colour-indexed
+    bool     pal_fixed;       // CI8: its palette starts at entry 0 (palette number 0)
+} TmemTexture;
+
+// What a bind must do
+typedef struct {
+    bool     load;            // not resident: load the texels at addr (and the palette), which sets TILE0
+    bool     set_tile;        // resident, but TILE0 describes something else: point it at addr
+    uint16_t addr;            // TMEM address of the texels
+    int8_t   palette;         // palette number (tile palette; TLUT entry palette * 16), -1: none
+    uint8_t  evicted;         // textures evicted to make room
+} TmemBind;
+
+void tmem_reset(Tmem *t);                               // empty, TILE0 unknown
+
+// Whether the texture can be resident at all (fits its half, palettes fit)
+bool tmem_fits(const TmemTexture *tex);
+
+// Plan the bind of a texture that tmem_fits() and record its effect: after
+// it the texture is resident and TILE0 describes it
+TmemBind tmem_bind(Tmem *t, const TmemTexture *tex);
+
+// Another client overwrote TMEM bytes [addr, addr + bytes), and the tile
+// descriptors: every texture that overlaps them is gone, TILE0 is unknown
+void tmem_drop_range(Tmem *t, int addr, int bytes);
+void tmem_drop_all(Tmem *t);
+// The key's texture changed or was freed
+void tmem_drop_key(Tmem *t, int key);
+
+bool tmem_resident(const Tmem *t, int key);
+int  tmem_resident_count(const Tmem *t);
+
+// Draw order by texture, for a table of n <= 255 draws in update or setup
+// code (never inside a drawing loop): keys[i] is the texture draw i binds
+// (TMEM_KEY_NONE: none). Writes a permutation of 0..n-1 to order[]: the draws
+// without a texture, then those whose texture is resident now (TILE0's
+// first), then the others; draws of one texture together, textures in the
+// order of their first draw, the draws of a texture in their own order.
+// What it saves, for N distinct textures of which C fit, per frame:
+//   - order recomputed every frame, in the update, from what TMEM holds
+//     then (resident ones first): N - C loads (none when N <= C), provided
+//     no other client empties TMEM between two frames;
+//   - order computed once (a static grouping): N loads when N > C, none
+//     when N <= C: LRU evicts the textures the next frame starts with
+//     before it draws them;
+//   - today's scenes: text or the panorama empties TMEM every frame, so
+//     either way N loads, against up to one per textured draw unordered.
+void tmem_order(const Tmem *t, const int16_t *keys, int n, uint8_t *order);
+
+// Apply an order from tmem_order() to a table of n entries of `stride` bytes
+// (at most TMEM_ORDER_MAX_STRIDE), in place: entry i becomes the entry that
+// was at order[i]. Whole entries move; nothing else is touched.
+#define TMEM_ORDER_MAX_STRIDE 128
+void tmem_apply_order(void *table, int n, int stride, const uint8_t *order);
+
+// The RDP's TMEM in command order: texture.c binds through it
+extern Tmem tmem_rdp;
+
+// For TMEM clients: the commands just written (or about to be) overwrite
+// TMEM and the tile descriptors. Text (text.c), UI layer blits (ui_layer.c)
+// and the sky band (skybox.c) call it. Code that loads a texture any other
+// way than texture_bind() must call it too (or bind through the owner).
+void tmem_invalidate(void);
+
+#endif

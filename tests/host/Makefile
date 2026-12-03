@@ -39,6 +39,7 @@ ENGINE_SRCS := \
 	$(SRC)/render/particle.c \
 	$(SRC)/render/postfx_grade.c \
 	$(SRC)/render/sky_band.c \
+	$(SRC)/render/tmem.c \
 	$(SRC)/scene/scene_objects.c \
 	$(SRC)/scenes/asset_view.c \
 	$(SRC)/scenes/demo_controls.c \

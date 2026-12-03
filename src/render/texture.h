@@ -16,12 +16,29 @@
 // Load the six cube-face textures into slots 0-5 (idempotent; frees first)
 void texture_init(void);
 const char *texture_cube_face_path(int face);
-int  texture_upload(int slot, rdpq_tile_t tile);
 void texture_cleanup(void);
+
+// Bind a slot's texture to TILE0 for the triangles that follow (mesh_draw,
+// at each textured face group whose slot differs from the group before).
+// TMEM residency (tmem.h, Phase 3 S6): a texture still in TMEM is not loaded
+// again, across draws and frames, only TILE0 is pointed at it if needed; a
+// colour-indexed one also gets the TLUT render mode. `prev` is the slot this
+// draw bound last with no render-mode reset since (rdpq_set_mode_standard()
+// clears the TLUT mode), -1 otherwise.
+void texture_bind(int slot, int prev);
 
 // Dynamic per-slot loading (for scene-based texture management)
 bool texture_load_slot(int slot, const char *path);
 void texture_free_slot(int slot);
 bool texture_slot_loaded(int slot);
+
+// Draw order by texture for a table-driven scene (tmem_order(), which says
+// what it saves when), in update or setup code: reorders `n` entries of
+// `stride` bytes (at most 128), each holding a `const Mesh *` at
+// `mesh_offset`. A mesh's key is the slot of its first group with triangles
+// and a textured material; a mesh with several textures is ordered by that
+// one; an entry with no textured mesh counts as untextured. The scene's
+// pinned loop then draws the table in its new order.
+void texture_order_table(void *table, int n, int stride, int mesh_offset);
 
 #endif

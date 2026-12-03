@@ -1,6 +1,7 @@
 #include "benchmark_scene.h"
 #include "bench_kind.h"
 #include <libdragon.h>
+#include <stddef.h>
 #include <string.h>
 #include <malloc.h>
 #include "../render/mesh.h"
@@ -374,6 +375,12 @@ const Mesh *bench_tex_box(int slot) {
     return &tex_boxes[slot];
 }
 
+// The table's entries move, the pinned loop that draws them stays (render/tmem.h)
+void bench_order_by_texture(void) {
+    texture_order_table(bench_instances, instance_count, (int)sizeof(BenchInstance),
+                        (int)offsetof(BenchInstance, mesh));
+}
+
 void bench_set_floor(bool on) {
     draw_floor = on;
 }
@@ -509,9 +516,11 @@ static void setup_step(Scene *scene) {
         break;
     }
     case BENCH_TEXTURES: {
-        // Cycle through `param` distinct textures across the grid
+        // Cycle through `param` distinct textures across the grid, drawn
+        // grouped by texture (Phase 3 S6)
         int n = bench_layout_grid(16);
         for (int i = 0; i < n; i++) bench_set_instance(i, &tex_boxes[i % st->param], BENCH_BOX_SCALE);
+        bench_order_by_texture();
         break;
     }
     case BENCH_RSP: {

@@ -15,7 +15,7 @@ while one kind of geometry is drawn):
   * no two functions of the phase share an I-cache line;
 
 Callees are followed transitively through the block, so code a phase reaches
-indirectly (mesh_draw -> texture_upload -> libdragon's sprite upload) is
+indirectly (mesh_draw -> texture_bind -> libdragon's texture loads) is
 checked too. Callees outside the block are listed: each can evict hot code
 while the loop runs, unless it only runs on a rare path (COLD_OK).
 
@@ -68,11 +68,12 @@ PHASES = {
 # Callees allowed outside the block. Rare paths: block recording, palettes,
 # asserts and logging; in the buffer switch, the wait for a busy RSP (time
 # accounting), deferred calls that are due, and crash reports. And
-# texture_upload: it runs once per textured face group, but its libdragon path
-# (~7 KB) does not fit in the mesh phase's 16 KB window, so mesh_draw keeps
-# uploads to a minimum (a texture already in TMEM is not uploaded again).
+# texture_bind (Phase 3 S6): it runs at every texture switch, but libdragon's
+# load path (~7 KB) does not fit in the mesh phase's 16 KB window, so the TMEM
+# owner (render/tmem.c) keeps loads to textures that are not resident; a hit
+# runs texture_bind and tmem_bind only (cold, a few hundred bytes).
 COLD_OK = {"shade_records_cold", "shade_records_cold.constprop.0",   # once per smooth draw: the light setup (S5)
-           "texture_upload", "__rdpq_block_next_buffer", "__rdpq_block_reserve",
+           "texture_bind", "__rdpq_block_next_buffer", "__rdpq_block_reserve",
            "__rdpq_block_update", "rdpq_tex_upload_tlut", "rdpq_tex_reuse_sub",
            "rdpq_tex_reuse", "sprite_get_palette", "sprite_get_palette_used_colors",
            "tex_format_name", "acct_switch", "free", "__rsp_check_assert", "__rsp_crash",

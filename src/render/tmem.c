@@ -1,0 +1,270 @@
+#include "tmem.h"
+#include <assert.h>
+#include <string.h>
+
+// The TMEM owner's planning (tmem.h). Pure: host-tested in test_tmem.c.
+
+// Empty from the first instruction: a zeroed Tmem would hold sixteen
+// entries of key 0 (slot 0) and claim TILE0 describes slot 0
+Tmem tmem_rdp = {
+    .key  = { [0 ... TMEM_MAX_ENTRIES - 1] = TMEM_KEY_NONE },
+    .tile = TMEM_KEY_NONE,
+};
+
+void tmem_invalidate(void) {
+    tmem_drop_all(&tmem_rdp);
+}
+
+void tmem_reset(Tmem *t) {
+    memset(t, 0, sizeof(*t));
+    for (int e = 0; e < TMEM_MAX_ENTRIES; e++) t->key[e] = TMEM_KEY_NONE;
+    t->tile = TMEM_KEY_NONE;
+}
+
+static int blocks_of(int bytes) {
+    return (bytes + TMEM_BLOCK - 1) / TMEM_BLOCK;
+}
+
+// Palette blocks: 16 entries each
+static int pal_blocks_of(const TmemTexture *tex) {
+    return (tex->pal_colors + 15) / 16;
+}
+
+bool tmem_fits(const TmemTexture *tex) {
+    int need = blocks_of(tex->bytes);
+    int pneed = pal_blocks_of(tex);
+    if (need <= 0) return false;
+    if (pneed == 0) return need <= TMEM_BLOCKS;
+    // Texels in the lower half; a CI4 palette is one block anywhere in the
+    // upper half, a CI8 one starts at palette 0
+    return need <= TMEM_PAL_BLOCK0 && pneed <= TMEM_BLOCKS - TMEM_PAL_BLOCK0 &&
+           (pneed == 1 || tex->pal_fixed);
+}
+
+static int find(const Tmem *t, int key) {
+    for (int e = 0; e < TMEM_MAX_ENTRIES; e++)
+        if (t->key[e] == key) return e;
+    return -1;
+}
+
+bool tmem_resident(const Tmem *t, int key) {
+    return key != TMEM_KEY_NONE && find(t, key) >= 0;
+}
+
+int tmem_resident_count(const Tmem *t) {
+    int n = 0;
+    for (int e = 0; e < TMEM_MAX_ENTRIES; e++) n += t->key[e] != TMEM_KEY_NONE;
+    return n;
+}
+
+static void drop_entry(Tmem *t, int e) {
+    if (t->tile == t->key[e]) t->tile = TMEM_KEY_NONE;
+    t->key[e] = TMEM_KEY_NONE;
+}
+
+// Every entry of the key: tmem_bind() never creates a second one (it adds an
+// entry only after find() missed), but a Tmem that was zeroed instead of
+// reset holds sixteen of key 0
+void tmem_drop_key(Tmem *t, int key) {
+    for (int e = 0; e < TMEM_MAX_ENTRIES; e++)
+        if (t->key[e] == key) drop_entry(t, e);
+    if (t->tile == key) t->tile = TMEM_KEY_NONE;
+}
+
+static bool overlaps(int a0, int an, int b0, int bn) {
+    return an > 0 && bn > 0 && a0 < b0 + bn && b0 < a0 + an;
+}
+
+void tmem_drop_range(Tmem *t, int addr, int bytes) {
+    if (bytes > 0) {
+        // Whole blocks: a partly overwritten block is gone
+        int b0 = addr / TMEM_BLOCK;
+        int bn = (addr + bytes + TMEM_BLOCK - 1) / TMEM_BLOCK - b0;
+        for (int e = 0; e < TMEM_MAX_ENTRIES; e++) {
+            if (t->key[e] == TMEM_KEY_NONE) continue;
+            if (overlaps(t->first[e], t->count[e], b0, bn) ||
+                overlaps(t->pal_first[e], t->pal_count[e], b0, bn))
+                drop_entry(t, e);
+        }
+    }
+    t->tile = TMEM_KEY_NONE;           // the client set the tiles it drew with
+}
+
+void tmem_drop_all(Tmem *t) {
+    for (int e = 0; e < TMEM_MAX_ENTRIES; e++) t->key[e] = TMEM_KEY_NONE;
+    t->tile = TMEM_KEY_NONE;
+}
+
+// What placing something on blocks [first, first + n) costs: the entries
+// there (except those in `freed`, already chosen for eviction), the most
+// recent bind among them (0: none, the block run is free), how many there
+// are and how many blocks they hold there
+typedef struct {
+    uint32_t newest;
+    int      count;
+    int      used;
+    uint32_t victims;                  // entry mask
+} Cost;
+
+static Cost cost_of(const Tmem *t, const int8_t *owner, int first, int n, uint32_t freed) {
+    Cost c = {0, 0, 0, 0};
+    for (int b = first; b < first + n; b++) {
+        int e = owner[b];
+        if (e < 0 || (freed & (1u << e))) continue;
+        c.used++;
+        if (!(c.victims & (1u << e))) c.count++;
+        c.victims |= 1u << e;
+        if (t->stamp[e] > c.newest) c.newest = t->stamp[e];
+    }
+    return c;
+}
+
+// Least recently used first, then fewer textures evicted, then fewer blocks
+// overwritten; on a tie the candidate found first stays
+static bool cheaper(const Cost *a, const Cost *b) {
+    if (a->victims == 0 || b->victims == 0) return a->victims == 0 && b->victims != 0;
+    if (a->newest != b->newest) return a->newest < b->newest;
+    if (a->count != b->count) return a->count < b->count;
+    return a->used < b->used;
+}
+
+// A bind that misses: where the texture goes and what it evicts. Out of
+// line, so a hit (mesh_draw, between triangle batches) runs a few
+// instructions of cold code instead of this.
+static __attribute__((noinline)) TmemBind place(Tmem *t, const TmemTexture *tex, uint32_t now) {
+    assert(tex->key != TMEM_KEY_NONE && tmem_fits(tex));
+    TmemBind r = {.load = true, .set_tile = false, .addr = 0, .palette = -1, .evicted = 0};
+
+    // Which entry holds each block now
+    int8_t owner[TMEM_BLOCKS];
+    memset(owner, -1, sizeof(owner));
+    for (int i = 0; i < TMEM_MAX_ENTRIES; i++) {
+        if (t->key[i] == TMEM_KEY_NONE) continue;
+        for (int b = 0; b < t->count[i]; b++) owner[t->first[i] + b] = (int8_t)i;
+        for (int b = 0; b < t->pal_count[i]; b++) owner[t->pal_first[i] + b] = (int8_t)i;
+    }
+
+    // Texels: the cheapest run, first-fit from the bottom; runs of 512 bytes
+    // or more start on 512-byte boundaries, so they leave whole CI4 slots
+    const int need = blocks_of(tex->bytes);
+    const int pneed = pal_blocks_of(tex);
+    const int top = pneed ? TMEM_PAL_BLOCK0 : TMEM_BLOCKS;
+    const int step = need >= 4 ? 4 : 1;
+    int at = -1;
+    Cost best = {0, 0, 0, 0};
+    for (int s = 0; s + need <= top; s += step) {
+        Cost c = cost_of(t, owner, s, need, 0);
+        if (at < 0 || cheaper(&c, &best)) { at = s; best = c; }
+    }
+    assert(at >= 0);
+    uint32_t victims = best.victims;
+
+    // Palette: from the top, so palettes stay clear of the texels' first fit;
+    // a block the texels' victims free costs nothing
+    int pal_at = 0;
+    if (pneed) {
+        if (tex->pal_fixed) {
+            pal_at = TMEM_PAL_BLOCK0;
+            victims |= cost_of(t, owner, pal_at, pneed, victims).victims;
+        } else {
+            Cost pbest = {0, 0, 0, 0};
+            pal_at = -1;
+            for (int p = TMEM_BLOCKS - pneed; p >= TMEM_PAL_BLOCK0; p--) {
+                Cost c = cost_of(t, owner, p, pneed, victims);
+                if (pal_at < 0 || cheaper(&c, &pbest)) { pal_at = p; pbest = c; }
+            }
+            victims |= pbest.victims;
+        }
+    }
+
+    for (int i = 0; i < TMEM_MAX_ENTRIES; i++) {
+        if (victims & (1u << i)) {
+            drop_entry(t, i);
+            r.evicted++;
+        }
+    }
+
+    // An entry for it: a free one, else the least recently used entry goes
+    // (more than TMEM_MAX_ENTRIES tiny textures; its blocks are elsewhere)
+    int e = find(t, TMEM_KEY_NONE);
+    if (e < 0) {
+        e = 0;
+        for (int i = 1; i < TMEM_MAX_ENTRIES; i++)
+            if (t->stamp[i] < t->stamp[e]) e = i;
+        drop_entry(t, e);
+        r.evicted++;
+    }
+    t->key[e] = tex->key;
+    t->first[e] = (uint8_t)at;
+    t->count[e] = (uint8_t)need;
+    t->pal_first[e] = (uint8_t)(pneed ? pal_at : 0);
+    t->pal_count[e] = (uint8_t)pneed;
+    t->stamp[e] = now;
+    t->tile = tex->key;                // the load sets TILE0
+
+    r.addr = (uint16_t)(at * TMEM_BLOCK);
+    r.palette = pneed ? (int8_t)(pal_at - TMEM_PAL_BLOCK0) : -1;
+    return r;
+}
+
+TmemBind tmem_bind(Tmem *t, const TmemTexture *tex) {
+    assert(tex->key != TMEM_KEY_NONE);    // (a free entry's key)
+    uint32_t now = ++t->clock;
+    int e = find(t, tex->key);
+    if (e < 0) return place(t, tex, now);
+    t->stamp[e] = now;
+    TmemBind r = {
+        .load = false, .set_tile = t->tile != tex->key,
+        .addr = (uint16_t)(t->first[e] * TMEM_BLOCK),
+        .palette = t->pal_count[e] ? (int8_t)(t->pal_first[e] - TMEM_PAL_BLOCK0) : -1, .evicted = 0,
+    };
+    t->tile = tex->key;
+    return r;
+}
+
+void tmem_order(const Tmem *t, const int16_t *keys, int n, uint8_t *order) {
+    assert(n >= 0 && n <= 255);
+    bool placed[256];
+    memset(placed, 0, (size_t)n);
+    int k = 0;
+
+    // Place every draw of the key keys[i] (from draw i on, in order)
+    #define PLACE_GROUP(i) do {                                              \
+        for (int j_ = (i); j_ < n; j_++)                                     \
+            if (!placed[j_] && keys[j_] == keys[i]) { placed[j_] = true; order[k++] = (uint8_t)j_; } \
+    } while (0)
+
+    for (int i = 0; i < n; i++)                        // no texture: TMEM is not involved
+        if (keys[i] == TMEM_KEY_NONE) { placed[i] = true; order[k++] = (uint8_t)i; }
+    for (int i = 0; i < n; i++)                        // the texture TILE0 describes
+        if (!placed[i] && keys[i] == t->tile) PLACE_GROUP(i);
+    for (int i = 0; i < n; i++)                        // the other resident ones
+        if (!placed[i] && tmem_resident(t, keys[i])) PLACE_GROUP(i);
+    for (int i = 0; i < n; i++)                        // the rest, grouped
+        if (!placed[i]) PLACE_GROUP(i);
+    #undef PLACE_GROUP
+    assert(k == n);
+}
+
+void tmem_apply_order(void *table, int n, int stride, const uint8_t *order) {
+    assert(n >= 0 && n <= 255 && stride > 0 && stride <= TMEM_ORDER_MAX_STRIDE);
+    if (n < 2 || n > 255 || stride <= 0 || stride > TMEM_ORDER_MAX_STRIDE) return;
+    uint8_t *base = table;
+    // Entry i takes entry order[i], in place: each cycle of the permutation
+    // through one spare entry
+    uint8_t spare[TMEM_ORDER_MAX_STRIDE] __attribute__((aligned(16)));
+    bool done[255];
+    memset(done, 0, (size_t)n);
+    for (int i = 0; i < n; i++) {
+        if (done[i] || order[i] == i) continue;
+        memcpy(spare, base + i * stride, (size_t)stride);
+        int j = i;
+        while (order[j] != i) {
+            memcpy(base + j * stride, base + order[j] * stride, (size_t)stride);
+            done[j] = true;
+            j = order[j];
+        }
+        memcpy(base + j * stride, spare, (size_t)stride);
+        done[j] = true;
+    }
+}

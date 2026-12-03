@@ -1,4 +1,5 @@
 #include "text.h"
+#include "../render/tmem.h"
 #include <stdarg.h>
 
 // The display boots with FILTERS_RESAMPLE (no VI anti-aliasing), so rdpq_text's
@@ -80,6 +81,7 @@ static bool use_color(uint8_t font_id, color_t color) {
 // rectangle happened to set standard mode first; without it, set it here.
 static void begin_text(void) {
     if (!TEXT_AA_FIX) rdpq_set_mode_standard();
+    tmem_invalidate();          // the glyph atlases load over TMEM from address 0 (render/tmem.h)
 }
 
 static rdpq_textparms_t parms_of(const TextBoxConfig *config) {

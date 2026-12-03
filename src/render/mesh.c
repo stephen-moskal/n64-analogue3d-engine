@@ -289,7 +289,7 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
     //    material without cutout never inherits it from the previous one
     //    (roadmap defect D5).
     int last_mode_key = -1;
-    int resident_slot = -1;   // texture slot uploaded since the last mode reset
+    int resident_slot = -1;   // texture slot bound since the last mode reset
 
     for (int g = 0; g < group_count; g++) {
         const MeshFaceGroup *group = &groups[g];
@@ -342,7 +342,7 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
             }
 
             last_mode_key = mode_key;
-            resident_slot = -1;   // the mode reset also cleared the sprite's mode bits
+            resident_slot = -1;   // the mode reset also cleared a palette's TLUT mode
         }
 
         // Planar groups (cube faces, pillar sides) are culled and lit once,
@@ -367,13 +367,14 @@ ENGINE_HOT void mesh_draw(const Mesh *mesh, const mat4_t *model,
             if (culled) { STATS_INC(groups_culled_backface); continue; }
         }
 
-        // Upload the texture only for groups that survive the cull (D4), and
-        // only when it is not already in TMEM: consecutive faces of one draw
-        // that share a texture reuse the upload (every upload also runs ~7 KB
-        // of libdragon code between triangle batches, D25).
+        // Bind the texture only for groups that survive the cull (D4), and
+        // only when the group before bound another: the TMEM owner
+        // (texture.c, tmem.h) loads it only when it is not resident, which
+        // keeps libdragon's ~7 KB of upload code out from between triangle
+        // batches (D25, Phase 3 S6).
         if (textured && mat->texture_slot >= 0 &&
             mat->texture_slot != resident_slot) {
-            texture_upload(mat->texture_slot, TILE0);
+            texture_bind(mat->texture_slot, resident_slot);
             resident_slot = mat->texture_slot;
         }
         STATS_INC(groups_drawn);

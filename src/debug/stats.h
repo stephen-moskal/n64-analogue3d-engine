@@ -47,7 +47,7 @@ typedef struct {
     // RDP state traffic
     uint32_t mode_changes;           // rdpq_set_mode_standard() in mesh_draw
     uint32_t tex_uploads;            // texture loads issued (after culling)
-    uint32_t tex_upload_bytes;
+    uint32_t tex_upload_bytes;       // RDRAM bytes they read (texels, palette)
     uint32_t fill_rects;             // rdpq_fill_rectangle (sky, UI panels)
 
     // Simulation
@@ -58,6 +58,11 @@ typedef struct {
     uint32_t raycasts;
     uint32_t physics_bodies;
     uint32_t physics_steps;          // fixed steps run this frame
+
+    // TMEM residency (Phase 3 S6, render/tmem.h): last, so the fields above
+    // keep their offsets in the pinned block (engine/hot_data.ld)
+    uint32_t tex_hits;               // texture binds that found the texture in TMEM (no load)
+    uint32_t tex_misses;             // texture binds that loaded it (each one also a tex_upload)
 } EngineStats;
 
 extern EngineStats g_stats_cur;
