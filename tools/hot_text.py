@@ -56,14 +56,52 @@ SWITCH_PATH = ["rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal"
 # ENGINE_HOT_LOOP / ENGINE_HOT_HEAD in src/engine/hot.h.
 # The mesh phase is checked per scene where a scene has its own object loop
 # on another scene's lines (ENGINE_HOT_LOOP_ALT: only one scene runs at a time).
-PHASES = {
-    "mesh":        ["mesh_draw", "bench_draw_objects", "scene_draw_objects", "object_draw"],
-    "mesh_show":   ["mesh_draw", "showcase_draw_instances"],
+#
+# The engine's roots are listed here and must exist. The game's (its scenes'
+# pinned loops) are in tools/hot_game.py: optional, a missing one is a note
+# (ROADMAP_v2 §7.8 F5: the checks pass without the demo's scenes).
+ENGINE_DRAW = {                     # the phase's drawing functions: every variant of the phase has them
+    "mesh":        ["mesh_draw"],
     "floor":       ["floor_draw"],
-    "shadow":      ["shadow_begin", "shadow_draw_blob", "shadow_draw_projected",
-                    "bench_draw_shadows", "demo_draw_shadows"],
+    "shadow":      ["shadow_begin", "shadow_draw_blob", "shadow_draw_projected"],
     "particle":    ["particle_draw"],
 }
+ENGINE_LOOPS = {                    # the engine's own per-object loops (not part of a game's variant phase)
+    "mesh":        ["scene_draw_objects"],
+}
+
+
+def load_game():
+    """tools/hot_game.py, or the file named by HOT_GAME_FILE; no file: no game roots."""
+    path = os.environ.get("HOT_GAME_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "hot_game.py")
+    game = {"ROOTS": {}, "VARIANTS": {}, "CHAINS": {}}
+    if os.path.exists(path):
+        scope = {}
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), scope)
+        for key in game:
+            game[key] = scope.get(key, {})
+    return game
+
+
+GAME = load_game()
+GAME_ROOTS = set()                  # names from hot_game.py: absent ones are noted, not failed
+
+
+def build_phases():
+    phases = {}
+    for phase, draw in ENGINE_DRAW.items():
+        game = list(GAME["ROOTS"].get(phase, []))
+        GAME_ROOTS.update(game)
+        phases[phase] = draw + ENGINE_LOOPS.get(phase, []) + [g + "?" for g in game]
+    for name, (base, roots) in GAME["VARIANTS"].items():
+        GAME_ROOTS.update(roots)
+        phases[name] = ENGINE_DRAW[base] + [g + "?" for g in roots]
+    return phases
+
+
+PHASES = build_phases()
+VARIANT_OF = {name: base for name, (base, _roots) in GAME["VARIANTS"].items()}
 
 # Callees allowed outside the block. Rare paths: block recording, palettes,
 # asserts and logging; in the buffer switch, the wait for a busy RSP (time
@@ -166,6 +204,10 @@ def phase_members(elf, funcs, marks):
                 present.append(name)
             elif not r.endswith("?"):
                 errors.append(f"{phase}: root {name} not found")
+        # A game's variant of a phase without any of its own roots in this ELF
+        # is the engine's phase again: nothing to check twice
+        if phase in VARIANT_OF and not any(g in funcs for g in GAME["VARIANTS"][phase][1]):
+            present = []
         if not present:
             result[phase] = (set(), set(), errors)
             continue
@@ -214,6 +256,9 @@ def main():
     hot_lo, hot_hi = marks["__engine_hot_start"], marks["__engine_hot_end"]
 
     errors, notes, summary = [], [], []
+    absent = sorted(g for g in GAME_ROOTS if g not in funcs)
+    if absent:
+        notes.append("game roots not in this ELF (tools/hot_game.py): " + ", ".join(absent))
     for phase, (members, outside, phase_errors) in phase_members(args.elf, funcs, marks).items():
         errors.extend(phase_errors)
         if not members:

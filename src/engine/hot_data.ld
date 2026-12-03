@@ -86,6 +86,10 @@
 
 /* ==== sdata ==== */
         __engine_hot_sdata_pre = .;
+        /* The game's scene files with pinned per-object loops (tools/hot_game.py):
+         * their unnamed float constants. The demo game's two; a pattern that
+         * matches no object file places nothing, so another game lists its own
+         * here (or none) without breaking the link. */
         *scenes/benchmark_scene.o(.sdata)
         *scenes/demo_scene.o(.sdata)
         *render/camera.o(.sdata)

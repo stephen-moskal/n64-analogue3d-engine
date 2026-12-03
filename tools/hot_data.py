@@ -52,13 +52,17 @@ ENTRY_BYTES = 120
 UPPER = ["main", "engine_run", "scene_manager_draw"]
 # Frames between scene_manager_draw and each phase root, one list per scene
 # (scene callbacks and object callbacks are function pointers)
-CHAINS = {
-    "mesh":     [["bench_draw"], ["scene_draw_objects"]],
-    "mesh_show": [["showcase_draw"]],
-    "floor":    [["bench_draw"], ["demo_draw"], ["showcase_draw"]],
-    "shadow":   [["bench_draw"], ["demo_draw"], ["showcase_draw"]],
-    "particle": [["bench_post_draw"], ["demo_post_draw"], ["showcase_post_draw"]],
+# The engine's chain is here; the game's scenes' are in tools/hot_game.py
+# (a chain whose functions are not in the ELF is skipped with a note). A phase
+# with no chain at all is modelled from scene_manager_draw's frame directly.
+ENGINE_CHAINS = {
+    "mesh":     [["scene_draw_objects"]],
 }
+CHAINS = {}
+for _phase in hot_text.PHASES:
+    _chains = [list(c) for c in hot_text.GAME["CHAINS"].get(_phase, [])] + ENGINE_CHAINS.get(_phase, [])
+    if _chains:
+        CHAINS[_phase] = _chains
 
 # Static data the phases reach through pointers, which the disassembly scan
 # cannot attribute (D35): every renderer gets the frame's camera and lighting
@@ -67,10 +71,12 @@ CHAINS = {
 # share colours with the particle pool.
 REACHED = {
     "mesh":   ["view_camera", "view_light"],
-    "mesh_show": ["view_camera", "view_light"],
     "floor":  ["view_camera", "view_light"],
     "shadow": ["view_camera", "view_light"],
 }
+for _name, _base in hot_text.VARIANT_OF.items():      # a game's variant of a phase reaches what the phase does
+    if _base in REACHED:
+        REACHED[_name] = REACHED[_base]
 
 # Where the per-triangle part of the pinned constants starts (below, D37)
 SDATA_COLOUR = 0x1E40
@@ -121,7 +127,10 @@ NO_DATA_SCAN = {"rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal
 # far their blocks may reach clear of everything else the phase reads: the
 # mesh phase up to its vertex cache at 0x1120 (MAX), the projected shadows up
 # to their scratch at 0x0F20 (HI).
-GEOMETRY_PHASES = {"mesh": "MAX", "mesh_show": "MAX", "shadow": "HI"}
+GEOMETRY_PHASES = {"mesh": "MAX", "shadow": "HI"}
+for _name, _base in hot_text.VARIANT_OF.items():
+    if _base in GEOMETRY_PHASES:
+        GEOMETRY_PHASES[_name] = GEOMETRY_PHASES[_base]
 
 
 def geometry_window():
