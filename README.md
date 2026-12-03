@@ -1,6 +1,6 @@
 # N64 Dev Engine
 
-A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/DragonMinded/libdragon): rendering, scenes, input, audio, UI, physics and the tools to measure them, written to be built on. The long-term goal is an action-RPG engine (souls-like combat, tactics-style battles) that stays general enough for other genres. Today the engine and its demo game share one tree and are not yet separable: [docs/INDEX.md](docs/INDEX.md#engine-or-game-the-source-tree) says which files are which and what a game of your own can and cannot do yet.
+A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/DragonMinded/libdragon): rendering, scenes, input, audio, UI, physics and the tools to measure them, written to be built on. The long-term goal is an action-RPG engine (souls-like combat, tactics-style battles) that stays general enough for other genres. The engine and its demo game share one tree, but a game of your own builds without the demo: **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)** builds the minimal example game (`examples/minimal/`, `make GAME=examples/minimal`), reads it with you and starts your own from a copy; [docs/INDEX.md](docs/INDEX.md#engine-or-game-the-source-tree) says which files are the engine and which the demo, and what a game of its own cannot do yet.
 
 **Verified on real hardware** (Analogue 3D via SummerCart64) and the ares emulator. Developed on Windows 11 and macOS. Every stage of the [roadmap](docs/ROADMAP_v2.md) is measured on the Analogue 3D before it is committed ([BENCHMARKS.md](docs/BENCHMARKS.md)).
 
@@ -117,13 +117,14 @@ libdragon make BUILD=release         # -> engine.z64 (debug code compiled out)
 libdragon make BENCH=1               # -> engine-debug-bench.z64: boots straight into the benchmark
 libdragon make SHOWCASE=1            # -> engine-debug-showcase.z64: the Showcase's measured tour at boot
 libdragon make TOUR=1                # -> engine-debug-tour.z64: the scripted screenshot tour
+libdragon make GAME=examples/minimal # -> minimal-debug.z64: the minimal example game (docs/GETTING_STARTED.md)
 
 ares .\engine-debug.z64                # emulator      (macOS: open -a ares engine-debug.z64)
 sc64deployer upload .\engine-debug.z64 # cart, then power on / reset the console
 sc64deployer debug                   # optional: live debugf() log from the console
 ```
 
-Day-to-day workflow, tests and CI: [docs/WORKFLOW.md](docs/WORKFLOW.md). Adding scenes, meshes, textures, controls, menu items and the rest: [docs/EXTENDING.md](docs/EXTENDING.md).
+Day-to-day workflow, tests and CI: [docs/WORKFLOW.md](docs/WORKFLOW.md). Your own game, from the minimal example: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md). Adding scenes, meshes, textures, controls, menu items and the rest: [docs/EXTENDING.md](docs/EXTENDING.md).
 
 ## Controls
 
@@ -171,7 +172,8 @@ n64-analogue3d-engine/
 ├── src/
 │   ├── main.c                 # The demo game: Start menu, scene manager, scene switches; boots into the Showcase
 │   ├── engine/                # engine.c/h (init, frame loop, frame queue, pacing, display options), display_opts,
-│   │                          # engine_config.h, frame_queue.h, instance_table (pinned per-object draw table),
+│   │                          # engine_setup (EngineConfig), engine_options, engine_config.h, frame_queue.h,
+│   │                          # instance_table (pinned per-object draw table),
 │   │                          # util.h, hot.h + hot_text.ld / hot_data.ld + engine_ld.awk (cache placement), layout_pad.c
 │   ├── math/vec3.h            # 3D vector math
 │   ├── render/                # camera; mesh (mesh_build builder, mesh draw + vertex cache), mesh_load (runtime meshes),
@@ -189,20 +191,23 @@ n64-analogue3d-engine/
 │   │   │   demo_light_anim, demo_sky, demo_tour       #   sky options and the screenshot tour (make TOUR=1)
 │   │   ├── viewer_scene.c/h, asset_view.c/h           # the mesh viewer and its pure logic
 │   │   ├── benchmark_scene.c/h, bench_kind.h, bench_*.c   # the benchmark and its kinds
-│   │   └── game_menu.c/h, game_settings.c/h            # the demo's Start menu: building it, sounds, Debug items; its options
+│   │   ├── game_menu.c/h, game_settings.c/h            # the demo's Start menu: building it, sounds, Debug items; its options
+│   │   └── game.mk                                     # the demo's build settings: ROM title and names, debug-only data
 │   ├── audio/                 # Sound module (snd_*), voice mixing (host-tested), sound bank
 │   ├── ui/                    # text, menu (model) + menu_view, menu_driver, settings (options from a table), ui_input,
 │   │                          # ui_layer (cached text), ui_hud, ui_style, ui_draw, textbox
 │   ├── dialog/                # Dialog runner (host-tested)
 │   └── debug/                 # Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture,
 │                              # Reset Soak / Menu Sweep, remote restart and pictures (SC64)
+├── examples/minimal/          # The minimal example game: a game of its own on the engine (make GAME=examples/minimal)
 ├── tests/host/                # Host unit tests + libdragon shim (make -C tests/host run)
 ├── tools/                     # ci_build.sh, wt.sh (worktrees); mesh_build.py, anim_build.py, dialog_build.py,
 │                              # blender_mesh_export.py; bench_compare.py, bench_slots.py, bench_split.py;
 │                              # hot_text.py, hot_data.py, hot_map.py, stack_map.py, rom_budget.py, linkcheck.py;
 │                              # ares_run.ps1, a3d_run.ps1, a3d_shots.ps1, usb_capture.ps1, ...
-├── assets/                    # Source PNGs (+ .mksprite flags), WAVs, fonts, dialog JSON, meshes/ (mesh JSON),
-│                              # anim/ (sprite-sheet JSON), blender/ (.blend sources); converted at build time
+├── assets/                    # The demo's source PNGs (+ .mksprite flags), WAVs, dialog JSON, meshes/ (mesh JSON),
+│                              # anim/ (sprite-sheet JSON), blender/ (.blend sources); fonts/: the engine's UI fonts,
+│                              # in every game's ROM; converted at build time
 ├── filesystem/                # Generated outputs (git-ignored), bundled into the ROM
 ├── libdragon/                 # libdragon submodule (preview branch, pinned)
 ├── docs/                      # Engine documentation (list below)
@@ -251,9 +256,10 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | Document | Contents |
 |---|---|
 | [Documentation Index](docs/INDEX.md) | The docs by task, the engine/game map of the source tree, every doc in one line |
+| [Getting Started](docs/GETTING_STARTED.md) | The minimal example game: build and run it, read its source, start your own game from a copy |
 | [Development Roadmap v2](docs/ROADMAP_v2.md) | Phased plan: tooling & benchmarking, engine hardening, graphics features, Tiny3D, animation, game framework; the defect register; the developer-usability audit (§7.8) |
 | [Roadmap v1](docs/ROADMAP.md) | Delivery record for Features 1–10 |
-| [Engine Core](docs/ENGINE.md) | Init, the frame loop, the frame queue, pacing, input latency |
+| [Engine Core](docs/ENGINE.md) | Init and its configuration (`EngineConfig`), the frame loop, the frame queue, pacing, input latency |
 | [Configuration](docs/CONFIG.md) | Every limit, build option and runtime option: its value, where it is set, whether it is safe to change |
 | [Architecture](docs/ARCHITECTURE.md) | N64 hardware overview, libdragon stack, module graph, boot and the frame, a summary of every subsystem, source files |
 | [Rendering Pipeline](docs/RENDERING.md) | RDP modes, Z-buffer, triangle formats, the vertex cache, culling, flat and smooth shading, frame structure |
@@ -285,7 +291,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Hardware Notes](docs/HARDWARE.md) | Analogue 3D + SummerCart64 facts, RDP rules, CPU caches and code/data placement |
 | [Environment Setup](docs/SETUP.md) | Windows 11 and macOS: Docker, libdragon CLI, ares, SummerCart64 + driver |
 | [Development Workflow](docs/WORKFLOW.md) | Build cycle, debugging, asset pipeline, parallel work in worktrees, hardware testing |
-| [Extending the Engine](docs/EXTENDING.md) | Recipes (scene, mesh, Blender mesh, texture, animated sprite sheet, Start menu item, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog) and the contribution stage gate |
+| [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, texture, animated sprite sheet, Start menu item, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog) and the contribution stage gate |
 
 ## Roadmap at a Glance
 

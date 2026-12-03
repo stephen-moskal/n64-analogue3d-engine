@@ -3,11 +3,18 @@
 
 #include <libdragon.h>
 
-// Font registry IDs (1-255, 0 reserved by libdragon)
+// Font registry IDs (1-255, 0 reserved by libdragon). Which of the engine's
+// four load is EngineConfig.fonts (engine/engine_setup.h: ENGINE_FONTS_DEBUG,
+// ENGINE_FONTS_UI; both by default)
 #define FONT_DEBUG_MONO  1    // libdragon builtin, outlined
 #define FONT_DEBUG_VAR   2    // libdragon builtin, outlined
 #define FONT_UI_MONO     3    // assets/fonts/monogram.ttf, plain (cached UI text)
 #define FONT_UI_VAR      4    // assets/fonts/at01.ttf, plain (cached UI text)
+
+// Where the UI fonts are in the ROM: the Makefile builds assets/fonts/*.ttf
+// into every game's rom:/fonts/
+#define TEXT_FONT_UI_MONO_PATH  "rom:/fonts/monogram.font64"
+#define TEXT_FONT_UI_VAR_PATH   "rom:/fonts/at01.font64"
 
 // Ids a game loads its own fonts into (text_load_font): FONT_GAME(0) ..
 // FONT_GAME(FONT_GAME_COUNT - 1). The engine never registers anything there.
@@ -31,7 +38,14 @@ typedef struct {
     rdpq_textwrap_t wrap;    // WRAP_NONE / WRAP_WORD / WRAP_CHAR / WRAP_ELLIPSES
 } TextBoxConfig;
 
-void text_init(void);
+// Loads the engine's fonts named by `fonts` (ENGINE_FONTS_* bits,
+// engine/engine_setup.h) and registers them; engine_init_ex() calls it with
+// EngineConfig.fonts. A UI font file missing from the ROM is logged (debug
+// builds) and left out, never an assert.
+void text_init(unsigned fonts);
+// Draws in a registered font. A font that is not loaded (left out by
+// EngineConfig.fonts, or a game font freed) draws nothing: debug builds log
+// it once
 void text_draw(const TextBoxConfig *config, const char *str);
 
 // Register a fixed color as a style of a font, for inline "^xx" style switches

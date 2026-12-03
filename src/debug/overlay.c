@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "debug_menu.h"
+#include "engine_debug.h"
 #include "profiler.h"
 #include "stats.h"
 #include "memstats.h"
@@ -472,6 +473,19 @@ void overlay_draw(float budget_ms) {
     if (page == OVERLAY_OFF) {
         cached_page = -1;
         if (ov_ready) ui_layer_free(&ov_layer);   // ~120 KB back while no page is shown
+        return;
+    }
+
+    // The pages are laid out in the UI mono font and cached with it: a game
+    // that leaves the UI fonts out (EngineConfig.fonts) has no overlay
+    // (libdragon's layout asserts on a font that is not registered)
+    if (!text_font_loaded(FONT_UI_MONO)) {
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            ENGINE_LOG("overlay: FONT_UI_MONO is not loaded (EngineConfig.fonts without ENGINE_FONTS_UI): "
+                       "no overlay pages (logged once)\n");
+        }
         return;
     }
 

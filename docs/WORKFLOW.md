@@ -19,6 +19,8 @@ sc64deployer upload .\engine-debug.z64
 
 `libdragon make clean` removes `build/`, the ROM and the generated outputs under `filesystem/` (`*.sprite`, `audio/`, `fonts/`, `dialog/`, `meshes/`, `anim/`); the next `make` regenerates them from `assets/`. Do this whenever the libdragon submodule changes (asset formats are version-specific).
 
+The same loop builds any other game on the engine with `GAME=<dir>`: `libdragon make GAME=examples/minimal` builds the minimal example into `build/games/minimal/` and `minimal-debug.z64` ([GETTING_STARTED.md](GETTING_STARTED.md)); its assets come from `<dir>/assets/` and go to `build/games/<name>/filesystem/`, and `libdragon make GAME=<dir> clean` removes that game's build only.
+
 ### VS Code tasks
 
 `Ctrl+Shift+B` (macOS `Cmd+Shift+B`) runs the default build task. Tasks have per-OS commands.
@@ -98,11 +100,13 @@ libdragon exec make -C tests/host run      # host unit tests (modules without re
 libdragon exec bash tools/ci_build.sh      # what CI runs: both ROMs, tests, ROM/RAM budgets, hot-text and hot-data layout
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) runs the same on every push and pull request and uploads the ROMs, `.sym` and `.map` files as artifacts. Hardware checks stay manual (see ROADMAP_v2 §11). The engine and the host tests compile with `-Wall -Werror`: a warning fails the build.
+CI also builds the minimal example game in both variants (the engine linked without the demo: an engine function that needs the demo's code fails the link), checks the engine/game boundary on its objects, runs the layout checkers on its ELFs with its own `hot_game.py`, prints its ROM and RAM next to the demo's, and checks that every code block of [GETTING_STARTED.md](GETTING_STARTED.md) that names a file is a slice of that file (`tools/doc_snippets.py`).
+
+GitHub Actions (`.github/workflows/build.yml`) runs the same on every push and pull request and uploads the demo's ROMs (`engine.z64`, `engine-debug.z64`), `.sym` and `.map` files as artifacts; the minimal example's ROMs are built and checked but not uploaded. Hardware checks stay manual (see ROADMAP_v2 §11). The engine and the host tests compile with `-Wall -Werror`: a warning fails the build.
 
 ## Asset Pipeline
 
-Sources live in `assets/`; `make` converts them with the container's tools into `filesystem/`, which `mkdfs` bundles into the ROM.
+Sources live in `assets/`; `make` converts them with the container's tools into `filesystem/`, which `mkdfs` bundles into the ROM. For a game in a directory of its own (`make GAME=<dir>`) the same rules read `<dir>/assets/` and write `build/games/<name>/filesystem/`; the engine's UI fonts (`assets/fonts/`) are added to every game's (a game font of the same file name replaces them).
 
 | Source | Tool (Makefile rule) | Output | Loaded with |
 |--------|----------------------|--------|-------------|

@@ -25,7 +25,9 @@ audio_init(SND_OUTPUT_HZ, SND_OUTPUT_LATENCY);   // 22050, 4: a latency, 4 = ~16
 mixer_init(12);                                  // 2 x SND_MUSIC_SLOTS + SND_VOICES
 ```
 
-`snd_init()` then loads the bank the game registered with `snd_set_bank()`: it opens every effect of the bank with `wav64_open()` and looks every track up ([What loads when](#what-loads-when)). Opening parses the header, and libdragon streams the samples from ROM during playback. Music files are opened when a track starts and closed when it has faded out. Without a bank, or with files missing, the module comes up silent and the game runs. `engine_init()` always calls `snd_init()`: there is no way yet to start the engine without audio (F3 in [ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)).
+`snd_init()` then loads the bank the game registered with `snd_set_bank()`: it opens every effect of the bank with `wav64_open()` and looks every track up ([What loads when](#what-loads-when)). Opening parses the header, and libdragon streams the samples from ROM during playback. Music files are opened when a track starts and closed when it has faded out. Without a bank, or with files missing, the module comes up silent and the game runs.
+
+**A game without audio** (Wave 5 WC6) starts the engine with `engine_init_ex(&ENGINE_CONFIG(.audio = false))` ([ENGINE.md](ENGINE.md#configuration-engineconfig)): `snd_init()` is not called, so there is no `audio_init()`, no mixer and no mix in the frame (14.5 KB of heap and the mix's RSP time saved; the audio code stays linked). The module stays down and every call is harmless: `snd_update()` returns at once, `snd_play()` and `snd_play_at()` return -1, `snd_music_play()` and the stops do nothing, `snd_set_volume()` only records the volume, `snd_available()` is false, `snd_set_bank()` registers without loading and `snd_stats()` reads zeros. The log says `Audio: off (EngineConfig.audio): no mixer, every snd_* call is silent`. The sound bank can also be given in the config (`.sound_bank`, `.sound_count`) instead of `snd_set_bank()` before the init.
 
 With the default limits ([Limits and their defines](#limits-and-their-defines)):
 
@@ -223,7 +225,7 @@ const SoundDef my_sounds[MY_SOUND_COUNT] = {
 };
 ```
 
-Register it before `engine_init()`, which starts audio and loads the bank, then play the ids from the game's update code. `SND_BANK(table)` is `snd_set_bank(table, ARRAY_LEN(table))`: the count comes from the table's declared size (the `extern` above declares it), so a wrong count cannot be passed by hand, and a pointer does not compile:
+Register it before `engine_init()`, which starts audio and loads the bank, then play the ids from the game's update code. `SND_BANK(table)` is `snd_set_bank(table, ARRAY_LEN(table))`: the count comes from the table's declared size (the `extern` above declares it), so a wrong count cannot be passed by hand, and a pointer does not compile. A game that starts the engine with `engine_init_ex()` may pass the bank in its config instead: `engine_init_ex(&ENGINE_CONFIG(.sound_bank = my_sounds, .sound_count = ARRAY_LEN(my_sounds)))`.
 
 ```c
 // main.c

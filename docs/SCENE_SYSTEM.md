@@ -24,7 +24,7 @@ SceneManager
 | Component | Owner | Lifetime |
 |-----------|-------|----------|
 | Display, Z-buffer | `engine_init()` (`src/engine/engine.c`) | Application |
-| Input, fonts, audio | `engine_init()` (initialized once) | Application |
+| Input, fonts, audio | `engine_init()` or `engine_init_ex()` (initialized once; fonts and audio as the game's `EngineConfig` says) | Application |
 | Start menu (global) | the game's (the demo's: built by `game_menu_init()`, `scenes/game_menu.c`), driven by the engine's menu driver (`ui/menu_driver.c`) in the scenes that offer it (Showcase, Legacy, viewer) | Application |
 | Camera, lighting, collision, physics | Scene | Scene load/unload |
 | Objects, textures | Scene | Scene load/unload |

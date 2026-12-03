@@ -1,0 +1,44 @@
+# The demo game's build settings: what the Makefile needs to know about this
+# game ("The game" there; GAME=demo is the default). Its sources are
+# src/main.c and src/scenes/*.c, its assets assets/: the layout from before
+# games had directories of their own, which the Makefile keeps for the demo
+# alone (examples/minimal/ is a game laid out the usual way).
+
+GAME_TITLE    ?= SMozN64 Engine
+GAME_ROM      ?= engine
+GAME_SAVETYPE ?= none
+GAME_ASSETS   ?= assets
+
+# Debug-only data for the benchmark scene, packed into debug ROMs only: the
+# demo track in the other encodings Bench = Audio compares (it skips a track
+# that is not packed), and the RGBA16 twins of the slot textures that ship as
+# CI4 (Bench = TMEM, rom:/tex16/<name>.sprite; it skips the RGBA16 steps
+# without them)
+TEX_TWINS := face_front face_back face_top face_bottom face_right face_left marker tree
+ifeq ($(BUILD),debug)
+GAME_DEBUG_ASSETS := $(DEBUG_FS)/audio/bench/demo_raw.wav64
+ifeq ($(SND_OPUS),1)
+GAME_DEBUG_ASSETS += $(DEBUG_FS)/audio/bench/demo_opus.wav64
+endif
+GAME_DEBUG_ASSETS += $(TEX_TWINS:%=$(DEBUG_FS)/tex16/%.sprite)
+endif
+
+# audioconv64 names its output after the input file: convert into a scratch
+# directory, then rename
+$(DEBUG_FS)/audio/bench/demo_raw.wav64: $(GAME_ASSETS)/audio/music/demo.wav
+	@mkdir -p $(dir $@) $(BUILD_DIR)/audio_raw
+	@echo "    [WAV64] $@"
+	@$(N64_AUDIOCONV) --wav-compress 0 -o $(BUILD_DIR)/audio_raw "$<"
+	@mv $(BUILD_DIR)/audio_raw/demo.wav64 $@
+
+$(DEBUG_FS)/audio/bench/demo_opus.wav64: $(GAME_ASSETS)/audio/music/demo.wav
+	@mkdir -p $(dir $@) $(BUILD_DIR)/audio_opus
+	@echo "    [WAV64] $@"
+	@$(N64_AUDIOCONV) --wav-compress 3 -o $(BUILD_DIR)/audio_opus "$<"
+	@mv $(BUILD_DIR)/audio_opus/demo.wav64 $@
+
+# A texture's RGBA16 twin: the default flags, whatever its sidecar says
+$(DEBUG_FS)/tex16/%.sprite: $(GAME_ASSETS)/%.png
+	@mkdir -p $(dir $@)
+	@echo "    [SPRITE] $@"
+	@$(N64_MKSPRITE) $(MKSPRITE_FLAGS) -o $(dir $@) "$<"

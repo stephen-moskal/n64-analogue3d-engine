@@ -8,9 +8,14 @@
 //   engine_init();                       // display, rdpq, DFS, input, text, audio, Z-buffer
 //   ... build the Start menu, scene manager, first scene ...
 //   engine_run(&(EngineApp){ .scenes = &mgr, .menu = &menu, .on_frame = app_frame });
+//
+// A game that wants less, or another display state at boot, passes an
+// EngineConfig (engine_setup.h):
+//   engine_init_ex(&ENGINE_CONFIG(.title = "My Game", .audio = false));
 
 #include <libdragon.h>
 #include "engine_config.h"
+#include "engine_setup.h"
 #include "display_opts.h"
 #include "frame_queue.h"
 #include "../scene/scene.h"
@@ -25,8 +30,21 @@ typedef struct {
 } EngineApp;
 
 // Bring up debug output, the display, rdpq, DFS, input, text, audio, the
-// atmosphere and the shared Z-buffer. Call once, first.
+// atmosphere and the shared Z-buffer. Call once, first. The same as
+// engine_init_ex(&ENGINE_CONFIG_DEFAULT): audio, every engine font, the
+// display Bilinear without gamma, no frame-rate cap.
 void engine_init(void);
+
+// engine_init() with a configuration (engine_setup.h: EngineConfig,
+// ENGINE_CONFIG(...)): leave audio or fonts out, register the sound bank,
+// name the game in the log, choose the display's filter, gamma and frame-rate
+// cap at boot. Fields out of range are corrected and logged (debug builds).
+// NULL is the default. Call once, first, instead of engine_init().
+void engine_init_ex(const EngineConfig *config);
+
+// The configuration engine_init_ex() ran with, after its checks (the default
+// before it ran)
+const EngineConfig *engine_config(void);
 
 // The frame loop. Does not return. Each frame: (pacing), (a display option
 // change), a framebuffer (display_get), the audio mix, input as of that vblank (input_poll), the

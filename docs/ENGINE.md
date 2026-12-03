@@ -5,7 +5,9 @@
 | File | Role |
 |---|---|
 | `engine_config.h` | build constants: screen size, framebuffer count, max dt, guard band |
-| `engine.c/h` | `engine_init()` (hardware and subsystems), `engine_run()` (the frame loop), frame-rate cap, frame pacing (throughput or low latency), display options (VI filter and gamma), shared Z-buffer, presented-frame and input-lag tracking |
+| `engine.c/h` | `engine_init()` / `engine_init_ex()` (hardware and subsystems), `engine_run()` (the frame loop), frame-rate cap, frame pacing (throughput or low latency), display options (VI filter and gamma), shared Z-buffer, presented-frame and input-lag tracking |
+| `engine_setup.c/h` | `EngineConfig`: what `engine_init_ex()` sets up, its defaults (`ENGINE_CONFIG(...)`) and range checks (pure, host-tested; [Configuration](#configuration-engineconfig)) |
+| `engine_options.c/h` | `engine_options_apply()`: a game's menu options handed to the engine's setters ([MENU_SYSTEM.md](MENU_SYSTEM.md#system-options)) |
 | `display_opts.c/h` | the display options' choices, the libdragon preset and VI_CTRL bits of each, and the tracker that follows a change to the VI (pure, host-tested; [DISPLAY.md](DISPLAY.md)) |
 | `hot.h`, `hot_text.ld` | I-cache placement of the render hot path (`ENGINE_HOT`, `ENGINE_HOT_LOOP` / `_HEAD` / `_FLOOR`), `ENGINE_NOINIT`, and the D-cache colour window for mesh geometry (`ENGINE_GEOMETRY_COLOUR_*`) ([HARDWARE.md](HARDWARE.md)) |
 | `hot_data.ld` | D-cache placement of the render path's static data: fixed colours away from the stack (D34) |
@@ -38,6 +40,46 @@ int main(void) {
 | `scenes` | the scene manager the loop updates and draws |
 | `menu` | the Start menu; the debug overlay hides while it is open (NULL: never hidden) |
 | `on_frame(dt)` | the game's per-frame logic outside scenes, called after the scene update and the debug tooling, before rendering. The game switches scenes there (Debug → Scene, and back to the Showcase when a benchmark ends) |
+
+A game of its own starts from the minimal example (`examples/minimal/main.c`, built with `make GAME=examples/minimal`): [GETTING_STARTED.md](GETTING_STARTED.md) reads it with you.
+
+## Configuration (`EngineConfig`)
+
+`engine_init()` brings up everything: audio, the engine's four fonts, the display Bilinear without gamma, no frame-rate cap. A game that wants less, or another state at boot, calls `engine_init_ex()` with an `EngineConfig` (`src/engine/engine_setup.h`, included by `engine.h`) instead. `engine_init()` is `engine_init_ex(&ENGINE_CONFIG_DEFAULT)`: the demo calls it, and its log and memory are what they were before the config existed (Wave 5 WC6, F3).
+
+```c
+#include "engine/engine.h"
+
+Scene *my_scene_get(void);                      // your first scene (SCENE_SYSTEM.md)
+static SceneManager scenes;
+
+int main(void) {
+    engine_init_ex(&ENGINE_CONFIG(.title = "My Game", .audio = false, .fps_limit = 30));
+    scene_manager_init(&scenes);
+    scene_manager_switch(&scenes, my_scene_get(), TRANSITION_CUT, 0);
+    engine_run(&(EngineApp){ .scenes = &scenes });
+    return 0;
+}
+```
+
+`ENGINE_CONFIG(...)` is the default with the fields you name changed (a compound literal, like `SCENE_OBJECT(...)`); for a static config, `static const EngineConfig cfg = { ENGINE_CONFIG_DEFAULT_FIELDS, .audio = false };`. Do not fill an `EngineConfig` field by field from zero: zero is no audio, no fonts and VI filter Off.
+
+| Field | Default | What it sets up | Cost or saving (measured in ares, debug build, the minimal example) |
+|---|---|---|---|
+| `title` | `NULL` | one log line with the game's name when the engine starts (debug builds); the engine's own banner at the top of `engine_run()` names the engine and the build either way | none |
+| `audio` | `true` | libdragon's audio and mixer (`snd_init()`): the output buffers, the mixer's channels, and the registered bank's effects opened. `false`: none of it; `snd_update()` returns at once and every `snd_play()`, `snd_music_play()`, volume and stop call is a silent no-op; `snd_set_bank()` registers without loading | off saves 14.5 KB of heap (no bank; a bank adds its open effects) and the mix's RSP time (0.08 ms of `audio` per frame in ares with nothing playing). The audio code stays linked: it saves no ROM |
+| `sound_bank`, `sound_count` | `NULL`, 0 | registers a bank before the audio starts, as `snd_set_bank()` before `engine_init_ex()` does ([AUDIO.md](AUDIO.md#the-sound-bank)); the table must have static storage. `NULL` leaves the registration as it is | the bank's effects, opened at boot |
+| `fonts` | `ENGINE_FONTS_ALL` | `ENGINE_FONTS_DEBUG`: `FONT_DEBUG_MONO` and `FONT_DEBUG_VAR`, libdragon's built-in outlined fonts (no ROM file), for text drawn straight to the screen. `ENGINE_FONTS_UI`: `FONT_UI_MONO` and `FONT_UI_VAR` from `rom:/fonts/monogram.font64` and `at01.font64`, which the menu, HUD panels, the text box and the debug overlay draw with. `ENGINE_FONTS_NONE`: neither | leaving out the debug pair saves 2.1 KB of heap, the UI pair 5.1 KB; the UI pair's two files (about 2 KB) stay in every game's ROM either way. Text in a font that is not loaded is not drawn (debug builds log it once); the debug overlay draws nothing without `FONT_UI_MONO`; the text box falls back to `FONT_UI_VAR` and draws nothing without it. A UI font file missing from the ROM is logged and left out, never an assert |
+| `vi_filter`, `gamma` | `DISPLAY_FILTER_DEFAULT` (Bilinear), `DISPLAY_GAMMA_DEFAULT` (Off) | the display's state at boot, handed to `display_init()`; `engine_set_vi_filter()` and `engine_set_gamma()` change it later ([DISPLAY.md](DISPLAY.md)) | none |
+| `fps_limit` | 0 | the frame-rate cap at boot, as `engine_set_fps_limit()` takes it: 0 (the display's rate) or a divisor of the display's rate; another value is refused and logged, and the game runs uncapped | none |
+
+**Boot values and a game's options.** `vi_filter`, `gamma` and `fps_limit` hold until something changes them. A game whose Start menu offers these settings changes them at its first scene update: `menu_driver_begin()` marks every option changed and `engine_options_apply()` applies the table's defaults. Keep each option's default equal to the boot value in the config (the minimal example's Frame Rate starts on 60, its config sets no cap), or use the config fields only in a game without those options.
+
+**Checks.** `engine_config_check()` brings every field into range before anything starts, and `engine_init_ex()` logs each correction (debug builds): a filter or gamma that is not one of the enums becomes the default, font bits beyond `ENGINE_FONTS_ALL` are dropped, a bank without rows or rows without a bank register nothing, a negative cap is 0. `engine_config()` returns the config the engine runs with.
+
+**Not configurable, and why.** The resolution, colour depth and framebuffer count stay build constants (`engine_config.h`): the pinned render code folds them into its per-vertex arithmetic, and much of the UI is laid out in 320×240 pixels ([CONFIG.md](CONFIG.md#the-screen-resolution)). The number of players polled is not offered: libdragon's joypad module reads all four ports at every vblank whatever the engine does with them, and the engine's per-port work is a few microseconds. Frame pacing, the controller read's sync, rumble and the frame queue have setters that cost nothing to call after `engine_init_ex()` (`engine_set_pacing()`, `input_set_sync()`, `input_rumble_enable()`, [CONFIG.md](CONFIG.md#runtime-options)). The engine's debug tooling (the Debug tab's code, the overlay pages, the testbed) is linked into every ROM, release builds included, because the frame loop calls it; a game that never calls `debug_menu_init()` never shows it (a release build compiles out its asserts, logs, the profiler and the RDP validator).
+
+**What a game's ROM holds** (`make GAME=examples/minimal`, release): 384 KB of ROM and 558 KB of static RAM against the demo's 624 KB and 818 KB. Heap after boot, measured in ares with 8 MB of RDRAM (the Expansion Pak; the Analogue 3D reports 8 MB too): with the example's config (no audio, every font) 773,904 B in use and 6,739 KB free, 429 KB more than the demo with its Showcase loaded (913,920 B in use, 6,310 KB free). On a 4 MB console the heap is 4,096 KB smaller, the static RAM and the heap in use the same: about 2,644 KB free for the example and 2,214 KB for the demo (derived: the measured heap total minus 4,194,304 B, minus the measured use; not run on a 4 MB machine).
 
 ## Build constants (`engine_config.h`)
 

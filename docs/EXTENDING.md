@@ -4,18 +4,48 @@ Recipes for the changes contributors make most often. Each one lists the files t
 
 **Rules for every recipe**
 
-- The Makefile compiles every `src/*.c` and `src/*/*.c` by itself, so a new file needs no Makefile edit. A file two directories deep (`src/a/b/x.c`) is not built.
+- The Makefile compiles every `src/*.c` and `src/*/*.c` by itself, so a new file needs no Makefile edit. A file two directories deep (`src/a/b/x.c`) is not built. A game in a directory of its own (`make GAME=<dir>`) is compiled the same way: every `<dir>/*.c` and `<dir>/*/*.c`.
 - The ROM (libdragon's `n64.mk`) and the host tests both build with `-Wall -Werror`. `debugf`, `assertf` and `ENGINE_LOG` compile out of release builds, so a variable used only in a log line needs `(void)var;` or the release build fails.
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [contributing a change](#contributing-a-change)
+
+---
+
+## Start a new game
+
+**Files:** a directory of your own inside the repository (new), copied from `examples/minimal/`. No engine file. Background and a line-by-line read of the example: [GETTING_STARTED.md](GETTING_STARTED.md).
+
+1. Copy `examples/minimal/` to your directory, say `games/mygame/`. Every `.c` file in it (and one subdirectory level deeper) is compiled; the engine is every `src/*/` but the demo's `src/scenes/`. The directory's last part is the game's name: letters, digits, `_` and `-`, not shared with another game directory.
+2. Build it: `libdragon make GAME=games/mygame` (`BUILD=release` for the release ROM). The ROMs are `mygame-debug.z64` and `mygame.z64` in the root, the build folder `build/games/mygame/`; the demo's builds are not touched.
+3. In `games/mygame/game.mk`, set `GAME_TITLE ?= ...` (the ROM header's 20-character title; no `"`, `` ` `` or `\`) and, when you need them, `GAME_ROM`, `GAME_SAVETYPE`, `GAME_SRCS`, `GAME_ASSETS` ([CONFIG.md](CONFIG.md#build-options)).
+4. In `main()`, choose what the engine sets up: `engine_init_ex(&ENGINE_CONFIG(.title = ..., .audio = ..., .fonts = ...))` ([ENGINE.md](ENGINE.md#configuration-engineconfig)). With sounds, register the bank there (`.sound_bank`, `.sound_count`) or with `SND_BANK()` before it ([Add a sound](#add-a-sound)).
+5. Put assets in `games/mygame/assets/`: they are converted into `build/games/mygame/filesystem/`, the ROM's `rom:/` (sprites, meshes, sounds, fonts, dialog, sprite sheets: the same rules as the demo's `assets/`). The engine's two UI fonts are added to every game; a game font with the same file name replaces the engine's.
+6. Replace the scene with yours ([Add a scene](#add-a-scene) below; the parts about `src/scenes/game_menu.c` and the Debug tab's scene list are the demo's way, your `main.c` registers its own) and the options table with yours ([Give your game its own options and Debug items](#give-your-game-its-own-options-and-debug-items)).
+7. In `games/mygame/hot_game.py`, list the engine phases your scenes draw in `PHASES_USED` (`"mesh"`, `"floor"`, `"shadow"`, `"particle"`; the example lists the first two): for those a renamed or missing engine drawing function fails the layout check, the others' unlinked functions are a note. A game with pinned per-object loops lists them there too (the format: `tools/hot_game.py`, the demo's).
+8. Check it as CI checks the example: both variants build without warnings, then, from PowerShell or a POSIX shell (`env` sets the variable inside the container):
+
+   ```sh
+   libdragon exec env HOT_GAME_FILE=games/mygame/hot_game.py python3 tools/hot_text.py build/games/mygame/debug/mygame-debug.elf
+   libdragon exec env HOT_GAME_FILE=games/mygame/hot_game.py python3 tools/hot_data.py build/games/mygame/debug/mygame-debug.elf
+   libdragon exec bash tools/check_boundary.sh build/games/mygame/debug --game-objects game
+   ```
+
+Gotchas:
+
+- **The directory must be inside the repository**: the build runs in the libdragon container, which mounts the repository only. Not in `src/`, `assets/`, `build/`, `tools/`, `tests/`, `docs/`, `filesystem/` or `libdragon/`: the build stops with an error.
+- **Two game directories with the same last part** (`a/racer`, `b/racer`) would share `build/games/racer/`: the build stops with an error naming the other one (`build/games/<name>/game.path`). Rename one.
+- **`make clean` with `GAME=`** removes that game's build folder and ROMs (each variant's ROM name exactly, never another game's); without it, the demo's.
+- **`BENCH=1`, `TOUR=1`, `SHOWCASE=1`** are the demo's boot modes: they set defines only `src/main.c` reads.
+- **Sources stay inside the directory, in subdirectories not named like the engine's.** `GAME_SRCS` may list files deeper than one level (their objects and header dependencies follow), but not files outside the game's directory, and not under a subdirectory named like one of `src/` (`render/`, `scene/`, `scenes/`, `engine/`, `debug/`, `ui/`, ...): the cache-layout scripts select objects by the end of their path (`*render/floor.o`, `*scenes/demo_scene.o`), so such a file would be placed as the engine's. The build stops with an error for both. Your objects are built under `build/games/<name>/<variant>/game/`.
+- **What every game's ROM still carries** (the engine's debug tooling and audio code, linked whatever the config): [GETTING_STARTED.md](GETTING_STARTED.md#4-start-your-own-game), at its end.
 
 ---
 
 ## Add a scene
 
-**Files:** `src/scenes/<name>_scene.c/.h` (new), `src/main.c`, and `src/scenes/game_menu.c/h` to reach the scene from the Debug tab (the demo's scene list; no engine file). Background: [SCENE_SYSTEM.md](SCENE_SYSTEM.md).
+**Files:** `src/scenes/<name>_scene.c/.h` (new), `src/main.c`, and `src/scenes/game_menu.c/h` to reach the scene from the Debug tab (the demo's scene list; no engine file). Background: [SCENE_SYSTEM.md](SCENE_SYSTEM.md). In a game of your own the files are yours: `examples/minimal/minimal_scene.c` is a whole scene with the Start menu.
 
 A scene is a static `Scene` (`src/scene/scene.h`) whose callbacks the scene manager calls:
 

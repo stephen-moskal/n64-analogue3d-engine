@@ -349,7 +349,34 @@ static void on_vblank(void *arg) {
     input_on_vblank(vb);
 }
 
+// The configuration engine_init_ex() ran with (engine_setup.h)
+static EngineConfig engine_cfg = { ENGINE_CONFIG_DEFAULT_FIELDS };
+
+const EngineConfig *engine_config(void) { return &engine_cfg; }
+
 void engine_init(void) {
+    engine_init_ex(&ENGINE_CONFIG_DEFAULT);
+}
+
+// One line per field engine_config_check() corrected
+static void config_log_fixed(unsigned fixed, const EngineConfig *asked) {
+    if (fixed & ENGINE_CONFIG_FIXED_FILTER)
+        ENGINE_LOG("engine_init_ex: vi_filter %d is not a DisplayFilter: Bilinear\n", (int)asked->vi_filter);
+    if (fixed & ENGINE_CONFIG_FIXED_GAMMA)
+        ENGINE_LOG("engine_init_ex: gamma %d is not a DisplayGamma: Off\n", (int)asked->gamma);
+    if (fixed & ENGINE_CONFIG_FIXED_FONTS)
+        ENGINE_LOG("engine_init_ex: fonts 0x%02x names no font beyond ENGINE_FONTS_ALL: 0x%02x\n",
+                   (unsigned)asked->fonts, (unsigned)engine_cfg.fonts);
+    if (fixed & ENGINE_CONFIG_FIXED_BANK)
+        ENGINE_LOG("engine_init_ex: sound_bank %s with sound_count %d: no bank registered\n",
+                   asked->sound_bank ? "set" : "NULL", asked->sound_count);
+    if (fixed & ENGINE_CONFIG_FIXED_FPS)
+        ENGINE_LOG("engine_init_ex: fps_limit %d: no cap\n", asked->fps_limit);
+    (void)asked;   // only the logs read it, and they are compiled out of release builds
+}
+
+void engine_init_ex(const EngineConfig *config) {
+    const unsigned fixed = engine_config_check(config, &engine_cfg);
     if (heap_pad_bytes) {
         void *pad = malloc(heap_pad_bytes);
         // GCC deletes a malloc() whose result is never used (it did, S1): the
@@ -360,18 +387,21 @@ void engine_init(void) {
     debug_init_isviewer();
     debug_init_usblog();
     remote_init();      // debug ROMs on an SC64: restart from the PC (debug/remote.h)
+    if (engine_cfg.title) debugf("%s\n", engine_cfg.title);
+    if (fixed) config_log_fixed(fixed, config);
 
-    // Bilinear, no gamma (DISPLAY_*_DEFAULT): GAMMA_NONE, FILTERS_RESAMPLE
-    display_tracker_init(&display_opts, DISPLAY_FILTER_DEFAULT, DISPLAY_GAMMA_DEFAULT);
+    // By default Bilinear, no gamma (DISPLAY_*_DEFAULT): GAMMA_NONE, FILTERS_RESAMPLE
+    display_tracker_init(&display_opts, engine_cfg.vi_filter, engine_cfg.gamma);
     display_init(screen_res, DEPTH_16_BPP, ENGINE_FB_COUNT,
-                 (gamma_t)display_gamma_bits(DISPLAY_GAMMA_DEFAULT),
-                 (filter_options_t)display_filter_preset(DISPLAY_FILTER_DEFAULT));
+                 (gamma_t)display_gamma_bits(engine_cfg.gamma),
+                 (filter_options_t)display_filter_preset(engine_cfg.vi_filter));
     debugf("DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok\n");
     display_log("boot");
     // The display's rate is known from here: the frame budget and the
     // presented-frame statistics follow it (50 Hz on PAL)
     frame_budget_update();
     frametime_set_refresh_hz(refresh_hz());
+    if (engine_cfg.fps_limit) engine_set_fps_limit(engine_cfg.fps_limit);   // logs a cap it refuses
 
     // Memory stats: RDRAM size, heap, stack high-water mark (paints the stack now)
     memstats_init(ENGINE_FB_COUNT, ENGINE_SCREEN_W, ENGINE_SCREEN_H);
@@ -387,8 +417,12 @@ void engine_init(void) {
     // the engine's, then the joypad's (joypad_init, in input_init)
     vi_install_vblank_handler(on_vblank, NULL);
     input_init();
-    text_init();
-    snd_init();
+    text_init(engine_cfg.fonts);
+    // Without audio the sound module stays down: snd_update() returns at
+    // once, and every play, music and volume call is a silent no-op
+    if (engine_cfg.sound_bank) snd_set_bank(engine_cfg.sound_bank, engine_cfg.sound_count);
+    if (engine_cfg.audio) snd_init();
+    else debugf("Audio: off (EngineConfig.audio): no mixer, every snd_* call is silent\n");
     atmosphere_init();
 
     zbuf = display_get_zbuf();

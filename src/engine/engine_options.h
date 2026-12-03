@@ -44,6 +44,20 @@ typedef struct {
     SettingId music_volume;     // float 0..1 (SND_VOL_MUSIC)
 } EngineOptionIds;
 
+// Every field ENGINE_OPTION_NONE: start an EngineOptionIds with it and name
+// the options the game has (a zero-filled one would map every field to the
+// table's option 0):
+//   static const EngineOptionIds ids = { ENGINE_OPTION_IDS_NONE, .frame_rate = OPT_FPS };
+// Overriding a field warns under -Wextra (-Woverride-init; not on in this build).
+#define ENGINE_OPTION_IDS_NONE \
+    .frame_rate = ENGINE_OPTION_NONE, .latency = ENGINE_OPTION_NONE, .rumble = ENGINE_OPTION_NONE, \
+    .vi_filter = ENGINE_OPTION_NONE, .gamma = ENGINE_OPTION_NONE, .sound = ENGINE_OPTION_NONE, \
+    .sfx_volume = ENGINE_OPTION_NONE, .music_volume = ENGINE_OPTION_NONE
+#define ENGINE_OPTION_IDS_FIELDS 8      // the fields ENGINE_OPTION_IDS_NONE names
+_Static_assert(sizeof(EngineOptionIds) == ENGINE_OPTION_IDS_FIELDS * sizeof(SettingId),
+               "EngineOptionIds gained a field: add it to ENGINE_OPTION_IDS_NONE (else it defaults to the "
+               "table's option 0) and to engine_options_apply(), then update ENGINE_OPTION_IDS_FIELDS");
+
 // Applies the options that changed since they were last taken. The VI filter
 // and gamma go to the display together when either changed, and so do the
 // three sound options. Every option counts as changed after settings_init()

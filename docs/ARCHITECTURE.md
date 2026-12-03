@@ -152,22 +152,23 @@ engine/hot.h, hot_text.ld, hot_data.ld   [I-cache placement of the render hot pa
 
 ### Boot
 
-`main()` in `src/main.c` (the demo game), with `engine_init()` in `src/engine/engine.c`:
+`main()` in `src/main.c` (the demo game), with `engine_init()` in `src/engine/engine.c`. `engine_init()` is `engine_init_ex()` with the default `EngineConfig`; a game's config can leave out audio or fonts and set the display state and the frame-rate cap at boot ([ENGINE.md](ENGINE.md#configuration-engineconfig)):
 
 ```
-engine_init()
+engine_init() = engine_init_ex(&ENGINE_CONFIG_DEFAULT)
+  engine_config_check()             the config into range (corrections logged)
   malloc(HEAP_PAD)                  make HEAP_PAD=N only: moves every later heap block
   debug output                      ISViewer (emulators), USB (SummerCart64)
   remote_init()                     debug ROMs on an SC64: restart into an uploaded ROM on request
-  display_init(...)                 320x240, 16-bit, 3 framebuffers, the boot display options
-                                    (Bilinear, gamma off: DISPLAY.md)
+  display_init(...)                 320x240, 16-bit, 3 framebuffers, the config's display options
+                                    (default Bilinear, gamma off: DISPLAY.md); its frame-rate cap
   memstats_init()                   RDRAM size, stack painting
   rdpq_init()                       the RDP command queue (validator off; Debug tab)
   dfs_init()                        the ROM filesystem
   vi_install_vblank_handler()       before joypad_init: runs before libdragon's joypad handler
   input_init()                      joypad, SI hook, players, the engine's contexts
-  text_init()                       the four fonts
-  snd_init()                        mixer, every sound effect of the bank opened
+  text_init(fonts)                  the config's fonts (default: all four)
+  snd_init()                        mixer, every sound effect of the bank opened (unless audio is off)
   atmosphere_init()                 fog off, sky off
   display_get_zbuf()                the Z-buffer shared by every scene
 

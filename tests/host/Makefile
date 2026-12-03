@@ -26,6 +26,7 @@ ENGINE_SRCS := \
 	$(SRC)/debug/stats.c \
 	$(SRC)/dialog/dialog.c \
 	$(SRC)/engine/display_opts.c \
+	$(SRC)/engine/engine_setup.c \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
 	$(SRC)/physics/physics.c \

@@ -2,7 +2,7 @@
 
 Where to read for a task, which parts of the source tree are the engine and which are the demo game, and what every document is for. As of 2026-12-03 (Phase 3, Wave 4).
 
-**Start here.** [README.md](../README.md) says what the engine is and what the ROM shows; [SETUP.md](SETUP.md) gets the toolchain running; [WORKFLOW.md](WORKFLOW.md) is the daily build, run and test loop; [ARCHITECTURE.md](ARCHITECTURE.md) is the overview of the hardware, the frame and the modules; [EXTENDING.md](EXTENDING.md) holds the step-by-step recipes. Read [Engine or game](#engine-or-game-the-source-tree) below before planning your own game: the engine and the demo are not yet separable. A `GETTING_STARTED.md` walk-through comes with the minimal example game the roadmap plans (§7.8, work package WC6).
+**Start here.** [README.md](../README.md) says what the engine is and what the ROM shows; [SETUP.md](SETUP.md) gets the toolchain running; [GETTING_STARTED.md](GETTING_STARTED.md) then builds the minimal example game (`examples/minimal/`), reads its source with you and starts your own game from a copy of it; [WORKFLOW.md](WORKFLOW.md) is the daily build, run and test loop; [ARCHITECTURE.md](ARCHITECTURE.md) is the overview of the hardware, the frame and the modules; [EXTENDING.md](EXTENDING.md) holds the step-by-step recipes. [Engine or game](#engine-or-game-the-source-tree) below says which files are which and what a game of its own still cannot do.
 
 ## By task
 
@@ -11,8 +11,10 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | I want to … | Read | Recipe |
 |---|---|---|
 | build the ROM and run it in ares or on the console | [SETUP.md](SETUP.md), [WORKFLOW.md](WORKFLOW.md#build-cycle) | — |
+| start a game of my own | [GETTING_STARTED.md](GETTING_STARTED.md) (the minimal example game, read line by line; `make GAME=<dir>`) | [Start a new game](EXTENDING.md#start-a-new-game) |
+| choose what the engine sets up (audio, fonts, the display at boot) | [ENGINE.md](ENGINE.md#configuration-engineconfig) (`engine_init_ex()`, `EngineConfig`) | — |
 | add a scene | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#defining-a-scene) (lifecycle, objects, transitions) | [Add a scene](EXTENDING.md#add-a-scene) |
-| boot the game into my own scene | [ENGINE.md](ENGINE.md#using-it), `src/main.c` (the `scene_manager_switch()` before `engine_run()`) | no recipe yet: [ENGINE.md](ENGINE.md#using-it) |
+| boot the game into my own scene | [GETTING_STARTED.md](GETTING_STARTED.md#starting-the-engine), [ENGINE.md](ENGINE.md#using-it) (the `scene_manager_switch()` before `engine_run()`) | [Start a new game](EXTENDING.md#start-a-new-game) |
 | draw a mesh made in Blender | [BLENDER_MCP.md](BLENDER_MCP.md#runtime-meshes), [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4) (`mesh_load()`, the rules, MSH1), [VIEWER.md](VIEWER.md) (look at it first) | [Add a Blender mesh](EXTENDING.md#add-a-blender-mesh) |
 | build a mesh in C | [MESH_SYSTEM.md](MESH_SYSTEM.md#building) | [Add a mesh](EXTENDING.md#add-a-mesh) |
 | give a mesh levels of detail | [LOD.md](LOD.md#chains-from-files) | no recipe yet: [LOD.md](LOD.md#selection) |
@@ -46,16 +48,16 @@ Where to read for a task, which parts of the source tree are the engine and whic
 
 ## Engine or game: the source tree
 
-The engine is meant to be the part a developer builds a game on, and the demo one game made with it. **Today the two are not separable**, and the honest summary of the 2026-12-03 audit ([ROADMAP_v2.md §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)) is that the tree is still the demo with an engine inside it:
+The engine is the part a developer builds a game on, and the demo one game made with it. The 2026-12-03 audit ([ROADMAP_v2.md §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)) found the tree to be the demo with an engine inside it; Wave 5 separates them:
 
-- The engine does not build without the demo: the Makefile compiles every `src/*.c` and `src/*/*.c` into one ROM (F34). Since Wave 5 (WC5) no engine file includes the demo's code or uses its symbols, and CI keeps it so (`tools/check_boundary.sh`); engine files still hold demo data and assumptions (table below).
-- `engine_init()` takes no configuration: it always starts audio, loads the demo's fonts and opens every sound effect of the demo's sound bank, asserting when a file is missing (F3).
-- The demo's cube textures live in an engine directory (F14). Its option table, scene list, Debug items and menu sounds (WC5) and its sound bank (WC2) moved to `src/scenes/` in Wave 5: the engine takes them from the game (F1, F2, F4, F35, F36).
-- Nothing can be switched off: every ROM links the benchmark, the mesh viewer and the Showcase (F34).
-- The layout checkers in CI require the demo's, the benchmark's and the Showcase's pinned functions (F5).
+- **The engine builds without the demo** (Wave 5 WC6, F34): `make GAME=<dir>` links the engine (every `src/*/` but `src/scenes/`) with a game in a directory of its own, and none of the demo's scenes, assets, menu or sounds. `examples/minimal/` is such a game, built in CI in both variants: its link is the proof that no engine function needs the demo's code ([GETTING_STARTED.md](GETTING_STARTED.md)). No engine file includes the demo's code or uses its symbols, and CI keeps it so (`tools/check_boundary.sh`, WC5); engine files still hold some demo data and assumptions (table below).
+- **The game decides what the engine sets up** (WC6, F3): `engine_init_ex(&ENGINE_CONFIG(...))` leaves audio or fonts out, registers the sound bank, names the game in the log and sets the display's filter, gamma and frame-rate cap at boot ([ENGINE.md](ENGINE.md#configuration-engineconfig)); a missing sound or font file is a log line, never an assert. The game's ROM title, ROM names and save type are its own (`GAME_TITLE`, `GAME_ROM`, `GAME_SAVETYPE`, [CONFIG.md](CONFIG.md#build-options)).
+- The demo's option table, scene list, Debug items and menu sounds (WC5) and its sound bank (WC2) live in `src/scenes/`: the engine takes them from the game (F1, F2, F4, F35, F36). Its cube textures still live in an engine directory (F14).
+- The engine's debug tooling (the Debug tab's code, the overlay pages, the testbed) and the sound module's code are linked into every game's ROM, release included, because the frame loop calls them: they cost ROM and static RAM, not time.
+- The layout checkers in CI take a game's pinned functions and the engine phases it draws (`PHASES_USED`) from its own `hot_game.py` (F5): a phase a game never draws is skipped, so the minimal example (meshes and the floor only) passes on the engine's roots.
 - The engine's own pinned loop, `scene_draw_objects()`, calls each object's unpinned `on_draw` and holds at most 32 objects; there is no engine-owned pinned mesh-object draw, shadow-caster pass or instance-table loop (F6).
 
-What works today: write your scenes in `src/scenes/` beside the demo's, use the engine's subsystems from them, and boot into your scene by changing the `scene_manager_switch()` before `engine_run()` in `src/main.c`. The work packages that remove these limits are scheduled in §7.7: WC2–WC8 in Wave 5, with WC1 folded into WC5.
+The demo itself keeps its historical layout: `src/main.c`, `src/scenes/` and `assets/`, its build settings in `src/scenes/game.mk`. A new game goes in a directory of its own ([Start a new game](EXTENDING.md#start-a-new-game)).
 
 | Directory | What it is |
 |---|---|
@@ -70,24 +72,23 @@ What works today: write your scenes in `src/scenes/` beside the demo's, use the 
 | `src/math/` | **engine**: `vec3.h` |
 | `src/debug/` | **engine tooling**: Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture, Reset Soak and Menu Sweep, remote restart; compiled out of release builds where marked. The Debug tab takes the game's scenes and items by registration |
 | `src/main.c` | **game**: the demo's `main()`: the Start menu, the scene manager, the scene switches |
+| `examples/minimal/` | **game**: the minimal example game (`main.c`, `minimal_scene.c`, `minimal.h`, `game.mk`, `hot_game.py`), built with `make GAME=examples/minimal` and in CI; [GETTING_STARTED.md](GETTING_STARTED.md) reads it |
 | `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and the demo's Start menu: `game_settings.c/h` (its options table), `game_menu.c/h` (building the menu, its sounds, its system options, its scenes and Debug items) |
-| `assets/` | **game**: the demo's textures, sounds, fonts, dialog, meshes, sprite sheets and `.blend` sources |
+| `assets/` | **game**: the demo's textures, sounds, dialog, meshes, sprite sheets and `.blend` sources; **engine**: `assets/fonts/`, the two UI fonts every game's ROM gets |
 | `tools/`, `tests/host/` | **engine tooling**: asset builders (`mesh_build.py`, `anim_build.py`, `dialog_build.py`), the Blender exporter, CI, layout checkers, benchmark and console scripts; host unit tests |
 
 Engine files that still hold game data or game assumptions (each with its finding in §7.8):
 
 | Finding | File | What is the game's |
 |---|---|---|
-| F3 | `src/engine/engine.c`, `src/ui/text.c`, `src/audio/audio.c` | `engine_init()` always starts audio and loads two fixed TTF fonts and every sound in the bank; `engine_run()` prints a fixed banner |
-| F5 | `tools/hot_text.py`, `tools/hot_data.py`, `src/engine/hot_data.ld` | the layout checkers' roots are demo, benchmark and Showcase functions |
+| F5 | `src/engine/hot_data.ld` | the game's roots and drawn phases are in `tools/hot_game.py` (the demo's) or a game's own `hot_game.py` (`PHASES_USED`: a phase the game never draws is skipped), but `hot_data.ld` pins the demo's two scene files' constants by name (a pattern that matches nothing places nothing): a game's own pinned scene file needs a line there |
 | F6 | `src/scenes/demo_scene.c`, `showcase_scene.c`, `benchmark_scene.c` | no engine-owned pinned draw loop for mesh objects, shadow casters or the instance table |
 | F14, F37 | `src/render/texture.c`, `cube.c`, `billboard.c` | `texture_init()` loads the demo's six cube faces; `TEX_CUBE_*` slots; billboards and the cube assume 32×32 textures |
 | F15 | `src/scenes/viewer_scene.c`, `asset_view.c` | the reusable mesh texture resolver lives in the viewer, and the Showcase borrows it |
 | F16 | `src/render/floor.c/h`, `lighting.c` | one fixed floor (y −100, ±500, 10×10, two greys); `lighting_init()` repeats −100 and 80 ([LIGHTING.md](LIGHTING.md#the-floor)) |
 | F17 | `src/render/camera.c` | orbit limits are file statics shared by every camera |
 | F18 | `src/render/atmosphere_preset.c`, `sky_band.h` | the seven built-in presets and the panorama's default haze range are tuned to the demo's world scale. Since Wave 5 a game defines its own `AtmospherePreset` and applies it in one call (`scene_apply_atmosphere()`, `atmosphere_apply()`), and sets its own haze range (`sky_haze_set_range()`): [LIGHTING.md](LIGHTING.md#presets) |
-| F19 | `src/ui/text.c/h` | the four engine fonts loaded at boot include the demo's two UI fonts (`monogram`, `at01`; which ones `engine_init()` loads is F3). Since Wave 5 a game loads its own into `FONT_GAME(n)` with `text_load_font()` and uses them in text, HUD lines and its own `UiStyle`: [UI.md](UI.md#fonts) |
-| F34 | `Makefile` | every ROM links the benchmark, viewer and Showcase; the game's title and ROM names are in the shared Makefile |
+| F19 | `src/ui/text.c/h` | the engine's two UI fonts (`monogram`, `at01`, from `assets/fonts/`) are the demo's choice; a game leaves them out with `EngineConfig.fonts` (Wave 5 WC6) and loads its own into `FONT_GAME(n)` with `text_load_font()`, for text, HUD lines and its own `UiStyle`: [UI.md](UI.md#fonts) |
 
 ## Every document
 
@@ -104,8 +105,9 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [DEBUGGING.md](DEBUGGING.md) | build variants, the Debug tab, Reset Soak and Menu Sweep, the screenshot tour, remote restart and pictures from the console, logs, the RDP validator and captures, crashes, unit tests |
 | [DIALOG.md](DIALOG.md) | conversations written in JSON, the runner, game hooks, the text box |
 | [DISPLAY.md](DISPLAY.md) | the VI filter and gamma options, how a change reaches the VI, their measured cost and look |
-| [ENGINE.md](ENGINE.md) | the engine core: `engine_init()`, `engine_run()`, build constants, the frame, the frame queue, pacing, input latency |
-| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (scene, mesh, Blender mesh, texture, sprite sheet, menu item, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog) and the stage gate for contributions |
+| [ENGINE.md](ENGINE.md) | the engine core: `engine_init()` and `engine_init_ex()` with its `EngineConfig`, `engine_run()`, build constants, the frame, the frame queue, pacing, input latency |
+| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (a new game, scene, mesh, Blender mesh, texture, sprite sheet, menu item, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog) and the stage gate for contributions |
+| [GETTING_STARTED.md](GETTING_STARTED.md) | from a working toolchain to a game of your own: build and run the minimal example game, read its source, start a game from a copy of it |
 | [HARDWARE.md](HARDWARE.md) | the Analogue 3D and SummerCart64 setup, measured hardware facts, the RDP rules, the CPU caches and why the render path is pinned |
 | [INDEX.md](INDEX.md) | this page |
 | [INPUT.md](INPUT.md) | pads, players, actions, contexts and bindings, analog processing, rumble, input latency |

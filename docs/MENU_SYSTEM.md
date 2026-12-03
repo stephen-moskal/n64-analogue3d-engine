@@ -269,6 +269,14 @@ void game_menu_apply_system(void) {
 }
 ```
 
+A game that offers only some of them starts its `EngineOptionIds` from `ENGINE_OPTION_IDS_NONE` (every field `ENGINE_OPTION_NONE`) and names its rows; a zero-filled one would point every field at the table's option 0. The minimal example game's (a quote of `examples/minimal/main.c`, checked in CI; [GETTING_STARTED.md](GETTING_STARTED.md#the-start-menu)):
+
+```c examples/minimal/main.c
+const EngineOptionIds minimal_engine_options = {
+    ENGINE_OPTION_IDS_NONE, .frame_rate = OPT_FRAME_RATE, .rumble = OPT_RUMBLE,
+};
+```
+
 The helper is optional: a game can take each option and call the setter by hand (`if (settings_take(OPT_FPS)) engine_set_fps_limit(settings_int(OPT_FPS));`), which is what the helper does. Which options these are is the demo's `GAME_MENU_SYSTEM_OPTIONS` (`game_settings.h`), the list every scene's scope starts with. 
 A scene applies its own options the same way, live while the menu is open: Cancel reverts the menu and so the scene. The Legacy scene applies every option; the Showcase and the mesh viewer offer the system options, Debug Text (their HUD) and Reset Scene, and set everything else with their own buttons (the Showcase its time of day, shading and level tint; the viewer its mesh, light, atmosphere and view).
 

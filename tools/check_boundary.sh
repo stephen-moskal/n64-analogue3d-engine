@@ -6,7 +6,8 @@
 # (GAME_DIR below); the game is that directory and src/GAME_MAIN. This check
 # fails when an engine file
 #
-#   1. includes a path under GAME_DIR/ or the game's main (.c or .h);
+#   1. includes a path under GAME_DIR/ or GAME_ROOTS/ (the games in directories
+#      of their own: examples/...) or the game's main (.c or .h);
 #   2. (given a build directory) is compiled into an object that uses a symbol
 #      only the game's objects define (main.o and GAME_DIR/*.o: main.c's
 #      globals, a scene's functions, a game table);
@@ -16,33 +17,43 @@
 #
 #   tools/check_boundary.sh                  rule 1 (CI: the Tools group)
 #   tools/check_boundary.sh build/debug      rules 1-3 against that build's objects
+#   tools/check_boundary.sh build/games/minimal/debug --game-objects game
+#                                            the same for a game outside src/ (make
+#                                            GAME=<dir>): its objects are <build>/game/
 #   tools/check_boundary.sh --selftest       the rules against made-up trees
 #
 # Options: --root DIR (the tree to check, default the repository), --symbols
 # FILE (the game's symbols, one per line, instead of reading main.o and
-# GAME_DIR/*.o: rule 3 only). Environment: NM, the nm that reads the objects
-# (default: $N64_INST/bin/mips64-elf-nm, else nm).
+# GAME_DIR/*.o: rule 3 only), --game-objects SUBDIR (the game's objects are
+# every .o under <build>/SUBDIR instead). Environment: NM, the nm that reads
+# the objects (default: $N64_INST/bin/mips64-elf-nm, else nm).
+# A game outside src/ is also checked by its link: its ROM links the engine
+# without src/main.c and src/scenes/, so an engine function that needs the
+# demo's code fails it (CI builds examples/minimal for that).
 # What it cannot see: game data written into an engine file as literals (a
 # label compared as a string, a path, a count that fits only this game), and
 # assumptions about the game's content (texture sizes, the floor); see
 # docs/INDEX.md for the ones still open.
 set -euo pipefail
 
-# Where the game lives: a game laid out differently changes these two
+# Where the games live: a game laid out differently changes these
 GAME_DIR="scenes"        # src/scenes/: the game's code
 GAME_MAIN="main.c"       # src/main.c: the game's main(); its object is main.o
+GAME_ROOTS="examples"     # games in directories of their own (make GAME=<dir>): no engine file includes them
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build=""
 symbols_file=""
+game_objects_dir=""      # --game-objects: a game outside src/ (its objects under <build>/<this>)
 selftest=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --root)     root="$2"; shift 2 ;;
-        --symbols)  symbols_file="$2"; shift 2 ;;
-        --selftest) selftest=1; shift ;;
-        -h|--help)  sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *)          build="$1"; shift ;;
+        --root)         root="$2"; shift 2 ;;
+        --symbols)      symbols_file="$2"; shift 2 ;;
+        --game-objects) game_objects_dir="$2"; shift 2 ;;
+        --selftest)     selftest=1; shift ;;
+        -h|--help)      sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *)              build="$1"; shift ;;
     esac
 done
 
@@ -84,7 +95,7 @@ check_includes() {
     mapfile -d '' files < <(engine_sources "$tree")
     [ ${#files[@]} -gt 0 ] || { echo "check_boundary: no engine sources under $tree/src"; return 1; }
     local main_base="${GAME_MAIN%.c}"
-    hits="$(grep -nHE "^[[:space:]]*#[[:space:]]*include[[:space:]]*[<\"]([^\">]*/)?(${GAME_DIR}/[^\">]*|${main_base}\\.[ch])[\">]" \
+    hits="$(grep -nHE "^[[:space:]]*#[[:space:]]*include[[:space:]]*[<\"]([^\">]*/)?(${GAME_DIR}/[^\">]*|${GAME_ROOTS}/[^\">]*|${main_base}\\.[ch])[\">]" \
             "${files[@]}")" || rc=$?
     [ $rc -le 1 ] || { echo "check_boundary: grep failed ($rc)"; return 1; }
     if [ -n "$hits" ]; then
@@ -95,9 +106,14 @@ check_includes() {
     return 0
 }
 
-# The game's objects in a build: main.o and GAME_DIR/*.o
+# The game's objects in a build: main.o and GAME_DIR/*.o, or with
+# --game-objects every object under that subdirectory
 game_objects() {
     local dir="$1" o
+    if [ -n "$game_objects_dir" ]; then
+        [ -d "$dir/$game_objects_dir" ] && find "$dir/$game_objects_dir" -type f -name '*.o' -print0
+        return 0
+    fi
     [ -f "$dir/${GAME_MAIN%.c}.o" ] && printf '%s\0' "$dir/${GAME_MAIN%.c}.o"
     for o in "$dir/$GAME_DIR"/*.o; do [ -f "$o" ] && printf '%s\0' "$o"; done
     return 0
@@ -225,8 +241,9 @@ EOF
     printf 'start_menu\nlevel\n' > "$t/build/${GAME_MAIN%.c}.o.def"
     printf 'game_menu_bench\ngame_menu_init\n' > "$t/build/$GAME_DIR/game.o.def"
     printf 'menu_init\n' > "$t/build/ui/clean.o.undef"
+    sel_build="$t/build"
     expect() {   # expect <pass|fail> <what>
-        if NM="$t/bin/nm" run_checks "$t" "$t/build" "" >/dev/null; then got=pass; else got=fail; fi
+        if NM="$t/bin/nm" run_checks "$t" "$sel_build" "" >/dev/null; then got=pass; else got=fail; fi
         [ "$got" = "$1" ] || { echo "check_boundary selftest: $2: expected $1, got $got"; exit 1; }
     }
     cat > "$t/src/ui/clean.c" <<'EOF'
@@ -252,6 +269,10 @@ EOF
     expect fail "an include of $GAME_DIR/ with spaces"
     printf '#include "../%s.h"\n' "${GAME_MAIN%.c}" > "$t/src/ui/bad.c"
     expect fail "an include of the game's main header"
+    printf '#include "../../%s/minimal/minimal.h"\n' "$GAME_ROOTS" > "$t/src/ui/bad.c"
+    expect fail "an include of a game in a directory of its own ($GAME_ROOTS/)"
+    printf '#include "examples_of_use.h"\n' > "$t/src/ui/bad.c"
+    expect pass "a header whose name only starts like $GAME_ROOTS"
     rm "$t/src/ui/bad.c"
     printf 'extern Menu start_menu;\n' > "$t/src/render/bad.h"
     expect fail "an extern of main.c's global"
@@ -266,6 +287,20 @@ EOF
     expect fail "an engine object that uses a game symbol (rule 2)"
     rm "$t/build/render/lod.o.undef"
     expect pass "the tree clean again"
+    # A game outside src/ (make GAME=<dir>): its objects anywhere under
+    # <build>/game/, the engine's beside them as usual
+    mkdir -p "$t/build-game/game/sub" "$t/build-game/ui"
+    touch "$t/build-game/game/main.o" "$t/build-game/game/sub/scene.o" "$t/build-game/ui/clean.o"
+    printf 'my_scene_get\n' > "$t/build-game/game/sub/scene.o.def"
+    sel_build="$t/build-game"
+    game_objects_dir=game
+    expect pass "a game outside src/, clean"
+    printf 'my_scene_get\n' > "$t/build-game/ui/clean.o.undef"
+    expect fail "an engine object that uses a symbol of a game outside src/"
+    rm "$t/build-game/ui/clean.o.undef"
+    game_objects_dir=""
+    expect fail "a game outside src/ checked without --game-objects (no game objects)"
+    sel_build="$t/build"
     if NM="$t/bin/broken" run_checks "$t" "$t/build" "" >/dev/null; then
         echo "check_boundary selftest: a failing nm passed"; exit 1
     fi
@@ -278,7 +313,7 @@ case "$build" in
     *)     build="$root/$build" ;;
 esac
 if run_checks "$root" "$build" "$symbols_file"; then
-    echo "check_boundary: OK (engine directories: $(engine_dirs "$root" | tr '\n' ' ' | sed 's/ $//')${build:+; objects of ${build#"$root/"}})"
+    echo "check_boundary: OK (engine directories: $(engine_dirs "$root" | tr '\n' ' ' | sed 's/ $//')${build:+; objects of ${build#"$root/"}}${game_objects_dir:+, game objects in $game_objects_dir/})"
 else
     echo "::error::the engine includes, uses or declares the game's code (tools/check_boundary.sh, docs/INDEX.md)"
     exit 1
