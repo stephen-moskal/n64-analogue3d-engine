@@ -7,6 +7,21 @@
 #include "lighting.h"
 #include "mesh.h"
 
+// Blob shadows (shadow_draw_blob): a caster whose bound_radius is
+// SHADOW_BLOB_REFERENCE_BOUND gets a blob of ShadowConfig.blob_radius, others
+// one scaled by their bound (between half and twice that); a caster more than
+// SHADOW_BLOB_MAX_HEIGHT above floor_y casts none. World units at the demo's
+// scale. Constants of pinned code (shadow.c), compile-time only: -D in
+// CFLAGS and a clean build (a #define in a game file does not reach
+// shadow.c). A value that is not a round float can add a constant to
+// shadow.o's pinned block (docs/CONFIG.md, tools/hot_data.py checks it)
+#ifndef SHADOW_BLOB_REFERENCE_BOUND
+#define SHADOW_BLOB_REFERENCE_BOUND 80.0f
+#endif
+#ifndef SHADOW_BLOB_MAX_HEIGHT
+#define SHADOW_BLOB_MAX_HEIGHT      400.0f
+#endif
+
 // Shadow caster data (passed from scene to shadow system)
 typedef struct {
     const Mesh   *mesh;         // Mesh geometry to project

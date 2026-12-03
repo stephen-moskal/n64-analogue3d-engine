@@ -9,16 +9,18 @@
  * every scene: Start opens the Start menu here too (scenes/game_menu.h).
  *
  * The file-system side of runtime meshes, shared with Bench = Assets
- * (bench_assets.c), is here too: the directory scan, the measured load and
- * the texture resolver that loads sprites into slots 8-15 on demand. The two
- * are different scenes, never live together, and each frees the loaded mesh
- * in its cleanup, so they share one file list and one loaded mesh.
+ * (bench_assets.c), is here too: the directory scan and the measured load,
+ * whose sprites the engine's resolver (render/mesh_textures.h) loads into
+ * texture slots 8-15 on demand. The two are different scenes, never live
+ * together, and each frees the loaded mesh in its cleanup, so they share one
+ * file list and one loaded mesh.
  */
 
 #include <stdbool.h>
 #include <stdint.h>
 #include "../scene/scene.h"
 #include "../render/mesh_load.h"
+#include "../render/mesh_textures.h"
 #include "asset_view.h"
 
 Scene *viewer_scene_get(void);
@@ -41,25 +43,20 @@ typedef struct {
 // The one runtime mesh loaded at a time
 typedef struct {
     Mesh          mesh;         // drawable when load.status == MESH_LOAD_OK and mesh.draw is set
-    AssetTextures tex;          // its sprites, slots 8-15
+    MeshTextures  tex;          // its sprites, slots 8-15 (the resolver's default range)
     AssetLoad     load;
     bool          live;         // mesh needs mesh_cleanup()
 } AssetSlot;
 
 // Frees the mesh loaded before, then mesh_placement_reset() and mesh_load()
-// with viewer_resolve_texture: the mesh is placed like the first mesh of a
-// scene. Texture requests are logged as `tex_row` rows (debug builds). The
-// last mesh's sprites go back to the heap once the RDP is past the frames
-// that use them (texture_free_slot, D43): no wait. Call from update code.
+// with the engine's resolver (mesh_textures_resolve): the mesh is placed like
+// the first mesh of a scene. Texture requests are logged as `tex_row` rows
+// (debug builds). The last mesh's sprites go back to the heap once the RDP is
+// past the frames that use them (texture_free_slot, D43): no wait. Call from
+// update code.
 const AssetSlot *viewer_load_mesh(const char *name, const char *tex_row);
 
 // Frees the loaded mesh and its sprites (the same way); harmless when none
 void viewer_free_mesh(void);
-
-// The MeshTextureResolver (ctx: an AssetTextures): rom:/<name>.sprite into
-// texture slots 8-15, one slot per distinct name, when the sprite is the
-// w x h texels the mesh was made for. -1 (the material is drawn flat) when it
-// is missing, another size, too big for TMEM, or the slots are used up.
-int  viewer_resolve_texture(const char *name, int w, int h, void *ctx);
 
 #endif

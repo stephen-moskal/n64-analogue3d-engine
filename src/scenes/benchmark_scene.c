@@ -33,6 +33,7 @@
 #include "../debug/remote.h"
 #include "../audio/audio.h"
 #include "game_sounds.h"
+#include "game_textures.h"
 
 // ------------------------------------------------------------------------
 // Configuration
@@ -758,9 +759,9 @@ static void bench_init(Scene *scene) {
     build_steps(configured_kind);
     step_index = 0;
 
-    texture_init();                                  // slots 0-5
-    texture_load_slot(6, "rom:/marker.sprite");
-    texture_load_slot(7, "rom:/tree.sprite");
+    game_textures_load_cube();                       // slots 0-5 (game_textures.h)
+    texture_load_slot(TEX_BILLBOARD_MARKER, "rom:/marker.sprite");
+    texture_load_slot(TEX_BILLBOARD_TREE, "rom:/tree.sprite");
     for (int i = 0; i < NUM_TEX_BOXES; i++) build_tex_box(&tex_boxes[i], i);
     mesh_defs_init();
     if (configured_kind == BENCH_LAYOUT) build_layout_copies();

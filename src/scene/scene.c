@@ -69,6 +69,11 @@ static void view_light_clamp(const Scene *scene) {
 // --- Scene lifecycle ---
 
 void scene_init(Scene *scene) {
+    // Engine-wide state (fog, sky, grade, panorama, shading override, action
+    // names, rumble) back to the game's defaults, except what the scene
+    // inherits (F23, scene_reset.c): no scene draws with what the last one left
+    scene_reset_engine_state(scene->inherit);
+
     // No objects yet; empty collision and physics worlds
     scene_objects_init(scene);
 
@@ -236,6 +241,9 @@ static void switch_to(SceneManager *mgr, Scene *next) {
     uint32_t t0 = TICKS_READ();
     if (mgr->current && mgr->current->loaded) {
         scene_cleanup(mgr->current);
+        // The panorama it leaves goes now, unless the next scene keeps it:
+        // the release's wait below runs that free before the next on_init
+        scene_release_engine_state(next->inherit);
     }
     uint32_t t1 = TICKS_READ();
     if (mgr->current != next) engine_frame_queue_release();   // the old scene's queue memory
@@ -268,6 +276,7 @@ void scene_manager_update(SceneManager *mgr, float dt) {
         mgr->current->reset_requested = false;
         uint32_t t0 = TICKS_READ();
         scene_cleanup(mgr->current);          // its sprites wait for the RDP (switch_to)
+        scene_release_engine_state(mgr->current->inherit);   // its panorama too: no release here
         uint32_t t1 = TICKS_READ();
         scene_init(mgr->current);
         log_switch("reset", mgr->current, t0, t1, t1, TICKS_READ());

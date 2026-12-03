@@ -184,54 +184,6 @@ static void test_asset_mesh_block_and_counts(void) {
     mesh_defs_cleanup();
 }
 
-// One slot per distinct sprite name; none when they are used up
-static void test_asset_textures(void) {
-    AssetTextures t;
-    asset_textures_clear(&t);
-    bool fresh;
-    CHECK(asset_textures_assign(&t, "brick", &fresh) == 0 && fresh);
-    CHECK(asset_textures_assign(&t, "wood", &fresh) == 1 && fresh);
-    CHECK(asset_textures_assign(&t, "brick", &fresh) == 0 && !fresh);   // shared
-    CHECK(asset_textures_assign(&t, "", &fresh) == -1 && !fresh);
-    char longname[ASSET_TEX_NAME + 4];
-    memset(longname, 'x', sizeof(longname) - 1);
-    longname[sizeof(longname) - 1] = '\0';
-    CHECK(asset_textures_assign(&t, longname, &fresh) == -1);
-    char name[8];
-    for (int i = 2; i < ASSET_TEX_SLOTS; i++) {
-        snprintf(name, sizeof(name), "t%d", i);
-        CHECK(asset_textures_assign(&t, name, &fresh) == i && fresh);
-    }
-    CHECK(asset_textures_assign(&t, "one_more", &fresh) == -1 && !fresh);   // full
-    CHECK(asset_textures_assign(&t, "wood", &fresh) == 1 && !fresh);        // still found
-
-    // A failed load gives its slot back
-    asset_textures_release(&t, 1);
-    CHECK(!asset_textures_used(&t, 1) && asset_textures_used(&t, 0));
-    CHECK(asset_textures_assign(&t, "one_more", &fresh) == 1 && fresh);
-    asset_textures_release(&t, -1);                         // ignored
-    asset_textures_release(&t, ASSET_TEX_SLOTS);
-    CHECK(!asset_textures_used(&t, ASSET_TEX_SLOTS));
-}
-
-// The sprite's size against the size the mesh's texture coordinates expect
-static void test_asset_texture_sizes(void) {
-    AssetTextures t;
-    asset_textures_clear(&t);
-    bool fresh;
-    int i = asset_textures_assign(&t, "crate", &fresh);
-    CHECK(i == 0 && fresh);
-    asset_textures_set_size(&t, i, 32, 32);
-    CHECK(asset_textures_size_matches(&t, i, 32, 32));
-    CHECK(!asset_textures_size_matches(&t, i, 64, 32));     // another material wants 64x32
-    CHECK(!asset_textures_size_matches(&t, i, 32, 64));
-    CHECK(!asset_textures_size_matches(&t, 3, 32, 32));     // a free index matches nothing
-    asset_textures_release(&t, i);
-    CHECK(!asset_textures_size_matches(&t, i, 32, 32));
-    CHECK(t.w[i] == 0 && t.h[i] == 0);
-    asset_textures_set_size(&t, ASSET_TEX_SLOTS, 8, 8);     // ignored
-}
-
 // Every HUD line at the largest values it can show fits a cached UI slot
 static void check_hud_line(const char *line, const char *must_end) {
     CHECK(strlen(line) <= ASSET_HUD_CHARS);
@@ -314,7 +266,5 @@ void run_asset_view_tests(void) {
     RUN_TEST(test_asset_block);
     RUN_TEST(test_asset_block_wraps);
     RUN_TEST(test_asset_mesh_block_and_counts);
-    RUN_TEST(test_asset_textures);
-    RUN_TEST(test_asset_texture_sizes);
     RUN_TEST(test_asset_hud_lines);
 }

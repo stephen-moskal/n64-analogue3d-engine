@@ -100,7 +100,7 @@ Buttons (`PadButton`): `BTN_A, BTN_B, BTN_Z, BTN_START, BTN_D_UP/DOWN/LEFT/RIGHT
 
 ## Actions
 
-An `ActionId` is a small number: the engine owns 0–15 (`ACTION_UI_*`, `ACTION_DEBUG_*`), and games number theirs from `ACTION_GAME_FIRST` (16) up to `ACTION_MAX` (48). `action_set_names()` registers names for menus and the Input overlay page.
+An `ActionId` is a small number: the engine owns 0–15 (`ACTION_UI_*`, `ACTION_DEBUG_*`), and games number theirs from `ACTION_GAME_FIRST` (16) up to `ACTION_MAX` (48). `action_set_names()` registers names for menus and the Input overlay page. Names registered before the first scene are the game's defaults: every `scene_init()` puts them back, so a scene registers its own names in `on_init` and leaves them (`SCENE_INHERIT_ACTION_NAMES` keeps the scene before's; [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)).
 
 | Query | Answer |
 |---|---|
@@ -193,7 +193,7 @@ Menus, text boxes and dialogs take a `UiInput` (`src/ui/ui_input.h`): `up/down/l
 | `input_rumble(port, on)` | on until turned off |
 | `input_rumble_pulse(port, seconds)` | on for a while; a longer pulse wins |
 | `input_rumble_player(p, seconds)` | a pulse on the player's port |
-| `input_rumble_stop_all()`, `input_rumble_enable(on)` | stop everything; master switch (the game's Settings → Rumble, applied by `engine_options_apply()` from the demo's `game_menu_apply_system()`) |
+| `input_rumble_stop_all()`, `input_rumble_enable(on)` | stop everything (`scene_init()` does it at every scene start, unless the scene sets `SCENE_INHERIT_RUMBLE`); master switch (the game's Settings → Rumble, applied by `engine_options_apply()` from the demo's `game_menu_apply_system()`) |
 
 Changes reach the pads at the end of the frame (`input_end_frame`), while the SI is idle, and only when the motor state changes: a Rumble Pak write is a joybus message, and libdragon's queue holds 8. A Rumble Pak motor is on or off (no strength). A new controller starts with its motor off.
 

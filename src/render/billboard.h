@@ -14,7 +14,8 @@ typedef enum {
 } BillboardMode;
 
 typedef struct {
-    int texture_slot;       // Index into texture system
+    int texture_slot;       // Index into texture system: the quad spans its whole sprite, any size
+                            // (since Wave 5; before, 32x32 texels whatever the sprite)
     BillboardMode mode;
     float width, height;    // World-space dimensions
     uint8_t color[3];       // Tint / base color (modulated by lighting)

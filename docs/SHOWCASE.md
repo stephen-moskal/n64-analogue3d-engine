@@ -16,7 +16,7 @@ Sources:
 
 The Showcase is the scene the game boots into, and the one it comes back to when a benchmark ends (`main.c`, since 2026-12-03; before that the game booted into the original demo, which is now the Legacy scene). **Start** opens the Start menu ([MENU_SYSTEM.md](MENU_SYSTEM.md); the engine's driver, `src/ui/menu_driver.c`): its Debug tab switches to the other scenes (Scene = Benchmark / Viewer / Legacy) and back (Scene = Showcase). Of the game's options the scene applies the system ones (frame rate, UI style of the menu, latency, rumble, VI filter and gamma, the Sound tab), **Debug Text** (its HUD) and **Reset Scene**; the others belong to the Legacy scene and are greyed out here, because the scene's own buttons set its time of day, shading and level tint. While the menu is open the courtyard keeps moving and the scene's buttons rest; a running tour ends when the menu opens (`SHOW,ABORTED`). The Debug tab's D-Up (overlay pages) and D-Down (CSV dump) work as everywhere, and Reset Soak resets this scene (0 B over ten resets). `make SHOWCASE=1` adds the measured tour at boot (below).
 
-The scene starts at the first view, by day, every time it is entered, with the materials' own shading: the Legacy scene's cleanup resets the shading override, and so does every boot. The scene saves the override it finds and puts it back when it ends.
+The scene starts at the first view, by day, every time it is entered, with the materials' own shading: every `scene_init()` puts the shading override back to the game's default (Wave 5, F23; [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)), so C-Right here or in the viewer does not reach the next scene.
 
 ## Controls
 
@@ -122,6 +122,7 @@ SHOW_HEAP,cleanup,before=,after=,enter=
 ```
 
 - `SHOW`: `frames`, `fps`, `cpu_avg_ms`, `cpu_max_ms` from `frametime` over the 240 measured frames (the window is reset when the measurement starts), `tris` the average of all triangles per frame (`stats_tris_total`: mesh, floor, shadows, particles, UI; the benchmark's `tris`), `mesh_draws` `mesh_draw()` calls per frame (culled ones included), `point_lights` lit, `particles` alive (average), `heap_kb` in use.
+- `SHOW_HEAP,cleanup`: the heap in use when the cleanup starts (`before`), when it is done (`after`) and when the scene's init began (`enter`): `after` equals `enter` when the scene frees everything. The sprites, the panorama and the HUD's surfaces go back to the heap only once the RDP is past the frames that use them, so debug builds wait for the RDP (`rspq_wait()`) at the end of the cleanup, after every free is queued, before the row (since Wave 5 WC7; until then the wait stood before the sprites' frees, in release builds too, so `after`, and the next `enter` of a soft reset, still counted the sprites: 6,872 B more in the tour's rows); release builds do not wait.
 - `SHOW_DETAIL`: the flags in effect, the triangles by source and the culled draws (averages), the props with levels at each level (averages over the 18 such props), the profiler's slots in µs (its ~32-frame averages at the end of the view), the late presents and the RDP's busy time. Both rows are formatted in `showcase_view.c`; the host test checks that each has its header's columns.
 
 ## Performance
@@ -175,11 +176,11 @@ The showcase is an ordinary scene: a `Scene` struct with five callbacks, engine 
 
 | Callback | When it runs | What the showcase does there |
 |---|---|---|
-| `on_init` | when the scene starts and after every Reset Scene; `scene_init()` has just emptied the objects and the collision and physics worlds, reset the lighting (`lighting_init()`) and restarted the mesh placement | pushes its controls, opens the Start menu's scope, saves the global state it changes, loads meshes and sprites, places the props, loads the panorama, creates the emitters, sets the lights, the camera and the first time of day (`showcase_init()`) |
+| `on_init` | when the scene starts and after every Reset Scene; `scene_init()` has just put the engine-wide state back to the game's defaults, emptied the objects and the collision and physics worlds, reset the lighting (`lighting_init()`) and restarted the mesh placement | pushes its controls, opens the Start menu's scope, loads meshes and sprites, places the props, loads the panorama, creates the emitters, sets the lights, the camera and the first time of day (`showcase_init()`) |
 | `on_update` | every frame, after the engine polled the controllers | the Start menu, the controls, the camera, the relic's motion, the light animations, the levels of detail, the particle simulation (`showcase_update()`) |
 | `on_draw` | after the background (the sky, or a clear in `bg_color`) and the Z clear | the floor, the shadows, the props (`showcase_draw()`) |
 | `on_post_draw` | after `scene_draw()` drew the scene's objects and, unless deferred, the colour grade | the particles, the grade, the HUD, the Start menu (`showcase_post_draw()`) |
-| `on_cleanup` | when the scene ends or resets | everything the init made, in reverse, and the global state put back (`showcase_cleanup()`) |
+| `on_cleanup` | when the scene ends or resets | everything the init made, in reverse (`showcase_cleanup()`); the engine-wide state it changed (fog, sky, grade, shading override, action names) is put back by the next `scene_init()` |
 
 Two rules hold in every callback that draws: read the frame's camera and lighting from `scene_view_camera()` and `scene_view_light()`, never `&scene->camera` or `&scene->lighting` (they are pinned copies, D35), and never wait for the RSP (`rspq_wait()`), because the frame is being recorded into the frame queue ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)). Loading and freeing belong in `on_init` and `on_cleanup`, never in the frame loop. The lifecycle itself is in [SCENE_SYSTEM.md](SCENE_SYSTEM.md#scene-lifecycle).
 
@@ -206,7 +207,7 @@ A scene binds its own actions in a context of its own ([INPUT.md](INPUT.md)). Pr
 #include "../ui/menu_driver.h"
 #include "../engine/engine_config.h"
 #include "../engine/util.h"
-#include "viewer_scene.h"       // the mesh texture resolver: it lives with the viewer today (F15)
+#include "../render/mesh_textures.h"   // the engine's texture resolver for runtime meshes
 #include "game_menu.h"          // the demo's Start menu: game_menu_apply_system()
 #include "game_settings.h"      // the demo's options: SETTING_*, GAME_MENU_SYSTEM_OPTIONS
 
@@ -223,11 +224,11 @@ static const ActionBinding court_bindings[] = {
 static ActionContext court_ctx;     // pushed for every player in on_init, popped in on_cleanup
 ```
 
-Give the actions a prefix of the scene's own (the showcase's are `SACT_*`): the demo's `game_settings.h` includes the Legacy scene's action names (`ACT_ZOOM_IN`, `ACT_MENU`, `ACT_LOOK_X` ... in `src/scenes/demo_controls.h`, from which its Controls tab is built), so an `ACT_MENU` of your own does not compile next to them. A game of its own with its own options table has no such clash. The showcase also names its actions for the Input overlay page (`action_set_names()`) and puts the previous names back in its cleanup.
+Give the actions a prefix of the scene's own (the showcase's are `SACT_*`): the demo's `game_settings.h` includes the Legacy scene's action names (`ACT_ZOOM_IN`, `ACT_MENU`, `ACT_LOOK_X` ... in `src/scenes/demo_controls.h`, from which its Controls tab is built), so an `ACT_MENU` of your own does not compile next to them. A game of its own with its own options table has no such clash. The showcase also names its actions for the Input overlay page (`action_set_names()`); the next `scene_init()` puts the game's own names back.
 
 ### 3. Meshes and their levels of detail
 
-Meshes come from `rom:/meshes/` ([MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4)). A chain loads `<name>.mesh` as level 0 and then `<name>_lod1.mesh`, `<name>_lod2.mesh`, ... as long as the files exist ([LOD.md](LOD.md#chains-from-files)). A mesh without levels is loaded alone and wrapped in a chain of one level, so every prop is drawn the same way. Load after `scene_init()` has restarted the geometry placement, that is, in `on_init`: each geometry block takes the next D-cache colour of its window (D26), and the showcase's 18 blocks take 57.6 KB of heap with the alignment. The materials' sprites come through a texture resolver; the viewer's, `viewer_resolve_texture()`, loads them into texture slots 8–15 and records them in an `AssetTextures`, which says what to free.
+Meshes come from `rom:/meshes/` ([MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4)). A chain loads `<name>.mesh` as level 0 and then `<name>_lod1.mesh`, `<name>_lod2.mesh`, ... as long as the files exist ([LOD.md](LOD.md#chains-from-files)). A mesh without levels is loaded alone and wrapped in a chain of one level, so every prop is drawn the same way. Load after `scene_init()` has restarted the geometry placement, that is, in `on_init`: each geometry block takes the next D-cache colour of its window (D26), and the showcase's 18 blocks take 57.6 KB of heap with the alignment. The materials' sprites come through the engine's texture resolver, `mesh_textures_resolve()`: it loads each sprite a material names into the lowest free texture slot of 8–15 and records it in a `MeshTextures`, which `mesh_textures_free()` gives back ([MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh); until Wave 5 it lived in the viewer).
 
 ```c
 #define COURT_MESH_DIR  "rom:/meshes"
@@ -236,29 +237,27 @@ Meshes come from `rom:/meshes/` ([MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-
 static MeshLodChain  column;        // four Mesh structs, ~3.9 KB: the showcase keeps its chains on the heap
 static Mesh          crate;         // a mesh without levels ...
 static MeshLOD       crate_lod;     // ... as a chain of one
-static AssetTextures court_tex;     // the sprites the materials name, in texture slots 8-15
+static MeshTextures  court_tex;     // the sprites the materials name, in texture slots 8-15
 
 static void court_load_meshes(void) {
-    asset_textures_clear(&court_tex);
-    mesh_lod_chain_load(&column, COURT_MESH_DIR, "column", NULL, viewer_resolve_texture, &court_tex);
+    mesh_textures_init(&court_tex, NULL);   // the defaults: rom:/<name>.sprite, slots 8-15
+    mesh_lod_chain_load(&column, COURT_MESH_DIR, "column", NULL, mesh_textures_resolve, &court_tex);
     mesh_init(&crate);              // empty: safe to draw and to free whatever happens below
     mesh_lod_init(&crate_lod);
     struct stat st;                 // a missing file must not reach mesh_load(): libdragon asserts
     if (stat(COURT_MESH_DIR "/crate.mesh", &st) == 0)
-        mesh_load(&crate, COURT_MESH_DIR "/crate.mesh", viewer_resolve_texture, &court_tex);
+        mesh_load(&crate, COURT_MESH_DIR "/crate.mesh", mesh_textures_resolve, &court_tex);
     mesh_lod_add(&crate_lod, &crate);
 }
 
 static void court_free_meshes(void) {
     mesh_lod_chain_free(&column);
     mesh_cleanup(&crate);
-    for (int i = 0; i < ASSET_TEX_SLOTS; i++)
-        if (asset_textures_used(&court_tex, i)) texture_free_slot(ASSET_TEX_FIRST + i);
-    asset_textures_clear(&court_tex);
+    mesh_textures_free(&court_tex);
 }
 ```
 
-No wait for the RDP is needed before freeing the slots: `texture_free_slot()` hands each sprite to `engine_call_after_rdp()`, which frees it once the RDP has finished the frames that still read it. A failed load leaves an empty mesh that draws nothing, so a missing asset shows as a missing prop, not a crash. The showcase does this in `load_chain()` and `load_single()`, logs one `SHOW_LOAD` row per level, and raises the pedestal's level-1 switch with `mesh_lod_set_ratio()`.
+No wait for the RDP is needed before freeing the slots: `mesh_textures_free()` frees each slot with `texture_free_slot()`, which hands the sprite to `engine_call_after_rdp()`, which frees it once the RDP has finished the frames that still read it (the showcase's cleanup waits for the RDP only in debug builds, after every free, so that its `SHOW_HEAP` row counts them). A failed load leaves an empty mesh that draws nothing, so a missing asset shows as a missing prop, not a crash. The showcase does this in `load_chain()` and `load_single()`, logs one `SHOW_LOAD` row per level, and raises the pedestal's level-1 switch with `mesh_lod_set_ratio()`.
 
 ### 4. Props, their levels, the draw loop
 
@@ -339,14 +338,12 @@ The showcase's `build_lights()` rebuilds all four lights when the time of day ch
 
 ### 6. A time of day: atmosphere, panorama, grade
 
-Fog, the sky and the colour grade are global engine state, not the scene's: save what you change in `on_init` and put it back in `on_cleanup`, or the next scene inherits it. A preset sets the fog and the sky's gradient in one call; its background colour, light hint and grade are there for the scene to take or not ([SKY.md](SKY.md#use-it-in-your-scene), [LIGHTING.md](LIGHTING.md)). The panorama draws whenever the sky is on (every preset turns it on). A scene that draws 3-D content in its post-draw, such as particles, draws the grade itself after it.
+Fog, the sky and the colour grade are global engine state, not the scene's; since Wave 5 every `scene_init()` puts them back to the game's defaults before the next scene starts ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)), so a scene sets them and leaves them. A preset sets the fog and the sky's gradient in one call; its background colour, light hint and grade are there for the scene to take or not ([SKY.md](SKY.md#use-it-in-your-scene), [LIGHTING.md](LIGHTING.md)). The panorama draws whenever the sky is on (every preset turns it on). A scene that draws 3-D content in its post-draw, such as particles, draws the grade itself after it.
 
 ```c
 #define COURT_PANORAMA "rom:/sky_panorama.sprite"
 
-static FogConfig court_saved_fog;
-static SkyConfig court_saved_sky;
-static bool      court_sunset;
+static bool court_sunset;
 
 static void court_time_of_day(Scene *scene, AtmospherePresetID id) {
     const AtmospherePreset *ap = atmosphere_get_preset(id);
@@ -363,21 +360,13 @@ static void court_time_of_day(Scene *scene, AtmospherePresetID id) {
 }
 
 static void court_sky_begin(void) {        // on_init
-    court_saved_fog = *atmosphere_get_fog();
-    court_saved_sky = *atmosphere_get_sky();
     grade_set_deferred(true);              // drawn by this scene, after its particles
     if (!skybox_load(COURT_PANORAMA)) debugf("court: the panorama is not CI4 or too large\n");
 }
 
 static void court_sky_end(void) {          // on_cleanup
-    skybox_unload();
-    grade_set(GRADE_OFF);
-    grade_set_deferred(false);
-    atmosphere_set_fog_color(court_saved_fog.color);
-    atmosphere_set_fog_near(court_saved_fog.near_distance);
-    atmosphere_set_fog_far(court_saved_fog.far_distance);
-    atmosphere_set_fog_enabled(court_saved_fog.enabled);
-    atmosphere_set_sky_config(&court_saved_sky);
+    // nothing needed: the scene manager unloads the panorama after this
+    // cleanup; fog, sky and grade: the next scene_init()
 }
 ```
 

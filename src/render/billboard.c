@@ -11,6 +11,25 @@
 static Mesh bb_mesh;
 static bool bb_ready = false;
 
+// The texture size the quad's texture coordinates span now (texels): each
+// draw sets them to its own texture's size when that differs (F37)
+static int bb_uv_w, bb_uv_h;
+
+// The quad's corners at u = 0 or w, v = 0 or h (texels: libdragon's texture
+// coordinates), from each vertex's position, so the order mesh_finalize()
+// keeps does not matter. The finalized vertices are only read by the CPU,
+// in mesh_draw(), so rewriting them between draws is safe while frames
+// before are still queued.
+static void set_uv_size(int w, int h) {
+    for (int i = 0; i < bb_mesh.vertex_count; i++) {
+        MeshVertex *v = &bb_mesh.vertices[i];
+        v->uv[0] = v->position[0] > 0.0f ? (float)w : 0.0f;
+        v->uv[1] = v->position[1] < 0.0f ? (float)h : 0.0f;
+    }
+    bb_uv_w = w;
+    bb_uv_h = h;
+}
+
 void billboard_init(void) {
     if (bb_ready) return;
 
@@ -27,37 +46,24 @@ void billboard_init(void) {
 
     mesh_begin_group(&bb_mesh, mat);
 
-    // Unit quad centered on origin, in XY plane, facing +Z
-    // UVs in texel space (32x32 sprites) — libdragon expects texel coords, not 0-1
-    #define BB_TEX_SIZE 32.0f
+    // Unit quad centered on origin, in XY plane, facing +Z. Its texture
+    // coordinates are set below, in texels (libdragon's, not 0-1)
 
     // Vertices: bottom-left, bottom-right, top-right, top-left
-    mesh_add_vertex(&bb_mesh, (MeshVertex){
-        .position = {-0.5f, -0.5f, 0.0f},
-        .normal   = {0.0f, 0.0f, 1.0f},
-        .uv       = {0.0f, BB_TEX_SIZE},
-    });
-    mesh_add_vertex(&bb_mesh, (MeshVertex){
-        .position = {0.5f, -0.5f, 0.0f},
-        .normal   = {0.0f, 0.0f, 1.0f},
-        .uv       = {BB_TEX_SIZE, BB_TEX_SIZE},
-    });
-    mesh_add_vertex(&bb_mesh, (MeshVertex){
-        .position = {0.5f, 0.5f, 0.0f},
-        .normal   = {0.0f, 0.0f, 1.0f},
-        .uv       = {BB_TEX_SIZE, 0.0f},
-    });
-    mesh_add_vertex(&bb_mesh, (MeshVertex){
-        .position = {-0.5f, 0.5f, 0.0f},
-        .normal   = {0.0f, 0.0f, 1.0f},
-        .uv       = {0.0f, 0.0f},
-    });
+    static const float corner[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+    for (int i = 0; i < 4; i++) {
+        mesh_add_vertex(&bb_mesh, (MeshVertex){
+            .position = {corner[i][0], corner[i][1], 0.0f},
+            .normal   = {0.0f, 0.0f, 1.0f},
+        });
+    }
 
     mesh_add_triangle(&bb_mesh, 0, 1, 2);
     mesh_add_triangle(&bb_mesh, 0, 2, 3);
 
     mesh_end_group(&bb_mesh);
     mesh_finalize(&bb_mesh);
+    set_uv_size(TEX_SIZE_DEFAULT, TEX_SIZE_DEFAULT);
 
     bb_ready = true;
 }
@@ -159,6 +165,11 @@ void billboard_draw(SceneObject *obj, const Camera *cam, const LightConfig *ligh
     mat.base_color[1] = data->color[1];
     mat.base_color[2] = data->color[2];
     mesh_set_material(&bb_mesh, 0, mat);
+
+    // Texture coordinates for this texture's size (an empty slot keeps the
+    // last ones: texture_bind() asserts on it in debug builds)
+    int w, h;
+    if (texture_slot_size(data->texture_slot, &w, &h) && (w != bb_uv_w || h != bb_uv_h)) set_uv_size(w, h);
 
     mesh_draw(&bb_mesh, &model, cam, light);
 }

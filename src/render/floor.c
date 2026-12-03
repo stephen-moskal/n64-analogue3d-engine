@@ -6,8 +6,8 @@
 #include "../engine/engine_config.h"
 #include <math.h>
 
-#define FLOOR_HALF_SIZE  500.0f
-#define TILE_COUNT       10
+// The size, tiles and colours are floor.h's (FLOOR_*)
+#define TILE_COUNT       FLOOR_TILES
 #define TILE_SIZE        (FLOOR_HALF_SIZE * 2.0f / TILE_COUNT)
 #define VERT_COUNT       (TILE_COUNT + 1)
 
@@ -21,13 +21,13 @@
 // bias and draw as decals (shadow.c).
 
 // Checkered tile colors (before lighting)
-#define TILE_LIGHT_R  0xB0
-#define TILE_LIGHT_G  0xB0
-#define TILE_LIGHT_B  0xB0
+#define TILE_LIGHT_R  FLOOR_LIGHT_R
+#define TILE_LIGHT_G  FLOOR_LIGHT_G
+#define TILE_LIGHT_B  FLOOR_LIGHT_B
 
-#define TILE_DARK_R   0x50
-#define TILE_DARK_G   0x50
-#define TILE_DARK_B   0x50
+#define TILE_DARK_R   FLOOR_DARK_R
+#define TILE_DARK_G   FLOOR_DARK_G
+#define TILE_DARK_B   FLOOR_DARK_B
 
 // Compute additive point light contribution for a floor tile.
 // Returns 0-255 intensity per channel (modulate with tile base color before adding).

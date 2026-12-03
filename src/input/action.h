@@ -197,5 +197,8 @@ float action_axis(int player, PadAxis axis);
 
 void action_set_names(ActionId first, const char *const *names, int count);
 const char *action_name(ActionId a);     // the engine's own, or registered, or "?"
+// The names registered for `count` ids from `first` (NULL where none, or past
+// ACTION_MAX): what action_set_names() takes back (scene_init() does, F23)
+void action_get_names(ActionId first, const char **out, int count);
 
 #endif

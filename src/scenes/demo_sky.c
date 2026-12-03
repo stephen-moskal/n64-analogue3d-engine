@@ -23,14 +23,9 @@ void demo_sky_init(void) {
     graded_preset = -2;
 }
 
-void demo_sky_update(void) {
-    if (settings_take(SETTING_PANORAMA)) {
-        want_panorama = settings_bool(SETTING_PANORAMA);
-        load_failed = false;
-    }
-
-    // The image is in memory only while the sky shows it (~40 KB): the
-    // default demo, without a sky, spends nothing on it
+// The image is in memory only while the sky shows it (~40 KB): the default
+// demo, without a sky, spends nothing on it
+static void show_panorama(void) {
     bool sky = atmosphere_get_sky_enabled();
     bool show = want_panorama && sky && !load_failed;
     if (show && !skybox_active()) load_failed = !skybox_load(DEMO_PANORAMA);
@@ -39,24 +34,39 @@ void demo_sky_update(void) {
         settings_set_disabled(SETTING_PANORAMA, !sky);
         sky_shown = sky;
     }
+}
 
-    // Auto follows the atmosphere preset (Custom: no grade)
+// Auto follows the atmosphere preset (Custom: no grade)
+static void apply_grade(int preset) {
+    int preset_grade = preset >= 0 ? atmosphere_get_preset((AtmospherePresetID)preset)->grade : GRADE_OFF;
+    grade_set(grade_resolve(settings_int(SETTING_GRADE), preset_grade));
+    graded_preset = preset;
+}
+
+void demo_sky_apply(void) {
+    want_panorama = settings_bool(SETTING_PANORAMA);
+    load_failed = false;
+    show_panorama();
+    apply_grade(settings_int(SETTING_ATMOSPHERE));
+}
+
+void demo_sky_update(void) {
+    if (settings_take(SETTING_PANORAMA)) {
+        want_panorama = settings_bool(SETTING_PANORAMA);
+        load_failed = false;
+    }
+    show_panorama();
     bool grade_changed = settings_take(SETTING_GRADE);
     int preset = settings_int(SETTING_ATMOSPHERE);
-    if (grade_changed || preset != graded_preset) {
-        int preset_grade = preset >= 0 ? atmosphere_get_preset((AtmospherePresetID)preset)->grade : GRADE_OFF;
-        grade_set(grade_resolve(settings_int(SETTING_GRADE), preset_grade));
-        graded_preset = preset;
-    }
+    if (grade_changed || preset != graded_preset) apply_grade(preset);
 }
 
 void demo_sky_post_draw(void) {
     postfx_draw_grade();
 }
 
+// The image, the grade and who draws it are the engine's to reset: the scene
+// manager unloads the panorama before the next scene's init (F23)
 void demo_sky_cleanup(void) {
-    skybox_unload();
-    grade_set(GRADE_OFF);
-    grade_set_deferred(false);
     want_panorama = false;
 }

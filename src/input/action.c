@@ -495,6 +495,11 @@ void action_set_names(ActionId first, const char *const *list, int count) {
     for (int i = 0; i < count && first + i < ACTION_MAX; i++) names[first + i] = list[i];
 }
 
+void action_get_names(ActionId first, const char **out, int count) {
+    for (int i = 0; i < count; i++)
+        out[i] = (first + i >= 0 && first + i < ACTION_MAX) ? names[first + i] : NULL;
+}
+
 const char *action_name(ActionId a) {
     if (a < ACTION_ENGINE_COUNT) return engine_names[a];
     if (a < ACTION_MAX && names[a]) return names[a];

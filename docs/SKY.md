@@ -36,7 +36,7 @@ scene_manager_draw()
 
 ## Use it in your scene
 
-The sky, the fog, the panorama and the grade are global engine state, not a scene's: the atmosphere module holds the gradient and the fog ([LIGHTING.md](LIGHTING.md)), the skybox module the panorama, `postfx_grade.c` the grade. A scene does not draw the sky itself: `scene_draw()` draws it as the frame's background whenever the sky is on (`sky_covers_screen()`), with the panorama over the gradient when one is loaded, and draws the grade after the scene's objects. A scene turns what it wants on in `on_init` and puts back what it changed in `on_cleanup`, so the next scene does not inherit it (the showcase does exactly this, [SHOWCASE.md](SHOWCASE.md#6-a-time-of-day-atmosphere-panorama-grade)).
+The sky, the fog, the panorama and the grade are global engine state, not a scene's: the atmosphere module holds the gradient and the fog ([LIGHTING.md](LIGHTING.md)), the skybox module the panorama, `postfx_grade.c` the grade. A scene does not draw the sky itself: `scene_draw()` draws it as the frame's background whenever the sky is on (`sky_covers_screen()`), with the panorama over the gradient when one is loaded, and draws the grade after the scene's objects. A scene turns what it wants on in `on_init` and leaves it: since Wave 5 every `scene_init()` puts the gradient, the fog, the grade and its deferral back to the game's defaults before the next scene starts, unless that scene inherits them ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)). The panorama: leave it loaded: the scene manager unloads it after the scene's `on_cleanup` and, on a switch to another scene, the memory is back before the next scene's `on_init` (on a soft reset or a switch of a scene to itself, a frame or two later); a next scene that sets `SCENE_INHERIT_PANORAMA` keeps it instead. Calling `skybox_unload()` yourself in `on_cleanup` is allowed (the Showcase does, so its `SHOW_HEAP` row counts the image) and changes nothing for the memory; a next scene cannot inherit an image unloaded that way.
 
 ```c
 #include <libdragon.h>
@@ -46,12 +46,7 @@ The sky, the fog, the panorama and the grade are global engine state, not a scen
 #include "../render/postfx.h"
 #include "../render/particle.h"
 
-static SkyConfig saved_sky;
-static FogConfig saved_fog;
-
 static void my_init(Scene *scene) {
-    saved_sky = *atmosphere_get_sky();
-    saved_fog = *atmosphere_get_fog();
     atmosphere_apply_preset(ATMOSPHERE_SUNSET);              // the sky's gradient and the fog, both on
     const AtmospherePreset *ap = atmosphere_get_preset(ATMOSPHERE_SUNSET);
     scene->bg_color = ap->bg_color;                          // the clear colour, should the sky go off
@@ -69,14 +64,8 @@ static void my_post_draw(Scene *scene) {
 
 static void my_cleanup(Scene *scene) {
     (void)scene;
-    skybox_unload();                                         // freed once the RDP is done with it
-    grade_set(GRADE_OFF);
-    grade_set_deferred(false);
-    atmosphere_set_sky_config(&saved_sky);
-    atmosphere_set_fog_color(saved_fog.color);
-    atmosphere_set_fog_near(saved_fog.near_distance);
-    atmosphere_set_fog_far(saved_fog.far_distance);
-    atmosphere_set_fog_enabled(saved_fog.enabled);
+    // nothing: the scene manager unloads the panorama after this cleanup, and
+    // the next scene_init() puts the sky, the fog and the grade back (F23)
 }
 ```
 
@@ -232,7 +221,7 @@ BENCH_SKY,kind,step,param,variant,sky_us,sky_peak_us,fills,uploads,blits,tluts,t
 
 ## Demo
 
-Environ tab, after Sky: **Panorama** (On/Off, default On; greyed out while the sky is off) and **Grade** (Auto/Off/Warm/Cool/Dusk/Night, default Off). The default demo has the sky off and the grade off, so it draws neither and holds no panorama in memory; choosing a preset turns the sky on, and with it the panorama. `demo_sky.c` keeps the four calls in `demo_scene.c` to one per callback; `demo_cleanup` unloads the panorama and turns the grade off, so no other scene inherits them.
+Environ tab, after Sky: **Panorama** (On/Off, default On; greyed out while the sky is off) and **Grade** (Auto/Off/Warm/Cool/Dusk/Night, default Off). The default demo has the sky off and the grade off, so it draws neither and holds no panorama in memory; choosing a preset turns the sky on, and with it the panorama. `demo_sky.c` keeps the calls in `demo_scene.c` to one per callback (and `demo_sky_apply()` at the end of `demo_init()`, so the first frame already shows both options); the scene manager unloads the panorama after `demo_cleanup` and the next `scene_init()` turns the grade off (F23), so no other scene inherits them.
 
 ## API
 

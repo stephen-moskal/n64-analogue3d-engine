@@ -2,6 +2,7 @@
 #include "demo_controls.h"
 #include "game_menu.h"
 #include "game_settings.h"
+#include "game_textures.h"
 #include "demo_sky.h"
 #include "demo_lod.h"
 #include "demo_light_anim.h"
@@ -67,10 +68,6 @@ static BillboardData *alloc_billboard_data(void) {
     if (billboard_data_count >= MAX_BILLBOARD_DATA) return NULL;
     return &billboard_data[billboard_data_count++];
 }
-
-// Billboard texture slots (cube uses 0-5)
-#define TEX_BILLBOARD_MARKER  6
-#define TEX_BILLBOARD_TREE    7
 
 // ============================================================
 // Interaction mode — object selection & manipulation
@@ -541,6 +538,8 @@ static void dialog_input_end(void) {
     dialog_ui = false;
 }
 
+static void apply_options_now(Scene *scene);
+
 static void demo_init(Scene *scene) {
     // Store scene pointer for object_draw selection check
     current_scene = scene;
@@ -571,8 +570,8 @@ static void demo_init(Scene *scene) {
     // Sky panorama and colour grade (Environ tab)
     demo_sky_init();
 
-    // Initialize cube mesh
-    cube_init();
+    // Initialize cube mesh: its faces' textures (game_textures.h) are loaded
+    cube_init(game_cube_slots);
 
     // Initialize shape library
     mesh_defs_init();
@@ -603,16 +602,18 @@ static void demo_init(Scene *scene) {
         false, 0, 0);
     attach_sphere_collider(scene, idx, 110.0f);
 
-    // 3: Platform (behind cube) — unit box Y [-0.25,0.25], scale Y=30 → world Y extent ±7.5.
-    //    Its collider is its box, on the ENV layer the ball's ground raycasts
-    //    use (top surface at Y=-85), so the ball lands on it wherever it is
-    //    moved. Mesh half-sizes (2,0.25,1) × scale: X=±160, Y=±7.5, Z=±60.
+    // 3: Platform (behind cube) — unit box Y [-0.25,0.25], scale Y=30 → world Y extent ±7.5,
+    //    standing on the floor. Its collider is its box, on the ENV layer the
+    //    ball's ground raycasts use (top surface 15 above the floor), so the
+    //    ball lands on it wherever it is moved. Mesh half-sizes (2,0.25,1) ×
+    //    scale: X=±160, Y=±7.5, Z=±60. (The other props stand at fixed heights
+    //    for the default FLOOR_Y, -100.)
     idx = spawn_object(scene, "Platform", mesh_defs_get_platform(),
-        (vec3_t){0, -92.5f, -300}, (vec3_t){80, 30, 60},
+        (vec3_t){0, FLOOR_Y + 7.5f, -300}, (vec3_t){80, 30, 60},
         false, 0, 0);
     if (idx >= 0) {
         int box = collision_add_aabb(&scene->collision,
-            (vec3_t){-160, -100, -360}, (vec3_t){160, -85, -240},
+            (vec3_t){-160, FLOOR_Y, -360}, (vec3_t){160, FLOOR_Y + 15.0f, -240},
             COLLISION_LAYER_ENV, COLLISION_LAYER_ENV, NULL);
         collision_set_static(&scene->collision, box, true);
         scene_object_set_collider(scene, idx, box);
@@ -631,9 +632,9 @@ static void demo_init(Scene *scene) {
         false, 0, 0);
     attach_sphere_collider(scene, idx, 55.0f);
 
-    // Ground collider (static, covers floor area; not an object)
+    // Ground collider (static, covers floor area; not an object): its top is the floor
     int ground = collision_add_aabb(&scene->collision,
-        (vec3_t){-1500, -180, -1500}, (vec3_t){1500, -100, 1500},
+        (vec3_t){-1500, FLOOR_Y - 80.0f, -1500}, (vec3_t){1500, FLOOR_Y, 1500},
         COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV,
         COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV, NULL);
     collision_set_static(&scene->collision, ground, true);
@@ -687,6 +688,10 @@ static void demo_init(Scene *scene) {
     dialog_bank = dialog_bank_load("rom:/dialog/demo.dlg");
     textbox_init(&dialog_box);
     dialog_box.on_blip = dialog_on_blip;
+
+    // What the first frame shows, as the menu says (the first update applies
+    // every option again)
+    apply_options_now(scene);
 }
 
 // ============================================================
@@ -848,6 +853,35 @@ static void apply_point_lights(Scene *scene) {
     settings_set_disabled(SETTING_POINT_COLOR, !on);
     settings_set_disabled(SETTING_POINT_INTENSITY, !on);
     settings_set_disabled(SETTING_POINT_RADIUS, !on);
+}
+
+// Background: the preset's; under custom fog, the fog colour (the far
+// geometry fades into it); else BG Color
+static void apply_background(Scene *scene, int preset) {
+    if (preset >= 0)
+        scene->bg_color = atmosphere_get_preset((AtmospherePresetID)preset)->bg_color;
+    else if (atmosphere_get_fog_enabled())
+        scene->bg_color = settings_color(SETTING_FOG_COLOR);
+    else
+        scene->bg_color = settings_color(SETTING_BG_COLOR);
+}
+
+// The option groups a frame shows (atmosphere, lighting, point lights,
+// shading, background, panorama and grade), applied at the end of demo_init.
+// The frame drawn between a soft reset and the first update would otherwise
+// show the engine's defaults: scene_init() has just put back fog, sky and the
+// grade (F23), lighting_init() the light. The change flags stay set
+// (settings_invalidate), so the first update applies every group again, as
+// before; the preset's Fog..Sky rows are marked shown here as they would be
+// there. Not inlined: inlined into demo_init it grew this file's unnamed
+// float constants, a block hot_data.ld pins (it holds 192 bytes either way)
+static __attribute__((noinline)) void apply_options_now(Scene *scene) {
+    apply_atmosphere();
+    apply_lighting(scene);
+    apply_point_lights(scene);
+    mesh_set_shading_override((MeshShadingOverride)settings_int(SETTING_SHADING));
+    apply_background(scene, settings_int(SETTING_ATMOSPHERE));
+    demo_sky_apply();
 }
 
 // ============================================================
@@ -1024,14 +1058,7 @@ static void demo_update(Scene *scene, float dt) {
     if (settings_take_controls())
         settings_apply_controls(&demo_ctx[0]);
 
-    // Background: the preset's; under custom fog, the fog colour (the far
-    // geometry fades into it); else BG Color
-    if (preset >= 0)
-        scene->bg_color = atmosphere_get_preset((AtmospherePresetID)preset)->bg_color;
-    else if (atmosphere_get_fog_enabled())
-        scene->bg_color = settings_color(SETTING_FOG_COLOR);
-    else
-        scene->bg_color = settings_color(SETTING_BG_COLOR);
+    apply_background(scene, preset);
 
     // The sky panorama and the colour grade (after the atmosphere they follow)
     demo_sky_update();
@@ -1255,8 +1282,9 @@ static void demo_cleanup(Scene *scene) {
     debug_menu_game_item_set_disabled(game_menu_dialog, true); // Debug > Dialog is this scene's
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &demo_ctx[p]);
     dialog_ui = false;
-    input_rumble_stop_all();
-    mesh_set_shading_override(MESH_SHADING_MATERIAL);   // other scenes: materials as authored
+    // The rumble motors, the shading override (Lighting > Shading), the fog,
+    // sky and grade the options set: the next scene starts from the game's
+    // defaults again (scene_init(), F23)
     snd_music_stop(0.0f);
     snd_stop_all_sfx();
     particle_cleanup();
@@ -1288,13 +1316,11 @@ static Scene demo_scene = {
     .object_count = 0,
     // Loaded by scene_init() before demo_init(), freed by scene_cleanup()
     .texture_paths = {
-        "rom:/face_front.sprite", "rom:/face_back.sprite", "rom:/face_top.sprite",
-        "rom:/face_bottom.sprite", "rom:/face_right.sprite", "rom:/face_left.sprite",
+        GAME_CUBE_FACE_PATHS,
         "rom:/marker.sprite", "rom:/tree.sprite",
     },
     .texture_slots = {
-        TEX_CUBE_FRONT, TEX_CUBE_BACK, TEX_CUBE_TOP,
-        TEX_CUBE_BOTTOM, TEX_CUBE_RIGHT, TEX_CUBE_LEFT,
+        GAME_CUBE_FACE_SLOTS,
         TEX_BILLBOARD_MARKER, TEX_BILLBOARD_TREE,
     },
     .texture_count = 8,

@@ -5,6 +5,7 @@
 #include <malloc.h>
 #include <string.h>
 #include "../debug/stats.h"
+#include "../debug/engine_debug.h"
 #include "../engine/engine.h"
 #include "../engine/frame_queue.h"
 
@@ -29,37 +30,12 @@ static int slot_count = 0;
 static uint8_t mode_tlut;
 static bool    mode_mipmap;
 
-static const char *cube_face_paths[] = {
-    "rom:/face_front.sprite",
-    "rom:/face_back.sprite",
-    "rom:/face_top.sprite",
-    "rom:/face_bottom.sprite",
-    "rom:/face_right.sprite",
-    "rom:/face_left.sprite",
-};
-
 // Recompute the "highest slot in use + 1" bound after a slot is freed
 static void update_slot_count(void) {
     slot_count = 0;
     for (int i = 0; i < TEX_MAX_SLOTS; i++) {
         if (slots[i].sprite) slot_count = i + 1;
     }
-}
-
-// Load the six cube-face textures into slots 0-5. Idempotent: reloading frees
-// the previous sprites first (D1), and slots above 5 are left untouched (D21).
-void texture_init(void) {
-    for (int i = 0; i < 6; i++) {
-        bool ok = texture_load_slot(i, cube_face_paths[i]);
-        assertf(ok, "Failed to load %s", cube_face_paths[i]);
-        (void)ok;   // assertf is compiled out in release
-    }
-}
-
-// Paths of the cube-face textures, for scenes that declare them in
-// Scene.texture_paths instead of calling texture_init().
-const char *texture_cube_face_path(int face) {
-    return (face >= 0 && face < 6) ? cube_face_paths[face] : NULL;
 }
 
 // Palette entries a colour-indexed image uses: its highest index + 1 (read
@@ -322,6 +298,45 @@ void texture_free_slot(int slot) {
 bool texture_slot_loaded(int slot) {
     if (slot < 0 || slot >= TEX_MAX_SLOTS) return false;
     return slots[slot].sprite != NULL;
+}
+
+uint32_t texture_slots_taken(void) {
+    uint32_t taken = 0;
+    for (int i = 0; i < slot_count; i++)
+        if (slots[i].sprite) taken |= 1u << i;
+    return taken;
+}
+
+int texture_load(const char *path, int lo, int hi) {
+    if (!path) {
+        ENGINE_LOG("texture_load: no path (slots %d..%d): TEX_SLOT_NONE\n", lo, hi);
+        return TEX_SLOT_NONE;
+    }
+    int slot = texture_slot_pick(texture_slots_taken(), lo, hi);
+    if (slot == TEX_SLOT_NONE) {
+        // A full range is a state a game may reach (one texture too many for
+        // the slots it set aside): the caller gets the failure, logged once
+        static bool logged_full, logged_range;
+        bool range_ok = lo >= 0 && hi < TEX_MAX_SLOTS && lo <= hi;
+        if (range_ok && !logged_full) {
+            logged_full = true;
+            ENGINE_LOG("texture_load: no free slot in %d..%d (TEX_MAX_SLOTS = %d) for %s: TEX_SLOT_NONE "
+                       "(logged once)\n", lo, hi, TEX_MAX_SLOTS, path);
+        } else if (!range_ok && !logged_range) {
+            logged_range = true;
+            ENGINE_LOG("texture_load: slots %d..%d are not a range within 0..%d (TEX_MAX_SLOTS = %d) for %s: "
+                       "TEX_SLOT_NONE (logged once)\n", lo, hi, TEX_MAX_SLOTS - 1, TEX_MAX_SLOTS, path);
+        }
+        return TEX_SLOT_NONE;
+    }
+    return texture_load_slot(slot, path) ? slot : TEX_SLOT_NONE;
+}
+
+bool texture_slot_size(int slot, int *w, int *h) {
+    const sprite_t *s = texture_slot_valid(slot) ? slots[slot].sprite : NULL;
+    if (w) *w = s ? s->width : 0;
+    if (h) *h = s ? s->height : 0;
+    return s != NULL;
 }
 
 // A mesh's key for the draw order: the slot of its first group (in group

@@ -1,4 +1,5 @@
 #include "lighting.h"
+#include "floor.h"              // FLOOR_Y: the default shadow plane
 #include "../engine/hot.h"
 #include <math.h>
 #include <string.h>
@@ -57,7 +58,7 @@ void lighting_init(LightConfig *config) {
     // float literals here would join lighting.o's pinned constant block
     // (engine/hot_data.ld, D37)
     static const ShadowConfig shadow_defaults = {
-        .mode = SHADOW_OFF, .darkness = 0.6f, .floor_y = -100.0f, .blob_radius = 80.0f,
+        .mode = SHADOW_OFF, .darkness = 0.6f, .floor_y = FLOOR_Y, .blob_radius = SHADOW_BLOB_RADIUS_DEFAULT,
         .depth_mode = SHADOW_DEPTH_OFFSET, .offset = SHADOW_OFFSET_DEFAULT, .depth_bias = SHADOW_DEPTH_BIAS_DEFAULT,
     };
     config->shadow = shadow_defaults;

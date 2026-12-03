@@ -172,7 +172,7 @@ result = {"file": r.filepath}
 ```
 
 - The next `libdragon make` converts it to `rom:/tree.sprite` (RGBA16, 5 bits per channel). Pick a slot and declare it on the scene: [EXTENDING.md](EXTENDING.md#add-a-texture).
-- 32×32 is what the engine's quads assume (`BB_TEX_SIZE`, the cube's UVs). A 64×32 RGBA16 texture fills all 4 KB of TMEM, leaving no room for a second texture, a palette or mipmaps: keep 32×32.
+- Any size that fits TMEM works for the engine's quads since Wave 5 (the billboards and the cube take their texture coordinates from the sprite). A 64×32 RGBA16 texture fills all 4 KB of TMEM, leaving no room for a second texture, a palette or mipmaps: keep 32×32 unless the detail is needed.
 - A texture for a mesh is multiplied by the lit base colour, so render flat colour without baked lighting.
 - `render_viewport_to_path` works too, but writes to Blender's temp folder (see Tools): copy the file into `assets/` afterwards.
 

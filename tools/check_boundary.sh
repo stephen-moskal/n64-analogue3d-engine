@@ -13,10 +13,17 @@
 #      globals, a scene's functions, a game table);
 #   3. (given a build directory) declares such a symbol: an extern declaration
 #      or a file-scope prototype (comments and strings do not count; a plain
-#      use is rule 2's, so a member or local of the same name is fine).
+#      use is rule 2's, so a member or local of the same name is fine);
+#   4. names one of the game's asset files: a string literal (comments do not
+#      count) that is a rom:/ path ending in one of ASSET_EXTS, the kinds of
+#      file a game ships (Wave 5 WC7: the cube faces' paths were in
+#      texture.c). A directory or a prefix ("rom:/meshes", "rom:/") is fine.
+#      Fonts (.font64) are not in the list: the engine ships its own UI fonts
+#      and names their default paths (src/ui/text.c), and a font path cannot
+#      be told apart from a game's by its name.
 #
-#   tools/check_boundary.sh                  rule 1 (CI: the Tools group)
-#   tools/check_boundary.sh build/debug      rules 1-3 against that build's objects
+#   tools/check_boundary.sh                  rules 1 and 4 (CI: the Tools group)
+#   tools/check_boundary.sh build/debug      rules 1-4 against that build's objects
 #   tools/check_boundary.sh build/games/minimal/debug --game-objects game
 #                                            the same for a game outside src/ (make
 #                                            GAME=<dir>): its objects are <build>/game/
@@ -30,9 +37,9 @@
 # A game outside src/ is also checked by its link: its ROM links the engine
 # without src/main.c and src/scenes/, so an engine function that needs the
 # demo's code fails it (CI builds examples/minimal for that).
-# What it cannot see: game data written into an engine file as literals (a
-# label compared as a string, a path, a count that fits only this game), and
-# assumptions about the game's content (texture sizes, the floor); see
+# What it cannot see: game data written into an engine file as other
+# literals (a label compared as a string, a path built from pieces, a count
+# that fits only this game), and assumptions about the game's content; see
 # docs/INDEX.md for the ones still open.
 set -euo pipefail
 
@@ -40,6 +47,9 @@ set -euo pipefail
 GAME_DIR="scenes"        # src/scenes/: the game's code
 GAME_MAIN="main.c"       # src/main.c: the game's main(); its object is main.o
 GAME_ROOTS="examples"     # games in directories of their own (make GAME=<dir>): no engine file includes them
+# Rule 4: the extensions of the files a game ships under rom:/ (sprites,
+# meshes, sprite sheets, dialog banks, sounds, tracker music, Tiny3D models)
+ASSET_EXTS="sprite|mesh|anim|dlg|wav64|xm64|ym64|t3dm"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build=""
@@ -52,7 +62,7 @@ while [ $# -gt 0 ]; do
         --symbols)      symbols_file="$2"; shift 2 ;;
         --game-objects) game_objects_dir="$2"; shift 2 ;;
         --selftest)     selftest=1; shift ;;
-        -h|--help)      sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)      sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)              build="$1"; shift ;;
     esac
 done
@@ -100,6 +110,48 @@ check_includes() {
     [ $rc -le 1 ] || { echo "check_boundary: grep failed ($rc)"; return 1; }
     if [ -n "$hits" ]; then
         echo "check_boundary: engine files include the game's code:"
+        printf '%s\n' "$hits" | report "$tree"
+        return 1
+    fi
+    return 0
+}
+
+# Rule 4: string literals that are rom:/ paths of the game's asset files
+# (comments removed; preprocessor lines are read, so a #define counts)
+check_asset_paths() {
+    local tree="$1" files=() hits
+    mapfile -d '' files < <(engine_sources "$tree")
+    hits="$(awk -v EXTS="$ASSET_EXTS" '
+        FNR == 1 { in_block = 0 }
+        {
+            line = $0; i = 1; n = length(line)
+            while (i <= n) {
+                c = substr(line, i, 1); d = substr(line, i, 2)
+                if (in_block) { if (d == "*/") { in_block = 0; i += 2 } else i++; continue }
+                if (d == "/*") { in_block = 1; i += 2; continue }
+                if (d == "//") break
+                if (c == "\047") {
+                    i++
+                    while (i <= n) { c = substr(line, i, 1); if (c == "\\") { i += 2; continue } i++; if (c == "\047") break }
+                    continue
+                }
+                if (c == "\"") {
+                    s = ""; i++
+                    while (i <= n) {
+                        c = substr(line, i, 1)
+                        if (c == "\\") { s = s substr(line, i, 2); i += 2; continue }
+                        i++
+                        if (c == "\"") break
+                        s = s c
+                    }
+                    if (s ~ ("^rom:/.*[.](" EXTS ")$")) print FILENAME ":" FNR ": \"" s "\""
+                    continue
+                }
+                i++
+            }
+        }' "${files[@]}")" || { echo "check_boundary: awk failed"; return 1; }
+    if [ -n "$hits" ]; then
+        echo "check_boundary: engine files name the game's asset files (the game passes them in):"
         printf '%s\n' "$hits" | report "$tree"
         return 1
     fi
@@ -208,6 +260,7 @@ check_declarations() {
 run_checks() {
     local tree="$1" dir="$2" symfile="$3" status=0 tmp=""
     check_includes "$tree" || status=1
+    check_asset_paths "$tree" || status=1
     if [ -n "$dir" ] || [ -n "$symfile" ]; then
         if [ -z "$symfile" ]; then
             tmp="$(mktemp)"
@@ -286,6 +339,26 @@ EOF
     printf 'game_menu_bench\n' > "$t/build/render/lod.o.undef"
     expect fail "an engine object that uses a game symbol (rule 2)"
     rm "$t/build/render/lod.o.undef"
+    cat > "$t/src/render/tex.c" <<'EOF'
+static const char *face = "rom:/face_top.sprite";
+EOF
+    expect fail "a game asset's path in a string (rule 4)"
+    cat > "$t/src/render/tex.c" <<'EOF'
+#define CRATE_MESH "rom:/meshes/crate.mesh"
+EOF
+    expect fail "a game asset's path in a #define (rule 4)"
+    cat > "$t/src/render/tex.c" <<'EOF'
+static const char *song = "rom:/music/theme.xm64";
+EOF
+    expect fail "a game's tracker music in a string (rule 4)"
+    cat > "$t/src/render/tex.c" <<'EOF'
+// loads "rom:/face_top.sprite" for the cube
+/* or "rom:/audio/a.wav64" */ static const char *dir = "rom:/meshes", *pre = "rom:/", *suf = ".sprite";
+static const char *font = "rom:/fonts/ui.font64", *q = "say \"rom:/x.sprite\"";
+static const char c = '"';
+EOF
+    expect pass "asset paths in comments; a directory, a prefix, a font, an escaped quote (rule 4)"
+    rm "$t/src/render/tex.c"
     expect pass "the tree clean again"
     # A game outside src/ (make GAME=<dir>): its objects anywhere under
     # <build>/game/, the engine's beside them as usual
@@ -315,6 +388,6 @@ esac
 if run_checks "$root" "$build" "$symbols_file"; then
     echo "check_boundary: OK (engine directories: $(engine_dirs "$root" | tr '\n' ' ' | sed 's/ $//')${build:+; objects of ${build#"$root/"}}${game_objects_dir:+, game objects in $game_objects_dir/})"
 else
-    echo "::error::the engine includes, uses or declares the game's code (tools/check_boundary.sh, docs/INDEX.md)"
+    echo "::error::the engine includes, uses or declares the game's code, or names its assets (tools/check_boundary.sh, docs/INDEX.md)"
     exit 1
 fi

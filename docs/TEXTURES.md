@@ -9,7 +9,7 @@ PNG assets (assets/*.png)
        ↓  [build time: mksprite --format RGBA16, or the flags in assets/<name>.mksprite]
 Sprite files (filesystem/*.sprite)
        ↓  [ROM: bundled into the .dfs]
-texture_load_slot() → sprite_t* in one of 16 slots, described for TMEM (size, palette)
+texture_load_slot() / texture_load() → sprite_t* in one of 16 slots, described for TMEM (size, palette)
        ↓  [per draw, per visible textured face group whose slot differs from the group before]
 texture_bind() → the TMEM owner (tmem.c) plans: resident? where? what to evict?
        ↓  hit: TILE0 pointed at it (or nothing at all)  /  miss: rdpq_tex_upload() at the planned address (+ the palette)
@@ -79,14 +79,16 @@ The `.sprite` files are bundled into a DFS filesystem archive (`.dfs`) which is 
 
 ```c
 bool texture_load_slot(int slot, const char *path);  // frees the slot first (below), then sprite_load()
+int  texture_load(const char *path, int lo, int hi); // the lowest free slot of lo..hi; TEX_SLOT_NONE (-1) if none
 void texture_free_slot(int slot);                    // the sprite goes back once the RDP is past it
 bool texture_slot_loaded(int slot);
+bool texture_slot_size(int slot, int *w, int *h);    // the sprite's size in texels; false for an empty slot
+uint32_t texture_slots_taken(void);                  // bit i: slot i holds a texture
+int  texture_slot_pick(uint32_t taken, int lo, int hi);  // what texture_load() would take (pure, inline)
 void texture_cleanup(void);                          // frees every slot
-void texture_init(void);                             // loads the six cube faces into slots 0-5 (idempotent)
-const char *texture_cube_face_path(int face);        // their rom:/ paths
 ```
 
-`texture_load_slot()` reads from the ROM filesystem (paths start with `rom:/`; a wrong path stops at libdragon's `File not found` assertion) and asserts `sprite_fits_tmem()`, so an oversized texture fails at load time rather than during rendering. It also describes the sprite for the owner: its TMEM bytes, its tile (format, pitch, size) and, for a colour-indexed one, how many palette entries its texels use (the highest index + 1, read from the texels). Loading or freeing a slot drops the slot's texture from the owner's plan (its TMEM copy no longer belongs to the slot); `texture_cleanup()` drops everything.
+`texture_load_slot()` reads from the ROM filesystem (paths start with `rom:/`; a wrong path stops at libdragon's `File not found` assertion) and asserts `sprite_fits_tmem()`, so an oversized texture fails at load time rather than during rendering. For a file that may be missing, look first with `stat()`, as the mesh texture resolver does: each look is one more walk of the ROM's directory (in ares 0.6–0.8 ms per lookup with this ROM's files: a look tried inside every load during Wave 5 added 6.6 ms to the Legacy scene's init, 6.0 ms to the benchmark's and 4.3 ms to the Showcase's, the reason the loads do not look by themselves). It also describes the sprite for the owner: its TMEM bytes, its tile (format, pitch, size) and, for a colour-indexed one, how many palette entries its texels use (the highest index + 1, read from the texels). Loading or freeing a slot drops the slot's texture from the owner's plan (its TMEM copy no longer belongs to the slot); `texture_cleanup()` drops everything.
 
 #### Freeing while frames are in flight (D43, Phase 3 S12c)
 
@@ -99,26 +101,57 @@ texture_load_slot(TEX_MY_SIGN, "rom:/sign_lit.sprite");   // frames already queu
 texture_free_slot(TEX_MY_SIGN);
 ```
 
-What you must not do: keep a `sprite_t *` of your own and `sprite_free()` it while the RDP may still read it (texels, palette); free such memory with `engine_call_after_rdp(fn, ptr)` instead (as `skybox.c` and `ui_layer.c` do). What you no longer need: an `rspq_wait()` before freeing or replacing a slot (the viewer and Bench = TMEM had one; the Showcase's `free_textures()` still has one, harmless).
+What you must not do: keep a `sprite_t *` of your own and `sprite_free()` it while the RDP may still read it (texels, palette); free such memory with `engine_call_after_rdp(fn, ptr)` instead (as `skybox.c` and `ui_layer.c` do). What you no longer need: an `rspq_wait()` before freeing or replacing a slot (the viewer, Bench = TMEM and the Showcase had one; the Showcase now waits only in debug builds, at the end of its cleanup, for its `SHOW_HEAP` row).
 
 - **When the memory comes back.** On a switch to another scene, the queue release waits for the RDP and runs these frees before the next scene loads, so its loads reuse the memory. On a soft reset (Reset Scene, Reset Soak) and a switch of a scene to itself (the benchmark between kinds) nothing waits: the old sprites go back one or two frames after the new ones were loaded, so for that moment the heap holds both: at most 16 slots of up to 4 KB of texels each (what fits TMEM), about 66 KB with the sprites' headers and palettes; the scenes here hold 6–8 slots of 0.5–2 KB. Reset Soak measures 30 frames after each reset and reads 0 B.
 - **The check (debug builds).** Every freed sprite is listed with the frame serial at its free (`2 × TEX_MAX_SLOTS` = 32 entries; past that a free is still deferred, only not checked, and its palette is not poisoned) and, when it reaches the heap, counted as `early` if a frame recorded before its free had not yet run on the RSP. That counter cannot see an RDP still drawing a frame the RSP has handed over; the poison is the stronger check: the sprite's mip level 0 texels and its palette are first overwritten with magenta (`0xF83F`), so a frame that still loaded them shows a magenta texture. The palette is poisoned only up to the highest index the texels use (`TmemTexture.pal_colors`), never past the entries the file stores: mksprite keeps an indexed PNG's own palette size (an 8-colour PNG built as CI4 stores 8 entries) and the palette is the last thing in the allocation; an assert checks that every poisoned byte lies inside it (`malloc_usable_size()`). In ares, an 8-colour indexed PNG built as CI4 (uncompressed: 8 palette entries end its 664-byte file) loaded into a slot and freed 300 times, then Reset Soak: no assert, 0 B; with the old fixed count of 16 entries the assert fired at the first free (32 bytes at +648 of a 668-byte allocation, 12 past its end: heap corruption in a build without the assert). `texture_free_stats()` returns the counts; each `SCENE` row prints them (`tex_freed`, `tex_queued`: freed while such frames were still queued, `tex_done`, `tex_early`: must be 0; [DEBUGGING.md](DEBUGGING.md)). In ares, a test that freed the crate's sprite in the viewer right after drawing it (while the frame recorded) and loaded it again in the next update, 600 times: with the deferral the crate stayed textured and `early` stayed 0; with the old immediate free the crate turned magenta and 599 frees were early.
 
 ## Texture Slots
 
-`TEX_MAX_SLOTS` is 16. Slots are global, not owned by a scene: two scenes that use the same slot number replace each other's texture.
+`TEX_MAX_SLOTS` is 16. Slots are global, not owned by a scene: two scenes that use the same slot number replace each other's texture. The engine reserves none: which slot holds what is the game's plan (until Wave 5 the engine loaded the demo's cube faces into slots 0–5, finding F14). The demo's, in `src/scenes/game_textures.h`:
 
 | Slots | Used by |
 |---|---|
-| 0–5 | cube faces (`TEX_CUBE_FRONT` … `TEX_CUBE_LEFT` in `texture.h`) |
-| 6, 7 | billboard marker and tree (`TEX_BILLBOARD_MARKER` / `TEX_BILLBOARD_TREE` in `demo_scene.c`) |
-| 8–15 | mesh textures of the viewer and the showcase (`ASSET_TEX_FIRST`), loaded through their resolver |
+| 0–5 | cube faces (`TEX_CUBE_FRONT` … `TEX_CUBE_LEFT`, `GAME_CUBE_FACE_PATHS` / `_SLOTS` for a `Scene` initialiser, `game_textures_load_cube()` for the benchmark) |
+| 6, 7 | billboard marker and tree (`TEX_BILLBOARD_MARKER` / `TEX_BILLBOARD_TREE`) |
+| 8–15 | the textures of runtime meshes in the viewer and the Showcase, loaded on demand by the engine's resolver (`mesh_textures.h`, its default range: [MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh)) |
+
+### Slots on demand: `texture_load()`
+
+A fixed slot number per texture suits textures a scene always has (declared in its `Scene`). For textures that come and go (a level's set, a mesh's materials, a portrait for the current speaker), `texture_load(path, lo, hi)` takes the **lowest free slot** of the range `lo..hi` (both included), loads the sprite there and returns the slot, or `TEX_SLOT_NONE` (−1) when none is free. Give each kind of on-demand texture a range of its own, so their counts cannot starve one another:
+
+```c
+#include "../render/texture.h"
+#include "../render/billboard.h"
+
+#define PORTRAIT_SLOT_LO 12            // the game's plan: slots 12-15 for portraits
+#define PORTRAIT_SLOT_HI 15
+
+static int portrait = TEX_SLOT_NONE;
+
+// The portrait is a billboard object (BILLBOARDS.md) whose texture changes
+static void show_portrait(SceneObject *obj, const char *path) {
+    BillboardData *bb = obj->data;
+    if (portrait != TEX_SLOT_NONE) texture_free_slot(portrait);    // no wait: D43
+    portrait = texture_load(path, PORTRAIT_SLOT_LO, PORTRAIT_SLOT_HI);
+    bb->texture_slot = portrait;
+    obj->visible = portrait != TEX_SLOT_NONE;   // none: not drawn (a debug build logged why)
+}
+```
+
+- **Failure.** `TEX_SLOT_NONE` when every slot of the range holds a texture, when the range is not within `0..TEX_MAX_SLOTS-1` (debug builds log the range and `TEX_MAX_SLOTS` once per boot, the engine's rule for limits a game can reach), or when the sprite does not load (logged). A full range is a state a game may reach on purpose; nothing asserts. The path follows `texture_load_slot()`'s rule: a missing file stops at libdragon's assertion, so `stat()` first a file that may be missing.
+- **Freed slots.** A slot is free from the moment `texture_free_slot()` (or `texture_cleanup()`) empties it, while its old sprite may still wait for the RDP (D43): `texture_load()` may take it in the same update, and the old sprite still goes back to the heap only after the frames that use it. The TMEM owner forgets the slot's old texture at the free, so the new one is loaded at its first bind.
+- **Freeing.** As any slot: `texture_free_slot(slot)` in `on_cleanup` (a declared texture is freed by `scene_cleanup()`; one loaded by `texture_load()` is not).
+- **Which slot.** `texture_slot_pick(texture_slots_taken(), lo, hi)` says which slot `texture_load()` would take, without loading (pure, host-tested in `tests/host/test_mesh_textures.c`).
+- **Cost.** What `texture_load_slot()` costs (the sprite's read from the ROM and its description for TMEM), plus a scan of the 16 slots. Load code: it allocates and reads the cartridge, so keep it out of the frame loop's draw code.
+
+`texture_slot_size(slot, &w, &h)` gives the size in texels of the sprite a slot holds: what texture coordinates are measured in. The cube and the billboards take their coordinates from it (below).
 
 ### Per-scene lifecycle
 
 A scene lists its textures in `Scene.texture_paths` / `texture_slots` / `texture_count`. `scene_init()` loads them before the scene's `on_init`, and `scene_cleanup()` frees them after `on_cleanup`, so a Reset Scene or a scene switch cannot leak them. The demo declares its eight textures this way.
 
-A texture loaded by hand with `texture_load_slot()` is **not** freed by `scene_cleanup()`: free it in `on_cleanup` (the benchmark scene loads with `texture_init()` and `texture_load_slot()` and calls `texture_cleanup()` in its cleanup). See [SCENE_SYSTEM.md](SCENE_SYSTEM.md).
+A texture loaded by hand with `texture_load_slot()` or `texture_load()` is **not** freed by `scene_cleanup()`: free it in `on_cleanup` (the benchmark scene loads with `game_textures_load_cube()` and `texture_load_slot()` and calls `texture_cleanup()` in its cleanup). See [SCENE_SYSTEM.md](SCENE_SYSTEM.md).
 
 ## TMEM residency
 
@@ -210,14 +243,16 @@ With fog on, textured groups use `RDPQ_COMBINER_TEX_SHADE` with `TRIFMT_ZBUF_SHA
 
 ## UV Coordinates
 
-UVs are in texels, not 0–1: a 32×32 texture spans 0 to 32. The cube faces (`face_uvs` in `cube.c`) and the billboard quad use the full texture:
+UVs are in texels, not 0–1: a 32×32 texture spans 0 to 32, a 64×32 one 0 to 64 across. A mesh's coordinates are made for one size of texture (the size a runtime mesh records for each material, which its resolver checks).
+
+The cube and the billboards span their whole texture, whatever its size (Wave 5, finding F37; until then they assumed 32×32): `cube_init(face_slots)` reads each face's sprite size from its slot (`texture_slot_size()`) when it builds the cube, so load the faces first (a scene's declared textures are; a face whose slot is empty gets coordinates for `TEX_SIZE_DEFAULT`, 32, and a log line); `billboard_draw()` sets the shared quad's four coordinates to its texture's size when it differs from the billboard drawn before (four vertices rewritten, cold code). Each corner's coordinate as a fraction of the size, from `cube.c`:
 
 ```c
-static const float face_uvs[4][2] = {
-    {0.0f,     32.0f},   // Bottom-left
-    {32.0f,    32.0f},   // Bottom-right
-    {32.0f,    0.0f},    // Top-right
-    {0.0f,     0.0f},    // Top-left
+static const uint8_t face_uv_corner[4][2] = {
+    {0, 1},   // Bottom-left:  (0, h)
+    {1, 1},   // Bottom-right: (w, h)
+    {1, 0},   // Top-right:    (w, 0)
+    {0, 0},   // Top-left:     (0, 0)
 };
 ```
 
@@ -268,7 +303,7 @@ The scenes, per frame: the Legacy scene 5–6 uploads (10–12 KB) before, 4–5
 
 ## Adding a Texture
 
-Drop the PNG in `assets/` (it is converted on the next build), choose its format (a CI4 sidecar if 16 colours keep it unchanged), pick a free slot, declare it in your scene's `texture_paths` / `texture_slots`, and reference the slot from a `Material.texture_slot` or `BillboardData.texture_slot`. The step-by-step recipe is in [EXTENDING.md](EXTENDING.md#add-a-texture).
+Drop the PNG in `assets/` (it is converted on the next build), choose its format (a CI4 sidecar if 16 colours keep it unchanged), pick a free slot and declare it in your scene's `texture_paths` / `texture_slots` (or load it into a range with `texture_load()`), and reference the slot from a `Material.texture_slot` or `BillboardData.texture_slot`. The step-by-step recipe is in [EXTENDING.md](EXTENDING.md#add-a-texture).
 
 ### Size Constraints
 
@@ -287,8 +322,10 @@ For larger textures, consider CI4/CI8 (indexed color) or split into tiles.
 
 | File | Purpose |
 |------|---------|
-| [src/render/texture.h](../src/render/texture.h) | Slot defines, API (`texture_bind`, `texture_order_table`) |
+| [src/render/texture.h](../src/render/texture.h) | The slot API (`texture_load_slot`, `texture_load`, `texture_slot_size`, `texture_bind`, `texture_order_table`) |
 | [src/render/texture.c](../src/render/texture.c) | Slot table, load/free, sprite description, binds (loads, tile, TLUT mode), upload stats |
+| [src/render/mesh_textures.h](../src/render/mesh_textures.h), [mesh_textures.c](../src/render/mesh_textures.c), [mesh_textures_load.c](../src/render/mesh_textures_load.c) | The resolver that loads a runtime mesh's textures into slots on demand ([MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh)) |
+| [src/scenes/game_textures.h](../src/scenes/game_textures.h) | The demo game's slot plan and cube faces |
 | [src/render/tmem.h](../src/render/tmem.h), [tmem.c](../src/render/tmem.c) | The TMEM owner: placement, eviction, invalidation, draw order (pure; `tests/host/test_tmem.c`) |
 | [src/scene/scene.c](../src/scene/scene.c) | Loads and frees each scene's declared textures |
 | [src/scenes/bench_tmem.c](../src/scenes/bench_tmem.c) | Bench = TMEM |

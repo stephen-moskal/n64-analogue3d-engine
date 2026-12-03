@@ -20,6 +20,10 @@
 typedef struct { uint8_t r, g, b, a; } color_t;
 #define RGBA32(rx, gx, bx, ax) ((color_t){ (rx), (gx), (bx), (ax) })
 
+// --- Surfaces: opaque, for prototypes a pure module's headers carry along
+// (render/skybox.h, which scene_reset.c includes) ---
+typedef struct surface_s surface_t;
+
 // --- Logging / asserts ---
 #define debugf(...)               ((void)0)
 #define assertf(cond, ...)        assert(cond)

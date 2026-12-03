@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -51,12 +51,13 @@ A scene is a static `Scene` (`src/scene/scene.h`) whose callbacks the scene mana
 
 | Member | Used by | When |
 |---|---|---|
-| `on_init` | `scene_init()` | after `scene_objects_init()` (no objects, empty collision and physics worlds), `mesh_placement_reset()` (the scene's meshes are placed from the geometry window's start), `lighting_init()`, `camera_init(&scene->camera, &CAMERA_DEFAULT)` and the declared textures are loaded |
+| `on_init` | `scene_init()` | after the engine-wide state is put back to the game's defaults (fog, sky, grade, panorama, shading override, action names, rumble: [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)), `scene_objects_init()` (no objects, empty collision and physics worlds), `mesh_placement_reset()` (the scene's meshes are placed from the geometry window's start), `lighting_init()`, `camera_init(&scene->camera, &CAMERA_DEFAULT)` and the declared textures are loaded |
 | `on_update` | `scene_update()` | every frame, after each active object's `on_update`, before the physics step, the body and collider sync, `camera_update()` and `collision_test_all()` |
 | `on_draw` | `scene_draw()` | after the background (the sky, or a clear to `bg_color`) and the Z clear, before each visible object's `on_draw` |
 | `on_post_draw` | `scene_draw()` | after all object draws: particles, HUD, menu |
 | `on_cleanup` | `scene_cleanup()` | before the declared textures are freed and `object_count` is zeroed |
 | `texture_paths`, `texture_slots`, `texture_count` | `scene_init()`, `scene_cleanup()` | loaded before `on_init`, freed after `on_cleanup` (up to 16) |
+| `inherit` | `scene_init()` | `SCENE_INHERIT_*` bits: engine-wide state this scene keeps from the scene before (0, the default: none) |
 | `reset_requested` | `scene_manager_update()` | set it to request a soft reset |
 
 A minimal scene (compare `src/scenes/benchmark_scene.c`):
@@ -164,7 +165,8 @@ Gotchas:
 - **Soft reset:** `scene->reset_requested = true` makes the next `scene_manager_update()` run `scene_cleanup()` and `scene_init()` and skip that frame's update. The menu keeps its values across the reset (the demo's Settings → Reset Scene uses this).
 - **Camera dirty flag:** `camera_update()` rebuilds the matrices only when `camera.dirty` is set (every `camera_*` setter sets it) or in follow mode with a target. Code that writes `Camera` fields directly (`azimuth`, `fixed_position`, `follow_offset`) must set `scene->camera.dirty = true`, as `demo_update()` and `bench_update()` do.
 - **Drawing is recorded, not sent.** The draw callbacks run as usual, but the engine records their RDP commands into a frame queue and hands it to the RSP whole at the end of the frame ([ENGINE.md](ENGINE.md), "Frame queue"). While `on_draw`, the objects' draws and `on_post_draw` run, don't call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); free a surface the RDP may still read with `engine_call_after_rdp(fn, arg)`. Freeing or replacing a texture slot needs no wait anywhere (it defers itself); a wait, if a scene still needs one, belongs in `on_update`.
-- **Global state outlives the scene:** fog and sky (`atmosphere_*`), the particle system, the 16 texture slots, the BGM, the players' context stacks and ports, the input sync, the frame pacing and rate, and running rumble. Restore what you change: the benchmark saves fog and sky in `bench_init()` and restores them in `bench_cleanup()`. `texture_cleanup()` frees every slot, not only yours.
+- **What the engine resets for you** (Wave 5, F23): before every `on_init`, a switch or a soft reset, `scene_init()` puts the fog, the sky gradient, the panorama's haze range, the colour grade and its deferral, the shading override and the game's action names back to the game's defaults (the state the run's first scene found) and stops running rumble; the panorama is unloaded right after your `on_cleanup` (on a switch, its memory is back before the next `on_init`). Change them freely and leave them; to continue from the scene before (two sectors of one landscape), set `.inherit = SCENE_INHERIT_ATMOSPHERE` (or `_GRADE`, `_PANORAMA`, `_SHADING`, `_ACTION_NAMES`, `_RUMBLE`) in the `Scene` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)). Set what every scene should share in `main()` before the first scene (it becomes the default).
+- **What outlives the scene:** the player's system options (frame rate, pacing, the input sync, display, volumes), the music and sound effects, the particle system, the texture slots you loaded by hand, the players' context stacks and ports. Free and pop what you made, stop your music if the next scene should not hear it: the Legacy scene does all of it in `demo_cleanup()`. `texture_cleanup()` frees every slot, not only yours.
 - `scene_add_object()` copies the `SceneObject` and returns -1 once the scene holds 32; the copy starts without a collider or body. Attach them with `scene_object_set_collider()` / `scene_object_set_body()`: the scene then moves the object with its body and the collider with the object, and removes both with the object ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)). `SceneObject.data` must outlive the object: the demo keeps static pools (`object_data[]`, `billboard_data[]`). `world_offset` is stored but not read by the engine.
 - **Flags, not index ranges.** Mark shadow casters and selectable objects with `SCENE_OBJ_CASTS_SHADOW` / `SCENE_OBJ_SELECTABLE` and loop over the flags (`scene_find_object()` cycles a selection): objects added later then take part too (D20).
 
@@ -229,7 +231,7 @@ Gotchas:
 - **After `mesh_finalize()`**, `mesh_add_material`, `mesh_add_vertex` and `mesh_add_triangle` fail (assert in debug builds). Drawing reads only `mesh->draw`, so writing `mesh->materials[i]` has no visible effect: change a material with `mesh_set_material(mesh, i, mat)`, which updates the header's copy too (the billboards do it per draw). A `Mesh` copied by value draws through the original's header; a copy with geometry of its own needs its own header (Bench = Layout's copies, `build_layout_copies()`).
 - Build arrays start at 16 vertices / 48 indices and double while building; `mesh_finalize()` replaces them with the one exact-size block.
 - **Placement:** mesh data that shares D-cache sets with the render stack draws up to ~8 % slower (D26). `mesh_finalize()` places each block (draw header, face groups, materials, vertices, indices) at a fixed colour, packed from the start of a window clear of the stack and the pinned data ([MESH_SYSTEM.md](MESH_SYSTEM.md), "Geometry placement"). Since drawing reads nothing else from the `Mesh`, where the struct itself lives does not matter. Build a scene's meshes in `on_init`, after `scene_init()` has reset the placement, so they take the same colours after every boot and reset. Bench = Layout measures it.
-- UVs are in texels (0–32 for a 32×32 sprite), and the slot of a `MATERIAL_TEXTURED` material must be loaded before the first draw (`texture_bind()` asserts in debug builds).
+- UVs are in texels of the texture they were made for (0–32 across a 32×32 sprite, 0–64 across a 64×32 one), and the slot of a `MATERIAL_TEXTURED` material must be loaded before the first draw (`texture_bind()` asserts in debug builds).
 
 ---
 
@@ -245,26 +247,28 @@ A runtime mesh is a ROM file, `rom:/meshes/<name>.mesh`, built from committed JS
 4. Load it in the scene's `on_init` (after `scene_init()`, which resets the geometry placement) and free it in `on_cleanup`:
 
    ```c
-   static Mesh crate;
+   #include "../render/mesh_load.h"
+   #include "../render/mesh_textures.h"
+   #include "../debug/engine_debug.h"
 
-   static int crate_texture(const char *name, int w, int h, void *ctx) {
-       (void)w; (void)h; (void)ctx;
-       return strcmp(name, "face_top") == 0 ? TEX_CUBE_TOP : -1;   // a slot the scene loaded; -1: flat
-   }
+   static Mesh         crate;
+   static MeshTextures crate_tex;      // the sprites its materials name
 
    // on_init
-   MeshLoadStatus st = mesh_load(&crate, "rom:/meshes/crate.mesh", crate_texture, NULL);
+   mesh_textures_init(&crate_tex, NULL);   // rom:/<name>.sprite into the free slots of 8-15
+   MeshLoadStatus st = mesh_load(&crate, "rom:/meshes/crate.mesh", mesh_textures_resolve, &crate_tex);
    if (st != MESH_LOAD_OK) ENGINE_LOG("crate: %s\n", mesh_load_status_name(st));
    // ... scene_add_object() with &crate, as for a C mesh
    // on_cleanup
    mesh_cleanup(&crate);
+   mesh_textures_free(&crate_tex);
    ```
 5. Check it in ares and on the A3D as for any mesh; Reset Soak must still show a zero heap delta.
 
 Gotchas:
 
 - **A failed load is quiet on screen:** the mesh is left empty and draws nothing. Check the status (the debug log also names the reason: `mesh_parse: checksum mismatch`). A file from an older or newer tool fails with `MESH_LOAD_VERSION`; rebuild it.
-- **Textures are the scene's business.** The file names its textures; the resolver returns slots the scene has loaded. An unresolved texture draws flat in the material's base colour, with a warning in the log, and the load succeeds.
+- **Textures come through a resolver.** The file names its textures; `mesh_textures_resolve()` loads each one on demand into a free slot of its range (8–15 by default) and `mesh_textures_free()` gives them back ([MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh)); a game with a fixed slot plan passes a resolver of its own that returns the slots it loaded. An unresolved texture draws flat in the material's base colour, with a warning in the log (the engine's resolver also logs a `MESH_TEX` row per request), and the load succeeds.
 - **The JSON is generated:** fix the model and export again rather than editing it, except for the four built-in shapes, which the host tests write from `mesh_defs.c` (MESH_SYSTEM.md).
 - `make` rebuilds a `.mesh` when its JSON, the tool or `mesh.h` changes, not when a texture's PNG does: after resizing a texture, `touch` the JSON so the size is checked again.
 - One back-face flag per mesh: materials that disagree fail the build. Split a double-sided part into its own object.
@@ -344,24 +348,22 @@ Gotchas:
 1. Put `<name>.png` in `assets/` (top level only). The Makefile rule `filesystem/%.sprite: assets/%.png` runs `mksprite --format RGBA16` (`MKSPRITE_FLAGS`), and the sprite is packed into the ROM as `rom:/<name>.sprite`.
 2. Choose its format. With 16 colours or fewer, make it CI4: a sidecar `assets/<name>.mksprite` holding `--format CI4`. A 32×32 CI4 texture takes 512 bytes of TMEM and a 128-byte palette, so four stay resident where two RGBA16 ones fit ([TEXTURES.md](TEXTURES.md#formats)). Check that nothing changes: count the PNG's colours after rounding to RGBA5551 (16 or fewer is necessary, not sufficient: mksprite picks its 16 colours from the 8-bit image, and the crate's 25 colours, 16 after rounding, came out one 5-bit step off in 786 of 1024 texels), then compare the CI4 sprite's texels with the RGBA16 one's (build both with `--compress 0` and decode them; Phase 3 S6 did it for the shipped textures). Transparency survives: palette entries keep RGBA16's one alpha bit. If the texture should also be measured as RGBA16 in Bench = TMEM, add its name to `TEX_TWINS` in the Makefile (debug ROMs then pack `rom:/tex16/<name>.sprite`).
 3. Keep it inside TMEM (4 KB). A 32×32 RGBA16 texture takes 2 KB, 64×32 takes exactly 4 KB, 64×64 (8 KB) doesn't fit; colour-indexed texels must fit the lower half (2 KB: 64×64 CI4). `texture_load_slot()` asserts `sprite_fits_tmem()` in debug builds.
-4. Pick a slot (0–15). The demo uses 0–5 for the cube faces (`TEX_CUBE_*` in `texture.h`) and 6–7 for the billboards (`TEX_BILLBOARD_MARKER`, `TEX_BILLBOARD_TREE` in `demo_scene.c`); the benchmark loads 0–7 itself, the viewer and the showcase load mesh textures into 8–15.
-5. Declare it on the scene. `scene_init()` loads it before `on_init` and `scene_cleanup()` frees it after `on_cleanup`. From `demo_scene.c`:
+4. Pick a slot (0–15). The engine reserves none: the slot plan is the game's, best in one header. The demo's is `src/scenes/game_textures.h`: 0–5 for the cube faces (`TEX_CUBE_*`), 6–7 for the billboards (`TEX_BILLBOARD_MARKER`, `TEX_BILLBOARD_TREE`), 8–15 for the textures of runtime meshes, which the engine's resolver loads on demand (its default range). For textures that come and go, set aside a range instead and let `texture_load(path, lo, hi)` take its lowest free slot ([TEXTURES.md](TEXTURES.md#slots-on-demand-texture_load)).
+5. Declare it on the scene. `scene_init()` loads it before `on_init` and `scene_cleanup()` frees it after `on_cleanup`. From `demo_scene.c` (the six cube faces come from `game_textures.h` as one list each, for the three scenes that show the cube):
 
    ```c
    .texture_paths = {
-       "rom:/face_front.sprite", "rom:/face_back.sprite", "rom:/face_top.sprite",
-       "rom:/face_bottom.sprite", "rom:/face_right.sprite", "rom:/face_left.sprite",
+       GAME_CUBE_FACE_PATHS,
        "rom:/marker.sprite", "rom:/tree.sprite",
    },
    .texture_slots = {
-       TEX_CUBE_FRONT, TEX_CUBE_BACK, TEX_CUBE_TOP,
-       TEX_CUBE_BOTTOM, TEX_CUBE_RIGHT, TEX_CUBE_LEFT,
+       GAME_CUBE_FACE_SLOTS,
        TEX_BILLBOARD_MARKER, TEX_BILLBOARD_TREE,
    },
    .texture_count = 8,
    ```
 
-   Or load it by hand with `texture_load_slot(slot, "rom:/<name>.sprite")` in `on_init` and free it with `texture_free_slot(slot)` in `on_cleanup`.
+   Or load it by hand with `texture_load_slot(slot, "rom:/<name>.sprite")` (or `texture_load()` into a range) in `on_init` and free it with `texture_free_slot(slot)` in `on_cleanup`.
 6. Reference the slot from a `MATERIAL_TEXTURED` material or a `BillboardData`. `mesh_draw()` binds it (`texture_bind()`) for the face groups that survive culling; the TMEM owner loads it only when it is not resident ([TEXTURES.md](TEXTURES.md#tmem-residency); `tex_uploads`, `tex_hits` and `tex_misses` in the stats). A scene that draws many objects from a table can draw them grouped by texture with `texture_order_table()` in its update ([TEXTURES.md](TEXTURES.md#draw-order-by-texture)).
 
 Gotchas:
@@ -371,7 +373,7 @@ Gotchas:
 - Every PNG in `assets/` goes into the ROM whether it's used or not (the Makefile converts `assets/*.png`), so delete unused ones; an unused 128×128 `grass_tex.png` was removed in S12 (D22). A texture larger than TMEM fails the upload assert when it is used.
 - RGBA16 unless a sidecar says otherwise (`MKSPRITE_FLAGS`); RGBA16 and CI4 keep one bit of alpha, which is all `Material.alpha_cutout` needs. A sprite with mipmaps, a detail texture, its own sampling parameters (`--texparms`), or in RGBA32 is not kept resident: it is loaded whole at every bind and evicts everything else ([TEXTURES.md](TEXTURES.md#tmem-residency)).
 - **A new TMEM client** (code that loads a texture outside `texture_bind()`: a blit, a font, a hand-made load like the sky band's) must call `tmem_invalidate()` (`render/tmem.h`), or the next bind trusts TMEM contents it overwrote and the wrong texture shows.
-- The engine's quads assume 32×32 textures (UVs 0–32 in `cube.c`, `BB_TEX_SIZE` in `billboard.c`).
+- The engine's quads take any size: the billboards set their coordinates from the sprite at each draw, the cube from each face's sprite when `cube_init()` runs (load the faces first). A mesh of your own is made for one size: its coordinates are in texels.
 - Generated `.sprite` files are git-ignored and tied to the libdragon version: run `libdragon make clean` after a submodule change.
 
 ---
@@ -897,7 +899,7 @@ Gotchas:
 1. Define an `AtmospherePreset` with static storage: `name`, `fog` (enabled, colour, near and far distances in world units), `sky` (enabled, 1–5 bands top to bottom), `bg_color`, `lighting` (sun intensity, sun colour, ambient, and optionally `direction`, towards the sun; left all zero, the scene keeps its own light) and `grade` (a `GradeId`, or `ATMOSPHERE_GRADE_KEEP` to leave the grade alone). LIGHTING.md has a complete one.
 2. Make the bottom sky band, the fog colour and `bg_color` one colour: distant geometry then fades into the horizon without a seam.
 3. Apply it where the time of day changes, in `on_init` or `on_update`: `scene_apply_atmosphere(scene, &my_preset)` sets fog, sky, grade, the scene's sun and ambient, and its background. For only the engine-wide part (fog, sky, grade) call `atmosphere_apply(&my_preset)`; for only the light, `atmosphere_preset_light(&my_preset, &scene->lighting)`.
-4. Fog, sky and grade outlive the scene: save them in `on_init` (`*atmosphere_get_fog()`, `*atmosphere_get_sky()`) and put them back in `on_cleanup`, or set the next scene's own; turn the grade off (`grade_set(GRADE_OFF)`) if the next scene should not have it.
+4. Leave fog, sky and grade as they are when the scene ends: the next `scene_init()` puts them back to the game's defaults (Wave 5, F23), unless the next scene inherits them (`SCENE_INHERIT_ATMOSPHERE`, `SCENE_INHERIT_GRADE`: [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)). For a preset every scene should start with, call `atmosphere_apply(&preset)` in `main()` before the first scene: its fog, sky and grade then are the defaults (each scene still takes its light from it with `atmosphere_preset_light()`).
 5. Look at it in ares from far and near: the fog distances are world units, and the panorama's haze follows the fog's far distance.
 
 Gotchas:
@@ -906,6 +908,22 @@ Gotchas:
 - A world much larger or smaller than the demo's (a floor 1,000 units across) also needs the panorama's haze range scaled: `sky_haze_set_range()` once after `engine_init()` (LIGHTING.md, "The panorama's haze range").
 - A `direction` of all zeros keeps the scene's sun direction; any other is normalised. The sun's height also aims the projected shadows: below `direction[1]` 0.05 there are none.
 - The built-in seven are `atmosphere_presets[]` (by id: `atmosphere_get_preset()`); a game's presets need no table or count, and `ATMOSPHERE_PRESET_COUNT` stays 7.
+
+---
+
+## Change the floor
+
+**Files:** your game's `game.mk` (the demo's: `src/scenes/game.mk`). Background: [LIGHTING.md](LIGHTING.md#the-floor).
+
+1. Choose the values: `FLOOR_Y` (its height, and the shadows' default plane), `FLOOR_HALF_SIZE`, `FLOOR_TILES` (tiles per side), `FLOOR_LIGHT_R/G/B` and `FLOOR_DARK_R/G/B` (the two tile colours before lighting), all in `src/render/floor.h`; the blob shadows' `SHADOW_BLOB_RADIUS_DEFAULT` (`lighting.h`) and `SHADOW_BLOB_REFERENCE_BOUND` / `SHADOW_BLOB_MAX_HEIGHT` (`shadow.h`) go with a new world scale.
+2. Set them with `-D` in `CFLAGS` in the game's `game.mk`, for example `CFLAGS += -DFLOOR_Y=0.0f -DFLOOR_HALF_SIZE=1000.0f` (the Makefile includes `game.mk` for every file of the build), then `make clean` (with `GAME=<dir>` for a game in a directory of its own) and build: the build does not track `CFLAGS`, and `floor.c`, `lighting.c` and `shadow.c` must all see the same values. Never `#define` them in a game file: only that file would see them, and the floor and the shadow plane would disagree.
+3. Put your ground colliders' tops at `FLOOR_Y` and stand your props on it (the Legacy scene's ground and platform and the Showcase's courtyard follow it; the Legacy scene's other props are placed for −100).
+4. Run CI: `tools/hot_data.py` reports `floor.o`'s pinned constant block (a value that is not a round float, such as 333.3, adds a constant there) and the floor grid (more than 10 tiles per side costs about 8 KB of pad).
+
+Gotchas:
+
+- The floor is compile-time only: a colour that changes at run time (per level) is not possible yet, it would read the colours in pinned code (planned with WC8). Draw your own ground mesh instead of `floor_draw()` for anything else, and set `shadow.floor_y` to its height.
+- The defaults are the demo's world scale (a 1,000-unit floor at y = −100); the presets' fog distances and the panorama's haze range are scaled to it too ([LIGHTING.md](LIGHTING.md#the-panoramas-haze-range)).
 
 ---
 

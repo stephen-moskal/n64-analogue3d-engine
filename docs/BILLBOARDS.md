@@ -4,7 +4,7 @@ Camera-facing textured quads for trees, markers and other flat props. A billboar
 
 ## Quick start
 
-A tree that turns to face the camera, its 32×32 sprite declared by the scene so that `scene_init()` loads it into a texture slot and `scene_cleanup()` frees it:
+A tree that turns to face the camera, its sprite declared by the scene so that `scene_init()` loads it into a texture slot and `scene_cleanup()` frees it:
 
 ```c
 #include "../scene/scene.h"
@@ -48,7 +48,7 @@ static Scene my_scene = {
 };
 ```
 
-Limits: the texture must be 32×32 (`BB_TEX_SIZE`, `src/render/billboard.c:32`), a billboard is one of the scene's `SCENE_MAX_OBJECTS` (32), and its texture takes one of the global `TEX_MAX_SLOTS` (16) slots. Details under [Limits](#limits).
+Limits: the quad shows its whole texture, of any size that fits TMEM (since Wave 5; before, 32×32 only); a billboard is one of the scene's `SCENE_MAX_OBJECTS` (32), and its texture takes one of the global `TEX_MAX_SLOTS` (16) slots. Details under [Limits](#limits).
 
 ## Modes
 
@@ -116,12 +116,12 @@ return scene_add_object(scene, &obj);
 
 ## How they are drawn
 
-1. **Shared quad.** `billboard_init()` builds one `Mesh`: a unit quad (−0.5 to 0.5) in the XY plane facing +Z, four vertices and two triangles, one `MATERIAL_TEXTURED` material with `alpha_cutout = true`, and `backface_cull = false`. Its UVs are texel coordinates for a 32×32 sprite (`BB_TEX_SIZE`).
+1. **Shared quad.** `billboard_init()` builds one `Mesh`: a unit quad (−0.5 to 0.5) in the XY plane facing +Z, four vertices and two triangles, one `MATERIAL_TEXTURED` material with `alpha_cutout = true`, and `backface_cull = false`. Its UVs are texel coordinates, set for `TEX_SIZE_DEFAULT` (32) × 32 at first.
 2. **Orientation.** `billboard_draw()` builds a model matrix whose columns are `[right × width, up × height, forward, position]`:
    - spherical: `forward` points at the camera, `right = normalize(world_up × forward)`, `up = forward × right`;
    - cylindrical: `forward` is the direction to the camera flattened onto the XZ plane, `up` is the world Y axis, `right = up × forward`;
    - fallbacks: `forward` = +Z when the camera sits exactly at the billboard (spherical) or straight above or below it (cylindrical), and `right` = +X when the camera is straight above or below a spherical billboard.
-3. **Per-instance state.** It copies the shared mesh's material, writes the instance's `texture_slot` and `color` into the copy, sets it with `mesh_set_material()`, then calls `mesh_draw()`. `mesh_draw()` reads the material from the mesh's draw header, not from `bb_mesh.materials[]`, so a direct write to the array would not be drawn ([MESH_SYSTEM.md](MESH_SYSTEM.md#mesh), the `draw` field and the draw header):
+3. **Per-instance state.** It copies the shared mesh's material, writes the instance's `texture_slot` and `color` into the copy, sets it with `mesh_set_material()`, sets the quad's four texture coordinates to the size of the slot's sprite when that differs from the billboard drawn before (`texture_slot_size()`; Wave 5, finding F37), then calls `mesh_draw()`. `mesh_draw()` reads the material from the mesh's draw header, not from `bb_mesh.materials[]`, so a direct write to the array would not be drawn ([MESH_SYSTEM.md](MESH_SYSTEM.md#mesh), the `draw` field and the draw header):
 
    ```c
    // Override shared mesh material for this instance (mesh_set_material:
@@ -133,8 +133,15 @@ return scene_add_object(scene, &obj);
    mat.base_color[2] = data->color[2];
    mesh_set_material(&bb_mesh, 0, mat);
 
+   // Texture coordinates for this texture's size (an empty slot keeps the
+   // last ones: texture_bind() asserts on it in debug builds)
+   int w, h;
+   if (texture_slot_size(data->texture_slot, &w, &h) && (w != bb_uv_w || h != bb_uv_h)) set_uv_size(w, h);
+
    mesh_draw(&bb_mesh, &model, cam, light);
    ```
+
+   Rewriting the finalized vertices between draws is safe: `mesh_draw()` reads them on the CPU while it records, and the RDP commands of earlier draws already hold their results. Billboards of one size cost nothing more; a change of size between two billboards costs the rewrite of four vertices' coordinates (cold code, a few dozen instructions).
 4. **`mesh_draw()`.** The quad is frustum-culled with its bounding sphere, and it is a single planar face group, so it is lit once, with its normal pointing at the camera, and never back-face culled. The RDP mode is set (textured, alpha compare on), the texture is bound through the TMEM owner (loaded only when it is not already in TMEM, [TEXTURES.md](TEXTURES.md#tmem-residency)), the four vertices are transformed once (the vertex cache), and two triangles are sent: `TRIFMT_ZBUF_TEX`, or `TRIFMT_ZBUF_SHADE_TEX` when fog is on, with Z read and write.
 
 **Alpha cutout.** RGBA16 sprites keep one bit of alpha, and the material's alpha compare discards the transparent texels. Nothing is blended, so billboards write Z like opaque geometry and need no sorting.
@@ -153,7 +160,7 @@ All three use a white tint. Both textures are declared in the demo's `Scene.text
 
 ## Limits
 
-- UVs are fixed for 32×32 textures (`BB_TEX_SIZE`, `src/render/billboard.c:32`, shared by every billboard; F37 in ROADMAP_v2 §7.8); there's no per-instance UV rectangle or atlas.
+- The quad spans its texture's whole sprite, whatever its size (since Wave 5; until then 32×32 for every billboard, finding F37); there's no per-instance UV rectangle or atlas, so a frame of a sprite sheet cannot be shown yet (Phase 3 S7b).
 - One-bit cutout only: no translucent billboards.
 - Lit like a flat face turned toward the camera, so the brightness changes as the camera moves relative to the sun; point lights affect it too ([LIGHTING.md](LIGHTING.md)).
 - No shadows and no animation: the sheet logic for animated sprites exists ([SPRITE_ANIM.md](SPRITE_ANIM.md)), drawing it is Phase 3 S7b, planned.
@@ -166,4 +173,4 @@ All three use a white tint. Both textures are declared in the demo's `Scene.text
 |---|---|
 | [src/render/billboard.h](../src/render/billboard.h) | `BillboardMode`, `BillboardData`, API |
 | [src/render/billboard.c](../src/render/billboard.c) | shared quad mesh, orientation matrix, draw callback |
-| [src/scenes/demo_scene.c](../src/scenes/demo_scene.c) | `spawn_billboard()`, billboard texture slots, the three demo billboards |
+| [src/scenes/demo_scene.c](../src/scenes/demo_scene.c) | `spawn_billboard()`, the three demo billboards (their slots: `src/scenes/game_textures.h`) |

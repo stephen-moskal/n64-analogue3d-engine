@@ -31,8 +31,8 @@ static const char *const tmem_desc[TMEMV_COUNT] = {
     "%d textures RGBA16", "%d textures RGBA16, grouped", "%d textures CI4", "%d textures CI4, grouped",
 };
 
-// Slots 0-7 in the order the scene loads them (texture.c's cube faces, then
-// the marker and the tree)
+// Slots 0-7 in the order the scene loads them (the cube faces of
+// game_textures.h, then the marker and the tree)
 static const char *const tex_names[BENCH_TEX_BOXES] = {
     "face_front", "face_back", "face_top", "face_bottom", "face_right", "face_left", "marker", "tree",
 };

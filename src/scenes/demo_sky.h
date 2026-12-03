@@ -8,8 +8,10 @@
  */
 
 void demo_sky_init(void);        // demo_init: the grade is drawn by demo_sky_post_draw
+void demo_sky_apply(void);       // demo_init, after the atmosphere: both options now, their change flags
+                                 //   left for the first update
 void demo_sky_update(void);      // demo_update, after the atmosphere options are applied
 void demo_sky_post_draw(void);   // demo_post_draw, after the particles and before the HUD
-void demo_sky_cleanup(void);     // demo_cleanup: the panorama freed, the grade off
+void demo_sky_cleanup(void);     // demo_cleanup (the panorama and the grade: the engine's, F23)
 
 #endif

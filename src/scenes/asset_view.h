@@ -4,8 +4,9 @@
 /*
  * Runtime mesh assets as the mesh viewer (viewer_scene.c) and Bench = Assets
  * (bench_assets.c) see them: the list of rom:/meshes/ files, the fit of a
- * mesh to a view, its geometry block's D-cache colours, its counts, and the
- * bookkeeping of the texture slots its materials load on demand.
+ * mesh to a view, its geometry block's D-cache colours and its counts. The
+ * texture slots its materials load on demand are the engine's resolver's
+ * (render/mesh_textures.h; here until Wave 5).
  *
  * Pure C (no libdragon calls): host-tested in tests/host/test_asset_view.c.
  * The file system and texture side is in viewer_scene.c. docs/VIEWER.md.
@@ -101,47 +102,6 @@ typedef struct {
 } AssetCounts;
 
 AssetCounts asset_counts(const Mesh *mesh);
-
-// --- On-demand texture slots ---
-// A loaded mesh's materials name sprites; the viewer and Bench = Assets load
-// them into slots 8-15 (slots 0-7 are the scenes' own), one slot per
-// distinct name.
-
-#define ASSET_TEX_FIRST  8
-#define ASSET_TEX_SLOTS  8
-#define ASSET_TEX_NAME   32     // bytes per sprite name, the terminator included
-
-typedef struct {
-    char     name[ASSET_TEX_SLOTS][ASSET_TEX_NAME];   // "" = free
-    uint16_t w[ASSET_TEX_SLOTS], h[ASSET_TEX_SLOTS];  // the loaded sprite's size
-    int      bytes;             // heap the loaded sprites took (the loader adds it)
-    int      loaded;            // distinct sprites loaded
-    int      failed;            // requests left flat: sprite missing or too big for TMEM, no slot left
-    int      mismatched;        // requests left flat: the sprite's size is not the mesh's
-    uint32_t check_ticks;       // time spent checking sprites before loading them (not the load's)
-    const char *row;            // log row name of the requests (debug builds)
-} AssetTextures;
-
-void asset_textures_clear(AssetTextures *t);
-
-// The slot index (0..ASSET_TEX_SLOTS-1, add ASSET_TEX_FIRST for the texture
-// slot) for a sprite name: the one it already has (*fresh = false), else a
-// free one, recorded (*fresh = true: load it). -1 when every slot is taken or
-// the name is empty or too long.
-int  asset_textures_assign(AssetTextures *t, const char *name, bool *fresh);
-
-// Records the size of the sprite an index loaded
-void asset_textures_set_size(AssetTextures *t, int index, int w, int h);
-
-// True when the sprite an index holds is w x h texels: the size the mesh's
-// texture coordinates were made for
-bool asset_textures_size_matches(const AssetTextures *t, int index, int w, int h);
-
-// Forget an index (its sprite failed to load or did not fit)
-void asset_textures_release(AssetTextures *t, int index);
-
-// True when an index holds a name
-bool asset_textures_used(const AssetTextures *t, int index);
 
 // --- HUD lines ---
 // The viewer's HUD lines, formatted here so the host tests can check them at

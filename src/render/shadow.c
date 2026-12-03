@@ -99,7 +99,7 @@ ENGINE_HOT void shadow_draw_blob(const Camera *cam, const LightConfig *light,
     float r = light->shadow.blob_radius;
     if (caster->bound_radius > 0) {
         // Scale blob proportionally to object size (capped)
-        float scale = caster->bound_radius / 80.0f;
+        float scale = caster->bound_radius / SHADOW_BLOB_REFERENCE_BOUND;
         if (scale < 0.5f) scale = 0.5f;
         if (scale > 2.0f) scale = 2.0f;
         r *= scale;
@@ -108,7 +108,7 @@ ENGINE_HOT void shadow_draw_blob(const Camera *cam, const LightConfig *light,
     // Fade shadow based on height above floor (higher = lighter)
     float height = caster->position.y - floor_y;
     if (height < 0) return;  // Below floor — no shadow
-    if (height > 400.0f) return;  // Too high — shadow too faint
+    if (height > SHADOW_BLOB_MAX_HEIGHT) return;  // Too high — shadow too faint
 
     // Build 4 world-space corners of quad on floor plane
     float cx = caster->position.x;

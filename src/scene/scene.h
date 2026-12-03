@@ -11,6 +11,7 @@
 #include "../render/mesh.h"
 #include "../collision/collision.h"
 #include "../physics/physics.h"
+#include "../input/action.h"
 
 // --- Limits ---
 
@@ -89,6 +90,24 @@ static inline bool scene_object_translucent(const SceneObject *obj) {
     return (obj->flags & SCENE_OBJ_TRANSLUCENT) || mesh_is_translucent(obj->mesh);
 }
 
+// --- Engine-wide state a scene starts from (Wave 5 WC7, F23) ---
+
+// Engine state outside the Scene struct that scene_init() puts back to the
+// game's defaults before each on_init (docs/SCENE_SYSTEM.md, "What a scene
+// starts from"). Scene.inherit names the parts a scene takes over from the
+// scene before instead.
+enum {
+    SCENE_INHERIT_ATMOSPHERE   = 1 << 0,    // fog, the sky gradient, the panorama's haze range
+    SCENE_INHERIT_GRADE        = 1 << 1,    // the colour grade's colour (who draws it, grade_set_deferred(),
+                                            //   always returns to the default: it is the scene's own code)
+    SCENE_INHERIT_PANORAMA     = 1 << 2,    // the panorama image (skybox_load); else unloaded before the
+                                            //   next scene's init (scene_release_engine_state)
+    SCENE_INHERIT_SHADING      = 1 << 3,    // the shading override (mesh_set_shading_override)
+    SCENE_INHERIT_ACTION_NAMES = 1 << 4,    // the game's action names (action_set_names)
+    SCENE_INHERIT_RUMBLE       = 1 << 5,    // rumble motors left running; else stopped
+    SCENE_INHERIT_ALL          = (1 << 6) - 1,
+};
+
 // --- Scene ---
 
 typedef struct Scene {
@@ -114,6 +133,11 @@ typedef struct Scene {
 
     // Background color
     color_t bg_color;
+
+    // SCENE_INHERIT_* bits: engine-wide state this scene keeps from the scene
+    // before; everything else in that set starts from the defaults (0, the
+    // default: all of it)
+    uint16_t inherit;
 
     // Scene lifecycle callbacks
     void (*on_init)(struct Scene *scene);
@@ -153,15 +177,57 @@ typedef struct {
 
 // --- Scene lifecycle ---
 
-// Starts a scene from defaults, then runs its on_init: no objects, empty
-// collision and physics worlds, lighting_init() on scene->lighting,
+// Starts a scene from defaults, then runs its on_init: the engine-wide state
+// of the SCENE_INHERIT_* set back to the game's defaults (scene_reset_engine_state,
+// below; except what scene->inherit keeps), no objects, empty collision and
+// physics worlds, lighting_init() on scene->lighting,
 // camera_init(&scene->camera, &CAMERA_DEFAULT) (a scene that sets no camera
 // does not inherit the previous scene's), the declared textures loaded.
-// Engine-wide state (fog, sky, grade, panorama) is not reset here.
+// The same for a soft reset (reset_requested) as for a switch.
 void scene_init(Scene *scene);
 void scene_update(Scene *scene, float dt);
 void scene_draw(Scene *scene);
 void scene_cleanup(Scene *scene);
+
+// --- The engine state a scene starts from (scene_reset.c, host-tested) ---
+
+// The values of the SCENE_INHERIT_* set that can be read back. The panorama
+// and the rumble motors are not in it: a scene starts without either.
+typedef struct {
+    FogConfig fog;
+    SkyConfig sky;
+    float     haze_clear_far, haze_hidden_far;                  // sky_haze_set_range()
+    color_t   grade;                                            // grade_set_color()
+    bool      grade_deferred;
+    MeshShadingOverride shading;
+    const char *action_names[ACTION_MAX - ACTION_GAME_FIRST];   // NULL: none registered
+} SceneEngineState;
+
+void scene_engine_state_capture(SceneEngineState *out);
+// Puts `state` back, and stops rumble and unloads the panorama, except the
+// parts `inherit` (SCENE_INHERIT_* bits) names; who draws the grade always
+// goes back. Cold: a few stores and calls.
+void scene_engine_state_apply(const SceneEngineState *state, unsigned inherit);
+
+// The panorama a scene leaves, unloaded for a next scene that does not
+// inherit it. The scene manager calls it after the old scene's on_cleanup and
+// before the frame-queue release, so on a switch to another scene the image's
+// memory is back before the next on_init; on a soft reset or a switch of a
+// scene to itself nothing waits and it returns once the RDP is past the
+// frames recorded before (D43), a frame or two later.
+void scene_release_engine_state(unsigned next_inherit);
+
+// What scene_init() calls first. The defaults are the engine state as the
+// first scene_init() of the run finds it: what engine_init() set up and what
+// the game set before its first scene (main.c: the action names of a game
+// with one set, a fog for every level). That first call only records them;
+// every later one applies them with the scene's `inherit`. The defaults keep
+// the action-name pointers registered at that time for the whole run: point
+// them at static strings.
+void scene_reset_engine_state(unsigned inherit);
+// Makes the engine state as it is now the defaults every later scene starts
+// from (a game whose global setup changes after boot: a loaded options file)
+void scene_capture_engine_defaults(void);
 
 // The camera and lighting the current frame is drawn with: copies of the
 // scene's, which scene_draw() makes before on_draw, at a pinned D-cache colour

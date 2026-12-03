@@ -124,49 +124,6 @@ AssetCounts asset_counts(const Mesh *mesh) {
     return c;
 }
 
-// --- On-demand texture slots ---
-
-void asset_textures_clear(AssetTextures *t) {
-    memset(t, 0, sizeof(*t));
-}
-
-int asset_textures_assign(AssetTextures *t, const char *name, bool *fresh) {
-    *fresh = false;
-    if (!name || !name[0] || strlen(name) >= ASSET_TEX_NAME) return -1;
-    int free_index = -1;
-    for (int i = 0; i < ASSET_TEX_SLOTS; i++) {
-        if (!t->name[i][0]) {
-            if (free_index < 0) free_index = i;
-        } else if (strcmp(t->name[i], name) == 0) {
-            return i;
-        }
-    }
-    if (free_index < 0) return -1;
-    strcpy(t->name[free_index], name);
-    *fresh = true;
-    return free_index;
-}
-
-void asset_textures_set_size(AssetTextures *t, int index, int w, int h) {
-    if (index < 0 || index >= ASSET_TEX_SLOTS) return;
-    t->w[index] = (uint16_t)w;
-    t->h[index] = (uint16_t)h;
-}
-
-bool asset_textures_size_matches(const AssetTextures *t, int index, int w, int h) {
-    return asset_textures_used(t, index) && t->w[index] == w && t->h[index] == h;
-}
-
-void asset_textures_release(AssetTextures *t, int index) {
-    if (index < 0 || index >= ASSET_TEX_SLOTS) return;
-    t->name[index][0] = '\0';
-    t->w[index] = t->h[index] = 0;
-}
-
-bool asset_textures_used(const AssetTextures *t, int index) {
-    return index >= 0 && index < ASSET_TEX_SLOTS && t->name[index][0] != '\0';
-}
-
 // --- HUD lines ---
 
 void asset_hud_title(char *buf, size_t n, int index, int count, bool builtin, const char *name) {

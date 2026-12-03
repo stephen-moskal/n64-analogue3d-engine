@@ -16,10 +16,11 @@
 #include <math.h>
 #include <sys/stat.h>
 #include "showcase_view.h"
-#include "viewer_scene.h"
+#include "asset_view.h"
 #include "game_menu.h"
 #include "game_settings.h"
 #include "../render/mesh_lod.h"
+#include "../render/mesh_textures.h"
 #include "../render/floor.h"
 #include "../render/shadow.h"
 #include "../render/texture.h"
@@ -140,7 +141,6 @@ static const char *const show_action_names[SHOW_ACTION_COUNT] = {
     [SACT_MENU - ACTION_GAME_FIRST]      = "Menu",
     [SACT_SHADING - ACTION_GAME_FIRST]   = "Shading",
 };
-static const char *saved_names[SHOW_ACTION_COUNT];
 static ActionContext show_ctx;
 
 // The Start menu here (ui/menu_driver.h): the options this scene applies. The rest
@@ -226,7 +226,7 @@ typedef struct {
 } ShowAssets;
 
 static ShowAssets   *assets;                  // NULL when the allocation failed: nothing is drawn
-static AssetTextures tex;                     // the sprites the materials asked for: slots 8-15
+static MeshTextures tex;                      // the sprites the materials asked for: slots 8-15
 
 // Tint: level 1 green, 2 blue, 3 magenta (the demo's LOD = Tint colours)
 static const uint8_t TINT[MESH_LOD_MAX_LEVELS][3] = {
@@ -305,9 +305,6 @@ static int        emitter_sparkle;
 static int        emitter_flame[SHOW_TORCHES];
 static int        emitter_wisp;
 static LightAnim  anims[SHOW_LIGHTS];
-static FogConfig  saved_fog;
-static SkyConfig  saved_sky;
-static MeshShadingOverride saved_shading; // global (mesh.h): put back by the cleanup
 static int        heap_enter;             // heap in use when the scene started
 
 // HUD: two panels of cached text (docs/UI.md)
@@ -351,7 +348,7 @@ static void load_chain(int m) {
     for (;;) {
         int k = ch->lod.count;
         int h = heap_used(), t = tex.bytes;
-        if (!mesh_lod_chain_load_next(ch, SHOW_MESH_DIR, viewer_resolve_texture, &tex, &st)) break;
+        if (!mesh_lod_chain_load_next(ch, SHOW_MESH_DIR, mesh_textures_resolve, &tex, &st)) break;
         log_load(m, k, st, k < ch->lod.count ? ch->lod.level[k] : NULL, h, t);
     }
     if (ch->lod.count == 0) debugf("SHOW_LOAD,%s,0,missing,tris=0,heap=0\n", show_mesh_file(m));
@@ -378,7 +375,7 @@ static void load_single(int m) {
         return;
     }
     int h = heap_used(), t = tex.bytes;
-    MeshLoadStatus status = mesh_load(mesh, path, viewer_resolve_texture, &tex);
+    MeshLoadStatus status = mesh_load(mesh, path, mesh_textures_resolve, &tex);
     log_load(m, 0, status, mesh, h, t);
     mesh_lod_add(lod, mesh);                // a failed load is an empty mesh: place_props leaves it out
 }
@@ -442,17 +439,11 @@ static void place_props(void) {
     }
 }
 
+// The RDP loads texels from the sprites at run time: frames recorded earlier
+// may still upload from them. mesh_textures_free() needs no wait for that:
+// each sprite goes back to the heap once the RDP is past them (D43)
 static void free_textures(void) {
-    bool any = false;
-    for (int i = 0; i < ASSET_TEX_SLOTS; i++) any |= asset_textures_used(&tex, i);
-    if (any) {
-        // The RDP loads texels from the sprites at run time: frames recorded
-        // earlier may still upload from them
-        rspq_wait();
-        for (int i = 0; i < ASSET_TEX_SLOTS; i++)
-            if (asset_textures_used(&tex, i)) texture_free_slot(ASSET_TEX_FIRST + i);
-    }
-    asset_textures_clear(&tex);
+    mesh_textures_free(&tex);
 }
 
 // ------------------------------------------------------------------------
@@ -803,25 +794,21 @@ static void showcase_init(Scene *scene) {
 
     action_context_init(&show_ctx, "Showcase", 0, CTX_CONSUME, show_bindings, ARRAY_LEN(show_bindings));
     for (int p = 0; p < ACTION_PLAYERS; p++) action_push_context(p, &show_ctx);
-    for (int i = 0; i < SHOW_ACTION_COUNT; i++) saved_names[i] = action_name((ActionId)(ACTION_GAME_FIRST + i));
     action_set_names(ACTION_GAME_FIRST, show_action_names, SHOW_ACTION_COUNT);
     // The Start menu with this scene's options; every one of them is applied
     // by the first update (the scene before may have been a benchmark)
     menu_driver_begin(show_options, ARRAY_LEN(show_options));
 
-    // Fog, sky, the grade and the shading override are global: the times of
-    // day and C-Right change them, cleanup puts them back. The particles are
-    // drawn in the post-draw, so the grade comes after them, not in
-    // scene_draw() (docs/SKY.md)
-    saved_fog = *atmosphere_get_fog();
-    saved_sky = *atmosphere_get_sky();
-    saved_shading = mesh_get_shading_override();
+    // Fog, sky, the grade, the shading override and the action names are
+    // engine-wide: the times of day and C-Right change them, and the next
+    // scene starts from the game's defaults again (scene_init(), F23). The
+    // particles are drawn in the post-draw, so the grade comes after them,
+    // not in scene_draw() (docs/SKY.md)
     grade_set_deferred(true);
 
     // The meshes and the sprites their materials name, placed from the
     // geometry window's start (scene_init reset the placement)
-    asset_textures_clear(&tex);
-    tex.row = "SHOW_TEX";
+    mesh_textures_init(&tex, &MESH_TEXTURES_CONFIG(.log_row = "SHOW_TEX"));   // rom:/<name>.sprite, slots 8-15
     showcase_instance_count = 0;
     relic_inst = -1;
     assets = malloc(sizeof(*assets));
@@ -1036,9 +1023,9 @@ static void showcase_cleanup(Scene *scene) {
     menu_driver_end();                                      // an open menu closes as Cancel
     hud_free();
     particle_cleanup();
+    // The engine would unload the panorama after this cleanup (F23); unloaded
+    // here, SHOW_HEAP's "after" counts it. The grade: the next scene_init()
     skybox_unload();
-    grade_set(GRADE_OFF);
-    grade_set_deferred(false);
     showcase_instance_count = 0;
     relic_inst = -1;
     if (assets) {
@@ -1052,15 +1039,15 @@ static void showcase_cleanup(Scene *scene) {
     scene->lighting.point_light_count = 0;
 
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &show_ctx);
-    action_set_names(ACTION_GAME_FIRST, saved_names, SHOW_ACTION_COUNT);
-    atmosphere_set_fog_color(saved_fog.color);
-    atmosphere_set_fog_near(saved_fog.near_distance);
-    atmosphere_set_fog_far(saved_fog.far_distance);
-    atmosphere_set_fog_enabled(saved_fog.enabled);
-    atmosphere_set_sky_config(&saved_sky);
-    mesh_set_shading_override(saved_shading);
-    // The panorama and the HUD's surfaces are freed once the RDP is past the
-    // frames that use them (engine_call_after_rdp): the next scene's init sees them go
+    // The HUD's surfaces, the panorama and the sprites above go back to the
+    // heap once the RDP is past the frames that use them (engine_call_after_rdp):
+    // on a switch before the next scene's init, on a soft reset a frame or two
+    // later. Debug builds wait for them here, after every free is queued, so
+    // that SHOW_HEAP's "after" is the heap with the whole cleanup done (equal to
+    // "enter" when nothing leaks); release builds do not wait
+#ifndef NDEBUG
+    rspq_wait();
+#endif
     debugf("SHOW_HEAP,cleanup,before=%d,after=%d,enter=%d\n", heap0, heap_used(), heap_enter);
     (void)heap0;
 }

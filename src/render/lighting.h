@@ -54,6 +54,12 @@ typedef enum {
 // by floor_shadow_decal() (floor.h): no lift, the floor's FLOOR_Z_BIAS
 #define SHADOW_OFFSET_DEFAULT     0.01f     // ShadowConfig.offset: world units above floor_y
 #define SHADOW_DEPTH_BIAS_DEFAULT 0.0f      // ShadowConfig.depth_bias
+// ShadowConfig.blob_radius after lighting_init() (world units; floor_y is the
+// floor's plane, FLOOR_Y in floor.h). How a blob scales with its caster:
+// SHADOW_BLOB_REFERENCE_BOUND in shadow.h. -D in CFLAGS (lighting.c reads it)
+#ifndef SHADOW_BLOB_RADIUS_DEFAULT
+#define SHADOW_BLOB_RADIUS_DEFAULT 80.0f
+#endif
 
 // ShadowConfig.darkness's range. The frame's copy of the lighting is clamped
 // to it (scene_draw(), scene.h): past 1.125 the grey below would go negative

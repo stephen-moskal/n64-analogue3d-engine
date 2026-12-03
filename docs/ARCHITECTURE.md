@@ -182,10 +182,19 @@ main() continues (the game)
                                     scene in a TOUR=1 build
   engine_run(&app)                  profiler_init(), then the frame loop (never returns)
 
+scene_manager: the old scene's scene_cleanup() (its on_cleanup, its declared textures freed), then
+  scene_release_engine_state()      its panorama unloaded unless the next scene inherits it (F23);
+                                    on a switch to another scene engine_frame_queue_release(), whose
+                                    wait runs the deferred frees
+
 scene_init(scene), on every switch and soft reset
+  scene_reset_engine_state()        fog, sky, haze range, grade, shading override, action names back to
+                                    the game's defaults (recorded at the first scene_init), rumble
+                                    stopped; Scene.inherit keeps parts (F23, SCENE_SYSTEM.md)
   scene_objects_init()              no objects; empty collision and physics worlds
   mesh_placement_reset()            the scene's meshes take their D-cache colours from the start (D26)
   lighting_init(&scene->lighting)   default light, no point lights, shadows off
+  camera_init(&scene->camera, &CAMERA_DEFAULT)   the default camera (F24)
   texture_load_slot()               each declared texture
   scene->on_init()                  the scene's own setup: camera_init(), meshes, objects, colliders,
                                     bodies, controls (action contexts), the Start menu's scope
@@ -378,7 +387,7 @@ See [SCENE_SYSTEM.md](SCENE_SYSTEM.md) for full documentation.
 - Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (floor, shadows) → per-object on_draw → the colour grade (unless the scene defers it) → on_post_draw (particles → HUD → dialog box → menu)
 - `scene_init()` restarts the mesh geometry placement, so a scene's meshes take the same D-cache colours after every boot and reset
 - The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. The scenes that offer the Start menu (the Showcase, the Legacy scene and the mesh viewer) drive it through the menu driver (`ui/menu_driver.c`)
-- Engine-wide state a scene changes (fog, sky, grade, panorama, the shading override) survives a scene switch: each scene puts back what it changed in `on_cleanup` ([LIGHTING.md](LIGHTING.md#where-the-state-lives))
+- Engine-wide state a scene changes (fog, sky, grade, panorama, the shading override, the action names, rumble) is put back to the game's defaults by the scene manager before the next scene's `on_init`, unless that scene inherits it (`Scene.inherit`, Wave 5 F23; [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from))
 - Support for both independent and shared-coordinate scenes
 - The ROM's scenes: the Showcase (boots first), the Legacy scene, the benchmark and the mesh viewer, switched from Start → Debug → Scene
 

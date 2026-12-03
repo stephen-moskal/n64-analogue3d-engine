@@ -26,14 +26,14 @@ Related pages, not repeated here:
 | State | Owner | Lifetime | Set it |
 |---|---|---|---|
 | Sun, ambient, specular, point lights, shadow settings (`LightConfig`) | each scene: `Scene.lighting` | reset to the defaults by `scene_init()` (`lighting_init()`) before the scene's `on_init`; kept across frames | in `on_init` and `on_update`, on `scene->lighting` |
-| Fog (`FogConfig`) and sky (`SkyConfig`) | the engine: one global copy each in `atmosphere.c` | from `atmosphere_init()` (in `engine_init()`: fog off, sky off) until changed; **survives scene switches** | `atmosphere_set_*()`, `atmosphere_apply()`, `atmosphere_apply_preset()` |
-| The colour grade and who draws it | the engine: `postfx_grade.c` | off at boot; **survives scene switches** | `grade_set()`, `grade_set_color()`, `grade_set_deferred()`, `atmosphere_apply()` (a preset's grade) |
-| The panorama's haze range | the engine: `sky_band.c` | `SKY_HAZE_CLEAR_FAR_DEFAULT` to `SKY_HAZE_HIDDEN_FAR_DEFAULT` at boot; **survives scene switches** | `sky_haze_set_range()` ([below](#the-panoramas-haze-range)) |
+| Fog (`FogConfig`) and sky (`SkyConfig`) | the engine: one global copy each in `atmosphere.c` | from `atmosphere_init()` (in `engine_init()`: fog off, sky off) until changed; **back to the game's defaults at every `scene_init()`** | `atmosphere_set_*()`, `atmosphere_apply()`, `atmosphere_apply_preset()` |
+| The colour grade and who draws it | the engine: `postfx_grade.c` | off at boot; **back to the defaults at every `scene_init()`** | `grade_set()`, `grade_set_color()`, `grade_set_deferred()`, `atmosphere_apply()` (a preset's grade) |
+| The panorama's haze range | the engine: `sky_band.c` | `SKY_HAZE_CLEAR_FAR_DEFAULT` to `SKY_HAZE_HIDDEN_FAR_DEFAULT` at boot; **back to the defaults at every `scene_init()`** | `sky_haze_set_range()` ([below](#the-panoramas-haze-range)) |
 | The background colour when the sky is off | each scene: `Scene.bg_color` | the scene's | in the `Scene` initialiser or `on_init` |
-| The panorama, the shading override | the engine (`skybox.c`, `mesh.c`) | **survive scene switches** | [SKY.md](SKY.md#api), [RENDERING.md](RENDERING.md#smooth-shading-gouraud) |
+| The panorama, the shading override | the engine (`skybox.c`, `mesh.c`) | **unloaded after the scene's cleanup, and back to the default at every `scene_init()`** | [SKY.md](SKY.md#api), [RENDERING.md](RENDERING.md#smooth-shading-gouraud) |
 | The camera and lighting a frame is drawn with | the engine: pinned copies made by `scene_draw()` before `on_draw` | one frame | read them with `scene_view_camera()` / `scene_view_light()` |
 
-A scene that changes the fog, the sky, the grade, the panorama or the shading override must put them back in its `on_cleanup`: the next scene starts with whatever is left (the Showcase saves them in `on_init` and restores them; the example below does the same). The roadmap tracks making the scene manager reset a documented set instead ([ROADMAP_v2.md](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03), F23).
+A scene changes the fog, the sky, the grade, the panorama and the shading override freely and leaves them as they are: since Wave 5 (finding F23) `scene_init()` puts them back to the game's defaults before the next scene's `on_init`, a soft reset included. The defaults are the state the run's first scene found (what `engine_init()` set and what the game set in `main()` before it). A scene that should continue from the one before names what it keeps in `Scene.inherit` (`SCENE_INHERIT_ATMOSPHERE`, `_GRADE` for the grade's colour, `_PANORAMA`, `_SHADING`): [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from) has the whole set, what persists and why. The panorama: leave it loaded: the scene manager unloads it after the scene's `on_cleanup` and, on a switch to another scene, the memory is back before the next scene's `on_init` (on a soft reset or a switch of a scene to itself, a frame or two later); a next scene that sets `SCENE_INHERIT_PANORAMA` keeps it instead. Who draws the grade (`grade_set_deferred()`) always goes back to `scene_draw()`.
 
 Draw code passes the renderers the frame's copies, `scene_view_camera()` and `scene_view_light()`, never `&scene->camera` or `&scene->lighting`: the renderers read them per vertex, per face group and per object, and the copies sit at a fixed D-cache colour where those reads evict nothing the render path needs (D35, [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). Object `on_draw` callbacks receive the same copies as their `cam` and `light` arguments. A change to `scene->lighting` in `on_update` therefore shows in the same frame; one made during the draw shows in the next.
 
@@ -207,15 +207,32 @@ Which objects cast is the scene's choice. The engine's convention is the `SCENE_
 
 ## The floor
 
-`floor_draw(cam, light)` draws the engine's ground: a 10 × 10 checkerboard of light and dark grey tiles (0xB0 and 0x50 before lighting), 1,000 × 1,000 world units centred on the origin, at height `FLOOR_Y` (−100), untextured, 200 triangles when all of it is on screen. It is what the Showcase, the Legacy scene, the viewer and some benchmark kinds stand on.
+`floor_draw(cam, light)` draws the engine's ground: by default a 10 × 10 checkerboard of light and dark grey tiles (0xB0 and 0x50 before lighting), 1,000 × 1,000 world units centred on the origin, at height `FLOOR_Y` (−100), untextured, 200 triangles when all of it is on screen. It is what the Showcase, the Legacy scene, the viewer and some benchmark kinds stand on.
 
 - **Lighting.** The sun, the ambient and the specular are computed once per frame for the whole floor (normal straight up). Point lights are added per tile, at the tile's centre, so a light shows as a pool of lit squares.
 - **Fog** is applied per tile on the CPU (`fog_blend_color()` at the tile's average depth): the grid shares its vertices between tiles, and per-vertex shade colours cannot give neighbouring tiles different checker colours.
 - **Two paths.** With no point lights (`point_light_count` 0) and no fog, all light tiles are drawn with one colour and then all dark ones with another (2 colour changes a frame). Otherwise each tile gets its own colour, set only when it differs from the last.
-- **Depth.** Z read and write. Its depth is pushed back by `Z_BIAS` (0.005) so objects standing on it and the shadows win against it (changes with Phase 3 S8, above).
+- **Depth.** Z read and write. Its depth is pushed back by `FLOOR_Z_BIAS` (0.005, `floor.h`) so objects standing on it win against it; shadows in the decal mode (`floor_shadow_decal()`) add the same bias.
 - **Collision.** The floor draws; it collides with nothing. Give a scene a ground collider whose top is at `FLOOR_Y` (the example in [SCENE_SYSTEM.md](SCENE_SYSTEM.md#scene-implementation)).
 
-Everything about the floor's shape and colours is compile-time and engine-wide: `FLOOR_Y` in `floor.h`; `FLOOR_HALF_SIZE` (500), `TILE_COUNT` (10), `Z_BIAS` and the `TILE_LIGHT_*` / `TILE_DARK_*` colours as file-local defines in `floor.c`. The grid's static arrays are pinned in the D-cache (`src/engine/hot_data.ld`), so `TILE_COUNT` is part of the cache layout. `lighting_init()` repeats −100 as the default `shadow.floor_y` instead of using `FLOOR_Y`. Named, overridable floor settings and a colour setter are roadmap item F16. A game that wants other ground today draws its own mesh instead of calling `floor_draw()`, and sets `shadow.floor_y` to that ground's height.
+**Configuring it.** The floor's plane, size, tiles and colours are compile-time settings in one place, `src/render/floor.h` (Wave 5, finding F16), each guarded by `#ifndef`, so a game sets its own with `-D` in its `CFLAGS` and rebuilds everything (`make clean` first: the build does not track `CFLAGS`; a `#define` in one of the game's files would reach only that file, and the floor and the shadow plane would disagree): `floor_draw()` is pinned code, and a value read at run time would cost it per vertex. `lighting_init()` takes `FLOOR_Y` as the default `shadow.floor_y` and `SHADOW_BLOB_RADIUS_DEFAULT` (`lighting.h`) as the blob radius, so the shadows follow a moved floor.
+
+| Define | Default | What it sets | Change |
+|---|---|---|---|
+| `FLOOR_Y` | `-100.0f` | the plane's height, and the default shadow plane (`lighting_init()`, `floor_shadow_decal()`) | any value; set your ground colliders' tops to it |
+| `FLOOR_HALF_SIZE` | `500.0f` | half the side, world units | any value |
+| `FLOOR_TILES` | `10` | tiles per side (2 triangles each) | it sizes the floor grid that `hot_data.ld` pins at D-cache colour 0x0700 (17 bytes per grid vertex, 11 × 11 today): one more tile per side pushes the shadow group's pad to the next 8 KB (about 8 KB of RAM); from 16 the grid reaches the floor phase's stack and `tools/hot_data.py` fails. Fewer tiles cost nothing |
+| `FLOOR_LIGHT_R`, `_G`, `_B` | `0xB0` each | the light tiles' colour before lighting, 0–255 | any value |
+| `FLOOR_DARK_R`, `_G`, `_B` | `0x50` each | the dark tiles' colour | any value |
+
+```makefile
+# In the game's game.mk: a 2,000 x 2,000 floor of 10 x 10 tiles at y = 0, green and brown
+CFLAGS += -DFLOOR_Y=0.0f -DFLOOR_HALF_SIZE=1000.0f
+CFLAGS += -DFLOOR_LIGHT_R=0x60 -DFLOOR_LIGHT_G=0x90 -DFLOOR_LIGHT_B=0x40
+CFLAGS += -DFLOOR_DARK_R=0x70 -DFLOOR_DARK_G=0x50 -DFLOOR_DARK_B=0x30
+```
+
+The default values compile to the same code as before Wave 5 (`floor.o` and `shadow.o` byte for byte). Two cautions, both from the pinned code: the floor's float constants live in `floor.o`'s pinned constant block, so a value that is not a round float (one whose low 16 bits are not zero, such as 333.3) adds a 4-byte constant there (`tools/hot_data.py` prints the block's use: 384 of 448 bytes in the debug build); and the build is then a different cache layout, to be measured like any other. A **colour setter at run time** (one floor a game recolours per level) would read the colours per frame in pinned code: it is left to WC8, the stage that owns the pinned draw paths. A game that wants other ground draws its own mesh instead of calling `floor_draw()` and sets `shadow.floor_y` to that ground's height.
 
 ## Atmosphere: fog and the sky
 
@@ -404,13 +421,13 @@ static void my_post_draw(Scene *scene) {
     postfx_draw_grade();                             // over the particles, under the HUD
     // HUD and menu after this
 }
-// in on_init:    grade_set_deferred(true);  grade_set(GRADE_DUSK);
-// in on_cleanup: grade_set(GRADE_OFF);      grade_set_deferred(false);
+// in on_init: grade_set_deferred(true);  grade_set(GRADE_DUSK);
+// nothing in on_cleanup: the next scene_init() turns both back (F23)
 ```
 
 ## A minimal lit scene
 
-A pillar from the shape library on the engine's floor at sunset: the Sunset preset's fog, sky, light and grade, a projected shadow and a warm point light. It saves the fog and sky it finds and puts them back when it ends. Register it like any scene ([EXTENDING.md](EXTENDING.md#add-a-scene)).
+A pillar from the shape library on the engine's floor at sunset: the Sunset preset's fog, sky, light and grade, a projected shadow and a warm point light. Fog, sky and grade are engine-wide, but the next scene starts from the game's defaults again (`scene_init()`, [above](#where-the-state-lives)): the scene sets them and leaves them. Register it like any scene ([EXTENDING.md](EXTENDING.md#add-a-scene)).
 
 ```c
 // src/scenes/lit_scene.c: a pillar on the engine's floor at sunset, with a
@@ -427,8 +444,6 @@ A pillar from the shape library on the engine's floor at sunset: the Sunset pres
 
 static const vec3_t pillar_pos = {0.0f, FLOOR_Y + PILLAR_HALF_HEIGHT, 0.0f};
 static mat4_t       pillar_model;
-static FogConfig    saved_fog;      // fog, sky and grade are engine-wide:
-static SkyConfig    saved_sky;      // put back what the scene before had
 
 static void lit_init(Scene *scene) {
     camera_init(&scene->camera, &CAMERA_DEFAULT);
@@ -436,11 +451,9 @@ static void lit_init(Scene *scene) {
     const vec3_t scale = {40.0f, PILLAR_HALF_HEIGHT, 40.0f};
     mat4_from_srt(&pillar_model, &scale, 0.0f, 0.0f, 0.0f, &pillar_pos);
 
-    // The Sunset preset: fog, sky and grade (engine-wide: saved here, put back
-    // in cleanup), its sun and ambient into scene->lighting (which
+    // The Sunset preset: fog, sky and grade (engine-wide: the next scene_init()
+    // resets them), its sun and ambient into scene->lighting (which
     // scene_init() has just reset with lighting_init()), and the background
-    saved_fog = *atmosphere_get_fog();
-    saved_sky = *atmosphere_get_sky();
     scene_apply_atmosphere(scene, atmosphere_get_preset(ATMOSPHERE_SUNSET));
 
     LightConfig *L = &scene->lighting;
@@ -474,13 +487,7 @@ static void lit_draw(Scene *scene) {
 
 static void lit_cleanup(Scene *scene) {
     (void)scene;
-    mesh_defs_cleanup();
-    grade_set(GRADE_OFF);
-    atmosphere_set_fog_enabled(saved_fog.enabled);
-    atmosphere_set_fog_color(saved_fog.color);
-    atmosphere_set_fog_near(saved_fog.near_distance);
-    atmosphere_set_fog_far(saved_fog.far_distance);
-    atmosphere_set_sky_config(&saved_sky);
+    mesh_defs_cleanup();                             // fog, sky and grade: the next scene_init()
 }
 
 static Scene lit_scene = {
@@ -529,11 +536,12 @@ void my_custom_atmosphere(Scene *scene) {
 | Specular | white, from the sun only | `lighting.c` | point lights are diffuse only |
 | Shininess | a power of two for smooth materials | `lighting_spec_squarings()` | debug builds assert |
 | Shadow planes | 1, `y = shadow.floor_y` | `ShadowConfig` | shadows fall on nothing else |
-| Shadow lift above the plane | 0.01 | `SHADOW_Y_OFFSET`, `shadow.c` | changes with Phase 3 S8 |
-| Blob sizing and range | radius × `bound_radius / 80`, clamped 0.5–2×; caster at most 400 above the plane | literals in `shadow_draw_blob()` | not configurable |
+| Shadow lift above the plane | 0.01 in the offset mode, 0 as decals | `SHADOW_OFFSET_DEFAULT`, `lighting.h`; `floor_shadow_decal()` | per scene in `ShadowConfig.offset` |
+| Blob size | 80 by default | `SHADOW_BLOB_RADIUS_DEFAULT`, `lighting.h` (`#ifndef`) | per scene in `ShadowConfig.blob_radius` |
+| Blob sizing and range | radius × `bound_radius / 80`, clamped 0.5–2×; caster at most 400 above the plane | `SHADOW_BLOB_REFERENCE_BOUND`, `SHADOW_BLOB_MAX_HEIGHT`, `shadow.h` (`#ifndef`; pinned code: compile-time, the cautions of the floor's defines apply) | the clamp is a literal |
 | Projected-shadow cut-off | sun `direction[1] < 0.05`: no shadow | literal in `shadow_draw_projected()` | |
 | Projected-shadow vertices | 512 | `MESH_MAX_VERTICES`, `mesh.h` | the scratch is pinned in the D-cache |
-| Floor | 10 × 10 tiles, ±500, y = −100, two greys, depth bias 0.005 | `FLOOR_Y` (`floor.h`); `TILE_COUNT`, `FLOOR_HALF_SIZE`, `Z_BIAS`, `TILE_*` (`floor.c`) | one floor, engine-wide; the grid is pinned data (F16) |
+| Floor | 10 × 10 tiles, ±500, y = −100, two greys, depth bias 0.005 | `FLOOR_Y`, `FLOOR_HALF_SIZE`, `FLOOR_TILES`, `FLOOR_LIGHT_*`, `FLOOR_DARK_*`, `FLOOR_Z_BIAS` (`floor.h`, `#ifndef`) | one floor, engine-wide, compile-time ([The floor](#the-floor)); the grid is pinned data; a run-time colour setter is WC8's |
 | Sky bands | 5 | `SKY_MAX_BANDS`, `atmosphere.h` | a larger `band_count` is clamped (debug builds log it once) |
 | Sky strip height | 4 pixels | `SKY_STRIP_H`, `sky_band.h` | |
 | Built-in atmosphere presets | 7 | `ATMOSPHERE_PRESET_COUNT`, `atmosphere.h` (the table `atmosphere_presets[]` in `atmosphere_preset.c`) | a game applies its own with `atmosphere_apply()` (F18, Wave 5) |

@@ -91,7 +91,7 @@ int mat = mesh_add_material(&glass, MATERIAL_FLAT(70, 120, 245,
 
 After `mesh_finalize()` change it with `mesh_set_material()`, which also updates `Mesh.translucent`; `mesh_is_translucent(mesh)` reads that flag. A mesh with at least one translucent group with triangles is one translucent object, opaque groups included: they draw in their group order, so put them first. `MATERIAL_TRANSPARENCY(opacity)` clamps to 0..255 (300 is opaque, not a wrap) and is a constant expression, usable in static initialisers.
 
-**Build every `Material` with a designated initialiser** (every field not named is zero: flat shading, opaque, no flags, no cut-out), or with the initialisers `MATERIAL_FLAT(r, g, b, ...)` and `MATERIAL_TEX(slot, ...)` (audit finding F20: `MATERIAL_TEXTURED` is 0, so a zeroed material is textured on slot 0; the enum keeps its order for MSH1 and the mode key), which take further fields after the fixed ones (`MATERIAL_TEX(TEX_CUBE_TOP, .alpha_cutout = true)`). Never fill a `Material` field by field on the stack: libdragon compiles with `-ftrivial-auto-var-init=pattern`, which leaves 0xFE in every field not set, so such a material would draw at opacity 1 through the translucent path. `mesh_add_material()` and `mesh_set_material()` assert on `flags` bits outside `MATERIAL_FLAGS_KNOWN` and name that cause.
+**Build every `Material` with a designated initialiser** (every field not named is zero: flat shading, opaque, no flags, no cut-out), or with the initialisers `MATERIAL_FLAT(r, g, b, ...)` and `MATERIAL_TEX(slot, ...)` (audit finding F20: `MATERIAL_TEXTURED` is 0, so a zeroed material is textured on slot 0; the enum keeps its order for MSH1 and the mode key), which take further fields after the fixed ones (`MATERIAL_TEX(slot, .alpha_cutout = true)`). Never fill a `Material` field by field on the stack: libdragon compiles with `-ftrivial-auto-var-init=pattern`, which leaves 0xFE in every field not set, so such a material would draw at opacity 1 through the translucent path. `mesh_add_material()` and `mesh_set_material()` assert on `flags` bits outside `MATERIAL_FLAGS_KNOWN` and name that cause.
 
 ### MeshVertex
 
@@ -297,39 +297,28 @@ Draws the entire mesh with the given model matrix. Everything it reads comes fro
 
 ## Usage Example: Cube
 
-The cube uses 6 materials (one per face, each with a different texture and base color) and 6 face groups. `cube_init()` builds the mesh; `cube_get_mesh()` returns a pointer for use by SceneObject callbacks. Rendering is handled by the generic `object_draw` callback in demo_scene.c, which calls `mesh_draw()` with the object's model matrix.
+The cube (`src/render/cube.h`) is a unit cube (−1..1) with 6 materials, one per face, each tinting its texture with its own base colour, and 6 face groups. `cube_init(face_slots)` builds it from six texture slots in `CubeFace` order (front +Z, back −Z, top +Y, bottom −Y, right +X, left −X); `cube_get_mesh()` returns it for SceneObject callbacks; `cube_cleanup()` frees it. Which slots, and which sprites are in them, is the game's (until Wave 5 the engine fixed both, finding F14): the demo's six faces are `game_cube_slots` in `src/scenes/game_textures.h`, declared in its scenes' `texture_paths`.
 
 ```c
-static Mesh cube_mesh;
+#include "../render/cube.h"
+#include "../render/texture.h"
 
-void cube_init(void) {
-    mesh_init(&cube_mesh);
-    cube_mesh.backface_cull = true;
+// The scene's Scene initialiser declares the six sprites in slots 0-5, so
+// scene_init() has loaded them when on_init runs
+static const int my_faces[CUBE_FACES] = {0, 1, 2, 3, 4, 5};
 
-    for (int f = 0; f < 6; f++) {
-        mesh_add_material(&cube_mesh, (Material){
-            .type = MATERIAL_TEXTURED,
-            .texture_slot = face_tex_slot[f],
-            .base_color = {face_colors[f][0], face_colors[f][1], face_colors[f][2]}
-        });
-    }
-
-    for (int f = 0; f < 6; f++) {
-        mesh_begin_group(&cube_mesh, f);
-        int base = cube_mesh.vertex_count;
-        for (int v = 0; v < 4; v++) {
-            mesh_add_vertex(&cube_mesh, (MeshVertex){...});
-        }
-        mesh_add_triangle(&cube_mesh, base+0, base+1, base+2);
-        mesh_add_triangle(&cube_mesh, base+0, base+2, base+3);
-        mesh_end_group(&cube_mesh);
-    }
-    mesh_finalize(&cube_mesh);
+static void my_init(Scene *scene) {
+    cube_init(my_faces);                // or cube_init(NULL): six flat faces in their colours
+    // ... scene_add_object(scene, &SCENE_OBJECT(.mesh = cube_get_mesh(), .on_draw = ...));
 }
-
-const Mesh *cube_get_mesh(void) { return &cube_mesh; }
-void cube_cleanup(void) { mesh_cleanup(&cube_mesh); }
+static void my_cleanup(Scene *scene) {
+    cube_cleanup();
+}
 ```
+
+- A face whose slot is negative is drawn flat in its colour (`MATERIAL_FLAT`), so `cube_init(NULL)` builds an untextured cube.
+- Each face's texture coordinates span the sprite its slot holds **when `cube_init()` runs** (`texture_slot_size()`; since Wave 5, finding F37: before, 32×32 for every face). A face whose slot is empty then gets coordinates for `TEX_SIZE_DEFAULT` (32) and a log line in debug builds; load the textures first.
+- One cube at a time: the mesh is a static of `cube.c`. A second, differently textured cube is a mesh of your own built the same way (`cube.c` is 110 lines), or the same cube with `mesh_set_material()` per draw as the billboards do.
 
 ## Shape Library (mesh_defs)
 
@@ -379,19 +368,28 @@ Blender ── tools/blender_mesh_export.py (JSON mode, inside Blender) ──�
 
 ```c
 #include "../render/mesh_load.h"
+#include "../render/mesh_textures.h"
 
-// Texture names in the file are sprite base names: map them to slots the scene has loaded
-static int crate_textures(const char *name, int w, int h, void *ctx) {
-    (void)w; (void)h; (void)ctx;
-    return strcmp(name, "face_top") == 0 ? TEX_CUBE_TOP : -1;     // -1: drawn flat in its base colour
-}
+static Mesh         crate;
+static MeshTextures crate_tex;          // the sprites its materials name, loaded on demand
 
-static Mesh crate;
 // on_init, after scene_init() has reset the geometry placement:
-MeshLoadStatus st = mesh_load(&crate, "rom:/meshes/crate.mesh", crate_textures, NULL);
+mesh_textures_init(&crate_tex, NULL);   // rom:/<name>.sprite into the free slots of 8-15
+MeshLoadStatus st = mesh_load(&crate, "rom:/meshes/crate.mesh", mesh_textures_resolve, &crate_tex);
 if (st != MESH_LOAD_OK) debugf("crate: %s\n", mesh_load_status_name(st));    // crate is empty: draws nothing
 // on_cleanup:
 mesh_cleanup(&crate);
+mesh_textures_free(&crate_tex);         // its sprites, once the RDP is past them (D43)
+```
+
+The resolver decides each textured material's slot; the engine's, `mesh_textures_resolve()`, is described [below](#the-textures-of-a-runtime-mesh). A game with a fixed slot plan writes its own instead (a `MeshTextureResolver`: a name and a size in, a slot or −1 out):
+
+```c
+// Texture names in the file are sprite base names: map them to slots the scene has loaded
+static int crate_textures(const char *name, int w, int h, void *ctx) {
+    (void)w; (void)h; (void)ctx;
+    return strcmp(name, "crate") == 0 ? 6 : -1;     // slot 6 holds rom:/crate.sprite; -1: flat in its base colour
+}
 ```
 
 | | Behaviour |
@@ -406,6 +404,55 @@ mesh_cleanup(&crate);
 | Statuses | `MESH_LOAD_IO` (cannot open or read), `_FORMAT`, `_VERSION`, `_CRC`, `_LIMIT`, `_NOMEM` (build arrays or the geometry block; `mesh_finalize()` itself asserts on that in debug builds). `MESH_LOAD_TEXTURE` is reserved: an unresolved texture is not an error. |
 
 Code size: the loader is 2.7 KB of code and 180 bytes of constants in a release build (3.5 KB + 1.2 KB of log strings in debug), linked only once something calls it.
+
+### The textures of a runtime mesh
+
+A mesh file names each textured material's sprite and the size in texels its texture coordinates were made for; it holds no slot numbers. The engine's resolver, `mesh_textures_resolve()` (`src/render/mesh_textures.h`, Wave 5, finding F15: until then it lived in the mesh viewer and the Showcase borrowed it), turns names into slots on demand:
+
+1. A name it has seen before (another material, another mesh resolved through the same `MeshTextures`) gets the same slot, if the size matches.
+2. A new name: it builds the path `prefix + name + suffix` (`rom:/<name>.sprite` by default), looks for the file (`stat()`, so a missing sprite is no assert), loads it once to check its size against the mesh's and that it fits TMEM, then loads it into the **lowest free slot of its range** (`texture_load()`, [TEXTURES.md](TEXTURES.md#slots-on-demand-texture_load)).
+3. Anything else — the sprite missing, another size, too big for TMEM, no free slot in the range, `MESH_TEXTURES_MAX` names already tracked — answers −1: the material is drawn flat in its base colour, and the load still succeeds. Debug builds log one row per request, `<log_row>,<name>,<result>,<sprite w>,<sprite h>,<mesh w>,<mesh h>,<slot>` with result `ok`, `size`, `missing`, `tmem` or `noslot`, and the table or range limit once per boot.
+
+`MeshTextures` records what it loaded, so one `mesh_textures_free()` gives every slot back (each sprite once the RDP is past the frames that use it, D43; no wait, so it is safe in cleanup and update code). Several meshes can share one `MeshTextures`: the Showcase resolves all its 18 files through one, and the crate's texture is loaded once.
+
+| Configuration (`MeshTexturesConfig`) | Default | What it sets |
+|---|---|---|
+| `prefix`, `suffix` | `"rom:/"`, `".sprite"` (`MESH_TEXTURES_PREFIX_DEFAULT`, `_SUFFIX_DEFAULT`) | where the sprites are: `rom:/textures/` for a game that keeps them in a folder; `rom:/tex16/` for Bench = TMEM's RGBA16 twins |
+| `slot_lo`, `slot_hi` | the upper half of the slots, 8–15 (`MESH_TEXTURES_SLOT_LO_DEFAULT`, `_HI_DEFAULT`) | the slots it may load into; keep them apart from the slots the game numbers itself |
+| `log_row` | `"MESH_TEX"` (`MESH_TEXTURES_ROW_DEFAULT`) | the debug rows' name (the viewer's `VIEWER_TEX`, the Showcase's `SHOW_TEX`) |
+
+```c
+#include "../render/mesh_load.h"
+#include "../render/mesh_lod.h"
+#include "../render/mesh_textures.h"
+
+static MeshTextures props_tex;
+static MeshLodChain column;
+static Mesh         crate;
+
+static void props_init(Scene *scene) {
+    (void)scene;
+    // The defaults with a folder of the game's own (a later field wins)
+    mesh_textures_init(&props_tex, &MESH_TEXTURES_CONFIG(.prefix = "rom:/props/", .log_row = "PROPS_TEX"));
+    mesh_lod_chain_load(&column, "rom:/meshes", "column", NULL, mesh_textures_resolve, &props_tex);
+    mesh_load(&crate, "rom:/meshes/crate.mesh", mesh_textures_resolve, &props_tex);
+    // props_tex.loaded, .failed, .mismatched, .bytes: what happened (the viewer's HUD shows them)
+}
+
+static void props_cleanup(Scene *scene) {
+    (void)scene;
+    mesh_lod_chain_free(&column);
+    mesh_cleanup(&crate);
+    mesh_textures_free(&props_tex);
+}
+```
+
+- **Limits.** `MESH_TEXTURES_MAX` (8, `#ifndef`) distinct sprites per `MeshTextures` (37 bytes each; a `MeshTextures` is 336 bytes); names of up to 31 characters (`MESH_TEXTURES_NAME`); paths of up to 95 (`MESH_TEXTURES_PATH`). The range shares the 16 global slots with everything else: a slot taken by other code is skipped.
+- **Initialise first.** `mesh_textures_init()` sets the configuration; a `MeshTextures` left zeroed resolves into slot 0 alone.
+- **Free after the meshes.** Call `mesh_textures_free()` once the meshes it resolved are cleaned up or no longer drawn: their materials keep the slot numbers, so a mesh drawn afterwards asserts in `texture_bind()` in debug builds (the slot is not loaded) and, in release builds, draws with whatever texture TILE0 holds, or with the texture a later load put in that slot.
+- **No twin rule.** Choosing between a sprite and an RGBA16 twin (Bench = TMEM's `rom:/tex16/`) is the game's: give the resolver the other prefix.
+- **Cost.** Load code only. Per new name: a `stat()` (one walk of the ROM's directory), the sprite loaded twice (the check, then the slot), and a scan of the table and the 16 slots; `check_ticks` holds the checks' time, which the viewer leaves out of its load times. 2.2 KB of code in a release build (3.0 KB in debug), linked once something calls it.
+- **Pure part.** The table (`mesh_textures_assign()`, `_set_loaded()`, `_size_matches()`, `_release()`, `_path()`, `mesh_textures.c`) has no libdragon calls and is host-tested in `tests/host/test_mesh_textures.c`; the loading is `mesh_textures_load.c`.
 
 ### The source format: `assets/meshes/<name>.json`
 
@@ -781,10 +828,12 @@ Tiny3D (transform and lighting on the RSP) is Milestone 1, planned for Phase 4 a
 | [src/render/mesh_defs.h](../src/render/mesh_defs.h) | Shape library API (pillar, platform, pyramid, sphere) |
 | [src/render/mesh_defs.c](../src/render/mesh_defs.c) | Geometry generators for each shape |
 | [src/render/mesh_load.h](../src/render/mesh_load.h), [mesh_load.c](../src/render/mesh_load.c) | Runtime meshes: `mesh_load()` / `mesh_parse()` (MSH1 validation, then the builder) |
+| [src/render/mesh_textures.h](../src/render/mesh_textures.h), [mesh_textures.c](../src/render/mesh_textures.c), [mesh_textures_load.c](../src/render/mesh_textures_load.c) | The engine's texture resolver for runtime meshes: the name table (pure) and the loading ([The textures of a runtime mesh](#the-textures-of-a-runtime-mesh)) |
 | [tools/mesh_build.py](../tools/mesh_build.py) | JSON source → MSH1, the rules, the group split and the notes on what a mesh costs (`--selftest`) |
 | [tools/blender_mesh_export.py](../tools/blender_mesh_export.py) | Blender → C builder code or the JSON source ([BLENDER_MCP.md](BLENDER_MCP.md)) |
 | `assets/meshes/*.json` | Runtime mesh sources; the four built-in shapes, generated by the host tests |
-| [src/render/cube.c](../src/render/cube.c) | Cube geometry (textured, built on Mesh) |
+| [src/render/cube.h](../src/render/cube.h), [cube.c](../src/render/cube.c) | The cube: six faces from the game's texture slots, coordinates from each sprite's size |
+| [tests/host/test_mesh_textures.c](../tests/host/test_mesh_textures.c) | Host tests: the slot `texture_load()` picks (a full range, a slot freed this frame), the resolver's configuration, paths and table |
 | [tests/host/test_mesh.c](../tests/host/test_mesh.c) | Host tests: `mesh_finalize()` (exact-size block), face-group vertex ranges, geometry placement, the draw header and `mesh_set_material()`, and the shape library's winding, planar groups and sphere visibility |
 | [tests/host/test_mesh_load.c](../tests/host/test_mesh_load.c) | Host tests: the shapes' JSON dump, their bitwise round trip through the tool and the loader, textures and the resolver, the group split, every corrupt file refused |
 | [tests/host/test_mesh_split.c](../tests/host/test_mesh_split.c) | Host tests: the group split, `mesh_finalize()` against the tool bit for bit on the split fixtures (one of several groups and materials), every part within the limit, triangles and winding kept, one copy per part, small groups untouched, triangles with a repeated corner, the group limit |

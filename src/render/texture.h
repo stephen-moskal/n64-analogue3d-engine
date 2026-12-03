@@ -2,20 +2,25 @@
 #define TEXTURE_H
 
 #include <libdragon.h>
+#include <stdbool.h>
+#include <stdint.h>
 
+// Texture slots (docs/TEXTURES.md, "Texture slots"): a numbered table of
+// loaded sprites that materials and billboards name. Slots are global; which
+// slot holds what is the game's plan (the demo's: src/scenes/game_textures.h).
 #define TEX_MAX_SLOTS 16
+_Static_assert(TEX_MAX_SLOTS <= 32, "texture_slot_pick() keeps the slots in a 32-bit mask");
 
-// Cube face texture slot indices
-#define TEX_CUBE_FRONT  0
-#define TEX_CUBE_BACK   1
-#define TEX_CUBE_TOP    2
-#define TEX_CUBE_BOTTOM 3
-#define TEX_CUBE_RIGHT  4
-#define TEX_CUBE_LEFT   5
+// texture_load()'s failure value: no slot
+#define TEX_SLOT_NONE (-1)
 
-// Load the six cube-face textures into slots 0-5 (idempotent; frees first)
-void texture_init(void);
-const char *texture_cube_face_path(int face);
+// Texture coordinates are in texels of the texture they were made for. Code
+// that builds them from a slot's size (cube_init(), the billboards) uses this
+// size for a slot that holds nothing when it is asked
+#define TEX_SIZE_DEFAULT 32
+
+// Empties every slot (each sprite goes back to the heap once the RDP is past
+// it, like texture_free_slot())
 void texture_cleanup(void);
 
 // Bind a slot's texture to TILE0 for the triangles that follow (mesh_draw,
@@ -36,9 +41,48 @@ void texture_bind(int slot, int prev);
 // ENGINE_AFTER_RDP_PER_FRAME (32) frees per frame, slots and UiLayer
 // surfaces together; past that a sprite stays allocated (a leak, counted by
 // engine_after_rdp_dropped(); debug builds assert): free many in update code.
+// texture_load_slot() frees the slot first. The path must name a sprite in
+// the ROM: libdragon's file layer asserts on a missing file (look first with
+// stat() for one that may be missing, as mesh_textures.h does: each look is
+// one more walk of the ROM's directory). A sprite too big for TMEM asserts.
 bool texture_load_slot(int slot, const char *path);
 void texture_free_slot(int slot);
 bool texture_slot_loaded(int slot);
+
+// Loads a sprite into the lowest free slot of lo..hi (both included) and
+// returns that slot, for code that does not plan slot numbers itself (a mesh's
+// textures, mesh_textures.h). TEX_SLOT_NONE when every slot of the range
+// holds a texture or the range is not within 0..TEX_MAX_SLOTS-1 (debug builds
+// log the range and TEX_MAX_SLOTS, once per boot), or when the path is NULL
+// or the sprite does not load (logged); the path follows texture_load_slot()'s
+// rule (a missing file asserts in libdragon). A slot counts as free from the moment
+// texture_free_slot() empties it, while its old sprite may still wait for
+// the RDP (D43): loading into it at once is safe. Free the slot with
+// texture_free_slot() as any other.
+int  texture_load(const char *path, int lo, int hi);
+
+// The slots that hold a texture now: bit i for slot i
+uint32_t texture_slots_taken(void);
+
+// A slot number within the table (0..TEX_MAX_SLOTS-1); says nothing of
+// whether it holds a texture (texture_slot_loaded())
+static inline bool texture_slot_valid(int slot) {
+    return slot >= 0 && slot < TEX_MAX_SLOTS;
+}
+
+// The slot texture_load() would take: the lowest of lo..hi whose bit in
+// `taken` is clear; TEX_SLOT_NONE when there is none or the range is not
+// within 0..TEX_MAX_SLOTS-1. Pure (host-tested).
+static inline int texture_slot_pick(uint32_t taken, int lo, int hi) {
+    if (lo < 0 || hi >= TEX_MAX_SLOTS || lo > hi) return TEX_SLOT_NONE;
+    for (int s = lo; s <= hi; s++)
+        if (!(taken & (1u << s))) return s;
+    return TEX_SLOT_NONE;
+}
+
+// The size in texels of the sprite a slot holds (the size its texture
+// coordinates span); false, and 0 x 0, for an empty slot or one out of range
+bool texture_slot_size(int slot, int *w, int *h);
 
 // Slot frees since boot (debug builds; zeros in release): sprites freed,
 // how many of those while frames that may have used them were still queued

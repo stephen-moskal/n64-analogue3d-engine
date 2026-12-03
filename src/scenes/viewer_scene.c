@@ -5,6 +5,7 @@
 #include "viewer_scene.h"
 #include "game_menu.h"
 #include "game_settings.h"
+#include "game_textures.h"
 #include <libdragon.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,86 +54,12 @@ const AssetList *viewer_scan_meshes(void) {
     return &files;
 }
 
-// One row per texture request: <row>,<name>,<result>,<sprite w>,<sprite h>,<mesh w>,<mesh h>,<slot>
-// (result ok, size, missing, tmem or noslot; -1 for what is not known)
-static void log_tex(const AssetTextures *t, const char *name, const char *result,
-                    int sw, int sh, int w, int h, int tex_slot) {
-    debugf("%s,%s,%s,%d,%d,%d,%d,%d\n", t->row ? t->row : "VIEWER_TEX", name ? name : "", result,
-           sw, sh, w, h, tex_slot);
-    (void)t; (void)name; (void)result; (void)sw; (void)sh; (void)w; (void)h; (void)tex_slot;
-}
-
-int viewer_resolve_texture(const char *name, int w, int h, void *ctx) {
-    AssetTextures *t = ctx;
-    bool fresh;
-    int i = asset_textures_assign(t, name, &fresh);
-    if (i < 0) {
-        t->failed++;
-        log_tex(t, name, "noslot", -1, -1, w, h, -1);
-        return -1;
-    }
-    int tex_slot = ASSET_TEX_FIRST + i;
-    if (!fresh) {
-        // Loaded for an earlier material: it must be the size this one expects too
-        if (asset_textures_size_matches(t, i, w, h)) return tex_slot;
-        t->mismatched++;
-        log_tex(t, name, "size", t->w[i], t->h[i], w, h, -1);
-        return -1;
-    }
-
-    // The sprite's size first: texture coordinates are in texels of the size
-    // the mesh was made for, and texture_load_slot() asserts on a sprite too
-    // big for TMEM. sprite_load() asserts on a missing file: look before that.
-    char path[ASSET_TEX_NAME + 16];
-    snprintf(path, sizeof(path), "rom:/%s.sprite", name);
-    uint32_t c0 = TICKS_READ();
-    struct stat st;
-    int sw = -1, sh = -1;
-    bool fits = false;
-    if (stat(path, &st) == 0) {
-        sprite_t *s = sprite_load(path);
-        if (s) {
-            sw = s->width;
-            sh = s->height;
-            fits = sprite_fits_tmem(s);
-            sprite_free(s);
-        }
-    }
-    t->check_ticks += (uint32_t)TICKS_DISTANCE(c0, TICKS_READ());
-    if (sw < 0 || !fits || sw != w || sh != h) {
-        asset_textures_release(t, i);       // nothing else uses it: it was just assigned
-        if (sw < 0)       { t->failed++;     log_tex(t, name, "missing", sw, sh, w, h, -1); }
-        else if (!fits)   { t->failed++;     log_tex(t, name, "tmem", sw, sh, w, h, -1); }
-        else              { t->mismatched++; log_tex(t, name, "size", sw, sh, w, h, -1); }
-        return -1;
-    }
-
-    int before = heap_used();
-    if (!texture_load_slot(tex_slot, path)) {
-        asset_textures_release(t, i);
-        t->failed++;
-        log_tex(t, name, "missing", sw, sh, w, h, -1);
-        return -1;
-    }
-    t->bytes += heap_used() - before;
-    t->loaded++;
-    asset_textures_set_size(t, i, sw, sh);
-    log_tex(t, name, "ok", sw, sh, w, h, tex_slot);
-    return tex_slot;
-}
-
-// Frames still queued may load texels from these sprites: texture_free_slot()
+// Frames still queued may load texels from the sprites: mesh_textures_free()
 // hands them back to the heap once the RDP is past them (D43), no wait here
-static void free_textures(AssetTextures *tex) {
-    for (int i = 0; i < ASSET_TEX_SLOTS; i++)
-        if (asset_textures_used(tex, i)) texture_free_slot(ASSET_TEX_FIRST + i);
-    asset_textures_clear(tex);
-}
-
 void viewer_free_mesh(void) {
     if (slot.live) mesh_cleanup(&slot.mesh);
     slot.live = false;
-    free_textures(&slot.tex);
+    mesh_textures_free(&slot.tex);
     slot.load = (AssetLoad){.status = MESH_LOAD_IO, .file_bytes = -1};
 }
 
@@ -151,11 +78,11 @@ const AssetSlot *viewer_load_mesh(const char *name, const char *tex_row) {
     r->file_bytes = (int)st.st_size;
 
     mesh_placement_reset();                // placed like the first mesh of a scene (D26)
-    AssetTextures *tex = &slot.tex;
-    tex->row = tex_row;
+    MeshTextures *tex = &slot.tex;
+    mesh_textures_init(tex, &MESH_TEXTURES_CONFIG(.log_row = tex_row));   // rom:/<name>.sprite, slots 8-15
     int heap0 = heap_used();
     uint32_t t0 = TICKS_READ();
-    r->status = mesh_load(&slot.mesh, path, viewer_resolve_texture, tex);
+    r->status = mesh_load(&slot.mesh, path, mesh_textures_resolve, tex);
     uint32_t ticks = (uint32_t)TICKS_DISTANCE(t0, TICKS_READ()) - tex->check_ticks;
     slot.live = true;                      // empty on failure: mesh_cleanup() is harmless
     r->load_us = (uint32_t)((uint64_t)ticks * 1000000u / TICKS_PER_SECOND);
@@ -220,8 +147,8 @@ static const ActionBinding viewer_bindings[] = {
 };
 _Static_assert(ARRAY_LEN(viewer_bindings) <= ACTION_MAX_BINDINGS, "the viewer's bindings fit a context");
 
-// The Input overlay page shows them while the viewer runs; the names that
-// were registered before (the demo's) come back on cleanup
+// The Input overlay page shows them while the viewer runs; the game's own
+// come back when the next scene starts (scene_init(), F23)
 static const char *const viewer_action_names[VIEWER_ACTION_COUNT] = {
     [VACT_ORBIT_X - ACTION_GAME_FIRST]    = "Orbit X",
     [VACT_ORBIT_Y - ACTION_GAME_FIRST]    = "Orbit Y",
@@ -237,7 +164,6 @@ static const char *const viewer_action_names[VIEWER_ACTION_COUNT] = {
     [VACT_SHADING - ACTION_GAME_FIRST]    = "Shading",
     [VACT_MENU - ACTION_GAME_FIRST]       = "Menu",
 };
-static const char *saved_names[VIEWER_ACTION_COUNT];
 static ActionContext viewer_ctx;
 
 // The Start menu here (the game's), as in every scene that offers it: the
@@ -285,7 +211,7 @@ static const ViewerBuiltin builtins[] = {
     {"platform", mesh_defs_get_platform},
     {"pyramid",  mesh_defs_get_pyramid},
     {"sphere",   mesh_defs_get_sphere},
-    {"cube",     cube_get_mesh},            // textured: slots 0-5, declared by the scene
+    {"cube",     cube_get_mesh},            // textured: slots 0-5, declared by the scene (game_textures.h)
 };
 #define BUILTIN_COUNT ARRAY_LEN(builtins)
 
@@ -306,9 +232,6 @@ static float         yaw;
 static bool          spin = true;
 static float         draw_us_avg;
 static uint32_t      draw_frames;           // frames the shown mesh was drawn
-static FogConfig     saved_fog;
-static SkyConfig     saved_sky;
-static MeshShadingOverride saved_shading;   // C-Right changes it; cleanup puts it back
 
 // HUD: two panels of cached text (docs/UI.md)
 static HudPanel hud_top, hud_bot;
@@ -530,22 +453,19 @@ static void hud_update(void) {
 static void viewer_init(Scene *scene) {
     action_context_init(&viewer_ctx, "Viewer", 0, CTX_CONSUME, viewer_bindings, ARRAY_LEN(viewer_bindings));
     for (int p = 0; p < ACTION_PLAYERS; p++) action_push_context(p, &viewer_ctx);
-    for (int i = 0; i < VIEWER_ACTION_COUNT; i++) saved_names[i] = action_name((ActionId)(ACTION_GAME_FIRST + i));
     action_set_names(ACTION_GAME_FIRST, viewer_action_names, VIEWER_ACTION_COUNT);
     // The Start menu with the viewer's options; the first update applies
     // every one of them (the scene before may have been a benchmark)
     menu_driver_begin(viewer_options, ARRAY_LEN(viewer_options));
 
-    // Fog and sky are global: the viewer's presets change them, cleanup puts
-    // them back
-    saved_fog = *atmosphere_get_fog();
-    saved_sky = *atmosphere_get_sky();
-    saved_shading = mesh_get_shading_override();
+    // Fog, sky, the shading override (C-Right) and the action names are
+    // engine-wide: the viewer changes them freely, and the next scene starts
+    // from the game's defaults again (scene_init(), F23)
 
     // The built-in shapes, placed from the window's start (scene_init reset
     // the placement); the cube's textures are the scene's declared ones
     mesh_defs_init();
-    cube_init();
+    cube_init(game_cube_slots);
 
     viewer_scan_meshes();
     debugf("VIEWER_LIST,%d,%d,%s\n", files.count, files.dropped, files.count ? ASSET_DIR : "none");
@@ -665,26 +585,14 @@ static void viewer_cleanup(Scene *scene) {
     mesh_defs_cleanup();
     hud_free();
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &viewer_ctx);
-    action_set_names(ACTION_GAME_FIRST, saved_names, VIEWER_ACTION_COUNT);
-    atmosphere_set_fog_color(saved_fog.color);
-    atmosphere_set_fog_near(saved_fog.near_distance);
-    atmosphere_set_fog_far(saved_fog.far_distance);
-    atmosphere_set_fog_enabled(saved_fog.enabled);
-    atmosphere_set_sky_config(&saved_sky);
-    mesh_set_shading_override(saved_shading);
 }
 
 static Scene viewer_scene = {
     .name = "Viewer",
-    // The cube's faces (TEX_CUBE_*); slots 8-15 are the loaded meshes'
-    .texture_paths = {
-        "rom:/face_front.sprite", "rom:/face_back.sprite", "rom:/face_top.sprite",
-        "rom:/face_bottom.sprite", "rom:/face_right.sprite", "rom:/face_left.sprite",
-    },
-    .texture_slots = {
-        TEX_CUBE_FRONT, TEX_CUBE_BACK, TEX_CUBE_TOP, TEX_CUBE_BOTTOM, TEX_CUBE_RIGHT, TEX_CUBE_LEFT,
-    },
-    .texture_count = 6,
+    // The cube's faces (game_textures.h); slots 8-15 are the loaded meshes'
+    .texture_paths = { GAME_CUBE_FACE_PATHS },
+    .texture_slots = { GAME_CUBE_FACE_SLOTS },
+    .texture_count = GAME_CUBE_FACE_COUNT,
     .world_offset = {0, 0, 0},
     .bg_color = {0x28, 0x2C, 0x38, 0xFF},
     .on_init = viewer_init,

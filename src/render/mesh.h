@@ -69,7 +69,7 @@ static inline uint8_t material_opacity(const Material *m) { return (uint8_t)(255
 // Material is textured on slot 0). Every field not named is zero: flat
 // shading, opaque, no flags, no cut-out. More fields after the fixed ones:
 //   MATERIAL_FLAT(70, 120, 245, .transparency = MATERIAL_TRANSPARENCY(140))
-//   MATERIAL_TEX(TEX_CUBE_TOP, .alpha_cutout = true)
+//   MATERIAL_TEX(slot, .alpha_cutout = true)
 #define MATERIAL_FLAT(r, g, b, ...) \
     ((Material){.type = MATERIAL_FLAT_COLOR, .texture_slot = -1, .base_color = {(r), (g), (b)}, __VA_ARGS__})
 #define MATERIAL_TEX(slot, ...) \
@@ -201,7 +201,14 @@ void mesh_analyze_group(const Mesh *mesh, MeshFaceGroup *group);
 // (mesh_compute_bounds) and moves everything drawing reads into one
 // exact-size allocation placed at a fixed D-cache colour (engine/hot.h, D26):
 // the draw header, the face groups and materials, the vertices, the indices.
-// Adding materials, vertices or triangles afterwards fails.
+// Adding materials, vertices or triangles afterwards fails. The finalized
+// vertices stay at mesh->vertices (== mesh->draw->vertices) in that block,
+// and their texture coordinates (MeshVertex.uv) may be rewritten in place by
+// the mesh's owner between draws: mesh_draw() reads them on the CPU while it
+// records, so frames already queued keep what they computed (the billboards
+// set their quad's coordinates to each texture's size this way). Positions,
+// normals and indices may not be rewritten: the bounds, the face groups'
+// planes and the group ranges were computed from them.
 void mesh_finalize(Mesh *mesh);
 
 // Replaces a material, before or after mesh_finalize() (billboards change

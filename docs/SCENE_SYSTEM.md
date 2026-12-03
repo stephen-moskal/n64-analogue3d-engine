@@ -28,6 +28,7 @@ SceneManager
 | Start menu (global) | the game's (the demo's: built by `game_menu_init()`, `scenes/game_menu.c`), driven by the engine's menu driver (`ui/menu_driver.c`) in the scenes that offer it (Showcase, Legacy, viewer) | Application |
 | Camera, lighting, collision, physics | Scene | Scene load/unload |
 | Objects, textures | Scene | Scene load/unload |
+| Fog, sky, colour grade, panorama, shading override, action names, rumble | the engine, set by the scene that runs | back to the game's defaults at every `scene_init()` unless the scene inherits them ([What a scene starts from](#what-a-scene-starts-from)) |
 
 ## Defining a Scene
 
@@ -135,6 +136,8 @@ A scene becomes active through `scene_manager_switch()`: `main.c` starts the Sho
 
 ```
 scene_init(scene)
+├── scene_reset_engine_state() — Engine-wide state back to the game's defaults, except
+│                                what scene->inherit keeps (Wave 5, F23; below)
 ├── scene_objects_init()     — No objects; empty collision and physics worlds
 ├── mesh_placement_reset()   — Mesh geometry placement restarts at the colour window's start
 ├── lighting_init()          — Default lighting
@@ -147,7 +150,61 @@ scene_init(scene)
 
 Because the placement restarts at every init, the meshes `on_init` builds take the same D-cache colours after every boot and every reset ([MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26), D26).
 
-**What a scene starts from.** Everything in the `Scene` is reset to a default before `on_init`: no objects, colliders or bodies, `lighting_init()`'s light, and the camera from `CAMERA_DEFAULT` (orbital, 300 units from the origin, 60° field of view). Until Wave 5 the camera was not reset, so a scene that set none drew from wherever the previous scene had left it (finding F24); every shipped scene calls `camera_init()` itself, so nothing they show changed. Engine-wide state is **not** reset: fog, sky, colour grade, panorama and the shading override outlive the scene ([LIGHTING.md](LIGHTING.md#where-the-state-lives)), so a scene that changes them puts them back in `on_cleanup`.
+### What a scene starts from
+
+Everything in the `Scene` is reset to a default before `on_init`: no objects, colliders or bodies, `lighting_init()`'s light, and the camera from `CAMERA_DEFAULT` (orbital, 300 units from the origin, 60° field of view). Until Wave 5 the camera was not reset, so a scene that set none drew from wherever the previous scene had left it (finding F24); every shipped scene calls `camera_init()` itself, so nothing they show changed.
+
+Since Wave 5 (finding F23) the engine-wide state a scene can change outside its `Scene` is reset too, by `scene_reset_engine_state()`, the first thing `scene_init()` does. Before, every scene that changed the fog, the grade or the shading override had to save it in `on_init` and put it back in `on_cleanup`, or the next scene drew with it (the viewer and the Showcase each saved and restored four kinds of state, and the Legacy scene left its fog to the next scene). A scene now changes these freely and leaves them as they are.
+
+**The defaults** are not a fixed list of values: they are the engine state as the run's **first** `scene_init()` finds it, that is, what `engine_init()` set up plus whatever the game set in `main()` before its first scene (action names for a game with one set of controls, a fog every level shares). The first call records them and changes nothing; every later `scene_init()`, a switch or a soft reset, applies them before `on_init`. `scene_capture_engine_defaults()` records the state as it is at that moment instead, for a game whose global setup changes after boot (an options file loaded later).
+
+| State | Module | At each `scene_init()` | `Scene.inherit` bit that keeps it |
+|---|---|---|---|
+| Fog (`FogConfig`), the sky gradient (`SkyConfig`), the panorama's haze range | `atmosphere.c`, `sky_band.c` | the defaults (the engine's: fog off, sky off, haze 1400 to 350) | `SCENE_INHERIT_ATMOSPHERE` |
+| The colour grade | `postfx_grade.c` | the default (off) | `SCENE_INHERIT_GRADE` (the colour only) |
+| Who draws the grade (`grade_set_deferred()`) | `postfx_grade.c` | the default (`scene_draw()`), always: it describes the scene's own drawing code (a deferring scene calls `postfx_draw_grade()` itself), so a scene that inherits the grade's colour without such a call still shows it | — |
+| The panorama image (`skybox_load()`) | `skybox.c` | unloaded by the scene manager right after the old scene's `on_cleanup` (`scene_release_engine_state()`), before the frame-queue release: on a switch to another scene the release's wait frees it, so the memory is back before the next `on_init`; on a soft reset or a switch of a scene to itself nothing waits, and it returns once the RDP is past the frames recorded before, a frame or two after the next `on_init` (as freed texture slots do, D43) | `SCENE_INHERIT_PANORAMA` |
+| The shading override (`mesh_set_shading_override()`) | `mesh.c` | the default (`MESH_SHADING_MATERIAL`) | `SCENE_INHERIT_SHADING` |
+| The game's action names (`action_set_names()`, the Input overlay page) | `action.c` | the defaults (the names registered before the first scene; the demo's `main()` registers the Legacy scene's) | `SCENE_INHERIT_ACTION_NAMES` |
+| Rumble motors left running (`input_rumble()`) | `input.c` | stopped | `SCENE_INHERIT_RUMBLE` |
+
+What persists, and why:
+
+| State | Why it is not reset | Who looks after it |
+|---|---|---|
+| Frame-rate cap, pacing (latency), controller read, VI filter, gamma, rumble master switch, volumes, the menu's style | the player's system options: they apply in every scene | the game's Start menu (`engine_options_apply()`, the demo's `game_menu_apply_system()`) |
+| Music and sound effects | a game may keep its music through a switch, or cross-fade into the next scene's | the scene: stop them in `on_cleanup` (the Legacy scene does) |
+| Texture slots loaded by hand | a game may keep textures for its whole run (HUD icons); the slots a scene declares are freed by `scene_cleanup()` | the scene that loaded them: `texture_free_slot()`, `mesh_textures_free()` |
+| The particle system, the billboard quad, the cube, the shape library | resources a scene builds: `particle_init()` / `_cleanup()`, `billboard_init()` / `_cleanup()`, `cube_init()` / `_cleanup()`, `mesh_defs_init()` / `_cleanup()` | the scene, in pairs |
+| Action context stacks and player ports | contexts are pushed and popped in pairs; ports are the players' setup | the scene (`action_push_context()` in `on_init`, `action_pop_context()` in `on_cleanup`) |
+| The Start menu and its values, fonts loaded with `text_load_font()`, the sound bank | the game's, for its whole run | the game |
+| The menu's scope and greyed-out options (`settings_set_scope()`, `settings_set_disabled()`) | the menu's state, not the engine's | the scene that drives the menu: `menu_driver_begin(scope)` in its `on_init` sets the scope and invalidates every option, `menu_driver_end()` in its `on_cleanup` clears the scope; disabled flags are set by the code that owns the option |
+| Stick processing and repeat timing (`action_set_stick()`, `action_set_repeat()`) | the player's setup, like the ports | the game (an options screen) |
+| A font's colour styles (`text_set_style()`) | registered per font; the code that prints with a style sets it before it draws (the text box at each layout) | that code |
+| The audio poll point and mix mode (`snd_set_poll_point()`, `snd_set_mix_mode()`) | engine tuning, set once by a game; the benchmark changes them for a measurement and restores them | the game; the benchmark kind |
+| The profiler, the stats counters, the overlay page | debug tools that measure across scenes (the Debug tab chooses the page) | the Debug tab |
+| The instance table (`engine/instance_table.h`) | engine memory whose contents are the running scene's: each scene that uses it fills it in `on_init` and keeps its own count, so a table the scene before left is never drawn | the scene |
+| The measurement switches (`mesh_debug_set_*()`, `engine_set_frame_queue()`) | debug tools of the benchmark | the benchmark kind that sets them |
+
+Animated point lights hold no engine-wide state: a scene's `LightAnim` records write `scene->lighting`, which `lighting_init()` resets, and the TMEM owner's record of what TMEM holds stays true across scenes (it is the hardware's state).
+
+A scene that wants to continue from the one before sets the bits of what it keeps. Two sectors of one landscape, say, share the fog and sky the first applied:
+
+```c
+static Scene sector_b = {
+    .name = "Sector B",
+    .inherit = SCENE_INHERIT_ATMOSPHERE,    // the fog, sky and haze range sector A left
+    .bg_color = {0x60, 0x70, 0x80, 0xFF},
+    .on_init = sector_b_init,
+    .on_cleanup = sector_b_cleanup,
+};
+```
+
+**One rule for the panorama:** leave it loaded; the engine frees it after your `on_cleanup`, before the next scene loads, unless the next scene inherits it (`SCENE_INHERIT_PANORAMA`: the image stays loaded and drawn). A scene may still call `skybox_unload()` in its own cleanup (the Showcase does, so that its `SHOW_HEAP` row counts the image); the next scene cannot inherit it then. `SCENE_INHERIT_GRADE` keeps only the grade's colour: who draws it always goes back to `scene_draw()`, so a scene that defers the grade (draws it after its own particles, `grade_set_deferred(true)`) says so in its own `on_init`.
+
+The parts the engine can read back are a `SceneEngineState` (`scene.h`); `scene_engine_state_capture()` and `scene_engine_state_apply(state, inherit)` are public, for a game that wants a snapshot of its own (a pause screen that changes the fog and puts it back). The reset is cold code run once per scene start: about 40 stores and seven calls, 0.6 KB of code; 44–66 µs in ares (mostly instruction-cache misses: the code runs once), inside the `init_us` of the `SCENE` row. A scene's init took the same time before and after it in ares (the Showcase 122–123 ms, the Legacy scene 38 ms). It is pure C (`src/scene/scene_reset.c`, host-tested in `tests/host/test_scene_reset.c`).
+
+Soft resets take the same path. One frame is drawn between a reset (or a switch) and the scene's first update: it shows whatever `on_init` set up, so a scene that applies its state in `on_update` (from its options, say) shows the defaults for that frame. Apply it in `on_init` as well: the Legacy scene applies its option groups at the end of `demo_init()` (`apply_options_now()`) and leaves their change flags for the first update.
 
 ### Per-Frame Update
 
@@ -203,7 +260,7 @@ scene_cleanup(scene)
 └── scene->loaded = false
 ```
 
-When the scene manager then switches to a different scene, it also calls `engine_frame_queue_release()`: the engine's frame queues keep the size of the largest frame they recorded, so a heavy scene's command memory is given back ([ENGINE.md](ENGINE.md), frame queue). A soft reset keeps them.
+After `scene_cleanup()` the scene manager unloads the panorama the scene leaves, unless the next scene inherits it (`scene_release_engine_state()`, [What a scene starts from](#what-a-scene-starts-from)). When it then switches to a different scene, it also calls `engine_frame_queue_release()`: the engine's frame queues keep the size of the largest frame they recorded, so a heavy scene's command memory is given back ([ENGINE.md](ENGINE.md), frame queue). A soft reset keeps them.
 
 **Frames in flight (D43, Phase 3 S12c).** When the update runs, one or two frames the scene recorded are usually still queued for the RDP, and they read textures and surfaces from RDRAM. So the memory the RDP reads is never freed at once: texture slots and `UiLayer` surfaces (and anything a scene frees with `engine_call_after_rdp()`) go back to the heap once the RDP is past every frame recorded before the free. On a switch to another scene the queue release above waits for the RDP and runs those frees before the next scene's `scene_init()`, so its loads reuse the memory; a soft reset and a switch of a scene to itself (the benchmark between kinds) do not wait, and the frees follow within a frame or two (the heap holds the old and the new textures for that moment). Neither path adds a wait to what it did before. Debug builds print one `SCENE` row per switch and reset ([DEBUGGING.md](DEBUGGING.md)): the time in the old scene's cleanup, the queue release and the new scene's init, and the texture-free counts (`tex_early` must be 0).
 
@@ -440,7 +497,7 @@ static Scene my_scene = {
 };
 ```
 
-Texture slots are global ([TEXTURES.md](TEXTURES.md)): the demo uses 0–7. A texture loaded by hand in `on_init` with `texture_load_slot()` is **not** freed automatically; free it in `on_cleanup` with `texture_free_slot()` (or `texture_cleanup()`), otherwise every Reset Scene leaks it.
+Texture slots are global ([TEXTURES.md](TEXTURES.md#texture-slots)); which slot holds what is the game's plan (the demo's: 0–5 the cube faces, 6–7 the billboards, 8–15 runtime meshes' textures, `src/scenes/game_textures.h`). A texture loaded by hand in `on_init` with `texture_load_slot()` or `texture_load()` (the lowest free slot of a range) is **not** freed automatically; free it in `on_cleanup` with `texture_free_slot()` (or `texture_cleanup()`), otherwise every Reset Scene leaks it. The textures a runtime mesh names come through the engine's resolver, which records what it loaded: free them with `mesh_textures_free()` ([MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh)).
 
 ## World Coordinates
 
@@ -534,8 +591,9 @@ The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is a developer's tool:
 | [src/scene/scene.h](../src/scene/scene.h) | Scene, SceneObject, SceneManager types |
 | [src/scene/scene.c](../src/scene/scene.c) | Scene lifecycle, background, manager, transitions, soft reset |
 | [src/scene/scene_objects.c](../src/scene/scene_objects.c) | Objects, their colliders and bodies, flags, the per-frame sync (host-tested) |
+| [src/scene/scene_reset.c](../src/scene/scene_reset.c) | The engine state every scene starts from: the defaults, `Scene.inherit` ([What a scene starts from](#what-a-scene-starts-from); host-tested) |
 | [src/scenes/demo_scene.c](../src/scenes/demo_scene.c) | Demo scene implementation |
 | [src/scenes/benchmark_scene.c](../src/scenes/benchmark_scene.c) | Benchmark scene |
-| [src/scenes/viewer_scene.c](../src/scenes/viewer_scene.c) | Mesh viewer scene; also the `rom:/meshes/` scan, the measured load and the texture resolver Bench = Assets shares ([VIEWER.md](VIEWER.md)) |
-| [src/scenes/asset_view.c](../src/scenes/asset_view.c) | The viewer's pure logic: sorted file list, fit to the floor, geometry block colours, counts, texture slots (host-tested) |
+| [src/scenes/viewer_scene.c](../src/scenes/viewer_scene.c) | Mesh viewer scene; also the `rom:/meshes/` scan and the measured load Bench = Assets shares ([VIEWER.md](VIEWER.md)) |
+| [src/scenes/asset_view.c](../src/scenes/asset_view.c) | The viewer's pure logic: sorted file list, fit to the floor, geometry block colours, counts (host-tested) |
 | [src/main.c](../src/main.c) | Creates the scene manager and the Start menu, switches scenes; `engine_run()` ([src/engine/engine.c](../src/engine/engine.c)) runs the frame loop |

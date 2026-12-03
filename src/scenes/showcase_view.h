@@ -17,7 +17,7 @@
 #include "../render/floor.h"
 
 #define SHOW_FLOOR_Y    FLOOR_Y
-#define SHOW_FLOOR_HALF 500.0f       // the floor grid's half size (floor.c)
+#define SHOW_FLOOR_HALF FLOOR_HALF_SIZE   // the floor grid's half size (floor.h)
 
 // --- Meshes: rom:/meshes/<file>.mesh, then <file>_lod<k>.mesh while they exist ---
 
