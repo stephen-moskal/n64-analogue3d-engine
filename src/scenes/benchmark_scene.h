@@ -29,8 +29,10 @@
  * Bench labels and the HUD's description (one %d for the step parameter) are
  * all generated from it. A kind in its own file names its ops object here,
  * OPS(bench_<kind>_ops) (src/scenes/bench_kind.h); NO_OPS kinds are built
- * into benchmark_scene.c. Adding a kind: one line above the end marker plus
- * its bench_<kind>.c (docs/EXTENDING.md, "Add a benchmark kind").
+ * into benchmark_scene.c. Adding a kind: one line above the end marker of
+ * BENCH_KINDS_MENU (a kind a person picks in the Debug tab) or of
+ * BENCH_KINDS_BOOT (measured only by a boot-benchmark ROM), plus its
+ * bench_<kind>.c (docs/EXTENDING.md, "Add a benchmark kind").
  *
  * Not in All: Overload (D18), Layout (D26), Audio, UI, Latency (S9), Mesh
  * (Phase 3 S1, S3), RSP (Phase 3 S2, D38), Assets (Phase 3 S4), Sky
@@ -38,7 +40,7 @@
  * S11a), Anim (Phase 3 S7a), TMEM (Phase 3 S6), Alpha (Phase 3 S8) and
  * Sprites (Phase 3 S7b).
  */
-#define BENCH_KINDS(X)                                                                                  \
+#define BENCH_KINDS_MENU(X)                                                                             \
     X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
     X(OBJECTS,   "objects",   "Objects",   NO_OPS,              "%d flat pillars, 32 tris each")        \
     X(PARTICLES, "particles", "Particles", NO_OPS,              "%d: blend*1000+particles (0 additive, 1 alpha, 2 both)") \
@@ -47,22 +49,31 @@
     X(SHADOWS,   "shadows",   "Shadows",   NO_OPS,              "16 pillars, shadow mode %d:off/blob/proj") \
     X(FILLRATE,  "fillrate",  "Fillrate",  NO_OPS,              "%d full-screen blended layers")        \
     X(OVERLOAD,  "overload",  "Overload",  NO_OPS,              "+%d ms CPU burn, floor + 16 pillars")  \
-    X(LAYOUT,    "layout",    "Layout",    NO_OPS,              "%d: variant*1000+pillars (0 shared, 1-4 at 0/2/4/6 KB, 5 reversed)") \
     X(AUDIO,     "audio",     "Audio",     NO_OPS,              "%d: codec*100+poll*10+sfx (0 none 1 raw 2 vadpcm 3 opus)") \
     X(UI,        "ui",        "UI",        NO_OPS,              "%d: menu 0x-1x, style 2x-3x, HUD 4x, dlg 5x") \
     X(LATENCY,   "latency",   "Latency",   NO_OPS,              "%d: latency*100+burn ms (0 classic, 1 low, 2 lowest)") \
     X(MESH,      "mesh",      "Mesh",      OPS(bench_mesh_ops), "%d: variant*1000+objects")             \
-    X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
     X(ASSETS,    "assets",    "Assets",    OPS(bench_assets_ops), "%d: variant*1000+objects (0 C pillar, 1 pillar.mesh, 2+ files)") \
     X(SKY,       "sky",       "Sky",       OPS(bench_sky_ops),  "%d: variant*1000+objects (0 gradient, 1 ci4, 2 +grade, 3 fade, 4 ci8, 5 rgba16, 6 32 rows, 7 2x)") \
     X(LOD,       "lod",       "LOD",       OPS(bench_lod_ops),  "%d: variant*1000+objects (0 off, 1 on, 2 bias, 3-4 lights, 5-6 barrels, 7 pick, 8 warm)") \
     X(SHADE,     "shade",     "Shade",     OPS(bench_shade_ops), "%d: variant*1000+objects (flat/smooth pairs)") \
-    X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
     X(ANIM,      "anim",      "Anim",      OPS(bench_anim_ops), "%d: variant*1000+players (0 one update, 1 two halves warm, 2 finished)") \
     X(TMEM,      "tmem",      "TMEM",      OPS(bench_tmem_ops), "%d: variant*1000+textures (0 rgba16, 1 ordered, 2 ci4, 3 ordered)") \
     X(ALPHA,     "alpha",     "Alpha",     OPS(bench_alpha_ops), "%d: variant*1000+objects (0 opaque, 1 unsorted, 2 sorted, 3 fog, 4 tex, 5 Scene.objects, 6 mixed, 7-8 orbit, 9 decals)") \
     X(SPRITES,   "sprites",   "Sprites",   OPS(bench_sprites_ops), "%d: variant*1000+count (0-4 billboards, 5-9 particles, 10 mixed, 11 large)") \
-    /* new kinds go above this line */
+    /* new kinds a person picks from the Debug tab go above this line */
+
+// Boot-only kinds: measured by a boot-benchmark ROM (make BENCH=1 BENCH_KIND=<NAME>),
+// not offered in the Debug tab's Bench item, which holds MENU_MAX_OPTIONS choices.
+// A kind that only makes sense as an unattended measurement goes here.
+#define BENCH_KINDS_BOOT(X)                                                                             \
+    X(LAYOUT,    "layout",    "Layout",    NO_OPS,              "%d: variant*1000+pillars (0 shared, 1-4 at 0/2/4/6 KB, 5 reversed)") \
+    X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
+    X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
+    /* new boot-only kinds go above this line */
+
+// Every kind: the menu's first (the Bench option's value is the BenchKind), then the boot-only ones
+#define BENCH_KINDS(X) BENCH_KINDS_MENU(X) BENCH_KINDS_BOOT(X)
 
 typedef enum {
 #define BENCH_KIND_ENUM(id, name, label, ops, desc) BENCH_##id,
@@ -70,6 +81,13 @@ typedef enum {
 #undef BENCH_KIND_ENUM
     BENCH_KIND_COUNT
 } BenchKind;
+
+// How many kinds the Debug tab's Bench item offers: the first ones of the enum
+enum {
+#define BENCH_KIND_ONE(id, name, label, ops, desc) + 1
+    BENCH_KIND_MENU_COUNT = 0 BENCH_KINDS_MENU(BENCH_KIND_ONE)
+#undef BENCH_KIND_ONE
+};
 
 Scene *benchmark_scene_get(void);
 void   benchmark_scene_configure(BenchKind kind);   // before switching to the scene

@@ -17,10 +17,11 @@ static const char *const scene_names[] = {"Showcase", "Benchmark", "Viewer", "Le
 _Static_assert(ARRAY_LEN(scene_names) == GAME_SCENE_COUNT, "scene_names must match GameScene");
 
 #define BENCH_LABEL(id, name, label, ops, desc) label,
-static const char *const bench_options[] = { BENCH_KINDS(BENCH_LABEL) };   // benchmark_scene.h
+static const char *const bench_options[] = { BENCH_KINDS_MENU(BENCH_LABEL) };   // benchmark_scene.h: the menu's kinds
 #undef BENCH_LABEL
-_Static_assert(ARRAY_LEN(bench_options) == BENCH_KIND_COUNT, "bench_options must match BenchKind");
-_Static_assert(BENCH_KIND_COUNT <= MENU_MAX_OPTIONS, "the Bench item shows every BenchKind (menu_add_item cuts extra options)");
+_Static_assert(ARRAY_LEN(bench_options) == BENCH_KIND_MENU_COUNT, "bench_options must match the menu's BenchKinds");
+_Static_assert(BENCH_KIND_MENU_COUNT <= MENU_MAX_OPTIONS,
+               "the Bench item cannot show more kinds (menu_add_item cuts extra options): make a kind boot-only, BENCH_KINDS_BOOT");
 
 static const char *const talk_options[] = {"---", "Talk!"};
 

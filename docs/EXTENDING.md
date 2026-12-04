@@ -819,7 +819,7 @@ Gotchas:
 
 The benchmark scene runs the steps (60 warm-up and 240 measured frames each, on a frame-locked camera path) and prints the CSV rows. It owns the floor, the HUD and the engine's position table (`render/instance.h`), which it draws every frame with `instance_draw()`, one `mesh_draw()` per entry. That loop is the engine's, pinned in the hot text, and the table sits at a fixed D-cache colour ([RENDERING.md](RENDERING.md#drawing-many-objects)); neither changes for a new kind. A kind supplies its steps and sets each one up.
 
-1. In `benchmark_scene.h`, add one line to `BENCH_KINDS`, directly above `/* new kinds go above this line */`, ending in `\`:
+1. In `benchmark_scene.h`, add one line to `BENCH_KINDS_MENU` (a kind a person picks in the Debug tab's Bench item: above its end marker) or to `BENCH_KINDS_BOOT` (a kind measured only by a boot-benchmark ROM, `make BENCH=1 BENCH_KIND=<NAME>`: above that list's end marker), ending in `\`. The Bench item holds at most `MENU_MAX_OPTIONS` (24) kinds and a static assert says so when the menu's list is full: a kind that only makes sense as an unattended measurement (Layout, RSP and Display are the first three) belongs in the boot-only list:
 
    ```c
        X(PYRAMIDS,  "pyramids",  "Pyramids",  OPS(bench_pyramids_ops), "%d pyramids")   \

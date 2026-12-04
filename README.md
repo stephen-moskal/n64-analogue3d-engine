@@ -192,7 +192,7 @@ The ROM holds four scenes; Start → Debug → **Scene** switches between them (
   - A dialog conversation with choices (Debug → Dialog)
   - Background music and sound effects (muted at boot: Start → Sound → Master)
   - Scene reset without a console restart
-- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 22 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha, sprites) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind. CSV rows over USB.
+- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 22 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha, sprites) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind (three measurement-only kinds, layout, RSP and display, run from a boot-benchmark ROM). CSV rows over USB.
 - **Viewer** ([VIEWER.md](docs/VIEWER.md)): one mesh at a time, the built-in shapes and every runtime mesh in the ROM, with its counts, load time, heap, geometry colours and draw time. Start opens the Start menu; leave through Debug → Scene.
 
 ## Quick Start

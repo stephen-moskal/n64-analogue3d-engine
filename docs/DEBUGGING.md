@@ -32,7 +32,7 @@ The tab is the engine's (`src/debug/debug_menu.h`), and a game fills part of it:
 | 4 | Dump CSV | engine | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
 | 5 | Reset Peaks | engine | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
 | 6 | Scene | engine item, the game's scenes | Showcase / Benchmark / Viewer / Legacy | switches scene with a fade (Showcase: the scene the game boots into, [SHOWCASE.md](SHOWCASE.md); Viewer: the mesh viewer, below; Legacy: the original demo with every option). The demo registers the names (`debug_menu_set_scenes()`, `src/scenes/game_menu.c`) and `main.c` turns a request into a switch (`debug_consume_scene_request()`) |
-| 7 | Bench | game | every benchmark kind (`BENCH_KINDS`, `benchmark_scene.h`): All, Objects, Particles, ... | which benchmark Scene = Benchmark runs (BENCHMARKS.md); `main.c` reads it with the scene request |
+| 7 | Bench | game | the benchmark kinds of `BENCH_KINDS_MENU` (`benchmark_scene.h`): All, Objects, Particles, ... (the boot-only kinds, `BENCH_KINDS_BOOT`: Layout, RSP, Display, run from a `make BENCH=1 BENCH_KIND=<NAME>` ROM) | which benchmark Scene = Benchmark runs (BENCHMARKS.md); `main.c` reads it with the scene request |
 | 8 | Dialog | game | --- / Talk! | starts the conversation in the text box once the menu has closed (`[debug] Dialog requested`); greyed out except in the Legacy scene, which enables it and asks `debug_menu_game_item_fired()` ([DIALOG.md](DIALOG.md)) |
 | 9 | RDP Log | engine | --- / Capture! | logs two frames of RDP commands (debug) |
 | 10 | Crash Test | engine | --- / Assert! | triggers `assertf()` (debug) |

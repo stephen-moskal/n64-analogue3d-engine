@@ -123,7 +123,7 @@ src/scenes/showcase_scene.c  the showcase, the scene the game boots into (docs/S
                            grades, the panorama); a measured tour of ten views (make SHOWCASE=1: SHOW rows and one picture
                            per view); showcase_view.c is its pure logic (host-tested)
 src/scenes/benchmark_scene.c   stress test (All = 28 steps, plus Layout, Overload, Audio, UI, Latency, Mesh, RSP, Assets, Sky, LOD, Shade, Display, Anim, TMEM, Alpha). Kinds are one
-                           BENCH_KINDS line each (benchmark_scene.h); a new kind lives in its own bench_<kind>.c behind
+                           line each in BENCH_KINDS_MENU (picked in the Debug tab: 20 of 24) or BENCH_KINDS_BOOT (boot ROM only: Layout, RSP, Display) (benchmark_scene.h); a new kind lives in its own bench_<kind>.c behind
                            bench_kind.h (bench_mesh.c is the example) and fills the pinned instance table; BENCH / BENCH_PRESENT /
                            BENCH_PROF / BENCH_INPUT / BENCH_RSPSTATE / BENCH_LAYOUT rows
 src/audio/                 sound module (snd_*): crossfading music slots, 8 prioritised SFX voices, positional sound,
