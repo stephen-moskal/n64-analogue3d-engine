@@ -1625,3 +1625,10 @@ The renderer for S7a's sheets ([SPRITE_ANIM.md](SPRITE_ANIM.md)): `render/anim_t
 - **The demo:** the Showcase's torches burn with the `flame16` sheet: its torch-lit views take 0.22–0.27 ms more than before (gate at sunset 10.65 → 10.87 ms, night wide 10.82 → 11.08 ms; `particle_us` 460–609 → 703–857 µs), its day views the same (hero 9.92 → 9.89 ms); 60 FPS in every view. The Legacy scene's crystal (one animated billboard of the oversized `gem_spin` sheet, a glint on its turn event) adds 0.40 ms of drawing there (6.58 → 6.98 ms).
 - **Pictures from the console** (`BENCH_SHOTS=1`): all four sheets draw as billboards with clean frame edges (frames are inset by half a texel), the picture step shows its sixteen flames, the Showcase's torches show flames. The first build's picture step was empty (the picture was taken before its slow emitter had spawned): it now starts full, and logs how many particles are alive at the picture's frame.
 - **Budgets:** ROM 624 → 640 KB, static RAM 836.0 → 852.0 KB (the sprite benchmark, the engine's sheet code, the four 16-texel sheets); the particle phase has 176 bytes of its I-cache span left and its stack starts 0x30 above the particle pool in the debug build.
+
+## Wave 6 · S11b-base boot-only benchmark kinds (2026-12-04, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+A preparation for the stages that add benchmark kinds: the Debug tab's Bench item holds 24 choices and had 23. `BENCH_KINDS` is two lists now, the menu's (20 kinds) and the boot-only ones (Layout, RSP, Display: `make BENCH=1 BENCH_KIND=<NAME>`). Hot-neutral. One chain: an anchor of the tree before, the change with `BENCH_KIND="ALL LAYOUT"`, the `make SHOWCASE=1` tour. File `2026-12-04-w6-s11bbase-all-...`.
+
+- Bench = All against the anchor: 0 regressions, every step −1.0 to +0.0 % (64 pillars 14.68 → 14.64 ms). Bench = Layout, now boot-only, ran its 12 steps from the boot ROM.
+- With it: a Showcase tour started with Z no longer sends a picture per view to a listening PC (each transfer stalls the game for about 0.2 s; found in the log of a hands-on session); the boot tour of `make SHOWCASE=1` still sends its ten.
