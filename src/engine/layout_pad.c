@@ -10,9 +10,11 @@
 // pads absorbed it: nothing moved but the heap, by a whole 8 KB (D35).
 
 // make LAYOUT_PAD_TEXT=N moves only the code; LAYOUT_PAD_DATA=N only the
-// static data, or one part of it with LAYOUT_PAD_RODATA / _SBSS / _BSS=N (the
-// read-only data pad also moves .data and .sdata, which follow it): which
-// of them a timing follows (D37).
+// static data, or one part of it with LAYOUT_PAD_RODATA / _SBSS / _BSS=N: which
+// of them a timing follows (D37). The read-only pad also puts N bytes in
+// front of the engine's and the game's .data. What the pads cannot move since
+// D47: the libraries' .data and .bss and the heap's start, which hot_data.ld
+// anchors at fixed colours (that is the point of anchoring them).
 
 #define PAD_STR2(x) #x
 #define PAD_STR(x)  PAD_STR2(x)
@@ -39,6 +41,12 @@ __asm__(".pushsection .text.engine_layout_pad, \"ax\", @progbits\n"
 
 #if ENGINE_LAYOUT_PAD_RODATA > 0
 __asm__(".pushsection .rodata.engine_layout_pad, \"a\", @progbits\n"
+        ".space " PAD_STR(ENGINE_LAYOUT_PAD_RODATA) "\n"
+        ".popsection\n");
+#endif
+
+#if ENGINE_LAYOUT_PAD_RODATA > 0
+__asm__(".pushsection .data.engine_layout_pad, \"aw\", @progbits\n"
         ".space " PAD_STR(ENGINE_LAYOUT_PAD_RODATA) "\n"
         ".popsection\n");
 #endif

@@ -1560,3 +1560,33 @@ The last package of the engine/game boundary and the second part of the wave's h
 - **The floor:** its colours are run-time values now, and its point-light path reads them from the stack where it had constants: the Showcase's floor takes 1.1 % longer (1,784 → 1,804 µs in the hero view), which the faster object loops more than pay for.
 - **Still moving:** the TMEM steps that upload a texture for nearly every object (+2.3 to +4.7 %): libdragon's upload path, about 7 KB, is not pinned; the bind path is.
 - **Not comparable with earlier runs:** Bench = Alpha step 5 (its scene objects are now drawn by the engine's path, 3.3 % faster), and the minimal game (another scene).
+
+## D47 · anchored data: the libraries' static data and the heap at fixed D-cache colours (2026-12-04, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Found while S7b (animated billboards and particles) was measured: its first ROM made **every** Bench = All step 0.13–0.17 ms slower than the anchor of the same sitting, five steps past the gate, while its own code measured the same (the particle slot ±5 µs, identical RDP commands). The profiler put the cost in three places that the stage does not touch: the benchmark's HUD (+83 to +150 µs), its update (+24 to +38 µs) and the entry of the object pass (+18 to +30 µs). A `LAYOUT_PAD=448` twin halved it and did not remove it.
+
+**The cause.** The stage added 3.3 KB of `.data` and 3.9 KB of `.bss`. libdragon's static data is linked after the engine's and the game's, and the heap after all of it, so all three moved by that much: libdragon's built-in font (`__fontdb_monogram`, 3.2 KB, read for every glyph the HUD prints) from D-cache colours 0x0BE0–0x1887 to 0x1940–0x05E7, its font table from 0x06A0 to 0x15E0 and its paragraph builder from 0x0AA0 to 0x19E0, onto the colours of the frame loop's stack (0x1800–0x1FFF). Every glyph then evicted stack lines and was evicted by them. Nothing new ran. A pad of 448 bytes cannot show a shift of 3–4 KB, which is why the twin did not explain it.
+
+**The proof**, in one console chain (each ROM `BENCH_KIND=ALL`; differences against the anchor, per profiler slot, the same in all 28 steps):
+
+| ROM | font at colour | HUD | update | 32 particles | empty scene |
+|---|---|---|---|---|---|
+| Anchor (the tree before S7b) | 0x0BE0 | | | 1.56 ms | 0.95 ms |
+| S7b as built | 0x1940 | +58 to +65 µs | +8 to +13 µs | 1.65 ms | 1.03 ms |
+| S7b, `LAYOUT_PAD_RODATA=4768 LAYOUT_PAD_BSS=4288` (its data back at the anchor's colours) | 0x0BE0 | +11 to +18 µs | −1 to +3 µs | 1.57 ms | 0.96 ms |
+| The anchor's tree, `LAYOUT_PAD_RODATA=3424 LAYOUT_PAD_BSS=3904` (its data at S7b's colours) | 0x1940 | +43 to +51 µs | +3 to +8 µs | 1.61 ms | 1.00 ms |
+
+**The fix** (`src/engine/hot_data.ld`, [HARDWARE.md](HARDWARE.md) "Anchored data"): the libraries' `.data` comes first in `.data` from colour 0x0070 (the fonts first), the libraries' `.bss` first in `.bss` after the particle pool, from colour 0x06A0 (the text state first), and the heap starts at colour 0x1400: the colours of the anchor build. A game's size no longer moves any of them. Second chain, the same sitting:
+
+| ROM | HUD against the row above | 64 pillars | 32 / 128 particles | 16 boxes, 1 / 8 textures |
+|---|---|---|---|---|
+| Anchor (not anchored) | | 14.63 ms | 1.56 / 3.13 ms | 3.37 / 4.21 ms |
+| The same tree, anchored | −3 to +4 µs | 14.60 ms | 1.56 / 3.14 ms | 3.33 / 4.18 ms |
+| The same, `LAYOUT_PAD=448` | +8 to +14 µs | 14.68 ms | 1.59 / 3.16 ms | 3.36 / 4.25 ms |
+| S7b on the anchored layout | +9 to +16 µs against the anchored base | 14.65 ms | 1.58 / 3.15 ms | 3.34 / 4.18 ms |
+| The same, `LAYOUT_PAD=448` | +10 to +19 µs | 14.71 ms | 1.58 / 3.16 ms | 3.36 / 4.18 ms |
+
+- The anchored tree against the anchor: 0 regressions, every step −1.2 to +1.1 %. S7b on it against the anchored tree: 0 regressions, every step +0.0 to +1.3 % (at most 0.05 ms), plain and padded: the stage's real cost on the steps that do not use it.
+- **Cost:** 17.9 KB of static RAM in the demo (818.1 → 836.0 KB) and 14 KB in the minimal game: the padding in front of the three anchors.
+- **What still moves:** the engine's and the game's own unpinned data (linked after the libraries', it moves with what is linked before it: the HUD's remaining 10–15 µs), and unpinned code (the Alpha steps, libdragon's texture upload path).
+- **The lesson for measuring:** a constant that appears in every step and in no slot the change touches is placement until shown otherwise, and a 448-byte pad only tests shifts of that size: compare symbol colours (`nm`, address modulo 8 KB for data and 16 KB for code) between the two ELFs.

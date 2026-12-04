@@ -187,6 +187,44 @@ def sets_of(lo, hi):
     return {(line % N_SETS) for line in range(lo // DLINE, (hi - 1) // DLINE + 1)} if hi > lo else set()
 
 
+# Anchored data (hot_data.ld, D47): the libraries' .data and .bss and the
+# heap's start at fixed colours, so a game's size does not move them. Each:
+# (mark, colour). The text data must also stay off the colours of the frame
+# loop's stack, where the HUD's text code runs: ANCHOR_CLEAR lists what is read
+# per glyph or per character, STACK_COLOURS the stack's part of the cache.
+ANCHORS = [("__engine_anchor_data", 0x0070), ("__engine_anchor_bss", 0x06A0), ("__bss_end", 0x1400)]
+ANCHOR_RANGES = {"data": ("__engine_anchor_data", "__engine_anchor_data_end"),
+                 "bss": ("__engine_anchor_bss", "__engine_anchor_bss_end")}
+ANCHOR_CLEAR = [("__fontdb_monogram", "data"), ("__fontdb_at01", "data"), ("fonts", "bss"), ("builder", "bss")]
+STACK_COLOURS = (0x1A00, 0x2000)        # main, engine_run and the text code's frames (a draw phase's reach is checked per phase)
+
+
+def check_anchors(marks, by_name, errors, notes):
+    """The anchors' colours, and the text data inside them and off the stack's colours."""
+    missing = [m for m, _ in ANCHORS if m not in marks]
+    if missing:
+        errors.append("anchored data: " + ", ".join(missing) + " missing (hot_data.ld older than D47?)")
+        return None
+    for mark, want in ANCHORS:
+        if colour(marks[mark]) != want:
+            errors.append(f"{mark} at {marks[mark]:#x}: colour {colour(marks[mark]):#06x}, expected {want:#06x}")
+    stack = {c // DLINE for c in range(STACK_COLOURS[0], STACK_COLOURS[1], DLINE)}
+    for name, where in ANCHOR_CLEAR:
+        s = by_name.get(name)
+        if s is None:
+            notes.append(f"{name} not in this ELF")
+            continue
+        lo, hi = (marks.get(m) for m in ANCHOR_RANGES[where])
+        if lo is None or hi is None or not (lo <= s[0] and s[0] + s[1] <= hi):
+            errors.append(f"{name} at {s[0]:#x} is outside the anchored {where} "
+                          "(libdragon renamed it or moved it to another object?)")
+        elif sets_of(s[0], s[0] + s[1]) & stack:
+            errors.append(f"{name} at colours {colour(s[0]):#06x}..{colour(s[0] + s[1] - 1):#06x} shares lines with "
+                          f"the frame loop's stack ({STACK_COLOURS[0]:#06x}..{STACK_COLOURS[1] - 1:#06x}): text "
+                          "drawing would evict it per glyph (D47); choose other anchor colours in hot_data.ld")
+    return "anchors " + ", ".join(f"{colour(marks[m]):#06x}" for m, _ in ANCHORS)
+
+
 def read_data_symbols(elf):
     nm = hot_text.tool("mips64-elf-nm")
     out = subprocess.run([nm, "-n", "-S", elf], check=True, capture_output=True, text=True).stdout
@@ -195,7 +233,8 @@ def read_data_symbols(elf):
         p = line.split()
         if len(p) == 4 and p[2] in DATA_TYPES:
             syms.append((int(p[0], 16), int(p[1], 16), p[3]))
-        elif len(p) >= 3 and p[-1] in ("_gp", *MARKS):
+        elif len(p) >= 3 and p[-1] in ("_gp", "__bss_end", "__engine_anchor_data", "__engine_anchor_data_end",
+                                       "__engine_anchor_bss", "__engine_anchor_bss_end", *MARKS):
             marks[p[-1]] = int(p[0], 16)
     syms.sort()
     return syms, marks
@@ -386,6 +425,8 @@ def main():
                 errors.append(f"{name} at {s[0]:#x} is outside its group {start} ({lo:#x}..{hi:#x})")
             pinned_where[name] = s
 
+    anchors = check_anchors(marks, by_name, errors, notes)
+
     # The pinned constants: the per-triangle part must fit below colour 0x2000
     sdata_lo, sdata_hi = marks.get(SDATA_PRE), marks.get(SDATA_END)
     if SDATA_START in marks and sdata_hi is not None:
@@ -530,6 +571,8 @@ def main():
         summary.append(f"{phase} stack {colour(stack_lo):#06x}..{colour(stack_hi - 1):#06x}, "
                        f"{len(touched)} symbols, {len(clashes)} on stack lines")
 
+    if anchors:
+        summary.append(anchors)
     print("hot data | " + " | ".join(summary))
     for n in notes:
         print(f"  note: {n}")

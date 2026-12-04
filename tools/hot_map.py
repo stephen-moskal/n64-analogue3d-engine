@@ -70,6 +70,9 @@ def hot_map(elf, icache=False):
         for addr, size, kind, name in sized:
             if kind in hot_data.DATA_TYPES and glo <= addr < ghi:
                 lines.append(f"D {colour:#06x} {addr - glo:6d} {size:5d} {name}")
+    for mark, _want in hot_data.ANCHORS:        # anchored data (D47): where it is, not where it should be
+        if mark in marks:
+            lines.append(f"A {hot_data.colour(marks[mark]):#06x} {mark}")
     return lines
 
 

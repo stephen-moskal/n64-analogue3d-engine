@@ -82,6 +82,38 @@
         __engine_hot_rodata_end = .;
         KEEP(*(.rodata.engine_layout_pad))
 
+/* ==== data_pad ==== */
+    /* ---- Anchored data (D47, docs/HARDWARE.md "Anchored data") -------------
+     * What is not pinned still has a D-cache colour, and until Phase 3 S7b
+     * it was whatever the sizes before it made it: libdragon's .data came
+     * after the engine's and the game's, its .bss after theirs, and the heap
+     * after all of it. A stage that added 3.3 KB of data put libdragon's
+     * built-in font (read per glyph), its font table and its paragraph
+     * builder on the colours of the frame loop's stack (0x1800-0x1FFF), and
+     * every benchmark step's HUD cost 60-150 us more with not one new
+     * instruction running.
+     *
+     * So the libraries' static data comes first in .data and in .bss, each
+     * from a fixed colour, and the heap starts at a fixed colour: none of
+     * them moves when a game's code or data grows. The engine's and the
+     * game's own unpinned data follows the libraries' and moves only with
+     * what is linked before it. The colours are those of the build this was
+     * measured in (the fonts at 0x0070 and 0x0BE8, clear of the stack; the
+     * text state at 0x06A0; the heap at 0x1400): tools/hot_data.py checks
+     * them and that the text data stays off the stack's colours. */
+    . = . + ((0x0070 - (. & 0x1FFF)) & 0x1FFF);
+
+/* ==== data ==== */
+        __engine_anchor_data = .;
+        *(.data.__fontdb_at01) *(.data.__fontdb_monogram)   /* libdragon's built-in fonts: 6.2 KB */
+        *libdragon.a:*(.data .data.*)
+        *libc.a:*(.data .data.*)
+        *libm.a:*(.data .data.*)
+        __engine_anchor_data_end = .;
+        /* make LAYOUT_PAD_RODATA=N (LAYOUT_PAD, LAYOUT_PAD_DATA): N bytes here move the
+         * engine's and the game's .data, as the read-only pad did before .data was anchored */
+        KEEP(*(.data.engine_layout_pad))
+
 /* ==== sdata_pad ==== */
     . = . + ((0x1E00 - (. & 0x1FFF)) & 0x1FFF);   /* engine hot data (hot_data.ld) */
 
@@ -165,4 +197,22 @@
         __engine_hot_bss_particle = .;
         *render/particle.o(.bss.particle_pool)
         __engine_hot_bss_end = .;
+        /* Anchored bss (D47, above): libdragon's text state (the font table,
+         * the paragraph builder) from colour 0x06A0, then the rest of the
+         * libraries' .bss. .bss starts at colour 0x0300 (the particle pool),
+         * so the padding is counted from its start */
+        . += (0x2000 - ((. - __engine_hot_bss_particle + 0x0300 - 0x06A0) & 0x1fff)) & 0x1fff;
+        __engine_anchor_bss = .;
+        *libdragon.a:rdpq_text.o(.bss .bss.*)
+        *libdragon.a:rdpq_paragraph.o(.bss .bss.*)
+        *libdragon.a:*(.bss .bss.* COMMON)
+        *libc.a:*(.bss .bss.* COMMON)
+        __engine_anchor_bss_end = .;
+        /* make LAYOUT_PAD_BSS=N: N bytes here move the engine's and the game's .bss */
         KEEP(*(.bss.engine_layout_pad))
+
+/* ==== bss_end ==== */
+        /* The heap starts at a fixed colour (D47): libdragon takes its start
+         * from __bss_end, so every block allocated in the same order has the
+         * same colour in every build */
+        . += (0x2000 - ((. - __engine_hot_bss_particle + 0x0300 - 0x1400) & 0x1fff)) & 0x1fff;
