@@ -28,9 +28,10 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | add shadows and the floor | [LIGHTING.md](LIGHTING.md#shadows), [LIGHTING.md](LIGHTING.md#the-floor) | [Change the floor](EXTENDING.md#change-the-floor); [LIGHTING.md](LIGHTING.md#a-minimal-lit-scene) |
 | add fog and a sky, or a time of day | [LIGHTING.md](LIGHTING.md#atmosphere-fog-and-the-sky), [LIGHTING.md](LIGHTING.md#presets), [SKY.md](SKY.md) (the panorama) | [Add an atmosphere preset](EXTENDING.md#add-an-atmosphere-preset); [SKY.md](SKY.md#use-it-in-your-scene) |
 | colour-grade the picture or fade between scenes | [LIGHTING.md](LIGHTING.md#colour-grade-and-fade), [SKY.md](SKY.md#colour-grade), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#transitions) | no recipe yet: [LIGHTING.md](LIGHTING.md#colour-grade-and-fade) |
-| add particles (fire, smoke, sparks) | [PARTICLES.md](PARTICLES.md#effect-definitions) | no recipe yet: [PARTICLES.md](PARTICLES.md#quick-start) |
+| add particles (fire, smoke, sparks), flat or showing a sprite sheet | [PARTICLES.md](PARTICLES.md#effect-definitions), [textured](PARTICLES.md#textured-particles) | [Add a particle effect](EXTENDING.md#add-a-particle-effect) |
 | add billboards (trees, markers) | [BILLBOARDS.md](BILLBOARDS.md#adding-billboards-to-a-scene) | no recipe yet: [BILLBOARDS.md](BILLBOARDS.md#quick-start) |
-| animate a sprite sheet | [SPRITE_ANIM.md](SPRITE_ANIM.md). Sheets load and play, but nothing draws them until Phase 3 S7b | [Add an animated sprite sheet](EXTENDING.md#add-an-animated-sprite-sheet) |
+| animate a sprite sheet | [SPRITE_ANIM.md](SPRITE_ANIM.md) | [Add an animated sprite sheet](EXTENDING.md#add-an-animated-sprite-sheet) |
+| draw an animated sprite (a billboard showing a sheet's frames) | [SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b), [BILLBOARDS.md](BILLBOARDS.md#animated-billboards) | [Add an animated sprite](EXTENDING.md#add-an-animated-sprite) |
 | move the camera | [CAMERA.md](CAMERA.md#camera-modes) | no recipe yet: [CAMERA.md](CAMERA.md#set-up-a-camera-for-your-scene) |
 | play a sound or music | [AUDIO.md](AUDIO.md#api-audioh), [AUDIO.md](AUDIO.md#the-sound-bank) | [Add a sound](EXTENDING.md#add-a-sound) |
 | read the controller | [INPUT.md](INPUT.md#quick-start) (actions, contexts, players) | [Add controls](EXTENDING.md#add-controls) |
@@ -66,7 +67,7 @@ The demo itself keeps its historical layout: `src/main.c`, `src/scenes/` and `as
 | Directory | What it is |
 |---|---|
 | `src/engine/` | **engine**: init and the frame loop (`engine.h`; `EngineConfig` in `engine_setup.h`), the frame queue, pacing and frame-rate caps (`frame_rate.h`), display options, the system options from a game's table (`engine_options.h`), build constants, cache placement (`hot.h`, `hot_text.ld`, `hot_data.ld`), the pinned per-object table (`instance_table.h`; the API over it is `src/render/instance.h`) |
-| `src/render/` | **engine**: camera, meshes (builder, loader, LOD, draw, the texture resolver for runtime meshes `mesh_textures.h`), lighting, shadows, floor, atmosphere, sky panorama, post-effects, textures (slots on demand: `texture_load()`) and the TMEM owner, billboards, particles, animated lights, sprite-sheet animation |
+| `src/render/` | **engine**: camera, meshes (builder, loader, LOD, draw, the texture resolver for runtime meshes `mesh_textures.h`), lighting, shadows, floor, atmosphere, sky panorama, post-effects, textures (slots on demand: `texture_load()`, sheets: `texture_load_sheet()`) and the TMEM owner, billboards (static and animated), particles (flat and textured), animated lights, sprite-sheet animation and `anim_texture.h` (a sheet with its image) |
 | `src/scene/` | **engine**: scenes, objects, the scene manager, transitions, the engine state every scene starts from (`scene_reset.c`) |
 | `src/input/` | **engine**: pads, players, action contexts, bindings |
 | `src/audio/` | **engine**: the sound module; the game registers its own sound bank with `snd_set_bank()` (the demo's is `src/scenes/game_sounds.c/h`) |
@@ -77,9 +78,9 @@ The demo itself keeps its historical layout: `src/main.c`, `src/scenes/` and `as
 | `src/debug/` | **engine tooling**: Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture, Reset Soak and Menu Sweep, remote restart; compiled out of release builds where marked. The Debug tab takes the game's scenes and items by registration |
 | `src/main.c` | **game**: the demo's `main()`: the Start menu, the scene manager, the scene switches |
 | `examples/minimal/` | **game**: the minimal example game (`main.c`, `minimal_scene.c`, `minimal.h`, `game.mk`, `hot_game.py`), built with `make GAME=examples/minimal` and in CI; [GETTING_STARTED.md](GETTING_STARTED.md) reads it |
-| `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and the demo's Start menu: `game_settings.c/h` (its options table), `game_menu.c/h` (building the menu, its sounds, its system options, its scenes and Debug items); `game_sounds.c/h` (its sound bank), `game_textures.c/h` (its texture slot plan and the cube's faces); `game.mk` (its title, ROM names and debug-only data for the Makefile) |
+| `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_gem.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and the demo's Start menu: `game_settings.c/h` (its options table), `game_menu.c/h` (building the menu, its sounds, its system options, its scenes and Debug items); `game_sounds.c/h` (its sound bank), `game_textures.c/h` (its texture slot plan and the cube's faces); `game.mk` (its title, ROM names and debug-only data for the Makefile) |
 | `assets/` | **game**: the demo's textures, sounds, dialog, meshes, sprite sheets and `.blend` sources; **engine**: `assets/fonts/`, the two UI fonts every game's ROM gets |
-| `tools/`, `tests/host/` | **engine tooling**: asset builders (`mesh_build.py`, `anim_build.py`, `dialog_build.py`), the Blender exporter, CI, layout checkers, benchmark and console scripts; host unit tests |
+| `tools/`, `tests/host/` | **engine tooling**: asset builders (`mesh_build.py`, `anim_build.py`, `dialog_build.py`) and generators run by hand (`gen_placeholder_sheet.py`, `sheet_halve.py`), the Blender exporter, CI, layout checkers, benchmark and console scripts; host unit tests |
 
 Engine files that still hold game data or game assumptions (each with its finding in §7.8):
 
@@ -99,7 +100,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the overview: N64 hardware, the libdragon stack, the module graph, boot and the frame, a summary of each subsystem, the source files |
 | [AUDIO.md](AUDIO.md) | the sound module: music slots, sound-effect voices, positional sound, volumes, the sound bank, encodings, the mix's poll point and cost |
 | [BENCHMARKS.md](BENCHMARKS.md) | how to run the benchmark and compare runs, and every measured result on the Analogue 3D, stage by stage |
-| [BILLBOARDS.md](BILLBOARDS.md) | camera-facing textured quads: modes, API, adding them to a scene |
+| [BILLBOARDS.md](BILLBOARDS.md) | camera-facing textured quads: modes, API, adding them to a scene, animated billboards (a sheet's frames) |
 | [BLENDER_MCP.md](BLENDER_MCP.md) | driving Blender from Claude Code; exporting meshes (runtime JSON or C) and sprites from Blender |
 | [CAMERA.md](CAMERA.md) | orbital, fixed and follow cameras, camera collision, the matrix pipeline, frustum culling, the math library |
 | [COLLISION.md](COLLISION.md) | sphere and AABB colliders, layers, raycasts, overlap queries |
@@ -108,7 +109,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [DIALOG.md](DIALOG.md) | conversations written in JSON, the runner, game hooks, the text box |
 | [DISPLAY.md](DISPLAY.md) | the VI filter and gamma options, how a change reaches the VI, their measured cost and look |
 | [ENGINE.md](ENGINE.md) | the engine core: `engine_init()` and `engine_init_ex()` with its `EngineConfig`, `engine_run()`, build constants, the frame, the frame queue, pacing, input latency |
-| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (a new game, scene, mesh, Blender mesh, many objects, translucent object, decal, texture, sprite sheet, menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog, font, atmosphere preset, the floor) and the stage gate for contributions |
+| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (a new game, scene, mesh, Blender mesh, many objects, translucent object, decal, texture, sprite sheet, animated sprite, particle effect, menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog, font, atmosphere preset, the floor) and the stage gate for contributions |
 | [GETTING_STARTED.md](GETTING_STARTED.md) | from a working toolchain to a game of your own: build and run the minimal example game, read its source, start a game from a copy of it |
 | [HARDWARE.md](HARDWARE.md) | the Analogue 3D and SummerCart64 setup, measured hardware facts, the RDP rules, the CPU caches and why the render path is pinned |
 | [INDEX.md](INDEX.md) | this page |
@@ -118,7 +119,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [LOD.md](LOD.md) | mesh levels of detail: the distance metric, selection with hysteresis, chains from files, Bench = LOD |
 | [MENU_SYSTEM.md](MENU_SYSTEM.md) | the tabbed menu's API and data model, the settings module (a game's options table), the menu driver (the Start menu in a scene), the system options, the Debug tab's registration |
 | [MESH_SYSTEM.md](MESH_SYSTEM.md) | meshes: materials, the builder, `mesh_draw()`, the shape library, runtime meshes (JSON, MSH1, `mesh_load()`), geometry placement |
-| [PARTICLES.md](PARTICLES.md) | particle effects: definitions, pool and emitters, API, the batch renderer, blend modes, cost |
+| [PARTICLES.md](PARTICLES.md) | particle effects: definitions, pool and emitters, API, the batch renderer, blend modes, textured particles (a sheet's frames), cost |
 | [PHYSICS.md](PHYSICS.md) | bodies, the semi-fixed timestep, gravity, bounce, resting contact, impulses, presets |
 | [PROFILING.md](PROFILING.md) | the CPU profiler, stats counters, memory, frame time, RDP load, CSV rows |
 | [RENDERING.md](RENDERING.md) | the pipeline: Z-buffer, RDP modes, triangle formats, the vertex transform and cache, culling, flat and smooth shading, alpha blending, the frame |
@@ -128,7 +129,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [SETUP.md](SETUP.md) | setting up Windows 11 or macOS: Docker, the libdragon CLI, ares, SummerCart64 and its driver, line endings |
 | [SHOWCASE.md](SHOWCASE.md) | the scene the game boots into: the courtyard, times of day, controls, the measured tour, its cost |
 | [SKY.md](SKY.md) | the sky panorama band, its image contract, the colour grade presets, the bloom verdict, Bench = Sky |
-| [SPRITE_ANIM.md](SPRITE_ANIM.md) | sprite sheets and the animation player (no renderer until S7b): source format, ANM1, loading, timing |
+| [SPRITE_ANIM.md](SPRITE_ANIM.md) | sprite sheets and the animation player: source format, ANM1, loading, timing; drawing a sheet (`AnimTexture`, animated billboards, textured particles, Bench = Sprites) |
 | [TEXTURES.md](TEXTURES.md) | textures: formats (RGBA16, CI4), the asset pipeline, slots, the TMEM owner and residency, draw order by texture |
 | [UI.md](UI.md) | UI styles, cached text layers, primitives, the menu view, HUD panels, cost |
 | [VIEWER.md](VIEWER.md) | the mesh viewer scene: looking at a mesh before it goes into a game, its counts, load cost and draw time; Bench = Assets |

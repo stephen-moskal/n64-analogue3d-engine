@@ -17,6 +17,15 @@ enum {
     TEX_BILLBOARD_TREE,
 };
 
+// Sprite sheets (Phase 3 S7b, render/anim_texture.h), loaded on demand into
+// the lowest free slot of a range: the Legacy scene and the benchmark into
+// 8-15 (no runtime meshes there), the Showcase into 0-7 (its meshes'
+// textures take 8-15, its scene declares none)
+#define GAME_SHEET_SLOT_LO          8
+#define GAME_SHEET_SLOT_HI          15
+#define GAME_SHOWCASE_SHEET_SLOT_LO 0
+#define GAME_SHOWCASE_SHEET_SLOT_HI 7
+
 // The cube's faces for a Scene initialiser, in CubeFace order:
 //   .texture_paths = { GAME_CUBE_FACE_PATHS, ... }, .texture_slots = { GAME_CUBE_FACE_SLOTS, ... }
 #define GAME_CUBE_FACE_PATHS \

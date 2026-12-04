@@ -1,4 +1,5 @@
 #include "texture.h"
+#include "texture_internal.h"
 #include "tmem.h"
 #include "mesh.h"
 #include <assert.h>
@@ -23,6 +24,17 @@ typedef struct {
 
 static TexSlot slots[TEX_MAX_SLOTS];
 static int slot_count = 0;
+
+// Sheets larger than TMEM (Phase 3 S7b): such a slot is bound one part at a
+// time, the rectangle texture_select_part() chose. Beside the slot table, not
+// in TexSlot, so texture_bind() (pinned in the warm block) reads the table as
+// before: it reaches a part slot through bind_whole(), the path of every slot
+// the owner cannot plan whole.
+typedef struct {
+    bool     parts;             // the sprite does not fit TMEM: bound a part at a time
+    TmemRect rect;              // the part the next binds load
+} TexPart;
+static TexPart tex_part[TEX_MAX_SLOTS];
 
 // The render mode as texture_bind() left it within mesh_draw's current mode
 // run (texture_bind's `prev`): its TLUT setting, and whether a sprite loaded
@@ -62,7 +74,10 @@ static int palette_colors(const surface_t *surf, tex_format_t fmt) {
 // detail texture or SHQ, its own sampling parameters, RGBA32 or YUV, which
 // split across both halves, a colour-indexed one without a palette) is loaded
 // whole by rdpq_sprite_upload() at every bind, as before Phase 3 S6.
-static void describe(TexSlot *ts, int slot) {
+// A sheet (texture_load_sheet, Phase 3 S7b) that does not fit TMEM whole is
+// bound one part at a time; that takes a sprite the owner can plan. Returns
+// false for a sheet that can be bound neither way.
+static bool describe(TexSlot *ts, int slot, bool sheet) {
     sprite_t *s = ts->sprite;
     tex_format_t fmt = sprite_get_format(s);
     surface_t surf = sprite_get_pixels(s);
@@ -71,6 +86,7 @@ static void describe(TexSlot *ts, int slot) {
     int pitch = (TEX_FORMAT_PIX2BYTES(fmt, w) + 7) & ~7;
     bool ci = fmt == FMT_CI4 || fmt == FMT_CI8;
     int colors = ci ? palette_colors(&surf, fmt) : 0;
+    int bytes = pitch * surf.height;                    // a sheet's may exceed 16 bits: then it never fits
 
     ts->fmt = (uint8_t)fmt;
     ts->tlut = (uint8_t)rdpq_tlut_from_format(fmt);
@@ -79,20 +95,33 @@ static void describe(TexSlot *ts, int slot) {
     ts->height = (uint16_t)surf.height;
     ts->load_bytes = (uint16_t)(surf.stride * surf.height + colors * (int)sizeof(uint16_t));
     ts->tmem = (TmemTexture){
-        .key = (int16_t)slot, .bytes = (uint16_t)(pitch * surf.height),
+        .key = (int16_t)slot, .bytes = (uint16_t)(bytes > 0xFFFF ? 0xFFFF : bytes),
         .pal_colors = (uint16_t)colors, .pal_fixed = fmt == FMT_CI8,
     };
 
     // An SHQ sprite has two levels, so the level count covers it
     rdpq_texparms_t own;
     sprite_detail_t detail;
-    ts->resident = !sprite_get_texparms(s, &own) && sprite_get_lod_count(s) <= 1 &&
-                   !sprite_get_detail_pixels(s, &detail, NULL).buffer &&
-                   fmt != FMT_RGBA32 && fmt != FMT_YUV16 && (!ci || sprite_get_palette(s)) &&
-                   tmem_fits(&ts->tmem);
-    if (!ts->resident)
+    bool plannable = !sprite_get_texparms(s, &own) && sprite_get_lod_count(s) <= 1 &&
+                     !sprite_get_detail_pixels(s, &detail, NULL).buffer &&
+                     fmt != FMT_RGBA32 && fmt != FMT_YUV16 && (!ci || sprite_get_palette(s));
+    bool fits = tmem_fits(&ts->tmem);
+    ts->resident = plannable && fits;
+    tex_part[slot] = (TexPart){.parts = sheet && !fits};
+    if (tex_part[slot].parts) {
+        if (!plannable) {
+            ENGINE_LOG("Texture slot %d: a %dx%d %s sheet larger than TMEM that cannot be bound a part at a time "
+                       "(mipmaps, its own texparms, RGBA32 or a palette missing): not loaded\n", slot,
+                       surf.width, surf.height, tex_format_name(fmt));
+            return false;
+        }
+        debugf("Texture slot %d: a %dx%d %s sheet larger than TMEM, bound a part at a time\n", slot,
+               surf.width, surf.height, tex_format_name(fmt));
+    } else if (!ts->resident) {
         debugf("Texture slot %d: %s, loaded whole at every bind (no TMEM residency)\n", slot,
                tex_format_name(fmt));
+    }
+    return true;
 }
 
 // A load into the region the owner chose: the texels through TILE0 (which
@@ -115,10 +144,41 @@ static void point_tile(const TexSlot *ts, const TmemBind *b) {
     rdpq_set_tile_size(TILE0, 0, 0, ts->width, ts->height);
 }
 
+// A sheet larger than TMEM (Phase 3 S7b): the part texture_select_part()
+// chose, loaded on its own where the owner places it (tmem_bind_part: binds
+// of one rectangle share a load, another rectangle is another entry), the
+// palette first. TILE0 then describes the rectangle at the sheet's own
+// texture coordinates (rdpq_tex_upload_sub keeps them), so the quad that
+// shows it is drawn with s0..s1 x t0..t1.
+static __attribute__((noinline)) void bind_part(const TexSlot *ts, int slot) {
+    const TmemRect r = tex_part[slot].rect;
+    assertf(r.s1 > r.s0 && r.t1 > r.t0, "texture_bind: slot %d holds a sheet larger than TMEM: select the part to "
+            "draw first (texture_select_part)", slot);
+    if (r.s1 <= r.s0 || r.t1 <= r.t0) return;          // release: TILE0 as it was
+    const tex_format_t fmt = (tex_format_t)ts->fmt;
+    int w = r.s1 - r.s0;
+    if (TEX_FORMAT_BITDEPTH(fmt) == 4) w = (w + 1) & ~1;
+    const int pitch = (TEX_FORMAT_PIX2BYTES(fmt, w) + 7) & ~7;
+    TmemTexture part = ts->tmem;
+    part.bytes = (uint16_t)(pitch * (r.t1 - r.t0));
+    assertf(tmem_fits(&part), "texture_bind: slot %d's part %d,%d-%d,%d does not fit TMEM", slot, r.s0, r.t0, r.s1, r.t1);
+    TmemBind b = tmem_bind_part(&tmem_rdp, &part, r);
+    texture_part_commands(ts->sprite, fmt, pitch, ts->tmem.pal_colors, &b, r, mode_mipmap,
+                          ts->tlut != mode_tlut ? ts->tlut : -1);
+    mode_mipmap = false;
+    mode_tlut = ts->tlut;
+}
+
 // A sprite the owner does not plan for: loaded whole from TMEM address 0 with
 // its own mode bits (TLUT, mipmapping), as before Phase 3 S6. Nothing else
-// stays resident.
+// stays resident. A sheet larger than TMEM takes the same way out of
+// texture_bind() and is bound a part at a time instead.
 static __attribute__((noinline)) void bind_whole(const TexSlot *ts) {
+    const int slot = ts->tmem.key;
+    if (tex_part[slot].parts) {
+        bind_part(ts, slot);
+        return;
+    }
     rdpq_sprite_upload(TILE0, ts->sprite, NULL);
     tmem_drop_all(&tmem_rdp);
     mode_tlut = ts->tlut;
@@ -261,7 +321,8 @@ static void free_slot(int slot) {
         engine_call_after_rdp(sprite_free_after_rdp, s);
     }
     memset(&slots[slot], 0, sizeof(slots[slot]));
-    tmem_drop_key(&tmem_rdp, slot);      // its TMEM copy is no longer its texture
+    tex_part[slot] = (TexPart){.parts = false};
+    tmem_drop_key(&tmem_rdp, slot);      // its TMEM copy (or parts) no longer its texture
 }
 
 void texture_cleanup(void) {
@@ -270,7 +331,8 @@ void texture_cleanup(void) {
     tmem_drop_all(&tmem_rdp);
 }
 
-bool texture_load_slot(int slot, const char *path) {
+// A sheet (Phase 3 S7b) may be larger than TMEM: it is bound a part at a time
+static bool load_slot(int slot, const char *path, bool sheet) {
     assert(slot >= 0 && slot < TEX_MAX_SLOTS);
     free_slot(slot);                      // free the existing sprite, if any
     sprite_t *s = sprite_load(path);
@@ -279,14 +341,22 @@ bool texture_load_slot(int slot, const char *path) {
         update_slot_count();
         return false;
     }
-    assertf(sprite_fits_tmem(s), "Sprite %s too large for TMEM", path);
+    assertf(sheet || sprite_fits_tmem(s), "Sprite %s too large for TMEM", path);
     slots[slot].sprite = s;
-    describe(&slots[slot], slot);
+    if (!describe(&slots[slot], slot, sheet)) {
+        free_slot(slot);                  // never bound: the deferred free costs nothing
+        update_slot_count();
+        return false;
+    }
     debugf("Loaded texture slot %d: %s (%dx%d %s)\n", slot, path, s->width, s->height,
            tex_format_name(sprite_get_format(s)));
     // Track highest slot in use
     if (slot >= slot_count) slot_count = slot + 1;
     return true;
+}
+
+bool texture_load_slot(int slot, const char *path) {
+    return load_slot(slot, path, false);
 }
 
 void texture_free_slot(int slot) {
@@ -307,7 +377,7 @@ uint32_t texture_slots_taken(void) {
     return taken;
 }
 
-int texture_load(const char *path, int lo, int hi) {
+static int load_range(const char *path, int lo, int hi, bool sheet) {
     if (!path) {
         ENGINE_LOG("texture_load: no path (slots %d..%d): TEX_SLOT_NONE\n", lo, hi);
         return TEX_SLOT_NONE;
@@ -329,7 +399,15 @@ int texture_load(const char *path, int lo, int hi) {
         }
         return TEX_SLOT_NONE;
     }
-    return texture_load_slot(slot, path) ? slot : TEX_SLOT_NONE;
+    return load_slot(slot, path, sheet) ? slot : TEX_SLOT_NONE;
+}
+
+int texture_load(const char *path, int lo, int hi) {
+    return load_range(path, lo, hi, false);
+}
+
+int texture_load_sheet(const char *path, int lo, int hi) {
+    return load_range(path, lo, hi, true);
 }
 
 bool texture_slot_size(int slot, int *w, int *h) {
@@ -337,6 +415,23 @@ bool texture_slot_size(int slot, int *w, int *h) {
     if (w) *w = s ? s->width : 0;
     if (h) *h = s ? s->height : 0;
     return s != NULL;
+}
+
+int texture_slot_format(int slot) {
+    return texture_slot_valid(slot) && slots[slot].sprite ? slots[slot].fmt : FMT_NONE;
+}
+
+bool texture_slot_parts(int slot) {
+    return texture_slot_valid(slot) && slots[slot].sprite && tex_part[slot].parts;
+}
+
+void texture_select_part(int slot, int s0, int t0, int s1, int t1) {
+    if (!texture_slot_valid(slot)) return;
+    assertf(!slots[slot].sprite || (s0 >= 0 && t0 >= 0 && s0 < s1 && t0 < t1 && s1 <= slots[slot].sprite->width &&
+            t1 <= slots[slot].sprite->height && (TEX_FORMAT_BITDEPTH((tex_format_t)slots[slot].fmt) != 4 || !(s0 & 1))),
+            "texture_select_part: slot %d, %d,%d-%d,%d is not a part of its %dx%d sprite (a 4-bit one starts at an "
+            "even texel)", slot, s0, t0, s1, t1, slots[slot].sprite->width, slots[slot].sprite->height);
+    tex_part[slot].rect = (TmemRect){(uint16_t)s0, (uint16_t)t0, (uint16_t)s1, (uint16_t)t1};
 }
 
 // A mesh's key for the draw order: the slot of its first group (in group

@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -478,7 +478,7 @@ A sheet is a grid of equal frames in one sprite, numbered row by row from the to
 
    `range` is inclusive and may run backwards; `frames` is any list (repeats allowed). Timing is one of `fps`, `ms` (every frame) or `durations_ms` (one per frame). An event's `at` is the entry of the clip (0 = its first frame), not a sheet frame; events are declared once in `events` (their place is their id, at most 16).
 3. `libdragon make`. `tools/anim_build.py` checks the grid against the PNG, the format against TMEM, every frame, duration and event, with the limits from `anim_sprite.h`, and stops at the first mistake with its place (`clips[1] ('flare'): frame 10 (entry 2) does not exist: the sheet has frames 0..7`). Nothing to register.
-4. Load and play it; the struct and its players belong to the scene:
+4. Load and play it; the struct and its players belong to the scene. To draw it too, load it with its image as an `AnimTexture` instead (next recipe); for logic alone (a timeline of events, no picture) the sheet is enough:
 
    ```c
    #include "../render/anim_sprite.h"
@@ -495,11 +495,12 @@ A sheet is a grid of equal frames in one sprite, numbered row by row from the to
    anim_sprite_play_name(&torch, "burn");
    // on_update
    if (anim_sprite_update(&torch, dt) && anim_sprite_fired(&torch, EV_CRACKLE)) snd_play(...);
-   AnimRect r = anim_sprite_rect(&torch);          // the texels to draw this frame (S7b)
+   AnimRect r = anim_sprite_rect(&torch);          // the frame's texels in the sheet
    // on_cleanup
    anim_sheet_free(&torch_sheet);
    ```
 5. Test the logic on the host if it matters (a fixture JSON in `tests/host/data/test_anim_*.json` is built by the host Makefile; `test_anim.c` shows how), and run Bench = Anim: every `rom:/anim/*.anim` gets a `BENCH_ANIM_SHEET` row checking its sprite's format, size and palette.
+6. Draw it: on a billboard ([Add an animated sprite](#add-an-animated-sprite)) or on particles ([Add a particle effect](#add-a-particle-effect)). For particles the sheet's image must fit TMEM whole (2 KB of CI4: e.g. 64×32 of 16×16 frames); `libdragon exec python3 tools/sheet_halve.py assets/torch.png assets/torch16.png` makes one from a 32×32-frame sheet (then a `torch16.mksprite` with `--format CI4` and a `torch16.json` with `"frame_size": [16, 16]`).
 
 Gotchas:
 
@@ -510,6 +511,87 @@ Gotchas:
 - **A heap array of players comes from `memalign(16, ...)`**: an update touches one 16-byte D-cache line per player only when the player is 16-byte aligned, and newlib's `malloc` aligns to 8.
 - Durations are stored in 1/65536 s: 1/8, 1/16 or 1/4 s are exact, 100 ms becomes 100.006 ms. Speeds keep frame-rate independence exact from dt × |speed| = 2 ms up.
 - `make` rebuilds a sheet when any `assets/*.png` or `.mksprite` changes (the grid is checked against its image).
+
+---
+
+## Add an animated sprite
+
+**Files:** your scene's `.c` file (and the sheet of [the recipe above](#add-an-animated-sprite-sheet)). No engine file changes. Background: [SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b), [BILLBOARDS.md](BILLBOARDS.md#animated-billboards); the demo's: `src/scenes/demo_gem.c`.
+
+An animated sprite is a billboard (a camera-facing quad, lit, one-bit cut-out) whose texture is the current frame of a player.
+
+1. Load the sheet with its image into a texture slot of a range your game keeps for sheets (the demo's: `GAME_SHEET_SLOT_LO`..`_HI` in `src/scenes/game_textures.h`), and start a player on it, in `on_init`:
+
+   ```c
+   #include "../render/anim_texture.h"
+   #include "../render/billboard.h"
+
+   static AnimTexture   torch_tex;                 // static: the billboard and the player point at it
+   static AnimSprite    torch;
+   static BillboardData torch_bb;
+
+   static void my_init(Scene *scene) {
+       billboard_init();
+       anim_texture_load(&torch_tex, "rom:/anim/torch.anim", 8, 15);    // logs and loads nothing on failure
+       anim_sprite_init(&torch, &torch_tex.sheet);
+       anim_sprite_play_name(&torch, "burn");
+       torch_bb = (BillboardData){
+           .mode = BILLBOARD_CYLINDRICAL, .width = 30.0f, .height = 30.0f,   // the frame's aspect
+           .color = {255, 255, 255}, .anim = &torch, .sheet = &torch_tex,
+       };
+       scene_add_object(scene, &SCENE_OBJECT(.position = {0.0f, -55.0f, 0.0f}, .data = &torch_bb,
+                                             .on_draw = billboard_draw));
+   }
+   ```
+2. Update the player in `on_update`, never in draw code: `anim_sprite_update(&torch, dt);`. Act on its events right after (`anim_sprite_fired()`).
+3. Free in `on_cleanup`: `billboard_cleanup(); anim_texture_free(&torch_tex);` (the slot's sprite waits for the RDP by itself, D43).
+4. Look at it in ares, and check the uploads: the HUD's `U:` (or the Stats page) counts one per frame for a sheet that fits TMEM whole, one per frame shown for a larger one.
+
+Gotchas:
+
+- **Size is yours:** `width` / `height` are world units, not the frame's: keep the frame's aspect.
+- **Many sprites:** `billboard_draw_at(&data, &position, scene_view_camera(), scene_view_light())` from `on_draw` draws one without a scene object (32 per scene). Draw those of one sheet together; for a sheet larger than TMEM (32×32 frames in a 128×64 CI4 image) also grouped by the frame they show, re-ordered every frame in the update, or each draw may upload its frame (Bench = Sprites shows both).
+- **Frame edges are the engine's:** it insets every frame's texture coordinates by half a texel, so no texel of the next frame shows. Inside a frame, bilinear filtering still blends a texel with its transparent neighbours: give transparent palette entries a colour close to the sprite's edge.
+- A refused or freed sheet draws nothing; debug builds assert when the player plays another sheet than the `AnimTexture`'s.
+
+---
+
+## Add a particle effect
+
+**Files:** your scene's `.c` file; for textured particles, a sheet that fits TMEM whole ([Add an animated sprite sheet](#add-an-animated-sprite-sheet), step 6). No engine file changes. Background: [PARTICLES.md](PARTICLES.md) (flat), [PARTICLES.md](PARTICLES.md#textured-particles) (textured).
+
+1. Define the effect with static storage (the emitter keeps the pointer), from the defaults, naming only what differs. For flames that show a sheet's frames, add the sheet and its clip:
+
+   ```c
+   #include "../render/anim_texture.h"
+   #include "../render/particle.h"
+
+   static AnimTexture flame_tex;                   // 64x32 CI4 of 16x16 frames: fits TMEM whole
+   static const ParticleEmitterDef flames = PARTICLE_EMITTER_DEF(
+       .spawn_rate = 14.0f, .burst_count = 0, .lifetime_min = 0.3f, .lifetime_max = 0.6f,
+       .velocity_min = {-8.0f, 30.0f, -8.0f}, .velocity_max = {8.0f, 70.0f, 8.0f},
+       .color_start = {255, 235, 200, 235}, .color_end = {250, 120, 50, 0},
+       .scale_start = 9.0f, .scale_end = 4.0f, .blend_mode = PARTICLE_BLEND_ALPHA,
+       .sheet = &flame_tex, .clip = 0, .anim_time = PARTICLE_ANIM_AGE);   // omit these three: flat squares
+   static int flame = -1;
+   ```
+2. In `on_init`: the sheet first (the emitter is refused without it), then the system and the emitter, sized for its peak (`spawn_rate × lifetime_max`, or `burst_count`):
+
+   ```c
+   anim_texture_load(&flame_tex, "rom:/anim/flame16.anim", 0, 7);
+   particle_init();
+   flame = particle_emitter_create(&flames, (vec3_t){0.0f, 40.0f, 0.0f}, 10);   // -1: a debug build logs why
+   particle_emitter_set_active(flame, true);
+   ```
+3. `particle_update(dt)` in `on_update`; `particle_draw(scene_view_camera())` at the start of `on_post_draw`, after the opaque geometry.
+4. In `on_cleanup`: `particle_cleanup();` then `anim_texture_free(&flame_tex);`.
+
+Gotchas:
+
+- **The pool and the emitters are global** (128 particles, 8 emitters for the whole engine), and a slice is reclaimed only from the pool's tail: create in order, destroy in reverse.
+- **A textured emitter needs a sheet that fits TMEM whole** (one bind per emitter serves every frame its particles show): a 128×64 sheet of 32×32 frames is refused (`-1`, logged). `PARTICLE_ANIM_LIFE` plays one pass of the clip over each particle's life instead of at the clip's speed.
+- **Additive particles wrap** over bright pixels instead of saturating: prefer the alpha blend where they overlap bright backgrounds.
+- A textured particle costs more CPU than a flat one (libdragon's textured triangle; [PARTICLES.md](PARTICLES.md#textured-particles)): measure with Bench = Sprites.
 
 ---
 
@@ -777,13 +859,13 @@ The benchmark scene runs the steps (60 warm-up and 240 measured frames each, on 
 3. Optional hooks in `BenchKindOps`:
    - `teardown()`: runs when the run leaves the kind (the next kind of All or of a playlist, the end, an abort). Restore everything you changed outside the scene's reset: fog, `mesh_debug_*` switches, music; free meshes you built.
    - `describe(param, &value)`: returns a HUD format with one `%d` and sets `*value` (Mesh names its variant). Without it the HUD shows the list's description with the param.
-   - `draw(scene)`: every frame at the start of the scene's draw, with the frame's camera (`scene_view_camera()`): CPU work that needs the final camera, such as the back-to-front order of the instance table (Bench = Alpha). The frame is recording: no `rspq_wait()`, no deferred calls.
+   - `draw(scene)`: every frame at the start of the scene's draw, with the frame's camera (`scene_view_camera()`): CPU work that needs the final camera, such as the back-to-front order of the instance table (Bench = Alpha), or drawing of the kind's own (Bench = Sprites' billboards). The frame is recording: no `rspq_wait()`, no deferred calls.
    - `finish_step(step, param)`: prints extra CSV rows after the step's own rows. Use a new row type, never extra `BENCH` columns.
    - `in_all = true`: Bench = All also runs the kind's steps, after the built-in kinds (All uses 28 of the 48 steps).
 4. What the scene resets before every step, so a kind needn't: no instances, floor off, default lighting with no point lights and no shadows, no emitters or fill layers, no CPU burn, and the engine's input sync, pacing, audio mix mode and frame queue. Anything else a kind touches, it sets in every step and undoes in `teardown`.
 5. Run it: Start → Debug → Bench = Pyramids, Scene = Benchmark, A. Every step runs 60 warm-up and 240 measured frames, and the scene fades back to the Showcase at the end (Start aborts). Or build a ROM that boots into it, `libdragon make BENCH=1 BENCH_KIND=PYRAMIDS`, or into several kinds one after another, `BENCH_KIND="ALL PYRAMIDS"`. In ares: `tools\ares_run.ps1 -Rom engine-debug-bench.z64 -Seconds 600 -Until "^BENCH_PLAYLIST,END" -OutDir build\ares`.
 
-Limits of the interface: it covers kinds whose load is meshes in the instance table, plus what the scene's reset list above already drives. Per-frame CPU work goes in the `update` and `draw` hooks; a kind that draws something of its own (beyond the instance table) needs a new hook in `BenchKindOps`, called from `bench_draw()`, never inside the engine's pinned loops. The shadow pass (`instance_draw_shadows()`) casts every instance's own mesh; the grid's pillars keep the blob size they had before WC8 (`bench_layout_grid()`). The kinds that predate the list (Objects … RSP, `NO_OPS`) are still built into `benchmark_scene.c`; new kinds go in their own file.
+Limits of the interface: it covers kinds whose load is meshes in the instance table, plus what the scene's reset list above already drives. Per-frame CPU work goes in the `update` and `draw` hooks; a kind that draws something of its own (beyond the instance table) draws it from its `draw` hook (Bench = Sprites' billboards, with `billboard_draw_at()`), never inside the engine's pinned loops. The shadow pass (`instance_draw_shadows()`) casts every instance's own mesh; the grid's pillars keep the blob size they had before WC8 (`bench_layout_grid()`). The kinds that predate the list (Objects … RSP, `NO_OPS`) are still built into `benchmark_scene.c`; new kinds go in their own file.
 
 A kind file has no `ENGINE_HOT*` code, so it leaves the hot map as it is (`tools/hot_map.py`), which keeps a stage that only adds a kind *hot-neutral* ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
@@ -843,7 +925,7 @@ Gotchas:
    `CHECK(cond)` and `CHECK_NEAR(a, b, eps)` print `FAIL <test> (<file>:<line>): <expression>` and let the run continue.
 2. There is nothing to register. The Makefile compiles every `tests/host/test_*.c` and writes the suite list `build/suites.inc`, one `SUITE(<name>)` line per file; `test_main.c` declares and calls every `run_<name>_tests()` from it, in file-name order. `test_main.c` and `test.h` need no edit.
 3. If the code under test is not built for the host yet, add its source to `ENGINE_SRCS` in `tests/host/Makefile`: one line, `$(SRC)/<dir>/<file>.c \`, in alphabetical order (so two branches that add modules rarely touch the same line).
-4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (8,526 checks after Wave 5, 2026-12-03) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
+4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (8,616 checks after Phase 3 S7b, 2026-12-04) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
 
 The shim (`tests/host/shim/libdragon.h` and `shim.c`) stands in for `<libdragon.h>`: `color_t` and `RGBA32`, `debugf` (a no-op), `assertf` (plain `assert`) and `TICKS_READ()` (always 0). There is no joypad: the action layer takes `PadState` snapshots, which a test fills in directly (`test_action.c`). Rendering, display, RSP/RDP, audio and filesystem calls are deliberately missing: code that needs them isn't host-testable. Move the pure logic into its own file instead, as `mesh_build.c` was split from `mesh.c` and `particle.c` from `particle_draw.c`, and as the sound module keeps its voice and gain logic in `snd_mix.c`. The `ENGINE_HOT*` macros and `ENGINE_NOINIT` expand to nothing on the host.
 
@@ -873,12 +955,12 @@ Gotchas:
    float n_obj[3] ENGINE_NOINIT, c_obj[3] ENGINE_NOINIT;
    float nrm[3] ENGINE_NOINIT, world_pos[3] ENGINE_NOINIT;
    ```
-3. Add the object file to `src/engine/hot_text.ld`, which selects code **by object file name** (`*render/<file>.o(.text.engine_hot)`) or, for libdragon, by function section; `ENGINE_HOT` code of an unlisted file lands in the catch-all at the end. **Order matters: the block (24.7 KB after Wave 5 WC8, debug build) is larger than the 16 KB cache, so its last ~8.7 KB wrap onto its first.** It has three parts:
+3. Add the object file to `src/engine/hot_text.ld`, which selects code **by object file name** (`*render/<file>.o(.text.engine_hot)`) or, for libdragon, by function section; `ENGINE_HOT` code of an unlisted file lands in the catch-all at the end. **Order matters: the block (24.9 KB after Phase 3 S7b, debug build) is larger than the 16 KB cache, so its last ~8.9 KB wrap onto its first.** It has three parts:
    - **Head:** the particle code, the per-object loops around the shadow code (`ENGINE_HOT_HEAD`), the shadow code, the floor code, the matrix table's loop (`instance_matrix_draw`, `ENGINE_HOT_LOOP_ALT`, step 5), then the floor's helpers from other files (`ENGINE_HOT_FLOOR`, such as `fog_blend_color` in `atmosphere.c`). None of it runs while `mesh_draw` does, so the tail may wrap onto it.
    - **Middle:** what every phase shares: libdragon's triangle path, its per-group mode helpers and its command-buffer switch, then fog (`atmosphere.o`), the camera math (`camera.o`) and lighting (`lighting.o`).
    - **Tail:** `mesh.o`, then the engine's per-object loops around `mesh_draw` (`scene.o`'s `scene_draw_objects`, then `instance.o`'s `instance_draw`, both `ENGINE_HOT_LOOP`, listed by object file), then the catch-all: a game's own `ENGINE_HOT_LOOP` code and any other `ENGINE_HOT` code.
 
-   Each phase's code, from its first function to its last, must fit in 16 KB. The mesh phase runs from the middle to the end of the block (~900 bytes spare at S12a, about 110 from Phase 3 S5, **about 600 at Wave 5 WC8** in the debug build, after the per-object loops moved into the engine), so new tail code is paid from that margin: before adding per-triangle code, free bytes first, and measure with `tools/hot_map.py --icache`. Each head phase runs from its own code to the last shared function it calls, which sets the head's order: particles (fog and `mat4_mul_vec3`, the first camera function; ~300 bytes spare), then shadows (the camera math), then the floor (lighting). Code only one head phase uses goes with that phase, which is what `ENGINE_HOT_FLOOR` is for. Renaming or splitting a render file means editing this list; the particle renderer's move to `particle_draw.c` did. How this order was found: [HARDWARE.md](HARDWARE.md), "Layout rules".
+   Each phase's code, from its first function to its last, must fit in 16 KB. The mesh phase runs from the middle to the end of the block (~900 bytes spare at S12a, about 110 from Phase 3 S5, **about 600 at Wave 5 WC8** in the debug build, after the per-object loops moved into the engine), so new tail code is paid from that margin: before adding per-triangle code, free bytes first, and measure with `tools/hot_map.py --icache`. Each head phase runs from its own code to the last shared function it calls, which sets the head's order: particles (fog and `mat4_mul_vec3`, the first camera function; 176 bytes spare since Phase 3 S7b's textured particles (debug build), ~300 before), then shadows (the camera math), then the floor (lighting). Code only one head phase uses goes with that phase, which is what `ENGINE_HOT_FLOOR` is for. Renaming or splitting a render file means editing this list; the particle renderer's move to `particle_draw.c` did. How this order was found: [HARDWARE.md](HARDWARE.md), "Layout rules".
 4. A new drawing loop in the engine is a new phase: add its drawing function(s) to `ENGINE_DRAW` in `tools/hot_text.py`, for example `"decal": ["decal_draw"]`. (A game's own scene loops go into `tools/hot_game.py`, step 5.) Each phase is the roots plus the triangle path (`rdpq_triangle`, `rdpq_triangle_rsp`, `floorf`, `floor`), the per-group rdpq helpers and libdragon's command-buffer switch (`rspq_next_buffer` and what it calls: it runs whenever a command buffer fills, every ~20–30 triangles in libdragon's 2 KB ring, less often in the frame queue's chunks, which grow to 32 KB), extended transitively by every callee that lies inside the block (calls through function pointers are declared in `INDIRECT`). The tool fails if one of those functions lies outside the block or two of them need different lines at the same cache index. Callees outside the block are printed as notes, except those in `COLD_OK`: rare paths (block recording, a busy-RSP wait, asserts, logging) and the texture bind (`texture_bind`, which loads through libdragon's ~7 KB upload path: too large for the mesh phase; Phase 3 S6 keeps it to the binds that miss TMEM).
 5. **The loop that calls your drawing function once per object** runs between every two calls, so it belongs to the phase too (D35: the benchmark's object loop once shared 36 of the mesh phase's lines, +22 µs per object). Put it in a small function of its own marked `ENGINE_HOT_LOOP` (pinned in the tail, with `mesh_draw`) or `ENGINE_HOT_HEAD` (in the head, for loops around shadow or floor code): both keep it out of line and unrenamed. Add it to the phase's roots: an engine loop in `ENGINE_LOOPS` (`tools/hot_text.py`; a `?` marks one a game links only when it calls it, as the instance tables' loops), a game scene's loop in `ROOTS` of `tools/hot_game.py` with its scene callback's stack chain in `CHAINS` there (that file is the game's part of the checks: a name it lists that is not in the ELF is noted, not failed, so a ROM without that scene still passes). An engine loop reached through a cold wrapper of the engine's (`instance_draw_shadows` around `instance_shadow_casters`) is declared in `ENGINE_ENTRY` (`tools/hot_data.py`), so the wrapper's frame counts in the stack model. And pin what it calls per object (`mat4_from_srt` is `ENGINE_HOT`). **A loop that never runs in a scene with another loop of the tail can share that loop's lines** (`ENGINE_HOT_LOOP_ALT`, in the head, out of the tail's room: the engine's matrix-table loop `instance_matrix_draw`; the tail wraps onto it, and its own mesh phase in the checker guarantees it shares no line with the mesh code): give it a mesh phase of its own as a variant (`ENGINE_VARIANTS` in `tools/hot_text.py`, `"mesh_matrix": ("mesh", ["instance_matrix_draw"])`; a game's own in `VARIANTS` of its `hot_game.py`), with its chain under that name, keep it under about 200 bytes, and draw from the engine's pinned table (`src/engine/instance_table.h`) so the per-object reads have a fixed place too.
 6. Verify with `libdragon exec bash tools/ci_build.sh`, which checks both ELFs, or directly:

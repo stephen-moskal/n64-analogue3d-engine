@@ -34,6 +34,14 @@
  * (text, UI layer blits, the sky band). A recorded rspq block that binds
  * textures must not be replayed: the plan is made when the commands are
  * written.
+ *
+ * Parts (Phase 3 S7b): a texture too large for TMEM (a sprite sheet) is
+ * loaded one rectangle at a time, each its own entry keyed by the texture's
+ * key with TMEM_KEY_PART set and the rectangle (tmem_bind_part()). Two binds
+ * of the same rectangle share one load; another rectangle of the same
+ * texture is another entry, so a stale frame can never be taken for the one
+ * asked. Parts are placed and evicted like whole textures (a CI4 part loads
+ * its palette with it: 32x32 CI4 frames, four at once).
  */
 
 #include <stdint.h>
@@ -45,6 +53,12 @@
 #define TMEM_PAL_BLOCK0   (TMEM_BLOCKS / 2)         // palette 0 at 0x800: the upper half
 #define TMEM_MAX_ENTRIES  16
 #define TMEM_KEY_NONE     (-1)
+#define TMEM_KEY_PART     0x4000                    // set in a part's key (keys below it are whole textures)
+
+// A part of a texture: texels [s0, s1) x [t0, t1) of its image (Phase 3 S7b)
+typedef struct {
+    uint16_t s0, t0, s1, t1;
+} TmemRect;
 
 // What TMEM holds. Struct of arrays: a bind scans the keys (two D-cache
 // lines) and touches the rest only for the entry it finds.
@@ -57,6 +71,10 @@ typedef struct {
     uint32_t stamp[TMEM_MAX_ENTRIES];      // the bind that used it last
     uint32_t clock;                        // binds so far
     int16_t  tile;                         // key TILE0 describes, TMEM_KEY_NONE: unknown
+    // Parts (Phase 3 S7b), after the fields above so that tmem_bind() reads
+    // the struct as before
+    int8_t   tile_part;                    // the entry TILE0 describes while `tile` is a part's key
+    TmemRect part[TMEM_MAX_ENTRIES];       // the rectangle a part's entry holds
 } Tmem;
 
 // A texture as TMEM sees it
@@ -85,14 +103,22 @@ bool tmem_fits(const TmemTexture *tex);
 // it the texture is resident and TILE0 describes it
 TmemBind tmem_bind(Tmem *t, const TmemTexture *tex);
 
+// The same for one rectangle of a texture (Phase 3 S7b): `tex` describes the
+// part as loaded on its own (key: the texture's, below TMEM_KEY_PART; bytes:
+// the rectangle's TMEM pitch x rows; its palette) and must tmem_fits(). A
+// load sets TILE0 to the rectangle; a hit points TILE0 at it unless it
+// describes it already.
+TmemBind tmem_bind_part(Tmem *t, const TmemTexture *tex, TmemRect rect);
+
 // Another client overwrote TMEM bytes [addr, addr + bytes), and the tile
 // descriptors: every texture that overlaps them is gone, TILE0 is unknown
 void tmem_drop_range(Tmem *t, int addr, int bytes);
 void tmem_drop_all(Tmem *t);
-// The key's texture changed or was freed
+// The key's texture changed or was freed: its whole copy and every part
 void tmem_drop_key(Tmem *t, int key);
 
 bool tmem_resident(const Tmem *t, int key);
+bool tmem_resident_part(const Tmem *t, int key, TmemRect rect);
 int  tmem_resident_count(const Tmem *t);
 
 // Draw order by texture, for a table of n <= 255 draws in update or setup

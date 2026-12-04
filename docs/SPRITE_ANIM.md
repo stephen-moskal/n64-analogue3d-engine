@@ -1,8 +1,8 @@
 # Animated Sprites
 
-> **Status (2026-12-03): the logic and the assets exist; nothing draws animated sprites yet.** Drawing them is stage S7b (ROADMAP_v2 §7.3, planned). Today a game **can** author sheets (`assets/anim/<name>.json` with an indexed PNG and its `.mksprite` sidecar), have the build check and compile them to `.anim` files, load them (`anim_sheet_load()`), play clips with exact, frame-rate-independent timing, react to their events, and read the rectangle of the frame to show (`anim_sprite_rect()`); Bench = Anim measures the players on the console. A game **cannot** yet put an animated frame on screen through the engine: no billboard or particle renderer reads a player, the billboard quad's texture coordinates span one whole texture (any size since Wave 5, not a frame of a sheet: [BILLBOARDS.md](BILLBOARDS.md#limits)), and particles are flat-coloured squares. A game that needs it before S7b must upload the frame and draw the quad itself, as [What S7b reads](#what-s7b-reads) describes, and then counts as a TMEM client that calls `tmem_invalidate()` ([TEXTURES.md](TEXTURES.md#other-tmem-clients)). The recipe in EXTENDING.md ("Add an animated sprite sheet") ends at the same point.
+> **Status (2026-12-03, Phase 3 S7b): sheets are authored, played and drawn.** A game authors sheets (`assets/anim/<name>.json` with an indexed PNG and its `.mksprite` sidecar), the build checks and compiles them to `.anim` files, `anim_texture_load()` loads a sheet with its image into a texture slot, players run clips with exact, frame-rate-independent timing and fire events, and two renderers draw them: **animated billboards** (`BillboardData.anim` / `.sheet`, [Drawing a sheet](#drawing-a-sheet-phase-3-s7b)) and **textured particles** (`ParticleEmitterDef.sheet`, a frame per particle from its age). Bench = Anim measures the players, Bench = Sprites the drawing. Not done: billboards are lit cut-outs (no blended billboards), particles need a sheet that fits TMEM whole, and draws of a sheet larger than TMEM are not ordered by frame for you ([Limits of the drawing](#limits-of-the-drawing)).
 
-Sprite sheets and the logic that plays them (ROADMAP_v2 Phase 3 S7a): sheets described in JSON, compiled at build time, loaded at run time, and played by a deterministic fixed-point player. Drawing them is S7b's: the billboard and particle renderers read a player's frame rectangle and upload that part of the sheet. Nothing here draws or touches the RDP.
+Sprite sheets and the logic that plays them (ROADMAP_v2 Phase 3 S7a): sheets described in JSON, compiled at build time, loaded at run time, and played by a deterministic fixed-point player. Drawing them (Phase 3 S7b): a sheet's image in a texture slot, bound through the TMEM owner whole or one frame at a time, and the billboard and particle renderers that show a frame of it. The player itself draws nothing and never touches the RDP.
 
 ```
 assets/<image>.png + assets/<image>.mksprite ──── mksprite (the sprite rule) ────► rom:/<image>.sprite
@@ -12,9 +12,14 @@ assets/anim/<name>.json ──── tools/anim_build.py (every rule below; limi
                                                      │ anim_sheet_load() (checks every field; one allocation)
                                                      ▼
                                       AnimSheet ◄── AnimSprite (one per animated thing, 32 bytes)
-                                                     │ anim_sprite_update(p, dt): frame, events
+                                         │           │ anim_sprite_update(p, dt): frame, events
+   anim_texture_load(): the sheet        │           ▼
+   and rom:/<image>.sprite in a slot ────┘   anim_sprite_rect(p): the frame's texels
+   (AnimTexture)                                     │
                                                      ▼
-                                      anim_sprite_rect(p): the texels S7b uploads
+                     billboard_draw (BillboardData.anim) │ particle_draw (ParticleEmitterDef.sheet,
+                     the frame on the quad, bound whole  │ a frame per particle from its age,
+                     or a frame at a time (TMEM owner)   │ AnimClipTime; one bind per emitter)
 ```
 
 The model is the runtime mesh pipeline ([MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4)): the tool is the one place that enforces the rules, the loader is written from the byte layout in this document and refuses anything else, and the host tests run the real tool on committed JSON.
@@ -23,12 +28,17 @@ The model is the runtime mesh pipeline ([MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-
 
 | File | Contents |
 |---|---|
-| [src/render/anim_sprite.h](../src/render/anim_sprite.h), [anim_sprite.c](../src/render/anim_sprite.c) | `AnimSheet` and its loader, `AnimSprite` (the player); the limits. No rendering, no libm: compiled into the host tests |
+| [src/render/anim_sprite.h](../src/render/anim_sprite.h), [anim_sprite.c](../src/render/anim_sprite.c) | `AnimSheet` and its loader, `AnimSprite` (the player), `AnimClipTime` (a frame at a time, no player), the image check; the limits. No rendering, no libm: compiled into the host tests |
+| [src/render/anim_texture.h](../src/render/anim_texture.h), [anim_texture.c](../src/render/anim_texture.c) | `AnimTexture`: a sheet and its image in a texture slot, loaded, checked and freed together (S7b) |
+| [src/render/billboard.h](../src/render/billboard.h), [particle.h](../src/render/particle.h) | the two renderers that draw a sheet: `BillboardData.anim` / `.sheet`, `ParticleEmitterDef.sheet` / `.clip` / `.anim_time` (S7b) |
+| [src/render/texture.h](../src/render/texture.h), [tmem.h](../src/render/tmem.h) | `texture_load_sheet()`, `texture_select_part()`; the TMEM owner's parts (S7b, [TEXTURES.md](TEXTURES.md#sheets-and-frames)) |
 | [tools/anim_build.py](../tools/anim_build.py) | JSON source → ANM1, the rules, `--selftest` (CI, "Tools") |
 | [tools/gen_placeholder_sheet.py](../tools/gen_placeholder_sheet.py) | writes `assets/flipbook.png`, the placeholder sheet (run by hand; the PNG is committed) |
-| `assets/anim/*.json` | the sheets: `flipbook` (placeholder), `gem_spin`, `flame`, `sparkle` (rendered in Blender, `assets/blender/sprites.blend`) |
-| [src/scenes/bench_anim.c](../src/scenes/bench_anim.c) | Bench = Anim |
-| [tests/host/test_anim.c](../tests/host/test_anim.c) | host tests; fixtures `tests/host/data/test_anim_*.json` |
+| [tools/sheet_halve.py](../tools/sheet_halve.py) | halves an indexed sheet image (32×32 frames → 16×16), palette and transparency kept: a sheet that fits TMEM whole, for particles (run by hand; `--selftest`) |
+| `assets/anim/*.json` | the sheets: `flipbook` (placeholder), `gem_spin`, `flame`, `sparkle` (rendered in Blender, `assets/blender/sprites.blend`), and their halves `flipbook16`, `gem_spin16`, `flame16`, `sparkle16` |
+| [src/scenes/bench_anim.c](../src/scenes/bench_anim.c), [bench_sprites.c](../src/scenes/bench_sprites.c) | Bench = Anim (the player), Bench = Sprites (the drawing) |
+| [src/scenes/demo_gem.c](../src/scenes/demo_gem.c), [showcase_scene.c](../src/scenes/showcase_scene.c) | the demo's uses: the Legacy scene's crystal and its glint (an event), the Showcase's torch flames (textured particles) |
+| [tests/host/test_anim.c](../tests/host/test_anim.c) | host tests; fixtures `tests/host/data/test_anim_*.json`; the TMEM parts in `test_tmem.c`, textured particles in `test_particle.c` |
 
 ## The source format: `assets/anim/<name>.json`
 
@@ -116,8 +126,11 @@ An ordinary sprite: the Makefile's sprite rule builds `assets/<image>.png` into 
 | `gem_spin` | 128×64 CI4 (Blender) | 8 of 32×32 | `spin` (loop, 12 fps; `turn` at 0: a quarter turn of a four-fold crystal, seamless) | 148 B |
 | `flame` | 128×64 CI4 (Blender) | 8 of 32×32 | `burn` (loop, 12 fps) | 133 B |
 | `sparkle` | 128×64 CI4 (Blender) | 8 of 32×32 | `twinkle` (once, 16 fps; `peak` at 3), `idle` (ping-pong over 0–3, 12 fps) | 194 B |
+| `flame16`, `gem_spin16`, `sparkle16`, `flipbook16` | 64×32 CI4, each the sheet above halved by `tools/sheet_halve.py` (Phase 3 S7b) | 8 of 16×16 | as their 32×32 sheets (`flipbook16`: `count` only) | 133–194 B |
 
 The host tests and Bench = Anim depend on `flipbook` only, so that new content never breaks them. Its durations are binary fractions of a second (1/8, 1/16, 1/4 s), so its event rates are exact numbers (2, 4 and 2 per second at speed 1).
+
+**Whole in TMEM or a frame at a time.** A colour-indexed image may use the lower half of TMEM, 2 KB. The 128×64 CI4 sheets above are 4 KB of texels: they never fit whole, so they are drawn one frame at a time (each frame shown is uploaded, 512 bytes and the palette). The 64×32 `*16` sheets are 1 KB: bound whole, one upload serves every frame, and two of them fit TMEM at once. Billboards draw either kind; **particles need the whole kind** (every particle of an emitter draws from one bind, whatever frame it shows). `tools/sheet_halve.py` makes one from the other: `libdragon exec python3 tools/sheet_halve.py assets/flame.png assets/flame16.png` (the tools run in the container) halves an indexed PNG, keeping its palette and transparency (a 2×2 block becomes transparent when three or four of its texels are, else the palette entry nearest to the average of its opaque ones); write the JSON with `frame_size` halved. It runs by hand, like the placeholder generator, and the PNG is committed.
 
 ## ANM1 (`.anim`), version 1
 
@@ -284,16 +297,158 @@ Time is fixed point. A player keeps the time left in its current entry as an int
 
 The common case (the frame does not change) is inline in the header: a multiply, the range compare, the conversion, a 64-bit compare and subtract, one store (about 25 instructions in the benchmark's loop, no FPU conversion and no division). A frame change goes out of line (`anim_sprite_advance()`, ~1.1 KB): the entries crossed, their events, and the frame's place in the grid by a multiply with the sheet's `column_recip` (2^24 / columns + 1, exact for every frame below 256 in every grid up to 1,024 columns; the host test checks all of them) instead of a 37-cycle division.
 
-## What S7b reads
+## Drawing a sheet (Phase 3 S7b)
 
-Per sprite and frame: `anim_sprite_rect(&p)` (`s0, t0, s1, t1`, exclusive ends), and per sheet: `anim_sheet_sprite_path()` (load it with `sprite_load()`), `sheet.format` (a `tex_format_t`, checked against the sprite: `bench_anim.c` asserts that the `ANIM_FMT_*` values equal libdragon's), `frame_w` / `frame_h`. Upload one frame with `rdpq_tex_upload_sub(TILE0, &surface, &parms, r.s0, r.t0, r.s1, r.t1)` after the palette (`rdpq_tex_upload_tlut()` for CI4): the tool has checked that a frame fits TMEM on its own with the palette's half free, and a 4-bit sheet's frames start at even texels. The quad is then drawn with the sheet's own texture coordinates, `s0..s1 × t0..t1` (`rdpq_tex_upload_sub()` keeps them; a `surface_make_sub()` of the frame would start at 0, 0 but needs the frame's first byte 8-byte aligned, which a CI4 frame narrower than 16 texels does not give). Frames of one sheet share a palette; an empty sheet's rectangle is zero-size (draw nothing).
+Three pieces, all in `src/render/`:
 
-What a renderer still has to do itself, because S7a leaves it out:
+| Piece | What it does |
+|---|---|
+| `AnimTexture` (`anim_texture.h`) | A sheet and its image, loaded together: the `.anim`, then the sprite it names into a texture slot of a range, checked against each other (format, size), freed together |
+| Animated billboards (`billboard.h`) | `BillboardData.anim` (the player) and `.sheet` (the `AnimTexture`): the quad shows the player's current frame |
+| Textured particles (`particle.h`) | `ParticleEmitterDef.sheet` and `.clip`: each particle shows a frame of the clip chosen from its age, tinted and faded by its colour |
 
-- **Load the sheet's sprite** (`sprite_load(anim_sheet_sprite_path(&sheet))`, after a `stat()`: `sprite_load()` asserts on a missing file), keep it as long as the sheet, free it after the RDP is done with it (`engine_call_after_rdp()`), and **check its format and size against the sheet** (`sprite_get_format()` == `sheet.format`, width == columns × frame_w, height == rows × frame_h): the `.anim` names the sprite but does not hold it. `log_sheets()` in `bench_anim.c` does exactly this check.
-- **Hold players in 16-byte aligned storage** (`memalign(16, ...)` for heap arrays), and update each once per frame in the scene's `on_update`, never in draw code.
-- **Particles**: there is no stateless "frame at age t" yet; a particle that wants its own animation holds an `AnimSprite` (32 bytes) and updates it, or the renderer computes a frame from the particle's age itself. A finished once-clip costs only the inline test per update.
-- **Events** arrive as the mask and count of the last update: act on them right after the update that returned them.
+### A sheet and its image: `AnimTexture`
+
+```c
+#include "../render/anim_texture.h"
+
+static AnimTexture gem;                       // static storage: players and billboards keep pointers to it
+
+// on_init: the sheet, and rom:/gem_spin.sprite in the lowest free slot of 8..15
+AnimTextureStatus st = anim_texture_load(&gem, "rom:/anim/gem_spin.anim", 8, 15);
+if (st != ANIM_TEXTURE_OK) debugf("gem: %s\n", anim_texture_status_name(st));   // also logged: nothing loaded
+// on_cleanup
+anim_texture_free(&gem);
+```
+
+| | Behaviour |
+|---|---|
+| `anim_texture_load(t, anim_path, lo, hi)` | Loads the sheet into `t`, which must be zeroed (static storage) or freed: loading over a loaded one would leave its slot and its sheet behind, so debug builds assert (`anim_texture_free()` it first). It loads the sheet (`anim_sheet_load()`), looks for its sprite with `stat()` (a missing sprite is a status, not libdragon's assert), loads it with `texture_load_sheet()` into the lowest free slot of `lo..hi` (`lo == hi`: that slot, if free), and checks it with `anim_sheet_check_image()`: the sprite's texel format must be the sheet's and its size the grid's (columns × frame width by rows × frame height). `t->whole` says whether the image fits TMEM whole |
+| On failure | `ANIM_TEXTURE_SHEET` (the `.anim`; `t->sheet_status` says why), `_MISSING`, `_NO_SLOT` (the range is full, or the sprite is larger than TMEM in a form that cannot be loaded a part at a time: mipmaps, its own texparms, RGBA32; texture.c logs which), `_FORMAT`, `_SIZE`. Nothing stays loaded: the sheet is empty (its players show frame 0 and fire no events), no slot is held, drawing it draws nothing, and a debug build logs the path and the reason |
+| `anim_texture_free(t)` | The image's slot (`texture_free_slot()`: its sprite goes back to the heap once the RDP is past the frames that use it, D43; no wait, safe in update and cleanup code), then the sheet. Safe on one never loaded or already freed |
+| `anim_texture_ready(t)` | Loaded and checked. A zeroed `AnimTexture` is not |
+
+Players point at `&t->sheet`; billboards and emitter definitions point at the `AnimTexture`: give it static storage (or a struct the scene keeps) and never copy one that is loaded. Memory: the `.anim` file (133–404 B) and the sprite (a 128×64 CI4 sheet 4,480 B of heap with its header and palette, a 64×32 one 1,400–1,464 B; `BENCH_SPRITES_SHEET` rows in ares).
+
+### How a frame reaches TMEM
+
+`texture_load_sheet()` accepts a sprite larger than TMEM (`texture_load_slot()` asserts on one). The billboard and particle renderers bind the slot through the TMEM owner ([TEXTURES.md](TEXTURES.md#sheets-and-frames)):
+
+- **The image fits TMEM whole** (`t->whole`; 2 KB of CI4 texels at most, e.g. 64×32 of 16×16 frames): it is bound whole, and the texture coordinates of the quad pick the frame. Every frame of the sheet costs **one upload per frame of the game at most**, and none while it stays resident; a billboard of it costs what a static billboard does.
+- **It does not** (the 128×64 CI4 sheets): each draw selects its frame (`texture_select_part()`) and the owner loads that rectangle alone, with its palette, keyed by the slot *and* the rectangle: two draws of the same frame share one upload, another frame is another entry, so a stale frame can never be drawn for the one asked. Four 32×32 CI4 frames fit at once. Upload count per frame of the game: one per frame shown when the draws are grouped by frame, up to one per draw when they cycle through more frames than fit (8 frames shown, unordered: every draw loads, as Bench = Sprites shows).
+
+Text, UI blits and the panorama empty TMEM every frame in every scene today ([TEXTURES.md](TEXTURES.md#what-survives-from-one-frame-to-the-next)), so a sheet is loaded at least once per frame of the game in which it is drawn.
+
+### Animated billboards
+
+```c
+#include "../render/anim_texture.h"
+#include "../render/billboard.h"
+
+static AnimTexture   gem_tex;
+static AnimSprite    gem;                           // 16-byte aligned by its type
+static BillboardData gem_bb;
+
+static void my_init(Scene *scene) {
+    billboard_init();
+    anim_texture_load(&gem_tex, "rom:/anim/gem_spin.anim", 8, 15);
+    anim_sprite_init(&gem, &gem_tex.sheet);
+    anim_sprite_play_name(&gem, "spin");
+    gem_bb = (BillboardData){
+        .mode = BILLBOARD_SPHERICAL, .width = 40.0f, .height = 40.0f,   // in the frame's aspect: square
+        .color = {255, 255, 255}, .anim = &gem, .sheet = &gem_tex,
+    };
+    scene_add_object(scene, &SCENE_OBJECT(.position = {280.0f, -50.0f, -90.0f}, .data = &gem_bb,
+                                          .on_draw = billboard_draw));
+}
+
+static void my_update(Scene *scene, float dt) {
+    (void)scene;
+    anim_sprite_update(&gem, dt);                   // in the update, never in draw code
+}
+
+static void my_cleanup(Scene *scene) {
+    (void)scene;
+    billboard_cleanup();
+    anim_texture_free(&gem_tex);
+}
+```
+
+The quad shows the player's frame at `width` × `height` world units: the size is the caller's, so give it the frame's aspect (`height = width * frame_h / frame_w`). `texture_slot` is not used. A sheet not loaded (or freed) draws nothing; an empty sheet's frame is zero-size and draws nothing. Debug builds assert that the player plays the `AnimTexture`'s own sheet. Many sprites without spending scene objects (`SCENE_MAX_OBJECTS`, 32): `billboard_draw_at(&data, &position, scene_view_camera(), scene_view_light())` from `on_draw`, one `mesh_draw()` each, as Bench = Sprites draws up to 64. Everything else is the static billboard's ([BILLBOARDS.md](BILLBOARDS.md#animated-billboards)): lit like a flat face toward the camera, one-bit cut-out, Z written, no sorting needed.
+
+**Draw order.** Billboards are opaque (cut-out, Z written), so their order changes the uploads, not the picture. Draw the billboards of one sheet one after another (scene objects draw in array order: add them together). For a sheet larger than TMEM, draw them grouped by the frame they show, re-ordered every frame in the update (Bench = Sprites' variant 1 does it with a counting sort over `anim_sprite_frame()`): one upload per frame shown instead of up to one per billboard.
+
+### Textured particles
+
+```c
+#include "../render/anim_texture.h"
+#include "../render/particle.h"
+
+static AnimTexture flame_tex;                     // a sheet that fits TMEM whole: 64x32 of 16x16 frames
+static const ParticleEmitterDef flames = PARTICLE_EMITTER_DEF(
+    .spawn_rate = 14.0f, .burst_count = 0, .lifetime_min = 0.3f, .lifetime_max = 0.6f,
+    .velocity_min = {-8.0f, 30.0f, -8.0f}, .velocity_max = {8.0f, 70.0f, 8.0f},
+    .color_start = {255, 235, 200, 235}, .color_end = {250, 120, 50, 0},
+    .scale_start = 9.0f, .scale_end = 4.0f, .blend_mode = PARTICLE_BLEND_ALPHA,
+    .sheet = &flame_tex, .clip = 0, .anim_time = PARTICLE_ANIM_AGE);
+
+// on_init, the sheet first: the emitter is refused without it
+anim_texture_load(&flame_tex, "rom:/anim/flame16.anim", 0, 7);
+particle_init();
+int e = particle_emitter_create(&flames, (vec3_t){0.0f, 40.0f, 0.0f}, 10);   // -1: logged why
+particle_emitter_set_active(e, true);
+// on_cleanup: the emitters, then the sheet they draw from
+particle_cleanup();
+anim_texture_free(&flame_tex);
+```
+
+| Field (`ParticleEmitterDef`) | Default | Meaning |
+|---|---|---|
+| `sheet` | NULL: flat squares, as before | the `AnimTexture` the particles show a frame of |
+| `clip` | 0 | the sheet's clip (an index: `anim_sheet_clip_index()` at run time, or the order in the JSON) |
+| `anim_time` | `PARTICLE_ANIM_AGE` | `PARTICLE_ANIM_AGE`: the clip at its own durations from each particle's birth (a loop wraps, a once-clip holds its last frame); `PARTICLE_ANIM_LIFE`: one pass of the clip stretched over each particle's life, however long it lives |
+
+A particle is born on the clip's first frame; each `particle_update()` gives it the frame at its age (`anim_clip_time_frame()`, below) and keeps the frame's texel origin in the sheet in two bytes of the particle that were padding (the pool keeps its size and D-cache colours; so every frame of a particle sheet starts within its first 256 texels across and down, `PARTICLE_SHEET_MAX_ORIGIN`). The renderer draws the quad with `TRIFMT_ZBUF_TEX` and the combiner TEX0 × PRIM: the particle's colour tints the frame, its alpha fades it, a transparent texel draws nothing, in both blend modes; fog dims it as a flat particle (the prim colour), with no texture-coordinate cost. All particles of an emitter share one bind of the sheet, once per emitter per frame: an emitter needs a sheet that is loaded and fits TMEM whole when it is created, else `particle_emitter_create()` returns -1 and logs why (not loaded, larger than TMEM, a frame starting past texel 255, no such clip). The flat path is unchanged: an emitter without a sheet draws as before, command for command.
+
+### Frames without a player: `AnimClipTime`
+
+```c
+AnimClipTime ct;
+anim_clip_time_init(&ct, &sheet, anim_sheet_clip_index(&sheet, "burn"));   // once: the clip's pass
+int frame = anim_clip_time_frame(&ct, age_ticks);                          // ticks of 1/65536 s
+int f = anim_clip_frame_at(&sheet, clip, ticks);                           // the two in one
+```
+
+The frame a clip shows a given time after it started at speed 1, with nothing stored per sprite (what the particles use: no `AnimSprite` per particle): once holds its last entry, loop wraps, ping-pong goes there and back over the inner entries, exactly as the player (the host test steps a player and the helper side by side through every clip of the placeholder sheet for six seconds). No events. A lookup is a modulo and a walk to the entry. A clip that does not exist (or a sheet never loaded) shows frame 0 for ever. `anim_sheet_frame_cell(&sheet, frame, &col, &row)` gives the frame's place in the grid by the player's multiply, without a division.
+
+### Limits of the drawing
+
+- **Particles need a sheet that fits TMEM whole** (2 KB of CI4 texels: 64×32 of 16×16, or 64×64 of 32×32 frames); a larger one is refused at emitter creation. Halve a billboard sheet for them with `tools/sheet_halve.py` (above).
+- **Draws of a sheet larger than TMEM are not ordered by frame for you**: order them in your update (above), or pay up to one upload per draw.
+- **CI8 sheets larger than TMEM, and sheets the TMEM owner cannot plan** (mipmapped, their own texparms, RGBA32) draw correctly but upload at every draw that changes frame (CI8: every part's palette takes the whole upper half) or at every bind (unplanned): keep sheets CI4 ([TEXTURES.md](TEXTURES.md#sheets-and-frames)). `t->whole` is true for an unplanned sheet that fits, so a particle emitter accepts one; it then uploads once per emitter and frame.
+- Billboards stay lit, one-bit cut-outs; the frame's aspect is yours to keep in `width` / `height`.
+- **Frame edges.** The engine draws every frame with its texture coordinates inset by half a texel (`ANIM_UV_INSET`, `anim_rect_uv()`; the particles the same, computed once per slice), so bilinear filtering never takes texels from the neighbouring frame of a sheet bound whole, and a sheet bound whole and one bound a frame at a time (clamped to the frame) show the same texels. What the artist still minds: the filter blends neighbouring texels *inside* a frame, so a texel next to a transparent one (alpha 0) lends its colour to the edge pixels: give transparent palette entries a colour close to the sprite's edge (entry 0 of the shipped CI4 sheets is black); and the outermost half texel of each frame is not shown.
+- Additive particles over bright pixels wrap rather than saturate ([PARTICLES.md](PARTICLES.md#known-limits)); a textured one wraps where its texel times its colour sums past white (the Showcase's additive view shows it).
+- A textured particle costs more CPU than a flat one: libdragon's textured triangle carries texture coordinates and a 1/W per vertex (below).
+
+### Cost (Bench = Sprites)
+
+`make BENCH=1 BENCH_KIND=SPRITES` (or Debug → Bench = Sprites; not part of All): 23 steps, param = variant × 1000 + count. Billboards are drawn by the kind's draw hook with `billboard_draw_at()` on a grid, each with its own player started at its own frame (every frame of a sheet on screen at once); particles are Bench = All's Particles definition (four corner emitters, the same sizes, colours and rates), flat or on `flame16`, so flat and textured compare in one ROM. One `BENCH_SPRITES` row per step (uploads, their bytes, the owner's hits and misses per frame, `uploads_ok`: no more uploads than sheets where the sheets fit whole; triangles, the billboards' µs from the timed draw hook and the particles' from the profiler's `particle_draw`, per sprite), one `BENCH_SPRITES_SHEET` row per sheet; a picture ROM (`BENCH_SHOTS=1`) adds a `BENCH_SPRITES_SHOT` row per step with the particles alive and drawn at the picture's frame. In ares (2026-12-04, debug ROM, `build/wt/s7b-ares/sprites3/sprites3.log`; indicative only: the console's numbers come from the next sitting):
+
+| Step | Uploads / frame | µs per billboard / particle |
+|---|---|---|
+| 8 / 32 / 64 billboards, `gem_spin` (> TMEM), list order | 8 / 32 / 64 (one per draw: 8 frames cycle through 4 places) | 335 / 321 / 323 |
+| 32 / 64 billboards, `gem_spin`, grouped by frame | 8 / 8 (one per frame shown) | 218 / 199 |
+| 8 / 32 / 64 billboards, `gem_spin16` (whole) | 1 / 1 / 1 | 181 / 151 / 147 |
+| 32 / 64 billboards, four whole sheets, grouped by sheet | 4 / 4 | 166 / 155 |
+| 32 / 64 static billboards (reference) | 1 / 1 | 156 / 151 |
+| 64 / 128 flat particles, additive; 128 alpha | 0 | 27.2 / 26.0; 26.0 |
+| 32 / 64 / 96 / 128 textured particles, additive | 1 | 48.9 / 42.7 / 41.0 / 40.1 |
+| 128 textured, alpha; mixed (2 alpha + 2 additive) | 1 | 40.0; 40.2 |
+| 32 whole billboards (2 sheets) + 128 textured particles | 2 | 159 / 38.9 |
+| 16 large, slow textured particles (variant 11: a picture of the frames, not a cost step; its emitters run a lifetime at setup, so it starts full) | 1 | 58.6 (15.9 drawn per frame) |
+
+`uploads_ok` is `yes` in every step whose sheets fit whole. A billboard of a sheet bound whole costs what a static one does (a few µs of frame selection); one frame uploaded per billboard roughly doubles it. A textured particle costs about 1.5 times a flat one in ares (40.1 against 26.0 µs at 128): the textured triangle's extra per-vertex work in libdragon (texture coordinates and a division for 1/W per vertex), plus the frame's texture coordinates in the renderer; the bind is once per emitter.
 
 ## Bench = Anim
 
@@ -323,6 +478,8 @@ On the Analogue 3D (2026-12-03, 3Dos 1.7.0 Unleashed+, debug ROM): 0.92 µs per 
 
 `tests/host/test_anim.c` loads sheets built by the real tool (the host Makefile builds `assets/anim/flipbook.json` and the fixtures `tests/host/data/test_anim_*.json` into `tests/host/build/anim/`): `test_anim_grid` cuts the placeholder's image into 32 frames of 16×16 with 16 event ids and a clip of 64 entries, `test_anim_big` into two 64×64 frames (CI4 at TMEM's 2 KB, one event: the name table's padding). They cover the sheet's fields and lookups, the frame rectangles and the reciprocal, the player's modes, events (skips, wraps, whole passes, ping-pong turns, backwards, speed 0, pause, play while paused, a sheet freed under a player), clip switching, the three step patterns, the event counts against the clips' definition, every corruption of the loader's table on the placeholder (each leaves the sheet empty) and truncation at every section boundary.
 
+Phase 3 S7b added: the image check (format, size, an empty or never-loaded sheet), the frame cells by the reciprocal, and `AnimClipTime` stepped beside a player through every clip of the placeholder for six seconds (once, loop, ping-pong, uneven and 100 ms durations, backwards through the sheet) plus the boundaries by the numbers; in `test_tmem.c` the owner's parts (a frame resident, another frame another entry, a rectangle one texel off not the same part, whole and parts of one key apart, LRU over parts, grouped against cycling frames: 8 loads against 16, dropping a key drops its parts, another client's load drops what it overlaps); in `test_particle.c` the sheet checks at create, the frames by age and over the life, and the batches' textured slices.
+
 ## Limits
 
 | Limit (`anim_sprite.h`) | Value | Why |
@@ -337,3 +494,5 @@ On the Analogue 3D (2026-12-03, 3Dos 1.7.0 Unleashed+, debug ROM): 0.92 µs per 
 | `ANIM_MAX_DURATION_S` | 60 | the longest frame, in s (durations are ticks of 1/65536 s, `ANIM_TICKS_PER_SECOND`); the tool reads it too |
 | `ANIM_MAX_SPEED` | 2^20 | speeds are clamped to ± this |
 | one update | 1,024 s of clip time | |
+| a particle sheet | its image whole in TMEM: 2 KB of CI4 or CI8 texels, 4 KB of the other formats | one bind per emitter serves every frame its particles show |
+| a sheet larger than TMEM | not RGBA32, no mipmaps or texparms of its own | its frames are planned by the TMEM owner like whole textures |

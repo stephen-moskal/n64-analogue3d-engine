@@ -5,6 +5,7 @@
 #include "game_textures.h"
 #include "demo_sky.h"
 #include "demo_lod.h"
+#include "demo_gem.h"
 #include "demo_light_anim.h"
 #include <string.h>
 #include <stdio.h>
@@ -641,6 +642,9 @@ static void demo_init(Scene *scene) {
     spawn_billboard(scene, TEX_BILLBOARD_TREE, BILLBOARD_CYLINDRICAL,
         100.0f, 130.0f, (vec3_t){-350, -30, 200}, 255, 255, 255);
 
+    // An animated billboard beside the first tree, and its glint (Phase 3 S7b)
+    demo_gem_init(scene);
+
     ball_prev_vy = 0.0f;
     hud_fps = 0.0f;
     hud_fps_ticks = 0;
@@ -1041,6 +1045,7 @@ static void demo_update(Scene *scene, float dt) {
         apply_point_lights(scene);
     demo_light_anim_update(scene, dt);         // Light Anim: moves the lights just applied
     demo_lod_update(scene);                    // LOD: a level per mesh object
+    demo_gem_update(scene, dt);                // the animated billboard and its event
     if (settings_take(SETTING_SHADING))
         mesh_set_shading_override((MeshShadingOverride)settings_int(SETTING_SHADING));
 
@@ -1247,6 +1252,7 @@ static void demo_cleanup(Scene *scene) {
     emitter_torch_l = -1;
     emitter_torch_r = -1;
     billboard_cleanup();
+    demo_gem_cleanup();
     demo_sky_cleanup();
     demo_lod_cleanup();
     demo_light_anim_cleanup(scene);

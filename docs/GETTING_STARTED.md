@@ -32,7 +32,7 @@ sc64deployer debug                                    # second terminal: the ROM
 
 **What the log says** (debug build), in order: `Minimal example` (the title the game gave the engine), the display's boot rows (`DISPLAY_HDR`, `DISPLAY,boot,...`), `Audio: off (EngineConfig.audio): ...` (the game asked for no audio), `Scene loaded: Minimal (5 objects)` and its `SCENE,switch` row, then the engine's banner and its per-second `BOOT` rows.
 
-**What is in the ROM:** the engine and the example's two `.c` files; its filesystem holds the engine's two UI fonts and nothing else. The release ROM is 384 KB and needs 574 KB of static RAM (code, data and the cache-layout pads), against 624 KB and 818 KB for the demo (CI prints both under "Budgets").
+**What is in the ROM:** the engine and the example's two `.c` files; its filesystem holds the engine's two UI fonts and nothing else. The release ROM is 384 KB and needs 588 KB of static RAM (code, data and the cache-layout pads), against 640 KB and 852 KB for the demo (Phase 3 S7b, D47; CI prints both under "Budgets").
 
 ## 2. Read the source
 

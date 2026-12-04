@@ -115,7 +115,7 @@ What you must not do: keep a `sprite_t *` of your own and `sprite_free()` it whi
 |---|---|
 | 0–5 | cube faces (`TEX_CUBE_FRONT` … `TEX_CUBE_LEFT`, `GAME_CUBE_FACE_PATHS` / `_SLOTS` for a `Scene` initialiser, `game_textures_load_cube()` for the benchmark) |
 | 6, 7 | billboard marker and tree (`TEX_BILLBOARD_MARKER` / `TEX_BILLBOARD_TREE`) |
-| 8–15 | the textures of runtime meshes in the viewer and the Showcase, loaded on demand by the engine's resolver (`mesh_textures.h`, its default range: [MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh)) |
+| 8–15 | the textures of runtime meshes in the viewer and the Showcase, loaded on demand by the engine's resolver (`mesh_textures.h`, its default range: [MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh)); in the Legacy scene and the benchmark, which have no runtime meshes, sprite sheets (`GAME_SHEET_SLOT_LO` / `_HI`, Phase 3 S7b). The Showcase loads its sheet into 0–7 (`GAME_SHOWCASE_SHEET_SLOT_LO` / `_HI`), which it does not use otherwise |
 
 ### Slots on demand: `texture_load()`
 
@@ -180,7 +180,7 @@ LRU's weak spot: a sequence of more textures than fit, repeated, misses on every
 
 ### Other TMEM clients
 
-Every other piece of code that loads TMEM or sets a tile descriptor overwrites what the owner placed, so it calls `tmem_invalidate()` (`render/tmem.h`), once per draw call; the next bind loads again. A new client must either bind through the owner (`texture_bind()` for a slot texture) or call `tmem_invalidate()`, or the next bind trusts stale contents and the wrong texture shows. The next one is Phase 3 S7b's animated sprites: drawn through `mesh_draw()` with slot textures they bind through the owner; loading their frames any other way (a sheet blitted or loaded by hand) makes them a client that invalidates.
+Every other piece of code that loads TMEM or sets a tile descriptor overwrites what the owner placed, so it calls `tmem_invalidate()` (`render/tmem.h`), once per draw call; the next bind loads again. A new client must either bind through the owner (`texture_bind()` for a slot texture) or call `tmem_invalidate()`, or the next bind trusts stale contents and the wrong texture shows. Phase 3 S7b's animated sprites are no such client: billboards bind their sheet through `mesh_draw()` and particles through `texture_bind()`, whole or a frame at a time ([Sheets and frames](#sheets-and-frames)); a sheet blitted or loaded by hand would be one.
 
 | Client | Where it invalidates | When in the frame | What it overwrites |
 |---|---|---|---|
@@ -206,6 +206,33 @@ TMEM itself survives everything between frames (attach, detach, the Z clear, the
 | Viewer | the HUD (text) | nothing |
 
 So in every scene each frame's 3-D pass starts with an empty TMEM, and what S6 gains is residency within the frame: across the draws and groups of the 3-D pass, one load per distinct texture when the draws are grouped by texture. A frame with no text, no blit and no panorama keeps up to two RGBA16 or four CI4 textures resident into the next one (0 loads per frame while the visible textures fit; the host tests show it, and a Showcase build with its HUD and panorama switched off for the measurement loaded 0.01 times per frame, when the turning relic showed a new face, with 4.9 hits), but no scene draws such frames today. It would take text and UI that do not load TMEM over the textures: libdragon's font code loads its glyph atlases from TMEM address 0 and `rdpq_tex_blit()` uses all of TMEM, with no way to confine them to a part of it at this libdragon pin; a text renderer that loads glyphs into a reserved region (or HUD drawing that ends the frame anyway, with the panorama off) would let textures persist.
+
+## Sheets and frames
+
+Phase 3 S7b: a sprite sheet's image is a texture slot like any other, with one difference: it may be larger than TMEM. The 128×64 CI4 sheets of 32×32 frames are 4 KB of texels, where a colour-indexed image may use the lower half of TMEM, 2 KB. Most code loads a sheet through `anim_texture_load()` ([SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b)), which calls these:
+
+```c
+int  texture_load_sheet(const char *path, int lo, int hi);       // as texture_load(), the sprite may exceed TMEM
+bool texture_slot_parts(int slot);                                // the slot is bound a part at a time
+void texture_select_part(int slot, int s0, int t0, int s1, int t1);   // the part the next binds load
+int  texture_slot_format(int slot);                               // tex_format_t; FMT_NONE when empty
+```
+
+- **A sheet that fits TMEM whole** is an ordinary slot: `texture_bind()` loads it whole through the owner, and the texture coordinates of the quad that shows a frame select it. One load serves every frame of the sheet.
+- **A sheet that does not** (`texture_slot_parts()`) is bound one rectangle at a time. Before each draw that binds the slot, `texture_select_part()` names the frame's texels; `texture_bind()` (unchanged: it reaches such a slot on the path of every sprite the owner does not plan whole) asks the owner with `tmem_bind_part()`. A part's entry keeps the slot's key with `TMEM_KEY_PART` set and the rectangle beside it, so a part is resident only for that exact rectangle: two draws of the same frame share one load, another frame is another entry, and a stale frame can never be drawn for the one asked. On a miss the palette is loaded first (`rdpq_tex_upload_tlut()`), then the rectangle with `rdpq_tex_upload_sub()`, which leaves TILE0 describing it at the sheet's own texture coordinates (`s0..s1 × t0..t1`); on a hit TILE0 is pointed at it again when it describes something else. Parts are placed and evicted like whole textures (LRU over binds; four 32×32 CI4 frames fit with their palettes, each part with a palette block of its own); freeing or reloading the slot drops its parts with it. Counted as `tex_uploads`, `tex_hits`, `tex_misses` like any bind; `tex_upload_bytes` is the rectangle's bytes and its palette.
+- **What it cannot hold:** a sheet larger than TMEM must be a sprite the owner can plan (not RGBA32, no mipmaps, no texparms of its own): `texture_load_sheet()` refuses another with `TEX_SLOT_NONE` and a log line. `texture_load_slot()` and `texture_load()` keep asserting on a sprite larger than TMEM: an ordinary texture that does not fit is a mistake to catch at load time.
+- **Two cases that work, slowly** (documented, not refused: the picture is right): a **CI8** sheet larger than TMEM puts every part's palette at entry 0, the whole upper half, so any two parts evict each other: one upload per draw that changes frame, however the draws are ordered. And a sheet that fits but is one the owner cannot plan (mipmaps, its own texparms, RGBA32) is loaded whole at every bind, like any such sprite ([TMEM residency](#tmem-residency)): one upload per draw. Make sheets CI4 (or a 16-bit format) without mipmaps.
+
+Uploads per frame of the game, drawing N sprites of a sheet (the frame queue and the TMEM clients above: every frame starts empty):
+
+| Sheet | Drawn | Uploads |
+|---|---|---|
+| fits whole (a sprite the owner plans: not mipmapped, not RGBA32) | any order | 1 per sheet |
+| several that fit whole | grouped by sheet | 1 per sheet; cycling through more sheets than fit (two 1 KB CI4 sheets at once), up to one per draw |
+| larger than TMEM | grouped by the frame shown | 1 per frame shown (8 for a sheet of 8 frames) |
+| larger than TMEM | in an order that cycles through more frames than fit | up to 1 per draw |
+
+`tests/host/test_tmem.c` checks the parts' keys and the last two rows (8 loads grouped, 16 cycling, for 16 draws of 8 frames); Bench = Sprites measures all four ([SPRITE_ANIM.md](SPRITE_ANIM.md#cost-bench--sprites)).
 
 ## Draw order by texture
 
@@ -323,11 +350,12 @@ For larger textures, consider CI4/CI8 (indexed color) or split into tiles.
 
 | File | Purpose |
 |------|---------|
-| [src/render/texture.h](../src/render/texture.h) | The slot API (`texture_load_slot`, `texture_load`, `texture_slot_size`, `texture_bind`, `texture_order_table`) |
-| [src/render/texture.c](../src/render/texture.c) | Slot table, load/free, sprite description, binds (loads, tile, TLUT mode), upload stats |
+| [src/render/texture.h](../src/render/texture.h) | The slot API (`texture_load_slot`, `texture_load`, `texture_slot_size`, `texture_bind`, `texture_order_table`; sheets: `texture_load_sheet`, `texture_select_part`) |
+| [src/render/texture.c](../src/render/texture.c), [texture_part.c](../src/render/texture_part.c) | Slot table, load/free, sprite description, binds (loads, tile, TLUT mode), upload stats; a sheet's part bind (its commands in `texture_part.c`, so that `texture_bind()` keeps its pinned code) |
+| [src/render/anim_texture.h](../src/render/anim_texture.h), [anim_texture.c](../src/render/anim_texture.c) | A sprite sheet and its image, loaded into a slot together ([SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b)) |
 | [src/render/mesh_textures.h](../src/render/mesh_textures.h), [mesh_textures.c](../src/render/mesh_textures.c), [mesh_textures_load.c](../src/render/mesh_textures_load.c) | The resolver that loads a runtime mesh's textures into slots on demand ([MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh)) |
 | [src/scenes/game_textures.h](../src/scenes/game_textures.h) | The demo game's slot plan and cube faces |
-| [src/render/tmem.h](../src/render/tmem.h), [tmem.c](../src/render/tmem.c) | The TMEM owner: placement, eviction, invalidation, draw order (pure; `tests/host/test_tmem.c`) |
+| [src/render/tmem.h](../src/render/tmem.h), [tmem.c](../src/render/tmem.c) | The TMEM owner: placement, eviction, invalidation, draw order, a texture's parts (pure; `tests/host/test_tmem.c`) |
 | [src/scene/scene.c](../src/scene/scene.c) | Loads and frees each scene's declared textures |
 | [src/scenes/bench_tmem.c](../src/scenes/bench_tmem.c) | Bench = TMEM |
 | [Makefile](../Makefile), [src/scenes/game.mk](../src/scenes/game.mk) | Asset conversion rules (PNG → sprite); the demo's RGBA16 twins (`TEX_TWINS`, debug ROMs only) |

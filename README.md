@@ -21,7 +21,7 @@ All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGIN
 | ![Sunset atmosphere preset: purple-to-orange sky gradient, fog and projected shadows](docs/images/atmosphere-sunset.png) | ![Night preset with point lights: torch flames on the pillars light the pillars and floor tiles](docs/images/atmosphere-night-point-lights.png) |
 | **Atmosphere**: 7 presets with sky gradients, fog and linked lighting | **Point lights**: torch particles and per-tile floor lighting at night |
 | ![Dialog text box with a speaker name plate and typewriter text](docs/images/dialog-box.png) | ![Benchmark scene drawing 48 flat-shaded pillars](docs/images/benchmark-objects.png) |
-| **Dialog**: conversations written in JSON, typewriter reveal, pages and choices | **Benchmark scene**: 21 kinds of stress steps plus All, CSV rows over USB |
+| **Dialog**: conversations written in JSON, typewriter reveal, pages and choices | **Benchmark scene**: 22 kinds of stress steps plus All, CSV rows over USB |
 | ![Profiler overlay page: CPU time per engine stage with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
 | **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, including input lag |
 | ![Input overlay page: four controller ports with live button squares and sticks, each player's context stack](docs/images/overlay-input.png) | |
@@ -54,9 +54,9 @@ The scene the game boots into: a courtyard of meshes made in Blender around the 
 | **Shadows and floor** | Blob shadows and projected shadow silhouettes on the floor plane; a checkered floor grid lit and fogged per tile | [LIGHTING.md](docs/LIGHTING.md) |
 | **Atmosphere** | Fog (hardware for meshes, CPU for the floor and particles), sky gradients, 7 presets with linked lighting | [LIGHTING.md](docs/LIGHTING.md), [SKY.md](docs/SKY.md) |
 | **Sky panorama and post-effects** | A 360-degree 1280×64 CI4 horizon band over the gradient, turned with the camera and faded by fog and light; colour grades and the scene fade as one full-screen blended pass | [SKY.md](docs/SKY.md) |
-| **Billboards** | Camera-facing textured quads (spherical and cylindrical modes) | [BILLBOARDS.md](docs/BILLBOARDS.md) |
-| **Particles** | Emitter-based system with pool allocation, additive and alpha blending (fire, smoke), direct RDP batch renderer | [PARTICLES.md](docs/PARTICLES.md) |
-| **Sprite animation** | Sprite sheets from JSON, a deterministic player (loop, once, ping-pong, events). The logic only: nothing draws an animated sprite until stage S7b | [SPRITE_ANIM.md](docs/SPRITE_ANIM.md) |
+| **Billboards** | Camera-facing textured quads (spherical and cylindrical modes), static or showing an animated sprite sheet's frames | [BILLBOARDS.md](docs/BILLBOARDS.md) |
+| **Particles** | Emitter-based system with pool allocation, additive and alpha blending (fire, smoke), flat or each particle a frame of a sprite sheet by its age, direct RDP batch renderer | [PARTICLES.md](docs/PARTICLES.md) |
+| **Sprite animation** | Sprite sheets from JSON, a deterministic player (loop, once, ping-pong, events), drawn on billboards and particles through the TMEM owner (a sheet whole, or a frame at a time when it is larger than TMEM) | [SPRITE_ANIM.md](docs/SPRITE_ANIM.md) |
 | **Physics** | Semi-fixed timestep, gravity, bounce, impulse, ground detection, resting contact, kinematic bodies | [PHYSICS.md](docs/PHYSICS.md) |
 | **Audio** | Crossfading music, 8 prioritised SFX voices, positional sound, master/music/SFX volumes | [AUDIO.md](docs/AUDIO.md) |
 | **Collision** | Sphere and AABB colliders, raycasting, layers, camera pushout | [COLLISION.md](docs/COLLISION.md) |
@@ -65,7 +65,7 @@ The scene the game boots into: a courtyard of meshes made in Blender around the 
 | **UI** | Three styles, cached text layers, HUD panels, tabbed menu (model + view), text box; the Start-menu driver every menu scene uses (`src/ui/menu_driver.c`: the game passes its menu and its sounds) | [UI.md](docs/UI.md), [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Settings** | Options from a game's own table: choices and values side by side, typed accessors, change tracking, remappable controls; the engine's own options (frame rate, latency, display, volumes) in one call (the demo's table is `src/scenes/game_settings.c`) | [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Dialog** | Conversations in JSON compiled at build time; events, conditions, variables, choices | [DIALOG.md](docs/DIALOG.md) |
-| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene (21 kinds + All); mesh viewer; screenshot tour; remote restart and pictures from the console (SC64, debug ROMs); host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md), [VIEWER.md](docs/VIEWER.md) |
+| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene (22 kinds + All); mesh viewer; screenshot tour; remote restart and pictures from the console (SC64, debug ROMs); host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md), [VIEWER.md](docs/VIEWER.md) |
 
 ## The Scenes in the ROM
 
@@ -73,7 +73,7 @@ The ROM holds four scenes; Start → Debug → **Scene** switches between them (
 
 - **Showcase** ([SHOWCASE.md](docs/SHOWCASE.md)), the scene the game boots into: a shrine courtyard of 22 props made in Blender, with levels of detail, smooth-shaded stone and bronze, the relic cube turning over its pedestal, four times of day (Day, Sunset, Dusk, Night), each an atmosphere preset with its colour grade from Sunset on, four animated point lights, torch flames and sparkles, the sky panorama, ten named views and a measured auto tour. 60 FPS on the console in every view, 8.1–10.8 ms of CPU.
 - **Legacy** (the original demo, `src/scenes/demo_scene.c`): the scene where every option of the Start menu applies.
-  - Textured rotating cube, pillars, pyramid, platform, a sphere and four boulders with levels of detail, billboard trees
+  - Textured rotating cube, pillars, pyramid, platform, a sphere and four boulders with levels of detail, billboard trees, a spinning crystal (an animated billboard) whose glint plays on its events
   - Orbital, fixed and follow cameras; the analog stick orbits, the C-buttons zoom and shift the view
   - Blinn-Phong lighting with configurable sun direction, colour and intensity; flat or smooth shading; point lights with per-tile floor illumination, torch flames and an optional flicker and orbit
   - Blob and projected shadows
@@ -85,7 +85,7 @@ The ROM holds four scenes; Start → Debug → **Scene** switches between them (
   - A dialog conversation with choices (Debug → Dialog)
   - Background music and sound effects (muted at boot: Start → Sound → Master)
   - Scene reset without a console restart
-- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 21 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind. CSV rows over USB.
+- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 22 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha, sprites) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind. CSV rows over USB.
 - **Viewer** ([VIEWER.md](docs/VIEWER.md)): one mesh at a time, the built-in shapes and every runtime mesh in the ROM, with its counts, load time, heap, geometry colours and draw time. Start opens the Start menu; leave through Debug → Scene.
 
 ## Quick Start
@@ -181,7 +181,7 @@ n64-analogue3d-engine/
 │   │                          # instance (the engine's per-object draw loops), draw_order; lighting, light_anim,
 │   │                          # shadow, floor; atmosphere + atmosphere_preset (fog, sky gradient, presets),
 │   │                          # skybox + sky_band (panorama), postfx + postfx_grade; texture + tmem (slots, the TMEM
-│   │                          # owner); billboard; particle + particle_draw; anim_sprite (sprite-sheet player)
+│   │                          # owner); billboard; particle + particle_draw; anim_sprite (sprite-sheet player), anim_texture (a sheet with its image)
 │   ├── input/                 # pad (controller state per port), action (players, contexts, bindings), input (the core)
 │   ├── collision/             # Sphere/AABB colliders, raycasting, layers
 │   ├── physics/               # Bodies: gravity, bounce, impulse, ground detection
@@ -247,7 +247,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 - **Atmosphere**: Hybrid fog (hardware RDP + CPU), sky gradients with a 360-degree panorama band, 7 presets with linked lighting hints, colour grades
 - **Input**: controllers read at every vblank; the frame acts on the read of the vblank it starts at, 2 vblanks from read to screen by default in a light scene (1 with low-latency pacing), measured for every frame ([ENGINE.md](docs/ENGINE.md#input-and-latency-s9))
 - **Performance**: CPU-bound; 64 flat 32-triangle pillars (~1,000 triangles drawn) hold 60 FPS on the Analogue 3D with 14.6 ms of CPU per frame, 32 need 7.8 ms, and the triangle loop takes about 9 µs per drawn triangle; the Showcase runs at 60 FPS with 8.1–10.8 ms of CPU (3Dos 1.7.0 with the Unleashed+ overclock, the project's benchmark reference since 2026-12; [BENCHMARKS.md](docs/BENCHMARKS.md))
-- **Footprint** (2026-12-03, commit `e48e04e`): ROM 884,736 bytes (debug) / 638,976 bytes (release), 818 KB of static code and data in release; the minimal example game 393,216 bytes of release ROM and 574 KB of static RAM. CI fails a release ROM over 4 MB or over 1 MB of static code and data (`tools/rom_budget.py`)
+- **Footprint** (2026-12-04, Phase 3 S7b, with D47's anchored data): ROM 917,504 bytes (debug) / 655,360 bytes (release), 852 KB of static code and data in release; the minimal example game 393,216 bytes of release ROM and 588 KB of static RAM. CI fails a release ROM over 4 MB or over 1 MB of static code and data (`tools/rom_budget.py`)
 
 ### Critical Hardware Rule
 

@@ -1,0 +1,11 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "flipbook16",
+  "source": {"generator": "tools/sheet_halve.py", "from": "assets/flipbook.png"},
+  "image": "flipbook16",
+  "frame_size": [16, 16],
+  "clips": [
+    {"name": "count", "mode": "loop", "range": [0, 7], "fps": 8}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "sparkle16",
+  "source": {"generator": "tools/sheet_halve.py", "from": "assets/sparkle.png"},
+  "image": "sparkle16",
+  "frame_size": [16, 16],
+  "events": ["peak"],
+  "clips": [
+    {"name": "twinkle", "mode": "once", "range": [0, 7], "fps": 16,
+     "events": [{"at": 3, "event": "peak"}]},
+    {"name": "idle", "mode": "pingpong", "range": [0, 3], "fps": 12}
+  ]
+}

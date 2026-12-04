@@ -173,7 +173,127 @@ static void test_anim_frame_grid(void) {
         anim_sprite_update(&p, 1.0f / 32.0f);
     }
     CHECK(same);
+    // A frame's cell, as the player finds it
+    bool cells = true;
+    for (int f = 0; f < 32; f++) {
+        int col, row;
+        anim_sheet_frame_cell(&s, f, &col, &row);
+        cells &= col == f % 8 && row == f / 8;
+    }
+    CHECK(cells);
     anim_sheet_free(&s);
+}
+
+// --- Sheets and their images (Phase 3 S7b) ---
+
+static void test_anim_check_image(void) {
+    AnimSheet s;
+    CHECK(load(&s, "flipbook"));                        // 8 frames of 32x32 in a 4 x 2 grid, CI4
+    CHECK(anim_sheet_check_image(&s, ANIM_FMT_CI4, 128, 64) == ANIM_IMAGE_OK);
+    CHECK(anim_sheet_check_image(&s, ANIM_FMT_RGBA16, 128, 64) == ANIM_IMAGE_FORMAT);
+    CHECK(anim_sheet_check_image(&s, ANIM_FMT_CI8, 128, 64) == ANIM_IMAGE_FORMAT);
+    CHECK(anim_sheet_check_image(&s, ANIM_FMT_CI4, 128, 32) == ANIM_IMAGE_SIZE);
+    CHECK(anim_sheet_check_image(&s, ANIM_FMT_CI4, 64, 128) == ANIM_IMAGE_SIZE);
+    anim_sheet_free(&s);
+    CHECK(anim_sheet_check_image(&s, ANIM_FMT_CI4, 128, 64) == ANIM_IMAGE_NO_SHEET);   // freed: empty
+    AnimSheet zero;
+    memset(&zero, 0, sizeof(zero));                     // never loaded
+    CHECK(anim_sheet_check_image(&zero, ANIM_FMT_CI4, 128, 64) == ANIM_IMAGE_NO_SHEET);
+    CHECK(anim_sheet_check_image(NULL, ANIM_FMT_CI4, 128, 64) == ANIM_IMAGE_NO_SHEET);
+}
+
+// A frame's texture coordinates (Phase 3 S7b): half a texel inside the frame
+// on every side, in the billboards' form (anim_rect_uv) and the particles'
+// (cell x frame size + ANIM_UV_INSET, then + the span the renderer computes
+// once per slice): the same floats. The first and last frame of a row and of
+// a column, for 32- and 16-texel frames
+static bool uv_frame_ok(const AnimSheet *s, int col, int row) {
+    int frame = row * s->columns + col;
+    AnimUV uv = anim_rect_uv(anim_sheet_frame_rect(s, frame));
+    const float fw = s->frame_w, fh = s->frame_h;
+    const float span_w = fw - 2.0f * ANIM_UV_INSET, span_h = fh - 2.0f * ANIM_UV_INSET;   // particle_sheet.c
+    const float ps0 = (float)col * fw + ANIM_UV_INSET, ps1 = ps0 + span_w;                 // particle_draw.c
+    const float pt0 = (float)row * fh + ANIM_UV_INSET, pt1 = pt0 + span_h;
+    bool ok = uv.s0 == col * fw + 0.5f && uv.s1 == (col + 1) * fw - 0.5f &&
+              uv.t0 == row * fh + 0.5f && uv.t1 == (row + 1) * fh - 0.5f;
+    ok &= uv.s0 == ps0 && uv.s1 == ps1 && uv.t0 == pt0 && uv.t1 == pt1;
+    ok &= uv.s0 > col * fw && uv.s1 < (col + 1) * fw && uv.t0 > row * fh && uv.t1 < (row + 1) * fh;
+    if (!ok) printf("  uv of frame %d (%d, %d): %g,%g-%g,%g\n", frame, col, row, uv.s0, uv.t0, uv.s1, uv.t1);
+    return ok;
+}
+
+static void test_anim_frame_uv(void) {
+    static const char *const sheets[] = {"flipbook", "test_anim_grid"};    // 4 x 2 of 32x32, 8 x 4 of 16x16
+    for (unsigned k = 0; k < 2; k++) {
+        AnimSheet s;
+        CHECK(load(&s, sheets[k]));
+        const int c = s.columns - 1, r = s.rows - 1;
+        CHECK(uv_frame_ok(&s, 0, 0) && uv_frame_ok(&s, c, 0));           // a row's first and last
+        CHECK(uv_frame_ok(&s, 0, r) && uv_frame_ok(&s, c, r));           // a column's last, the other corner
+        int col, row;
+        anim_sheet_frame_cell(&s, s.frame_count - 1, &col, &row);       // the cell the particles store
+        CHECK(col == c && row == r && uv_frame_ok(&s, col, row));
+        anim_sheet_free(&s);
+    }
+}
+
+// --- Frames without a player (Phase 3 S7b) ---
+
+// Every clip of the placeholder against a player stepped 1/64 s at a time
+// (exact: 1024 ticks a step) for six seconds: the same frame at every step,
+// forwards, in once, loop and ping-pong clips, with uneven durations (bounce,
+// blink) and 100 ms ones (fill: 6554 ticks, not a binary fraction)
+static void test_anim_frame_at(void) {
+    AnimSheet s;
+    CHECK(load(&s, "flipbook"));
+    bool same = true;
+    for (int clip = 0; clip < s.clip_count; clip++) {
+        AnimClipTime ct;
+        CHECK(anim_clip_time_init(&ct, &s, clip));
+        AnimSprite p;
+        anim_sprite_init(&p, &s);
+        anim_sprite_play(&p, clip);
+        for (int step = 0; step <= 6 * 64; step++) {
+            int want = anim_sprite_frame(&p);
+            same &= anim_clip_time_frame(&ct, (uint32_t)step * 1024u) == want &&
+                    anim_clip_frame_at(&s, clip, (uint32_t)step * 1024u) == want;
+            anim_sprite_update(&p, 1.0f / 64.0f);
+        }
+    }
+    CHECK(same);
+
+    // By the numbers. count: 8 fps (8192 ticks a frame), a loop
+    AnimClipTime ct;
+    anim_clip_time_init(&ct, &s, 0);
+    CHECK(ct.pass == 65536 && ct.count == 8 && ct.mode == ANIM_LOOP);
+    CHECK(anim_clip_time_frame(&ct, 0) == 0 && anim_clip_time_frame(&ct, 8191) == 0);
+    CHECK(anim_clip_time_frame(&ct, 8192) == 1 && anim_clip_time_frame(&ct, 65535) == 7);
+    CHECK(anim_clip_time_frame(&ct, 65536) == 0 && anim_clip_time_frame(&ct, 10 * 65536 + 3 * 8192) == 3);
+    // fill: once, 8 x 6554 ticks; the last frame stays
+    anim_clip_time_init(&ct, &s, 1);
+    CHECK(anim_clip_time_frame(&ct, 7 * 6554 - 1) == 6 && anim_clip_time_frame(&ct, 7 * 6554) == 7);
+    CHECK(anim_clip_time_frame(&ct, 8 * 6554) == 7 && anim_clip_time_frame(&ct, 0xFFFFFFFFu) == 7);
+    // bounce: ping-pong over 0-3, 250/125/125/250 ms: 0 1 2 3 2 1, a pass of one second
+    anim_clip_time_init(&ct, &s, 2);
+    CHECK(ct.pass == 65536);
+    static const struct { uint32_t ms; int frame; } bounce[] = {
+        {0, 0}, {249, 0}, {250, 1}, {375, 2}, {500, 3}, {749, 3}, {750, 2}, {875, 1}, {999, 1}, {1000, 0}, {1250, 1},
+    };
+    bool pp = true;
+    for (unsigned i = 0; i < sizeof(bounce) / sizeof(bounce[0]); i++)
+        pp &= anim_clip_time_frame(&ct, bounce[i].ms * 65536u / 1000u) == bounce[i].frame;
+    CHECK(pp);
+    // countdown: backwards through the sheet, 7 first
+    CHECK(anim_clip_frame_at(&s, 3, 0) == 7 && anim_clip_frame_at(&s, 3, 4096) == 6);
+
+    // A clip that does not exist, a sheet never loaded: frame 0 for ever
+    CHECK(!anim_clip_time_init(&ct, &s, 5) && anim_clip_time_frame(&ct, 123456) == 0);
+    CHECK(!anim_clip_time_init(&ct, &s, -1) && anim_clip_frame_at(&s, 9, 1) == 0);
+    AnimSheet zero;
+    memset(&zero, 0, sizeof(zero));
+    CHECK(!anim_clip_time_init(&ct, &zero, 0) && anim_clip_time_frame(&ct, 0xFFFFFFFFu) == 0);
+    anim_sheet_free(&s);                                // empty: its clip 0 shows frame 0
+    CHECK(anim_clip_time_init(&ct, &s, 0) && anim_clip_time_frame(&ct, 1000000) == 0);
 }
 
 // --- The player ---
@@ -789,6 +909,9 @@ void run_anim_tests(void) {
     RUN_TEST(test_anim_sheet_flipbook);
     RUN_TEST(test_anim_sheet_limits_content);
     RUN_TEST(test_anim_frame_grid);
+    RUN_TEST(test_anim_check_image);
+    RUN_TEST(test_anim_frame_uv);
+    RUN_TEST(test_anim_frame_at);
     RUN_TEST(test_anim_player_basics);
     RUN_TEST(test_anim_player_pingpong);
     RUN_TEST(test_anim_player_once);

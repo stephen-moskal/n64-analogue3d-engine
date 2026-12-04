@@ -1,6 +1,6 @@
 # Particle System
 
-Emitter-based particles for fire, sparks, magic and smoke: a fixed pool of 128 particles shared by up to 8 emitters, simulated on the CPU (gravity, drag, colour and size over the lifetime) and drawn as flat-coloured camera-facing quads sent straight to the RDP, additive (light) or alpha-blended (smoke, dust). Effects are data (`ParticleEmitterDef`), so one definition can drive any number of emitters.
+Emitter-based particles for fire, sparks, magic and smoke: a fixed pool of 128 particles shared by up to 8 emitters, simulated on the CPU (gravity, drag, colour and size over the lifetime) and drawn as camera-facing quads sent straight to the RDP, flat-coloured or showing a frame of an animated sprite sheet ([Textured particles](#textured-particles), Phase 3 S7b), additive (light) or alpha-blended (smoke, dust). Effects are data (`ParticleEmitterDef`), so one definition can drive any number of emitters.
 
 ## Quick start
 
@@ -46,7 +46,7 @@ static void my_cleanup(Scene *scene) {
 }
 ```
 
-A burst instead (an explosion, an impact): `.burst_count = 30` and `particle_emitter_burst(handle)` when it happens; `particle_emitter_set_position()` moves the spawn point. Limits: `PARTICLE_MAX_POOL` (128) particles and `PARTICLE_MAX_EMITTERS` (8) emitters for the whole engine (`src/render/particle.h:11-12`); the pool is pinned in the D-cache, so it cannot grow without a cache-layout change ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)). Additive particles over bright pixels wrap instead of saturating ([Known limits](#known-limits)): prefer the alpha blend where they overlap bright backgrounds, as the showcase does.
+A burst instead (an explosion, an impact): `.burst_count = 30` and `particle_emitter_burst(handle)` when it happens; `particle_emitter_set_position()` moves the spawn point. Limits: `PARTICLE_MAX_POOL` (128) particles and `PARTICLE_MAX_EMITTERS` (8) emitters for the whole engine (`src/render/particle.h:12-13`); the pool is pinned in the D-cache, so it cannot grow without a cache-layout change ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)). Additive particles over bright pixels wrap instead of saturating ([Known limits](#known-limits)): prefer the alpha blend where they overlap bright backgrounds, as the showcase does.
 
 ## Files
 
@@ -55,6 +55,7 @@ A burst instead (an explosion, an impact): `.burst_count = 30` and `particle_emi
 | [src/render/particle.h](../src/render/particle.h) | public API, `ParticleEmitterDef`, limits |
 | [src/render/particle.c](../src/render/particle.c) | simulation: pool, emitters, spawning, `particle_update()`, and `particle_batches()`, which groups the emitters by blend mode for the renderer. No rendering calls, so it is compiled into the host tests ([tests/host/test_particle.c](../tests/host/test_particle.c)) |
 | [src/render/particle_draw.c](../src/render/particle_draw.c) | renderer, `particle_draw()`. `ENGINE_HOT`: linked into the hot-text block (`*render/particle_draw.o` in `src/engine/hot_text.ld`, phase `particle` in `tools/hot_text.py`) |
+| [src/render/particle_sheet.c](../src/render/particle_sheet.c) | `particle_slice_mode()`: a textured emitter's render mode and sheet bind, once per emitter slice (cold code, `COLD_OK` in `tools/hot_text.py`; Phase 3 S7b) |
 | [src/render/particle_internal.h](../src/render/particle_internal.h) | `Particle`, `ParticleEmitter` and the pool state shared by the two `.c` files. Not a public API: include `particle.h` |
 
 The split (Phase 2 S3) keeps the simulation testable on the host and lets the hot-text linker script pick the renderer by its object file name (see [EXTENDING.md](EXTENDING.md#add-per-triangle-render-code)).
@@ -73,6 +74,9 @@ The split (Phase 2 S3) keeps the simulation testable on the host and lets the ho
 | `scale_start`, `scale_end` | quad half-size in world units at birth and at death |
 | `spawn_shape`, `spawn_radius` | `PARTICLE_SPAWN_POINT`, or `PARTICLE_SPAWN_SPHERE` with this radius |
 | `blend_mode` | `PARTICLE_BLEND_ADDITIVE` adds light (fire, sparks, magic); `PARTICLE_BLEND_ALPHA` covers what is behind it by its alpha (smoke, dust). See [Rendering](#rendering) |
+| `sheet` | NULL (default): flat squares. NULL only in a definition built with an initialiser (`PARTICLE_EMITTER_DEF(...)`, a braced one) or with static storage, which definitions need anyway: a struct filled field by field on the stack carries the toolchain's fill pattern there. An `AnimTexture` (a loaded sprite sheet that fits TMEM whole): each particle shows a frame of it. See [Textured particles](#textured-particles) |
+| `clip` | the sheet's clip the particles play, by index (default 0) |
+| `anim_time` | `PARTICLE_ANIM_AGE` (default): the clip at its own durations from each particle's birth; `PARTICLE_ANIM_LIFE`: one pass of the clip stretched over each particle's life |
 
 From `demo_scene.c`:
 
@@ -134,7 +138,7 @@ particle_pool[128]
 |---|---|
 | `particle_init()` | clears the pool and the emitters and seeds `rand()`; call it in `on_init`, before creating emitters |
 | `particle_cleanup()` | clears everything; call it in `on_cleanup` (every handle becomes invalid) |
-| `particle_emitter_create(def, position, pool_size)` | handle 0–7, or -1 (debug builds log why, once per cause); the new emitter is **inactive**. `def` needs static storage (debug builds assert on a stack address) |
+| `particle_emitter_create(def, position, pool_size)` | handle 0–7, or -1 (debug builds log why: a limit once per cause, a refused sheet every time); the new emitter is **inactive**. `def` needs static storage (debug builds assert on a stack address); a textured `def`'s sheet must be loaded and fit TMEM whole ([Textured particles](#textured-particles)) |
 | `particle_emitter_destroy(handle)` | kills its particles and frees its slot |
 | `particle_emitter_set_position(handle, pos)` | moves the spawn point; live particles stay where they are |
 | `particle_emitter_burst(handle)` | spawns up to `burst_count` particles at once, active or not |
@@ -236,9 +240,47 @@ Colour (each RGBA channel, clamped to 0–255) and scale are then interpolated l
    The quad spans the camera's right and up axes, so it lies parallel to the image plane (the camera has no roll) and projects to a screen-aligned square at a single depth. One transform gives all four corners exactly; S3 replaced four corner transforms and a frustum-sphere test with it. Particles beyond the far plane, entirely off screen or crossing the guard band are skipped.
 5. **Fog.** When fog is on, `f = 1 − fog_calculate_factor(clip.w)`. An additive particle's RGBA is multiplied by `f`: fading to black is fading out, whereas blending toward the fog colour would make distant particles brighter. An alpha particle's alpha alone is multiplied, so distant smoke thins into the fog and keeps its colour.
 6. `rdpq_set_prim_color()` is issued only when the colour differs from the previous particle's.
-7. Two `TRIFMT_ZBUF` triangles per particle: X, Y and Z only, no texture, no TMEM.
+7. Two `TRIFMT_ZBUF` triangles per particle: X, Y and Z only, no texture, no TMEM. A textured emitter's particles: two `TRIFMT_ZBUF_TEX` triangles with the frame's texture coordinates, after its slice's mode and bind ([Textured particles](#textured-particles)).
 
 **Z read without Z write.** Opaque geometry drawn earlier hides the particles behind it, but particles don't hide each other or anything drawn after them. Additive blending doesn't depend on order. Alpha blending does, and **alpha particles are not sorted by depth**: where puffs overlap, a nearer one may be covered by a farther one drawn later, which shows little at the low alphas smoke uses. The alpha batch is drawn first, so smoke covers what is behind it and fire seen through smoke stays bright. Draw particles after all opaque geometry: the demo and the benchmark call `particle_draw()` at the start of `on_post_draw`, before the HUD.
+
+## Textured particles
+
+Phase 3 S7b: an emitter whose definition names a sprite sheet (`ParticleEmitterDef.sheet`, an `AnimTexture` from `anim_texture_load()`, [SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b)) draws each particle as a frame of the sheet's clip, chosen from the particle's age, instead of a flat square. Everything else is the flat particle's: the same pool, simulation, colour and size over the lifetime, blend modes, fog and order.
+
+```c
+#include "../render/anim_texture.h"
+#include "../render/particle.h"
+
+static AnimTexture flame_tex;                       // a sheet that fits TMEM whole (64x32 of 16x16 frames)
+static const ParticleEmitterDef flames = PARTICLE_EMITTER_DEF(
+    .spawn_rate = 14.0f, .burst_count = 0, .lifetime_min = 0.3f, .lifetime_max = 0.6f,
+    .velocity_min = {-8.0f, 30.0f, -8.0f}, .velocity_max = {8.0f, 70.0f, 8.0f},
+    .color_start = {255, 235, 200, 235}, .color_end = {250, 120, 50, 0},
+    .scale_start = 9.0f, .scale_end = 4.0f, .blend_mode = PARTICLE_BLEND_ALPHA,
+    .sheet = &flame_tex, .clip = 0, .anim_time = PARTICLE_ANIM_AGE);
+static int flame_emitter = -1;
+
+static void my_init(Scene *scene) {
+    (void)scene;
+    anim_texture_load(&flame_tex, "rom:/anim/flame16.anim", 0, 7);   // first: the emitter checks it
+    particle_init();
+    flame_emitter = particle_emitter_create(&flames, (vec3_t){0.0f, 40.0f, 0.0f}, 10);
+    particle_emitter_set_active(flame_emitter, true);
+}
+
+static void my_cleanup(Scene *scene) {
+    (void)scene;
+    particle_cleanup();                                 // the emitters, then the sheet they draw from
+    anim_texture_free(&flame_tex);
+}
+```
+
+- **The sheet must fit TMEM whole** (2 KB of CI4 texels: a 64×32 sheet of 16×16 frames, or 64×64 of 32×32). Every particle of an emitter draws from one bind of the sheet, once per emitter per frame, whatever frames its particles show. `particle_emitter_create()` returns -1 and logs why when the sheet is not loaded, does not fit whole, has a frame that starts past texel 255 across or down (the particle keeps the origin in a byte, `PARTICLE_SHEET_MAX_ORIGIN`: a 512×8 CI4 strip fits TMEM but is refused), or has no such clip. The 128×64 sheets of 32×32 frames do not fit: halve one with `tools/sheet_halve.py` (`flame16` is `flame` halved; [SPRITE_ANIM.md](SPRITE_ANIM.md#the-sheet-image)).
+- **The frame.** A particle is born on the clip's first frame. `PARTICLE_ANIM_AGE` (default) plays the clip at its own durations from the particle's birth (a loop wraps, a once-clip holds its last frame); `PARTICLE_ANIM_LIFE` stretches one pass of the clip over the particle's life, however long it lives (an explosion puff that ends on the clip's last frame). `particle_update()` sets each textured particle's frame (`anim_clip_time_frame()`: a modulo and a short walk per particle; a division for its age in `PARTICLE_ANIM_AGE`) and keeps the frame's texel origin in the sheet in two bytes that were padding: the pool keeps its 44-byte particles, its size and its D-cache colours. The clip is read from the sheet at every update (one walk of it per emitter and frame), so nothing of the sheet is kept past a frame: a sheet freed under a live emitter draws nothing (its slice is skipped), one loaded again is followed.
+- **Drawing.** The renderer draws a textured emitter's slice with the combiner TEX0 × PRIM and `TRIFMT_ZBUF_TEX`: the particle's colour tints the frame, its alpha fades it, a transparent texel draws nothing, in either blend mode; fog dims it as it dims a flat one (the prim colour, on the CPU). The quad's four corners carry the frame's texels in the sheet, inset by half a texel (`s0 + 0.5 .. s1 - 0.5`: the origin from the update plus 0.5, plus the span computed once per slice; two additions per axis and no multiplication per particle; no texel of the next frame is filtered in) and a constant 1/W, written once per slice (the quad lies at one depth; perspective correction is off). The mode and the bind are set once per slice by cold code (`particle_slice_mode()`); a flat slice after a textured one gets the flat mode back. **The flat path is unchanged:** a frame without textured emitters sends the same commands as before (the per-particle loop gained one branch on the slice's kind).
+- **Order.** Alpha-blended emitters, flat or textured, are drawn before additive ones, as before; nothing is depth-sorted. Within a blend, emitters are drawn in handle order (the order of creation after `particle_init()`): create the textured ones after the flat ones, and those of one sheet one after another, so the renderer switches to the textured mode once per frame and never back (a textured slice after another of the same sheet keeps its mode and bind; one with no live particle is skipped).
+- **Cost** (ares, Bench = Sprites, indicative): 40.0–48.9 µs per textured particle against 26.0–27.2 µs per flat one, the same 128-particle definition; one upload per frame for the sheet (1,052 bytes). The difference is libdragon's textured triangle (texture coordinates and a division for 1/W per vertex) and the frame's coordinates. Console numbers: [BENCHMARKS.md](BENCHMARKS.md) when measured. A rectangle per particle (`TEXTURE_RECTANGLE` with the depth from `rdpq_mode_zoverride()`) would skip the triangle setup entirely; it would mean pinning libdragon's rectangle code in the particle phase, which has 176 bytes of its 16 KB span left (debug build).
 
 ## Stats, profiler and cost
 
@@ -282,13 +324,23 @@ About 22 µs of CPU per particle, the same for both blend modes (the 128 step ne
 | smoke | burst of 12, **alpha-blended**, rises slowly and spreads (scale 7 → 24), dark grey thinning out over 1.6–2.8 s | 16 | above the left pillar (−250, 115, 0); bursts with the fire |
 | torch L, torch R | continuous, 20 per second, 0.3–0.8 s | 16 each | on both pillars while Lighting → Pt Lights is On; created and destroyed with that item |
 | benchmark (×4) | continuous, 0.9 s lifetime, rate = slice ÷ 0.9 s; additive, all alpha (param 1128) or two of each (2128) | particles ÷ 4 each | the four corners (±150, 0, ±150) |
+| Bench = Sprites (×4) | the benchmark's definition, flat or textured with `flame16` (a frame by age), variants 5–10 ([SPRITE_ANIM.md](SPRITE_ANIM.md#cost-bench--sprites)) | particles ÷ 4 each | the four corners |
+| Showcase flames (×2) | textured: `flame16`'s `burn` by age, 14 per second, 0.3–0.6 s, scale 9 → 4, warm white fading to orange; alpha-blended (the tour's last view: additive) | 10 each | above the two torches, lit with their lights ([SHOWCASE.md](SHOWCASE.md)) |
+
+## The particle phase's stack (`tools/hot_data.py`)
+
+`particle_draw()` runs on the stack under your scene's post-draw callback, and its frame (464 bytes in the debug build since Phase 3 S7b; 416 before) must stay off the D-cache colours of the particle pool, which is pinned at 0x0300–0x18FF (`src/engine/hot_data.ld`): a stack line on the pool's colours would evict a particle's line at every particle. The stack grows down, so a larger frame above `particle_draw()` pushes it toward the pool. `tools/hot_data.py` (CI) checks it: in the demo's debug build the particle phase's stack starts at 0x1930, three 16-byte lines above the pool's last one, so about 48 more bytes of frames in the chain (your post-draw callback, or anything between it and `scene_manager_draw`) fail it with `particle: pinned particle_pool shares N D-cache lines with the stack`. What to do then:
+
+1. **Keep the post-draw callback's own frame small:** move its locals (text buffers, `TextBoxConfig`s, menus) into a `noinline` helper it calls after `particle_draw()`, as `benchmark_scene.c`'s `draw_step_desc()` does; the helper's frame is not under `particle_draw()`.
+2. **List your post-draw chain** in your game's `hot_game.py`, `CHAINS = {"particle": [["my_post_draw"]], ...}`. Without it the check models the stack from `scene_manager_draw`'s frame alone, does not count your callback's frame, and may pass a layout that fails. **A game that draws particles lists its post-draw chain** (the demo lists `bench_post_draw`, `demo_post_draw`, `showcase_post_draw`).
+3. Or **lower `PARTICLE_MAX_POOL`**: the pool ends 44 bytes lower per particle ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)).
 
 ## Known limits
 
 - **Alpha particles are not depth-sorted** (see Rendering), and all alpha particles are drawn before all additive ones, whatever their depth.
 - **Slices are reclaimed only from the tail** (see Pool and emitters), and a slice's size is fixed when the emitter is created.
 - 128 particles (`PARTICLE_MAX_POOL`) and 8 emitters (`PARTICLE_MAX_EMITTERS`) in total, for the whole engine (`src/render/particle.h`). The pool is pinned to a fixed D-cache colour (`src/engine/hot_data.ld`), so a larger one is a cache-layout change ([CONFIG.md](CONFIG.md#particles-srcrenderparticleh)). Past either, `particle_emitter_create()` returns -1 and debug builds log the limit once.
-- Flat-coloured squares: no texture, rotation or animation, and scene lights don't affect them. The sheet logic for animated particles exists ([SPRITE_ANIM.md](SPRITE_ANIM.md)); drawing it is Phase 3 S7b, planned.
+- Flat-coloured squares or frames of a sheet that fits TMEM whole (Phase 3 S7b; a larger sheet is refused): no rotation, and scene lights don't affect them. A textured particle costs more CPU than a flat one ([Textured particles](#textured-particles)).
 - No clipping: a particle whose centre is nearer than the near plane is dropped whole, and so is a quad crossing the guard band. All four corners share the centre's depth.
 - libdragon's `rdpq_mode.h` notes that the RDP's additive blend doesn't saturate: a sum above 1.0 wraps around to 0. Many bright particles over a bright background may show dark pixels. ares shows it as coloured noise in the benchmark's dense clusters of bright orange particles; it hasn't been characterised on the A3D yet.
 - Spawn randomness is seeded from the tick counter, so runs don't repeat exactly.

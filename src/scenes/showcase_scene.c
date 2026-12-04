@@ -18,6 +18,7 @@
 #include "asset_view.h"
 #include "game_menu.h"
 #include "game_settings.h"
+#include "game_textures.h"
 #include "../render/mesh_lod.h"
 #include "../render/mesh_textures.h"
 #include "../render/floor.h"
@@ -237,13 +238,21 @@ static const uint8_t TINT[MESH_LOD_MAX_LEVELS][3] = {
 static const ParticleEmitterDef sparkle_fx[2] = BLENDS(SPARKLE_FX);
 #define SPARKLE_POOL 20             // ~15 alive (9 per second for ~1.7 s)
 
+// The torches' flames (Phase 3 S7b): textured particles, each a frame of the
+// flame16 sheet's "burn" by its age (render/anim_texture.h, PARTICLES.md
+// "Textured particles"), the sheet's 16x16 frames tinted warm and faded by
+// the particle's colour. As many particles as the flat flames had (the SHOW
+// rows' triangles stay), drawn larger: the flame fills about half its frame
+#define FLAME_SHEET "rom:/anim/flame16.anim"
+static AnimTexture flame_tex;              // loaded by every init, freed by the cleanup
 #define FLAME_FX(blend) {                                                       \
     .burst_count = 0, .spawn_rate = 14.0f, .lifetime_min = 0.3f, .lifetime_max = 0.6f, \
     .velocity_min = {-8.0f, 30.0f, -8.0f}, .velocity_max = {8.0f, 70.0f, 8.0f},  \
     .gravity = {0.0f, 20.0f, 0.0f}, .drag = 0.4f,                               \
-    .color_start = {255, 200, 90, 230}, .color_end = {220, 70, 10, 0},          \
-    .scale_start = 5.5f, .scale_end = 1.5f,                                     \
-    .spawn_shape = PARTICLE_SPAWN_SPHERE, .spawn_radius = 6.0f, .blend_mode = (blend) }
+    .color_start = {255, 235, 200, 235}, .color_end = {250, 120, 50, 0},        \
+    .scale_start = 9.0f, .scale_end = 4.0f,                                     \
+    .spawn_shape = PARTICLE_SPAWN_SPHERE, .spawn_radius = 6.0f, .blend_mode = (blend), \
+    .sheet = &flame_tex, .clip = 0, .anim_time = PARTICLE_ANIM_AGE }
 static const ParticleEmitterDef flame_fx[2] = BLENDS(FLAME_FX);
 #define FLAME_POOL 10               // ~6 alive each (14 per second for ~0.45 s)
 
@@ -442,12 +451,15 @@ static void make_emitters(bool add) {
     int b = add ? 1 : 0;
     emitter_sparkle = particle_emitter_create(&sparkle_fx[b], relic_pos, SPARKLE_POOL);
     particle_emitter_set_active(emitter_sparkle, true);
+    // The textured flames last: the renderer draws a blend's emitters in
+    // handle order (here the order of creation), so the flat ones first
+    // means one switch to the textured mode per frame and none back
+    emitter_wisp = particle_emitter_create(&wisp_fx[b], (vec3_t){0.0f, WISP_HEIGHT, WISP_ORBIT}, WISP_POOL);
     for (int i = 0; i < SHOW_TORCHES; i++) {
         vec3_t top = show_torch_top(&show_props[torch_prop[i]]);
         emitter_flame[i] = particle_emitter_create(&flame_fx[b], (vec3_t){top.x, top.y + TORCH_FLAME_UP, top.z},
                                                    FLAME_POOL);
     }
-    emitter_wisp = particle_emitter_create(&wisp_fx[b], (vec3_t){0.0f, WISP_HEIGHT, WISP_ORBIT}, WISP_POOL);
     additive = add;
     emitters_follow_lights();
     hud_changed = true;
@@ -800,9 +812,13 @@ static void showcase_init(Scene *scene) {
     heap_panorama = heap_used() - heap_panorama;
 
     // The torches' lights and flames stand where the table puts the torches,
-    // whether their mesh loaded or not
+    // whether their mesh loaded or not. The flames' sheet first: an emitter is
+    // created only with its sheet loaded (without it the torches have no flames)
     for (int i = 0, t = 0; i < SHOW_PROP_COUNT && t < SHOW_TORCHES; i++)
         if (show_props[i].mesh == SHOW_MESH_TORCH) torch_prop[t++] = i;
+    int heap_flames = heap_used();
+    anim_texture_load(&flame_tex, FLAME_SHEET, GAME_SHOWCASE_SHEET_SLOT_LO, GAME_SHOWCASE_SHEET_SLOT_HI);
+    heap_flames = heap_used() - heap_flames;
     lights_lit = 0;
     make_emitters(false);
 
@@ -829,9 +845,9 @@ static void showcase_init(Scene *scene) {
         boot_tour = false;                                  // once: not after leaving and coming back
         tour_begin(scene, true);
     }
-    debugf("SHOW_HEAP,init,enter=%d,meshes=%d,sprites=%d,panorama=%d,total=%d\n", heap_enter,
-           assets ? assets->heap_meshes : -1, tex.bytes, heap_panorama, heap_used() - heap_enter);
-    (void)heap_panorama;
+    debugf("SHOW_HEAP,init,enter=%d,meshes=%d,sprites=%d,panorama=%d,flames=%d,total=%d\n", heap_enter,
+           assets ? assets->heap_meshes : -1, tex.bytes, heap_panorama, heap_flames, heap_used() - heap_enter);
+    (void)heap_panorama; (void)heap_flames;
 }
 
 static void showcase_update(Scene *scene, float dt) {
@@ -1001,6 +1017,7 @@ static void showcase_cleanup(Scene *scene) {
     menu_driver_end();                                      // an open menu closes as Cancel
     hud_free();
     particle_cleanup();
+    anim_texture_free(&flame_tex);          // after the emitters that drew from it
     // The engine would unload the panorama after this cleanup (F23); unloaded
     // here, SHOW_HEAP's "after" counts it. The grade: the next scene_init()
     skybox_unload();

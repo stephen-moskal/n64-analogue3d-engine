@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include "../math/vec3.h"
 #include "camera.h"
+#include "anim_texture.h"
 
 // --- Constants ---
 
@@ -26,6 +27,12 @@ typedef enum {
     PARTICLE_SPAWN_POINT,
     PARTICLE_SPAWN_SPHERE,
 } ParticleSpawnShape;
+
+// Textured particles (Phase 3 S7b): which frame of the clip a particle shows
+typedef enum {
+    PARTICLE_ANIM_AGE,          // its age, at the clip's own durations (loop, once, ping-pong as the clip says)
+    PARTICLE_ANIM_LIFE,         // one pass of the clip stretched over the particle's life, whatever it lasts
+} ParticleAnimTime;
 
 // --- Effect definition (static const, data-driven) ---
 
@@ -52,6 +59,17 @@ typedef struct {
     float spawn_radius;         // Sphere radius for PARTICLE_SPAWN_SPHERE
 
     ParticleBlendMode blend_mode;
+
+    // Textured, animated particles (Phase 3 S7b, docs/PARTICLES.md
+    // "Textured particles"). NULL (the default): flat squares, drawn as
+    // before. Set: each particle shows a frame of the sheet's clip, chosen
+    // from its age, tinted and faded by its colour as a flat one is. The
+    // sheet must be loaded and fit TMEM whole when the emitter is created
+    // (anim_texture.h; one upload per emitter and frame at most), else the
+    // create fails.
+    const AnimTexture *sheet;
+    uint8_t clip;               // the sheet's clip (index: anim_sheet_clip_index())
+    uint8_t anim_time;          // ParticleAnimTime: PARTICLE_ANIM_AGE (default) or _LIFE
 } ParticleEmitterDef;
 
 // An effect that shows (audit finding F21): soft white additive puffs that
@@ -81,7 +99,8 @@ void particle_cleanup(void);
 
 // Create an emitter. Returns handle (0..MAX-1) or -1 on failure: before
 // particle_init(), no definition, a negative pool_size, every emitter in use
-// (PARTICLE_MAX_EMITTERS) or not enough of the pool left (PARTICLE_MAX_POOL).
+// (PARTICLE_MAX_EMITTERS) or not enough of the pool left (PARTICLE_MAX_POOL),
+// or a sheet that is not loaded, does not fit TMEM whole or has no such clip.
 // Running out is a normal condition: the call returns -1 and debug builds log
 // which limit it was, once.
 // The emitter keeps the `def` pointer (it is not copied): the definition must

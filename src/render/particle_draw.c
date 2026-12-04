@@ -39,8 +39,18 @@ ENGINE_HOT void particle_draw(const Camera *cam) {
     rdpq_mode_zbuf(true, false);
 
     int tri_count = 0;
-    uint8_t last_r = 0, last_g = 0, last_b = 0, last_a = 0;
-    bool color_set = false;
+    // The prim colour last set, packed RGBA: 0 (alpha 0) is never drawn, so it
+    // stands for "none yet". One compare per particle (Phase 3 S7b; four
+    // byte compares and a flag before, the same commands)
+    uint32_t last_rgba = 0;
+    // A textured emitter's slice (Phase 3 S7b) sets a mode of its own; the
+    // next flat slice puts the flat one back. Without textured emitters no
+    // command changes
+    bool mode_textured = false;
+    // Each particle's corners: X Y Z, and for a textured slice S T 1/W
+    // (TRIFMT_ZBUF_TEX; the flat format reads the first three). Here rather
+    // than in the loop: a textured slice writes the constant 1/W once
+    float screen[4][6] ENGINE_NOINIT;
 
     // Alpha-blended particles first: smoke covers what is behind it. Then the
     // additive ones: a glow is order-independent, and fire seen through smoke
@@ -53,6 +63,22 @@ ENGINE_HOT void particle_draw(const Camera *cam) {
 
         for (int s = 0; s < b->slices; s++) {
             const int to = b->to[s];
+            // The slice's mode and sheet, once per emitter (cold code): every
+            // particle of a textured emitter draws from one bind, its frame
+            // chosen by its texture coordinates
+            ParticleSliceTex st ENGINE_NOINIT;
+            const bool slice_tex = (b->textured >> s) & 1;
+            bool tex = false;
+            if (slice_tex || mode_textured) {
+                int m = particle_slice_mode(slice_tex ? b->from[s] : -1, additive, mode_textured, &st);
+                if (m < 0) continue;                            // its sheet was freed: nothing to draw
+                tex = m > 0;
+                mode_textured = tex;
+                // The quad lies at one depth: a constant 1/W draws it exactly
+                // without perspective
+                if (tex) screen[0][5] = screen[1][5] = screen[2][5] = screen[3][5] = 1.0f;
+            }
+            const rdpq_trifmt_t *fmt = tex ? &TRIFMT_ZBUF_TEX : &TRIFMT_ZBUF;
             for (int i = b->from[s]; i < to; i++) {
                 const Particle *p = &particle_pool[i];
                 if (!p->alive) continue;
@@ -100,27 +126,31 @@ ENGINE_HOT void particle_draw(const Camera *cam) {
                 }
 
                 // Only change prim color when it differs
-                if (!color_set ||
-                    pr != last_r || pg != last_g ||
-                    pb != last_b || pa != last_a) {
-                    rdpq_set_prim_color(RGBA32(pr, pg, pb, pa));
-                    last_r = pr;
-                    last_g = pg;
-                    last_b = pb;
-                    last_a = pa;
-                    color_set = true;
+                const uint32_t rgba = (uint32_t)pr << 24 | (uint32_t)pg << 16 | (uint32_t)pb << 8 | pa;
+                if (rgba != last_rgba) {
+                    rdpq_set_prim_color(color_from_packed32(rgba));
+                    last_rgba = rgba;
                 }
 
-                // Corners TL, TR, BL, BR (screen Y points down)
-                float screen[4][3] ENGINE_NOINIT;
+                // Corners TL, TR, BL, BR (screen Y points down); a textured
+                // slice's S T: the frame's texels in the sheet from its
+                // origin, half a texel inside on every side (anim_rect_uv())
                 screen[0][0] = cx - hx; screen[0][1] = cy - hy; screen[0][2] = depth;
                 screen[1][0] = cx + hx; screen[1][1] = cy - hy; screen[1][2] = depth;
                 screen[2][0] = cx - hx; screen[2][1] = cy + hy; screen[2][2] = depth;
                 screen[3][0] = cx + hx; screen[3][1] = cy + hy; screen[3][2] = depth;
+                if (tex) {
+                    const float s0 = (float)p->frame_s + ANIM_UV_INSET, s1 = s0 + st.span_w;
+                    const float t0 = (float)p->frame_t + ANIM_UV_INSET, t1 = t0 + st.span_h;
+                    screen[0][3] = s0; screen[0][4] = t0;
+                    screen[1][3] = s1; screen[1][4] = t0;
+                    screen[2][3] = s0; screen[2][4] = t1;
+                    screen[3][3] = s1; screen[3][4] = t1;
+                }
 
                 // Emit 2 triangles: (TL, TR, BR) and (TL, BR, BL)
-                rdpq_triangle(&TRIFMT_ZBUF, screen[0], screen[1], screen[3]);
-                rdpq_triangle(&TRIFMT_ZBUF, screen[0], screen[3], screen[2]);
+                rdpq_triangle(fmt, screen[0], screen[1], screen[3]);
+                rdpq_triangle(fmt, screen[0], screen[3], screen[2]);
                 tri_count += 2;
             }
         }

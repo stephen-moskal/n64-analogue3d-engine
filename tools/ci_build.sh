@@ -29,6 +29,7 @@ python3 tools/anim_build.py --selftest
 python3 tools/doc_snippets.py --selftest
 bash tools/check_boundary.sh --selftest
 python3 tools/hot_data.py --selftest
+python3 tools/sheet_halve.py --selftest
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
 python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md   # their quotes are the example's code

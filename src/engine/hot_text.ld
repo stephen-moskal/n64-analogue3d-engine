@@ -16,7 +16,8 @@
          * at Wave 5 WC8, debug build), and each
          * head phase from its own code to the last shared function it uses,
          * which sets the head's order: particles (up to mat4_mul_vec3, the
-         * first of the camera math; ~300 bytes spare), shadows (camera
+         * first of the camera math; 176 bytes spare since Phase 3 S7b's
+         * textured particles), shadows (camera
          * math), the floor (lighting).
          * tools/hot_text.py verifies every render phase after each build.
          *

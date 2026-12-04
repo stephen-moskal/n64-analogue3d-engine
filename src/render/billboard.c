@@ -11,23 +11,31 @@
 static Mesh bb_mesh;
 static bool bb_ready = false;
 
-// The texture size the quad's texture coordinates span now (texels): each
-// draw sets them to its own texture's size when that differs (F37)
-static int bb_uv_w, bb_uv_h;
+// The texture coordinates the quad spans now: a static billboard's whole
+// texture, 0..w x 0..h (F37), or an animated one's frame in its sheet, inset
+// by half a texel (anim_rect_uv(), Phase 3 S7b). Each draw rewrites them when
+// its own differ from the draw before.
+static float bb_uv_s0, bb_uv_t0, bb_uv_s1, bb_uv_t1;
 
-// The quad's corners at u = 0 or w, v = 0 or h (texels: libdragon's texture
-// coordinates), from each vertex's position, so the order mesh_finalize()
-// keeps does not matter. The finalized vertices are only read by the CPU,
-// in mesh_draw(), so rewriting them between draws is safe while frames
-// before are still queued.
-static void set_uv_size(int w, int h) {
+// The quad's corners at u = s0 or s1, v = t0 or t1 (texels: libdragon's
+// texture coordinates), from each vertex's position, so the order
+// mesh_finalize() keeps does not matter. The finalized vertices are only read
+// by the CPU, in mesh_draw(), so rewriting them between draws is safe while
+// frames before are still queued (mesh.h).
+static void set_uv_rect(float s0, float t0, float s1, float t1) {
     for (int i = 0; i < bb_mesh.vertex_count; i++) {
         MeshVertex *v = &bb_mesh.vertices[i];
-        v->uv[0] = v->position[0] > 0.0f ? (float)w : 0.0f;
-        v->uv[1] = v->position[1] < 0.0f ? (float)h : 0.0f;
+        v->uv[0] = v->position[0] > 0.0f ? s1 : s0;
+        v->uv[1] = v->position[1] < 0.0f ? t1 : t0;
     }
-    bb_uv_w = w;
-    bb_uv_h = h;
+    bb_uv_s0 = s0;
+    bb_uv_t0 = t0;
+    bb_uv_s1 = s1;
+    bb_uv_t1 = t1;
+}
+
+static void use_uv_rect(float s0, float t0, float s1, float t1) {
+    if (s0 != bb_uv_s0 || t0 != bb_uv_t0 || s1 != bb_uv_s1 || t1 != bb_uv_t1) set_uv_rect(s0, t0, s1, t1);
 }
 
 void billboard_init(void) {
@@ -63,7 +71,7 @@ void billboard_init(void) {
 
     mesh_end_group(&bb_mesh);
     mesh_finalize(&bb_mesh);
-    set_uv_size(TEX_SIZE_DEFAULT, TEX_SIZE_DEFAULT);
+    set_uv_rect(0, 0, TEX_SIZE_DEFAULT, TEX_SIZE_DEFAULT);
 
     bb_ready = true;
 }
@@ -75,15 +83,38 @@ void billboard_cleanup(void) {
 }
 
 void billboard_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
+    const BillboardData *data = (const BillboardData *)obj->data;
+    if (!data) return;
+    billboard_draw_at(data, &obj->position, cam, light);
+}
+
+void billboard_draw_at(const BillboardData *data, const vec3_t *position, const Camera *cam,
+                       const LightConfig *light) {
     if (!bb_ready) return;
 
-    BillboardData *data = (BillboardData *)obj->data;
-    if (!data) return;
+    // An animated billboard (Phase 3 S7b): the player's frame of its sheet.
+    // A sheet that fits TMEM whole is bound whole and the texture coordinates
+    // pick the frame; a larger one is bound a part at a time, this frame
+    // (texture_select_part: the TMEM owner loads it unless a draw before
+    // left it resident)
+    int slot = data->texture_slot;
+    AnimRect frame = {0, 0, 0, 0};
+    if (data->anim) {
+        const AnimTexture *at = data->sheet;
+        if (!anim_texture_ready(at)) return;                // not loaded: nothing to show
+        assertf(data->anim->sheet == &at->sheet, "billboard: its player plays another sheet than its AnimTexture's");
+        frame = anim_sprite_rect(data->anim);
+        if (frame.s1 <= frame.s0 || frame.t1 <= frame.t0) return;   // an empty sheet: no frame
+        slot = at->slot;
+        if (!at->whole) texture_select_part(slot, frame.s0, frame.t0, frame.s1, frame.t1);
+    } else if (!texture_slot_loaded(slot)) {
+        return;                                             // no texture (TEX_SLOT_NONE, or empty): nothing to show
+    }
 
     // Build billboard model matrix:
     // Columns = [right * width, up * height, forward, position]
 
-    vec3_t pos = obj->position;
+    vec3_t pos = *position;
 
     // Direction from billboard to camera (used to orient the quad)
     vec3_t to_cam = vec3_sub(&cam->position, &pos);
@@ -160,16 +191,21 @@ void billboard_draw(SceneObject *obj, const Camera *cam, const LightConfig *ligh
     // Override shared mesh material for this instance (mesh_set_material:
     // mesh_draw reads the finalized copy)
     Material mat = bb_mesh.materials[0];
-    mat.texture_slot = data->texture_slot;
+    mat.texture_slot = slot;
     mat.base_color[0] = data->color[0];
     mat.base_color[1] = data->color[1];
     mat.base_color[2] = data->color[2];
     mesh_set_material(&bb_mesh, 0, mat);
 
-    // Texture coordinates for this texture's size (an empty slot keeps the
-    // last ones: texture_bind() asserts on it in debug builds)
+    // Texture coordinates: the frame's texels in its sheet, or the whole of a
+    // static billboard's texture (its slot holds one: checked above)
     int w, h;
-    if (texture_slot_size(data->texture_slot, &w, &h) && (w != bb_uv_w || h != bb_uv_h)) set_uv_size(w, h);
+    if (data->anim) {
+        AnimUV uv = anim_rect_uv(frame);                    // inset half a texel: no texel of the next frame
+        use_uv_rect(uv.s0, uv.t0, uv.s1, uv.t1);
+    } else if (texture_slot_size(slot, &w, &h)) {
+        use_uv_rect(0.0f, 0.0f, (float)w, (float)h);
+    }
 
     mesh_draw(&bb_mesh, &model, cam, light);
 }

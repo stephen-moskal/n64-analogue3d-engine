@@ -233,6 +233,97 @@ static void test_tmem_frames(void) {
     CHECK(frame_loads(&t, four, 16, true) == 0);
 }
 
+// Parts (Phase 3 S7b): frames of a 128x64 CI4 sheet (4 KB: never whole in
+// TMEM), 32x32 each, loaded on their own with their palette
+static TmemRect cell(int f) {
+    return (TmemRect){(uint16_t)(f % 4 * 32), (uint16_t)(f / 4 * 32), (uint16_t)(f % 4 * 32 + 32), (uint16_t)(f / 4 * 32 + 32)};
+}
+static TmemBind bind_frame(Tmem *t, int key, int f) {
+    TmemTexture part = ci4(key);                             // 512 bytes of texels and the palette
+    return tmem_bind_part(t, &part, cell(f));
+}
+
+static void test_tmem_parts(void) {
+    Tmem t;
+    tmem_reset(&t);
+    TmemBind r = bind_frame(&t, 3, 0);
+    CHECK(r.load && r.addr == 0x000 && r.palette == 15 && r.evicted == 0);
+    CHECK(tmem_resident_part(&t, 3, cell(0)) && !tmem_resident_part(&t, 3, cell(1)));
+    CHECK(!tmem_resident(&t, 3));                            // a part is not the whole texture
+    r = bind_frame(&t, 3, 0);                                // the same frame: no load, TILE0 as it was
+    CHECK(!r.load && !r.set_tile && r.addr == 0x000);
+
+    // Another frame of the sheet is another entry; the first stays
+    r = bind_frame(&t, 3, 1);
+    CHECK(r.load && r.addr == 0x200 && r.palette == 14);
+    r = bind_frame(&t, 3, 0);                                // resident: TILE0 pointed back at it
+    CHECK(!r.load && r.set_tile && r.addr == 0x000 && r.palette == 15);
+    r = bind_frame(&t, 3, 0);
+    CHECK(!r.load && !r.set_tile);
+
+    // A rectangle that differs by a texel is not the same part
+    TmemTexture part = ci4(3);
+    TmemRect shifted = cell(0);
+    shifted.t1 = 31;
+    r = tmem_bind_part(&t, &part, shifted);
+    CHECK(r.load);
+
+    // Whole textures and parts of the same key are separate; TILE0 knows which
+    tmem_reset(&t);
+    CHECK(bind(&t, ci4(5)));                                 // slot 5 whole...
+    r = bind_frame(&t, 5, 2);                                // ...and a part of slot 5's image
+    CHECK(r.load && r.addr == 0x200);
+    TmemTexture whole5 = ci4(5);
+    r = tmem_bind(&t, &whole5);                              // the whole one: resident, TILE0 back
+    CHECK(!r.load && r.set_tile && r.addr == 0x000);
+    r = bind_frame(&t, 5, 2);
+    CHECK(!r.load && r.set_tile && r.addr == 0x200);
+
+    // Four 512-byte frames fill the lower half; a fifth evicts the least recently used
+    tmem_reset(&t);
+    for (int f = 0; f < 4; f++) CHECK(bind_frame(&t, 1, f).load);
+    for (int f = 0; f < 4; f++) CHECK(!bind_frame(&t, 1, f).load);
+    CHECK(!bind_frame(&t, 1, 1).load);                       // frame 0 is now the oldest
+    r = bind_frame(&t, 1, 4);
+    CHECK(r.load && r.addr == 0x000 && r.evicted == 1);
+    CHECK(!tmem_resident_part(&t, 1, cell(0)) && tmem_resident_part(&t, 1, cell(1)) &&
+          tmem_resident_part(&t, 1, cell(4)));
+
+    // Eight frames shown, drawn grouped by frame: one load per frame shown;
+    // in an order that cycles through more frames than fit: one per draw
+    static const int8_t grouped[16] = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7};
+    static const int8_t cycling[16] = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7};
+    int loads_grouped = 0, loads_cycling = 0;
+    tmem_reset(&t);
+    for (int i = 0; i < 16; i++) loads_grouped += bind_frame(&t, 2, grouped[i]).load;
+    tmem_reset(&t);
+    for (int i = 0; i < 16; i++) loads_cycling += bind_frame(&t, 2, cycling[i]).load;
+    CHECK(loads_grouped == 8 && loads_cycling == 16);
+
+    // Dropping the key (texture_free_slot) drops its parts; other keys stay
+    tmem_reset(&t);
+    bind_frame(&t, 6, 0);
+    bind_frame(&t, 6, 1);
+    bind_frame(&t, 7, 0);
+    tmem_drop_key(&t, 6);
+    CHECK(!tmem_resident_part(&t, 6, cell(0)) && !tmem_resident_part(&t, 6, cell(1)));
+    CHECK(tmem_resident_part(&t, 7, cell(0)) && tmem_resident_count(&t) == 1);
+    r = bind_frame(&t, 7, 0);                                // TILE0 described 7's frame: still does
+    CHECK(!r.load && !r.set_tile);
+    tmem_drop_key(&t, 7);                                    // TILE0 described it: unknown now
+    CHECK(t.tile == TMEM_KEY_NONE && tmem_resident_count(&t) == 0);
+    // Another client's load drops the parts it overlaps, and TILE0
+    bind_frame(&t, 8, 0);                                    // 0x000
+    bind_frame(&t, 8, 1);                                    // 0x200
+    tmem_drop_range(&t, 0x200, 16);
+    CHECK(tmem_resident_part(&t, 8, cell(0)) && !tmem_resident_part(&t, 8, cell(1)));
+    r = bind_frame(&t, 8, 0);
+    CHECK(!r.load && r.set_tile);
+    tmem_drop_all(&t);
+    CHECK(tmem_resident_count(&t) == 0 && !tmem_resident_part(&t, 8, cell(0)));
+    CHECK(!tmem_resident_part(&t, TMEM_KEY_NONE, cell(0)) && !tmem_resident_part(&t, TMEM_KEY_PART, cell(0)));
+}
+
 // N = 8 textures, of which C = 2 (RGBA16) or 4 (CI4) fit, over four frames,
 // what tmem.h says of tmem_order(): re-ordered every frame (resident ones
 // first) N - C loads per frame; ordered once, N; with TMEM emptied between
@@ -389,6 +480,7 @@ void run_tmem_tests(void) {
     RUN_TEST(test_tmem_drop);
     RUN_TEST(test_tmem_limits);
     RUN_TEST(test_tmem_frames);
+    RUN_TEST(test_tmem_parts);
     RUN_TEST(test_tmem_order_steady);
     RUN_TEST(test_tmem_palettes_full);
     RUN_TEST(test_tmem_reloaded_slot);

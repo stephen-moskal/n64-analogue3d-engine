@@ -83,6 +83,31 @@ static inline int texture_slot_pick(uint32_t taken, int lo, int hi) {
 // The size in texels of the sprite a slot holds (the size its texture
 // coordinates span); false, and 0 x 0, for an empty slot or one out of range
 bool texture_slot_size(int slot, int *w, int *h);
+// Its texel format (libdragon's tex_format_t); FMT_NONE for an empty slot
+int  texture_slot_format(int slot);
+
+// --- Sprite sheets (Phase 3 S7b, docs/TEXTURES.md "Sheets and frames") ---
+// A sheet's image may be larger than TMEM (the 128x64 CI4 sheets: 4 KB of
+// texels, where CI4 may use 2). texture_load_sheet() loads such a sprite
+// (texture_load_slot() asserts on it) into the lowest free slot of lo..hi,
+// as texture_load() does. A sheet that fits TMEM whole is an ordinary slot:
+// bound whole, its frames chosen by texture coordinates, one load for every
+// frame. One that does not is bound one part at a time: before each draw that
+// binds it (a billboard's mesh_draw), texture_select_part() names the
+// rectangle; the TMEM owner keys the part by the slot and the rectangle, so
+// draws of the same frame share one load and a stale frame never shows. Such
+// a sprite must be one the owner can plan (no mipmaps, no texparms of its
+// own, not RGBA32): else TEX_SLOT_NONE and a log line. Most code uses
+// render/anim_texture.h, which loads a sheet with its sprite and checks one
+// against the other.
+int  texture_load_sheet(const char *path, int lo, int hi);
+// The slot holds a sheet larger than TMEM: bound a part at a time
+bool texture_slot_parts(int slot);
+// The part of a texture_slot_parts() slot the next binds load: texels
+// [s0, s1) x [t0, t1), within the sprite (a 4-bit sprite's from an even s0).
+// Draw it with texture coordinates in the sprite's own texels, s0..s1 x
+// t0..t1. Ignored for a slot bound whole. Cold code, a few stores.
+void texture_select_part(int slot, int s0, int t0, int s1, int t1);
 
 // Slot frees since boot (debug builds; zeros in release): sprites freed,
 // how many of those while frames that may have used them were still queued

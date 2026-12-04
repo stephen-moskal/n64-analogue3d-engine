@@ -85,6 +85,16 @@ for _name, _base in hot_text.VARIANT_OF.items():      # a game's variant of a ph
     if _base in REACHED:
         REACHED[_name] = REACHED[_base]
 
+# Static data the scan must find in a phase's code, the data the phase's loop
+# reads per element: were the scan to lose one (S7b review: a spilled %hi hid
+# the particle pool, so its stack check silently stopped), the check would pass
+# without looking. A miss fails; teach data_refs() what the compiler did, or
+# list the symbol in REACHED with the reason. Checked when the phase's root
+# function is in the ELF.
+MUST_SCAN = {
+    "particle": [("particle_draw", "particle_pool")],
+}
+
 # Where the per-triangle part of the pinned constants starts (below, D37)
 SDATA_COLOUR = 0x1E40
 
@@ -176,6 +186,11 @@ MEM_RE = re.compile(r"^(-?\d+)\((\w+)\)$")
 CLOBBERED_BY_CALL = {"at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3",
                      "t4", "t5", "t6", "t7", "t8", "t9", "ra"}
 LOADS = {"lb", "lbu", "lh", "lhu", "lw", "lwu", "ld", "ll", "lwl", "lwr"}
+# Stores and the bytes each writes, and the stack slots a called function may
+# write (the outgoing argument area at the bottom of the caller's frame)
+STORES = {"sb": 1, "sh": 2, "sw": 4, "swl": 4, "swr": 4, "sc": 4, "swc1": 4,
+          "sd": 8, "sdl": 8, "sdr": 8, "scd": 8, "sdc1": 8}
+ARG_AREA = 32
 
 
 def colour(addr):
@@ -263,6 +278,9 @@ def frame_size(text):
 def data_refs(text, gp):
     """Absolute addresses the code reads, writes or takes the address of."""
     val, refs = {}, set()
+    slots = {}      # stack slot -> the address a register held when it was spilled there, so a
+                    # reload carries it on (S7b review: particle_draw() spills the particle pool's
+                    # %hi before its slices and reloads it at each slice's loop, which hid the pool)
     forget = 0      # after an unconditional jump's delay slot the next instruction is reached from
                     # elsewhere: what the registers held on the way to the jump says nothing about it
                     # (S5: a lui before a `b` made a later load look like an access to the vertex cache)
@@ -274,6 +292,7 @@ def data_refs(text, gp):
             forget -= 1
             if not forget:
                 val.clear()
+                slots.clear()
         op, args = m.group(2), [a.strip() for a in m.group(3).split(",")] if m.group(3) else []
         if op in ("b", "j", "jr"):
             forget = 2      # the delay slot still runs with the old values
@@ -281,10 +300,14 @@ def data_refs(text, gp):
         if op in ("jal", "jalr", "bal"):
             for r in CLOBBERED_BY_CALL:
                 val.pop(r, None)
+            for off in [o for o in slots if o < ARG_AREA]:
+                del slots[off]
             continue
         if op == "lui" and len(args) == 2:
             val[args[0]] = (int(args[1], 16) << 16) & 0xFFFFFFFF
             continue
+        if args and args[0] == "sp":
+            slots.clear()            # sp itself moved: the offsets mean other slots
         if op in ("addiu", "daddiu") and len(args) == 3:
             base = gp if args[1] == "gp" else val.get(args[1])
             if base is not None:
@@ -306,8 +329,18 @@ def data_refs(text, gp):
                 base = gp if mm.group(2) == "gp" else val.get(mm.group(2))
                 if base is not None:
                     refs.add((base + int(mm.group(1))) & 0xFFFFFFFF)
+                off = int(mm.group(1))
+                if mm.group(2) == "sp" and op in STORES:
+                    width = STORES[op]
+                    for o in [o for o, (_, w) in slots.items() if off < o + w and o < off + width]:
+                        del slots[o]            # a store over the slot's bytes ends it
+                    if op in ("sw", "sd") and args[0] in val:
+                        slots[off] = (val[args[0]], width)
                 if op in LOADS:
-                    val.pop(args[0], None)
+                    if mm.group(2) == "sp" and op in ("lw", "ld") and off in slots:
+                        val[args[0]] = slots[off][0]
+                    else:
+                        val.pop(args[0], None)
                 continue
         if args and not args[0].startswith("$f"):
             val.pop(args[0], None)   # any other write to a GPR
@@ -349,9 +382,33 @@ def per_object_check(phase, const_lo, const_hi, stack_sets, stack_hi):
                       f"\"Unnamed constants\")")
 
 
+def selftest_spill():
+    """data_refs() follows an address spilled to the stack and reloaded (the
+    particle pool's %hi in particle_draw()), and drops it when a store covers
+    the slot, sp moves or an unconditional jump intervenes"""
+    def code(*ins):
+        return "\n".join(f"80000{i * 4:03x}:\t{op}\t{a}" for i, (op, a) in enumerate(ins))
+    pool = 0x800D0300
+    head = [("lui", "v0,0x800d"), ("sw", "v0,272(sp)"), ("sw", "v1,268(sp)"),      # a neighbour's store
+            ("jal", "80001000"), ("li", "v0,1")]
+    tail = [("lw", "v0,272(sp)"), ("addiu", "v0,v0,768"), ("lbu", "a0,40(v0)")]
+    cases = [(head + tail, True),
+             (head + [("sw", "a1,272(sp)")] + tail, False),             # the slot overwritten
+             (head + [("sb", "a1,275(sp)")] + tail, False),             # one byte of it
+             (head + [("addiu", "sp,sp,-16")] + tail, False),           # another frame
+             (head + [("b", "80000100"), ("nop", "")] + tail, False)]   # reached from elsewhere
+    ok = True
+    for n, (ins, want) in enumerate(cases):
+        got = pool in data_refs(code(*ins), 0x80008000)
+        if got != want:
+            print(f"selftest FAIL: spill case {n}: found the pool {got}, wanted {want}")
+            ok = False
+    return ok
+
+
 def selftest():
     """The per-object rule on made-up ranges: constants from colour 0x1E00, the
-    stack's top line moving up over them"""
+    stack's top line moving up over them; the spill tracking of data_refs()"""
     base = 0x80001E00
     cases = [(0x1E00, None), (0x1E10, "note"), (0x1E20, "note"), (0x1E30, "error")]
     ok = True
@@ -362,6 +419,7 @@ def selftest():
                 (kind == "note" and "nothing to do" not in msg):
             print(f"selftest FAIL: stack to {top:#06x}: {kind!r}, wanted {want!r}: {msg}")
             ok = False
+    ok &= selftest_spill()
     print("hot_data selftest " + ("OK" if ok else "FAILED"))
     return 0 if ok else 1
 
@@ -522,6 +580,11 @@ def main():
             where = ", ".join(f"{a:#010x} (colour {colour(a):#06x})" for a in sorted(loose[f])[:4])
             errors.append(f"{phase}: {f} reads {len(loose[f])} unnamed constant(s) outside the pinned "
                           f"constants: {where}; add its object file's .sdata to hot_data.ld")
+        for root, name in MUST_SCAN.get(phase, []):
+            if root in funcs and name in by_name and name not in touched:
+                errors.append(f"{phase}: the scan of {root}() no longer finds {name}, which it reads per element "
+                              "(spilled or passed in a way data_refs() does not follow): its stack check is "
+                              "off until data_refs() follows it again or REACHED lists it")
         for name in REACHED.get(phase, []):
             if name in by_name:
                 touched[name] = by_name[name]

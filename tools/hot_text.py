@@ -150,7 +150,10 @@ COLD_OK = {"shade_records_cold", "shade_records_cold.constprop.0",   # once per 
            # objects (every benchmark pillar) make no calls
            "sinf", "cosf",
            # particle_draw groups the emitters by blend mode once, before its loops
-           "particle_batches"}
+           "particle_batches",
+           # once per emitter slice, never per particle: a textured emitter's mode
+           # and sheet bind, the flat mode back after one (Phase 3 S7b)
+           "particle_slice_mode"}
 
 # Warm code: cold functions that run once per draw or per material change, in
 # the middle of the mesh phase (COLD_OK lets the phases call them). hot_text.ld

@@ -64,11 +64,27 @@ static void drop_entry(Tmem *t, int e) {
 
 // Every entry of the key: tmem_bind() never creates a second one (it adds an
 // entry only after find() missed), but a Tmem that was zeroed instead of
-// reset holds sixteen of key 0
+// reset holds sixteen of key 0. The key's parts go with it.
 void tmem_drop_key(Tmem *t, int key) {
+    const int part = key | TMEM_KEY_PART;
     for (int e = 0; e < TMEM_MAX_ENTRIES; e++)
-        if (t->key[e] == key) drop_entry(t, e);
-    if (t->tile == key) t->tile = TMEM_KEY_NONE;
+        if (t->key[e] == key || t->key[e] == part) drop_entry(t, e);
+    if (t->tile == key || t->tile == part) t->tile = TMEM_KEY_NONE;
+}
+
+static bool same_rect(TmemRect a, TmemRect b) {
+    return a.s0 == b.s0 && a.t0 == b.t0 && a.s1 == b.s1 && a.t1 == b.t1;
+}
+
+// A part's entry: its key (TMEM_KEY_PART set) and its rectangle
+static int find_part(const Tmem *t, int key, TmemRect rect) {
+    for (int e = 0; e < TMEM_MAX_ENTRIES; e++)
+        if (t->key[e] == key && same_rect(t->part[e], rect)) return e;
+    return -1;
+}
+
+bool tmem_resident_part(const Tmem *t, int key, TmemRect rect) {
+    return key >= 0 && key < TMEM_KEY_PART && find_part(t, key | TMEM_KEY_PART, rect) >= 0;
 }
 
 static bool overlaps(int a0, int an, int b0, int bn) {
@@ -219,6 +235,37 @@ TmemBind tmem_bind(Tmem *t, const TmemTexture *tex) {
         .palette = t->pal_count[e] ? (int8_t)(t->pal_first[e] - TMEM_PAL_BLOCK0) : -1, .evicted = 0,
     };
     t->tile = tex->key;
+    return r;
+}
+
+// Parts (Phase 3 S7b): the whole-texture path above is left as it was (it is
+// linked at a fixed I-cache colour, the warm block); a part keeps the
+// texture's key with TMEM_KEY_PART set, and which rectangle an entry holds
+// and which one TILE0 describes are recorded beside it
+TmemBind tmem_bind_part(Tmem *t, const TmemTexture *tex, TmemRect rect) {
+    assert(tex->key >= 0 && tex->key < TMEM_KEY_PART);
+    TmemTexture pt = *tex;
+    pt.key = (int16_t)(tex->key | TMEM_KEY_PART);
+    uint32_t now = ++t->clock;
+    int e = find_part(t, pt.key, rect);
+    if (e < 0) {
+        TmemBind r = place(t, &pt, now);
+        // place() stamped the new entry with this bind: the only one so stamped
+        for (e = 0; e < TMEM_MAX_ENTRIES; e++)
+            if (t->key[e] == pt.key && t->stamp[e] == now) break;
+        assert(e < TMEM_MAX_ENTRIES);
+        t->part[e] = rect;
+        t->tile_part = (int8_t)e;
+        return r;
+    }
+    t->stamp[e] = now;
+    TmemBind r = {
+        .load = false, .set_tile = t->tile != pt.key || t->tile_part != e,
+        .addr = (uint16_t)(t->first[e] * TMEM_BLOCK),
+        .palette = t->pal_count[e] ? (int8_t)(t->pal_first[e] - TMEM_PAL_BLOCK0) : -1, .evicted = 0,
+    };
+    t->tile = pt.key;
+    t->tile_part = (int8_t)e;
     return r;
 }
 

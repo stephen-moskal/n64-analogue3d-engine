@@ -155,6 +155,69 @@ typedef struct {
 
 AnimRect anim_sheet_frame_rect(const AnimSheet *sheet, int frame);
 
+// A frame's texture coordinates on a quad drawn with bilinear filtering
+// (Phase 3 S7b): its texels inset by ANIM_UV_INSET on every side. The filter
+// blends every sample with its neighbouring texels, so a quad that spans a
+// frame's [s0, s1) edge to edge takes part of its last column and row from
+// the next frame when the sheet is bound whole (the tile clamps only at the
+// sheet's edges). Inset by half a texel, the edges sample the frame's own
+// outer texels whether the sheet is bound whole or a frame at a time (where
+// the tile is clamped to the frame). The billboards use this; the particle
+// renderer applies the same inset, computed once per slice.
+#define ANIM_UV_INSET 0.5f
+typedef struct {
+    float s0, t0, s1, t1;
+} AnimUV;
+
+static inline AnimUV anim_rect_uv(AnimRect r) {
+    return (AnimUV){r.s0 + ANIM_UV_INSET, r.t0 + ANIM_UV_INSET, r.s1 - ANIM_UV_INSET, r.t1 - ANIM_UV_INSET};
+}
+
+// A frame's column and row in the grid: the player's multiply by
+// column_recip instead of a division (exact for every frame below 256)
+static inline void anim_sheet_frame_cell(const AnimSheet *sheet, int frame, int *col, int *row) {
+    uint32_t r = ((uint32_t)frame * sheet->column_recip) >> 24;
+    *row = (int)r;
+    *col = frame - (int)(r * sheet->columns);
+}
+
+// Whether an image is the one a sheet was cut from (Phase 3 S7b): the
+// sheet's texel format (ANIM_FMT_*: libdragon's tex_format_t) and the grid's
+// size, columns x frame_w by rows x frame_h texels. The .anim names its
+// sprite but does not hold it; anim_texture_load() checks the sprite it
+// loads with this.
+typedef enum {
+    ANIM_IMAGE_OK,
+    ANIM_IMAGE_NO_SHEET,    // the sheet is empty (never loaded, refused or freed)
+    ANIM_IMAGE_FORMAT,      // the image's texel format is not the sheet's
+    ANIM_IMAGE_SIZE,        // the image is not the grid's size
+} AnimImageCheck;
+
+AnimImageCheck anim_sheet_check_image(const AnimSheet *sheet, int format, int width, int height);
+
+// --- Frames without a player (Phase 3 S7b) ---
+// The frame a clip shows a given time after it started at speed 1, with
+// nothing stored: for things that keep no AnimSprite, such as particles (a
+// frame from each one's age). Once holds its last entry, loop wraps,
+// ping-pong goes there and back over the inner entries, as the player does;
+// no events. anim_clip_time_init() walks the clip once (its pass); each
+// lookup is then a modulo and a walk to the entry (an early exit: a few
+// instructions per entry passed).
+typedef struct {
+    const AnimEntry *entries;   // the clip's entries
+    uint32_t pass;              // one pass in ticks of 2^-16 s (anim_clip_pass())
+    uint8_t  count;             // entries
+    uint8_t  mode;              // AnimMode
+} AnimClipTime;
+
+// false for a clip that does not exist, or a sheet never loaded (all zeros):
+// the timeline then shows frame 0 for ever, as an empty sheet's clip 0 does
+bool anim_clip_time_init(AnimClipTime *ct, const AnimSheet *sheet, int clip);
+// The sheet frame shown `ticks` (2^-16 s, ANIM_TICKS_PER_SECOND) after the start
+int  anim_clip_time_frame(const AnimClipTime *ct, uint32_t ticks);
+// The two in one, for an occasional lookup
+int  anim_clip_frame_at(const AnimSheet *sheet, int clip, uint32_t ticks);
+
 // --- The player ---
 
 #define ANIM_SPRITE_PAUSED    0x01

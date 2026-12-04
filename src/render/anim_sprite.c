@@ -344,6 +344,59 @@ AnimRect anim_sheet_frame_rect(const AnimSheet *sheet, int frame) {
     return (AnimRect){(uint16_t)s0, (uint16_t)t0, (uint16_t)(s0 + sheet->frame_w), (uint16_t)(t0 + sheet->frame_h)};
 }
 
+AnimImageCheck anim_sheet_check_image(const AnimSheet *sheet, int format, int width, int height) {
+    if (!sheet || !sheet->data || sheet->frame_w == 0) return ANIM_IMAGE_NO_SHEET;
+    if (format != sheet->format) return ANIM_IMAGE_FORMAT;
+    if (width != sheet->columns * sheet->frame_w || height != sheet->rows * sheet->frame_h) return ANIM_IMAGE_SIZE;
+    return ANIM_IMAGE_OK;
+}
+
+// --- Frames without a player ---
+
+// The pass is anim_clip_pass()'s, summed here rather than by calling it: a
+// second caller would change how GCC builds the player's advance, which
+// calls it on its rare path
+bool anim_clip_time_init(AnimClipTime *ct, const AnimSheet *sheet, int clip) {
+    if (!sheet || clip < 0 || clip >= sheet->clip_count) {
+        // The empty sheet's one entry: frame 0, about 18 hours long
+        *ct = (AnimClipTime){.entries = &empty_entry, .pass = empty_entry.duration, .count = 1, .mode = ANIM_LOOP};
+        return false;
+    }
+    const AnimClip *c = &sheet->clips[clip];
+    const AnimEntry *e = &sheet->entries[c->first];
+    uint32_t pass = 0;
+    for (int i = 0; i < c->count; i++)      // a ping-pong pass enters its inner entries twice
+        pass += (c->mode == ANIM_PINGPONG && i > 0 && i < c->count - 1 ? 2u : 1u) * e[i].duration;
+    *ct = (AnimClipTime){.entries = e, .pass = pass, .count = c->count, .mode = c->mode};
+    return true;
+}
+
+int anim_clip_time_frame(const AnimClipTime *ct, uint32_t ticks) {
+    const AnimEntry *e = ct->entries;
+    const int n = ct->count;
+    if (ticks >= ct->pass) {
+        if (ct->mode == ANIM_ONCE) return e[n - 1].frame;   // the last entry stays
+        ticks %= ct->pass;
+    }
+    for (int i = 0; i < n; i++) {
+        if (ticks < e[i].duration) return e[i].frame;
+        ticks -= e[i].duration;
+    }
+    // A ping-pong's way back, over the inner entries (anim_clip_pass counts
+    // them twice; a loop or once-clip never gets here)
+    for (int i = n - 2; i >= 1; i--) {
+        if (ticks < e[i].duration) return e[i].frame;
+        ticks -= e[i].duration;
+    }
+    return e[n - 1].frame;
+}
+
+int anim_clip_frame_at(const AnimSheet *sheet, int clip, uint32_t ticks) {
+    AnimClipTime ct;
+    anim_clip_time_init(&ct, sheet, clip);
+    return anim_clip_time_frame(&ct, ticks);
+}
+
 // --- The player ---
 //
 // Time is fixed point: `remaining` counts 2^-32 s, a frame's duration is its

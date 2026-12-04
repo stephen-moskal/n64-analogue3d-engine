@@ -8,6 +8,10 @@
 // particle_draw.c; this half has no rendering dependencies and is compiled
 // into the host unit tests (tests/host/test_particle.c).
 
+// A textured particle's clip time is converted to whole ticks from a float:
+// at most this many (2^31 - 2^7, a float below INT32_MAX: 9 hours)
+#define PARTICLE_ANIM_TICKS_MAX 2147483520.0f
+
 // --- State (shared with particle_draw.c through particle_internal.h) ---
 
 Particle        particle_pool[PARTICLE_MAX_POOL];
@@ -65,7 +69,7 @@ static bool on_stack(const void *p) {
 // while others play): the caller gets -1, and debug builds name the limit
 // the first time each is hit
 static int create_failed(int why) {
-    static bool logged[3];
+    static bool logged[4];
     if (!logged[why]) {
         logged[why] = true;
         if (why == 0)
@@ -74,11 +78,59 @@ static int create_failed(int why) {
         else if (why == 1)
             ENGINE_LOG("particle_emitter_create: every emitter in use (PARTICLE_MAX_EMITTERS = %d): -1 "
                        "(logged once)\n", PARTICLE_MAX_EMITTERS);
-        else
+        else if (why == 2)
             ENGINE_LOG("particle_emitter_create: the pool is full (PARTICLE_MAX_POOL = %d, %d reserved): -1 "
                        "(logged once)\n", PARTICLE_MAX_POOL, particle_pool_allocated);
     }
     return -1;
+}
+
+// A textured emitter's sheet (Phase 3 S7b): loaded, its image whole in TMEM
+// (all of an emitter's particles draw from one bind, whatever frames they
+// show), and the clip there. A sheet refused is a content error, named in
+// the log every time (it differs from call to call)
+static bool sheet_usable(const ParticleEmitterDef *def) {
+    const AnimTexture *t = def->sheet;
+    const char *why = !anim_texture_ready(t) ? "is not loaded (anim_texture_load)" :
+                      !t->whole ? "does not fit TMEM whole: particles need a sheet of at most 2 KB of CI4 texels "
+                                  "(a 64x32 sheet of 16x16 frames), every frame in one upload" :
+                      !particle_sheet_origins_fit(&t->sheet) ? "has frames starting past texel 255 across or down "
+                                                               "(PARTICLE_SHEET_MAX_ORIGIN)" :
+                      def->clip >= t->sheet.clip_count ? "has no such clip" : NULL;
+    if (why) {
+        ENGINE_LOG("particle_emitter_create: the sheet %s (clip %d) %s: -1\n",
+                   t ? anim_sheet_name(&t->sheet) : "", def->clip, why);
+        create_failed(3);
+    }
+    return why == NULL;
+}
+
+// A textured particle's frame at interpolation factor t (0 at birth, 1 at
+// death): its age at the clip's durations, or one pass over its life. The
+// frame's texel origin is what the renderer reads (texture coordinates by
+// one addition, no multiplication per particle there; create checked that
+// it fits a byte). No timeline (the sheet is not loaded, or was freed under
+// the emitter): frame 0, before any float is converted
+static void set_frame(Particle *p, const ParticleEmitter *em, const AnimClipTime *ct, float t) {
+    if (!ct) {
+        p->frame_s = p->frame_t = 0;
+        return;
+    }
+    const AnimSheet *s = &em->def->sheet->sheet;
+    float ticks;
+    if (em->def->anim_time == PARTICLE_ANIM_LIFE)
+        ticks = t * (float)ct->pass;
+    else
+        ticks = p->inv_max_lifetime > 0.0f ? t / p->inv_max_lifetime * (float)ANIM_TICKS_PER_SECOND : 0.0f;
+    // Clamped before the conversion, which then always runs on a value in
+    // range (the VR4300 traps on converting one that is not; a lifetime over
+    // nine hours is the only way past the top)
+    ticks = ticks < 0.0f ? 0.0f : ticks > PARTICLE_ANIM_TICKS_MAX ? PARTICLE_ANIM_TICKS_MAX : ticks;
+    int frame = anim_clip_time_frame(ct, (uint32_t)(int32_t)ticks);
+    int col, row;
+    anim_sheet_frame_cell(s, frame, &col, &row);
+    p->frame_s = (uint8_t)(col * s->frame_w);
+    p->frame_t = (uint8_t)(row * s->frame_h);
 }
 
 int particle_emitter_create(const ParticleEmitterDef *def, vec3_t position,
@@ -93,6 +145,7 @@ int particle_emitter_create(const ParticleEmitterDef *def, vec3_t position,
 #endif
     if (!particle_initialized || !def || pool_size < 0) return create_failed(0);
     if (particle_pool_allocated + pool_size > PARTICLE_MAX_POOL) return create_failed(2);
+    if (def->sheet && !sheet_usable(def)) return -1;
 
     // Find free emitter slot
     int handle = -1;
@@ -111,6 +164,7 @@ int particle_emitter_create(const ParticleEmitterDef *def, vec3_t position,
     em->pool_start = particle_pool_allocated;
     em->pool_count = pool_size;
     em->spawn_accum = 0.0f;
+    em->textured = def->sheet != NULL;
 
     // Mark all particles in slice as dead
     for (int i = em->pool_start; i < em->pool_start + em->pool_count; i++) {
@@ -194,6 +248,11 @@ static void spawn_particle(Particle *p, const ParticleEmitter *em) {
     p->scale = def->scale_start;
 
     p->alive = true;
+    if (em->textured) {                            // drawn before its first update: the clip's first frame
+        AnimClipTime ct;
+        bool ready = anim_texture_ready(def->sheet) && anim_clip_time_init(&ct, &def->sheet->sheet, def->clip);
+        set_frame(p, em, ready ? &ct : NULL, 0.0f);
+    }
 }
 
 // --- Burst ---
@@ -268,6 +327,13 @@ void particle_update(float dt) {
         }
         const float s0 = def->scale_start;
         const float ds = def->scale_end - def->scale_start;
+        // A textured emitter's clip, from its sheet as it is now (a sheet freed
+        // or loaded again under the emitter is read afresh: one walk of the
+        // clip per emitter and frame; none while it is not loaded: frame 0)
+        const bool textured = em->textured;
+        AnimClipTime ct = {0};
+        const AnimClipTime *timeline = textured && anim_texture_ready(def->sheet) &&
+                                       anim_clip_time_init(&ct, &def->sheet->sheet, def->clip) ? &ct : NULL;
 
         for (int i = start; i < end; i++) {
             Particle *p = &particle_pool[i];
@@ -305,6 +371,9 @@ void particle_update(float dt) {
 
             // Interpolate scale
             p->scale = s0 + ds * t;
+
+            // A textured emitter's frame (Phase 3 S7b)
+            if (textured) set_frame(p, em, timeline, t);
         }
     }
 }
@@ -312,7 +381,10 @@ void particle_update(float dt) {
 // --- Batches for the renderer ---
 
 int particle_batches(ParticleBatch batch[PARTICLE_BLEND_COUNT]) {
-    for (int m = 0; m < PARTICLE_BLEND_COUNT; m++) batch[m].count = batch[m].slices = 0;
+    for (int m = 0; m < PARTICLE_BLEND_COUNT; m++) {
+        batch[m].count = batch[m].slices = 0;
+        batch[m].textured = 0;
+    }
     if (!particle_initialized) return 0;
     int total = 0;
     for (int e = 0; e < PARTICLE_MAX_EMITTERS; e++) {
@@ -323,9 +395,14 @@ int particle_batches(ParticleBatch batch[PARTICLE_BLEND_COUNT]) {
         int from = em->pool_start, to = em->pool_start + em->pool_count;
         int n = 0;
         for (int i = from; i < to; i++) n += particle_pool[i].alive;
-        b->count += n;
+        // A textured slice with nothing alive is left out: it would set its
+        // mode and bind its sheet for nothing (a flat one costs a walk over
+        // its slice, as it always has)
+        if (em->textured && n == 0) continue;
+        b->count = (uint16_t)(b->count + n);
         b->from[b->slices] = (uint8_t)from;
         b->to[b->slices] = (uint8_t)to;
+        if (em->textured) b->textured |= (uint8_t)(1u << b->slices);
         b->slices++;
         total += n;
     }

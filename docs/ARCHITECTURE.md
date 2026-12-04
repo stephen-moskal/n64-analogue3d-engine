@@ -144,8 +144,9 @@ Under every scene's drawing:
 render/mesh       [mesh_draw(): culling, lighting, the vertex cache, submission: RENDERING.md]
   ├── render/camera, render/lighting, render/atmosphere (fog), render/texture ── render/tmem
 render/mesh_build [the builder and mesh_finalize(): MESH_SYSTEM.md]; render/mesh_load builds through it
-render/anim_sprite [sprite sheets and the player (no RDP use, host-tested); nothing draws them before
-                   Phase 3 S7b: SPRITE_ANIM.md]
+render/anim_sprite [sprite sheets and the player (no RDP use, host-tested): SPRITE_ANIM.md]
+  └── render/anim_texture [a sheet with its image in a texture slot; drawn by render/billboard
+                           and render/particle (Phase 3 S7b)]
 engine/hot.h, hot_text.ld, hot_data.ld   [I-cache placement of the render hot path, D-cache
                                           placement of its static data (HARDWARE.md)]
 ```
@@ -303,12 +304,12 @@ Particle pool[128] (global, one contiguous slice per emitter)
     ↓ particle_update(dt)            particle.c: simulation (host-tested)
 Gravity, drag, integration, colour/scale interpolation
     ↓ particle_draw(cam)             particle_draw.c: renderer (ENGINE_HOT)
-Screen-aligned squares, one RDP mode set for all particles
+Screen-aligned squares, one RDP mode set for all flat particles (a textured emitter: its own, once per slice)
 ```
 
-- **Files:** `particle.c` (pool, emitters, `particle_update()`; no rendering, so `tests/host/test_particle.c` covers it), `particle_draw.c` (the renderer, in the hot-text block), `particle_internal.h` (the shared `Particle` / `ParticleEmitter` state; not a public API).
+- **Files:** `particle.c` (pool, emitters, `particle_update()`; no rendering, so `tests/host/test_particle.c` covers it), `particle_draw.c` (the renderer, in the hot-text block), `particle_sheet.c` (a textured emitter's mode and bind, cold, once per slice; Phase 3 S7b), `particle_internal.h` (the shared `Particle` / `ParticleEmitter` state; not a public API).
 - **Update:** walks each emitter's own slice of the pool with that emitter's definition, so per-emitter constants are computed once and no particle searches for its owner.
-- **Renderer:** sets the RDP mode once (standard mode, flat combiner, Z-read without Z-write), then draws the alpha-blended emitters' slices and the additive ones, changing only the blender (`particle_batches()` groups them once per frame). A camera-facing quad is parallel to the image plane, so each particle's centre is transformed once and drawn as a screen-aligned square (two `TRIFMT_ZBUF` triangles); particles behind the near plane, beyond the far plane, off screen or past the guard band are skipped, and the prim colour is only set when it changes.
+- **Renderer:** sets the RDP mode once (standard mode, flat combiner, Z-read without Z-write), then draws the alpha-blended emitters' slices and the additive ones, changing only the blender (`particle_batches()` groups them once per frame). A camera-facing quad is parallel to the image plane, so each particle's centre is transformed once and drawn as a screen-aligned square (two `TRIFMT_ZBUF` triangles); particles behind the near plane, beyond the far plane, off screen or past the guard band are skipped, and the prim colour is only set when it changes. A textured emitter's particles (Phase 3 S7b) are each a frame of its sheet: two `TRIFMT_ZBUF_TEX` triangles with the frame's texture coordinates, after a cold call per slice that sets the textured mode and binds the sheet through the TMEM owner ([PARTICLES.md](PARTICLES.md#textured-particles)).
 - **Limits:** 128 particles, 8 emitters, no heap allocation; destroying emitters returns the unused tail of the pool.
 - **Blending:** per emitter definition, additive (fire, magic) or alpha (smoke); the alpha batch first, unsorted (S10, D13). Fog is applied on the CPU, since the RDP's fog would need the blender's second pass: an additive particle's RGBA is dimmed (`1 - fog_factor`), an alpha particle's alpha only.
 
@@ -548,13 +549,15 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/render/sky_band.c/h` | The panorama's arithmetic: placement, TMEM pieces, fog and light tint, gradient runs (pure, host-tested) |
 | `src/render/postfx.c/h` | The full-screen blended rectangle the colour grade and the scene fade share |
 | `src/render/postfx_grade.c/h` | Colour grade presets and the frame's grade (pure, host-tested) |
-| `src/render/texture.c/h` | Texture slots, per-scene loading, `texture_bind()` through the TMEM owner, `texture_order_table()` ([TEXTURES.md](TEXTURES.md)) |
+| `src/render/texture.c/h`, `texture_part.c` | Texture slots, per-scene loading, `texture_bind()` through the TMEM owner, `texture_order_table()`, sheets bound a frame at a time ([TEXTURES.md](TEXTURES.md)) |
 | `src/render/tmem.c/h` | The TMEM owner: what TMEM holds across draws, placement, eviction, draw order by texture (pure, host-tested) |
-| `src/render/billboard.c/h` | Billboard system: camera-facing textured quads ([BILLBOARDS.md](BILLBOARDS.md)) |
+| `src/render/billboard.c/h` | Billboard system: camera-facing textured quads, static or animated ([BILLBOARDS.md](BILLBOARDS.md)) |
 | `src/render/particle.c/h` | Particle pool, emitters and update (host-tested); public API ([PARTICLES.md](PARTICLES.md)) |
 | `src/render/particle_draw.c` | Particle renderer (direct RDP batch, hot path) |
+| `src/render/particle_sheet.c` | A textured emitter's render mode and sheet bind, once per slice (cold; Phase 3 S7b) |
 | `src/render/particle_internal.h` | Particle state shared by the two particle files |
-| `src/render/anim_sprite.c/h` | Sprite sheets (ANM1) and the animation player; no renderer before Phase 3 S7b (host-tested; [SPRITE_ANIM.md](SPRITE_ANIM.md)) |
+| `src/render/anim_sprite.c/h` | Sprite sheets (ANM1), the animation player and frames without a player (`AnimClipTime`) (host-tested; [SPRITE_ANIM.md](SPRITE_ANIM.md)) |
+| `src/render/anim_texture.c/h` | A sheet and its image in a texture slot, loaded, checked and freed together (Phase 3 S7b; [SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b)) |
 | **World** | |
 | `src/math/vec3.h` | Vector math library (header-only) |
 | `src/collision/collision.c/h` | Collision detection, raycasting, overlap queries (host-tested; [COLLISION.md](COLLISION.md)) |

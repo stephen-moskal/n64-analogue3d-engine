@@ -1,3 +1,4 @@
+#include <string.h>
 #include "test.h"
 #include "render/particle_internal.h"
 
@@ -165,10 +166,81 @@ static void test_particle_default(void) {
     particle_cleanup();
 }
 
+// Textured particles (Phase 3 S7b): the sheet is checked at create, each
+// particle's frame follows its age (or one pass over its life), and the
+// batches mark the textured slices. The AnimTexture is filled by hand: the
+// simulation reads only its fields (the slot and the TMEM test are
+// anim_texture.c's, on the N64). The placeholder sheet's "count": 8 frames
+// in a 4 x 2 grid at 8 fps, a loop of one second (8192 ticks a frame).
+static AnimTexture sheet_tex;
+static const ParticleEmitterDef def_tex_age = PARTICLE_EMITTER_DEF(
+    .burst_count = 2, .spawn_rate = 0.0f, .lifetime_min = 2.0f, .lifetime_max = 2.0f,
+    .velocity_min = {0, 0, 0}, .velocity_max = {0, 0, 0}, .sheet = &sheet_tex, .clip = 0);
+static const ParticleEmitterDef def_tex_life = PARTICLE_EMITTER_DEF(
+    .burst_count = 1, .spawn_rate = 0.0f, .lifetime_min = 2.0f, .lifetime_max = 2.0f,
+    .sheet = &sheet_tex, .clip = 0, .anim_time = PARTICLE_ANIM_LIFE, .blend_mode = PARTICLE_BLEND_ALPHA);
+static const ParticleEmitterDef def_tex_noclip = PARTICLE_EMITTER_DEF(.sheet = &sheet_tex, .clip = 9);
+
+static void test_particle_textured(void) {
+    memset(&sheet_tex, 0, sizeof(sheet_tex));
+    particle_init();
+    CHECK(particle_emitter_create(&def_tex_age, VEC3_ZERO, 4) == -1);      // not loaded
+    CHECK(anim_sheet_load(&sheet_tex.sheet, "build/anim/flipbook.anim") == ANIM_LOAD_OK);
+    sheet_tex.loaded = true;
+    sheet_tex.slot = 8;
+    CHECK(particle_emitter_create(&def_tex_age, VEC3_ZERO, 4) == -1);      // its image does not fit TMEM whole
+    sheet_tex.whole = true;
+    CHECK(particle_emitter_create(&def_tex_noclip, VEC3_ZERO, 4) == -1);   // no clip 9
+    // A frame origin past a byte: 4 columns of 86 texels start the last at 258
+    sheet_tex.sheet.frame_w = 86;
+    CHECK(particle_emitter_create(&def_tex_age, VEC3_ZERO, 4) == -1);
+    sheet_tex.sheet.frame_w = 85;                                          // 255: the largest that fits
+    CHECK(particle_sheet_origins_fit(&sheet_tex.sheet));
+    sheet_tex.sheet.frame_w = 32;
+    CHECK(particle_pool_allocated == 0);
+
+    int f = particle_emitter_create(&def_fall, VEC3_ZERO, 4);              // a flat one beside them
+    int a = particle_emitter_create(&def_tex_age, VEC3_ZERO, 4);
+    int l = particle_emitter_create(&def_tex_life, VEC3_ZERO, 2);
+    CHECK(f == 0 && a == 1 && l == 2);
+    particle_emitter_burst(f);
+    particle_emitter_burst(a);
+    particle_emitter_burst(l);
+    const Particle *pa = &particle_pool[4], *pl = &particle_pool[8];
+    CHECK(pa->alive && pa->frame_s == 0 && pa->frame_t == 0);          // born on the clip's first frame
+
+    // By age: 3/16 s is 12288 ticks, frame 1; 7/16 s, 28672 ticks, frame 3
+    particle_update(0.1875f);
+    CHECK(pa->frame_s == 32 && pa->frame_t == 0);
+    particle_update(0.25f);
+    CHECK(pa->frame_s == 96 && pa->frame_t == 0);
+    particle_update(0.0625f);                                              // 1/2 s: frame 4, the second row
+    CHECK(pa->frame_s == 0 && pa->frame_t == 32);
+    particle_update(0.75f);                                                // 5/4 s: the loop again, frame 2
+    CHECK(pa->frame_s == 64 && pa->frame_t == 0);
+    // Over the life: 5/4 of its 2 s is 5/8 of a pass, frame 5
+    CHECK(pl->frame_s == 32 && pl->frame_t == 32);
+
+    ParticleBatch batch[PARTICLE_BLEND_COUNT];
+    CHECK(particle_batches(batch) == 2 + 1);                              // the flat ones lived 1 s
+    const ParticleBatch *add = &batch[PARTICLE_BLEND_ADDITIVE], *alp = &batch[PARTICLE_BLEND_ALPHA];
+    CHECK(add->slices == 2 && add->textured == 0x2);   // the flat emitter, then the textured one
+    CHECK(alp->slices == 1 && alp->textured == 0x1);
+    CHECK(add->from[1] == particle_emitters[a].pool_start && alp->from[0] == particle_emitters[l].pool_start);
+    // Their particles gone, the textured slices leave the batches (no mode
+    // and bind for nothing); the flat one stays, as it always did
+    particle_update(1.0f);
+    CHECK(particle_batches(batch) == 0);
+    CHECK(add->slices == 1 && add->textured == 0 && alp->slices == 0);
+    particle_cleanup();
+    anim_sheet_free(&sheet_tex.sheet);
+}
+
 void run_particle_tests(void) {
     RUN_TEST(test_particle_limits);
     RUN_TEST(test_particle_default);
     RUN_TEST(test_particle_emitters);
     RUN_TEST(test_particle_continuous);
     RUN_TEST(test_particle_batches);
+    RUN_TEST(test_particle_textured);
 }
