@@ -112,7 +112,7 @@ Long-term vision (unchanged from v1): an action-RPG engine supporting souls-like
 | 1 | Developer tooling & benchmarking foundation | ✔ **complete** 2026-09-23 (642135c..b6fba17); CI green on GitHub Actions from the first push | Overlay pages (stats, profiler, memory, frame time, RSP), benchmark scene + CSV + baseline table, debug/release variants, CI green, DEBUGGING / PROFILING / BENCHMARKS / HARDWARE docs |
 | 2 | Engine hardening | ✔ **complete** 2026-09-25 (4077c46..S13): every benchmark step 7–55 % less CPU, quiet view −41..−49 %, 0 B per reset, one input path, physics verified-hw; total heap −47 KB of the −90 KB target (UI text caches, §6.3) | Defect register closed (except items explicitly deferred), 0 B heap growth over 10 resets, heap −90 KB, demo CPU −15 %, menu frames within budget, one input path, `demo_scene.c` no longer owns menu semantics, physics verified-hw (§6.3) |
 | 3 | Graphics features independent of Tiny3D | **in progress** — §7 (stages S0–S14 in parallel waves, §7.3; S0–S3 verified, S3b on 2026-12-02) | §7.6: the 32- and 48-pillar targets, the audio wait, the Blender → engine workflow verified on the A3D, every stage verified-hw with its metric, no step more than 5 % slower than the Phase 3 start, heap inside its declared budget |
-| 4 | Milestone 1: Tiny3D + GLTF (F11–16) | planned | Blender → ROM pipeline; ≥ 64 pillars at 60 FPS on hardware; both render paths measured by the Phase 1 tools |
+| 4 | Milestone 1: Tiny3D as a second render path, the glTF pipeline, the environment showcase | planned 2026-12-04 (§8); opens when Phase 3 closes (Wave 6) | §8: 64 pillars on the Tiny3D path for at most a quarter of the CPU path's CPU time in one ROM; CPU work, RSP span and RDP busy each ≤ 80 % of the frame with 0 late frames and 0 audio gaps; a Blender → Fast64 → glTF → ROM pipeline built in CI; a large environment at 60 FPS in every view of its tour; a game without Tiny3D unchanged |
 | 5 | Milestone 2: animation & characters (F17–21) | planned | Stick-controlled animated character, entity pattern, FFT grid track |
 | 6 | Milestone 3: game framework | planned | Souls-like 1v1 arena, FFT battle loop, save/load, AI |
 
@@ -674,9 +674,9 @@ Each stage is one commit (a/b sub-stages allowed) and passes the stage gate of �
 | S8 · Transparency + decals (P3.8, P3.4) | 4 | translucent objects back-to-front with Z-write off, sharing S6's draw list; `ZMODE_DECAL` for shadows | overlapping glass panes | ✔ verified-hw 2026-12-03 (3Dos 1.7.0 Unleashed+). `Material.transparency` (JSON `alpha`; MSH1 unchanged in version, old files opaque) draws a group blended, Z read without Z write, through a cold mode helper (`mesh_draw` 32 bytes smaller); scene objects order themselves back to front (`SceneObject.mesh`, `sort_offset`), table-driven scenes call `draw_order_table()` in their draw; `MATERIAL_DECAL` groups; shadows as decals per scene (`ShadowConfig.depth_mode`, `floor_shadow_decal()`; the lifted offset stays the default, so a game with its own ground keeps its shadows). Console: the sort 43–66 µs at 32 objects (worst frame 99–113), translucency +0.27 ms CPU and +0.97 ms RDP for 32 boxes, fog +1.6 ms more (2-cycle); Bench = All 0 regressions, golden RDP 24/24; plain against the padded twin within 1 % on All, 3–5 % on the translucent steps (the cold mode helper). `glass_panes.mesh`; Bench = Alpha. Review: one must-fix (shadows had come to depend on the engine's floor) and eight should-fix | correct from all angles; sort ≤ 0.1 ms at 32 objects; no Z-fighting at grazing angles |
 | S12c · Hygiene | 4 | geometry blocks pooled and large blocks placed (§6.3 heap item; D26's per-object remainder); a Start-menu driver shared by the demo and the viewer; the vertex-group split in `mesh_build.py` and `mesh_finalize()` (a 42-vertex smooth group became 85 vertices in three groups); docs audit | — | in two stages. **S12c-1 ✔ verified-hw 2026-12-03** (3Dos 1.7.0 Unleashed+): D42 and D43 fixed, D44 explained, the Start menu in the mesh viewer (the shared driver existed since the Wave 3 base); Bench = All, UI and TMEM 0 regressions, `tex_early` 0, Reset Soak 0 B; hot-neutral. **S12c-2 ✔ verified-hw 2026-12-03:** a group over 32 vertices is split into parts grown over adjacent triangles, the same in `mesh_finalize()` and `tools/mesh_build.py` (the 42-vertex boulder: 3 groups and 85 vertices → 2 and 53; every shipped `.mesh` byte-identical); the geometry blocks of one pass through the colour window share a page (colours unchanged; the Showcase's meshes 59.0 → 46.6 KB, the Legacy scene −13.2 KB); Bench = All, Mesh, Assets and LOD 0 regressions; hot-neutral | heap inside the declared budget (§7.6) |
 | S7b · Sprite animation: renderer (F8) | 4, own sitting | animated billboards and particles on S6's TMEM owner and CI4 atlas (frames by sub-surface upload where a sheet is not resident) | sprite sheets | ✔ verified-hw 2026-12-04 (3Dos 1.7.0 Unleashed+). `render/anim_texture` (a sheet with its sprite in a slot), parts of a sheet in the TMEM owner, `BillboardData.anim/.sheet`, `ParticleEmitterDef.sheet/.clip/.anim_time` (frame from the particle's age, half-texel inset, one bind per emitter slice), Bench = Sprites, the Showcase's torches on `flame16`, the Legacy crystal. On the console: Bench = All 0 regressions plain and pad448 (at most 0.07 ms a step); uploads per frame = whole sheets on screen; an animated billboard of a whole sheet 85–108 µs (static 89–92), of an oversized sheet 118–208 µs; a textured particle 22.9 µs (flat 14.2); the Showcase's torch views +0.22–0.27 ms, 60 FPS; golden RDP 24 of 24. Three review rounds; its first console run found D47 | uploads per frame ≤ distinct sheets on screen; the particle steps inside the gate |
-| S11b · Material effects (P3.9, P3.10) | 5 | UV scroll by tile offset; 2-cycle detail texture; floor mipmaps | water and detail textures | planned (hot-changing) | cost table; no floor shimmer |
-| S13 · PGO spike (P3.14, optional) | 5 | as in §7.1 | — | planned | go/no-go recorded |
-| S14 · Phase 3 exit | 5 | full benchmark and demo measurements against the start reference; stage log; README images including Blender assets | refreshed images | planned | §7.6 |
+| S11b · Material effects (P3.9, P3.10) | 6 | S11b-base first: benchmark kinds can be boot-only (off the Debug menu, which holds 23 of 24). Then UV scroll by tile offset; a 2-cycle detail texture; mipmaps on a textured ground mesh material (the engine's floor is untextured, so the "floor mipmaps" of the first plan are restated); Bench = Material | water and detail textures | planned (hot-changing: the warm block's slots, no byte in the hot block) | cost table (CPU, RDP, uploads per effect); golden RDP 24 of 24; plain against pad448 within 2 %; before and after pictures |
+| S13 · PGO spike (P3.14, optional) | — | as in §7.1 | — | dropped 2026-12-04 (the owner's plan for Phase 4: the CPU path is no longer where the next gains are) | recorded at S14 |
+| S14 · Phase 3 exit | 6 | S14a housekeeping (stale sections of this document, defect notes, docs that still describe Tiny3D as a distant future, merged local branches); then every benchmark kind against the start reference, the heap ledger reconciled by measurement, §7.6 restated and checked, the stage log, §8 confirmed or corrected from the Tiny3D spike (T0, §8.2) | refreshed images | planned | §7.6 |
 
 ### 7.4 Stage details: S1–S4
 
@@ -864,9 +864,9 @@ From 2026-12-02 the remaining stages are built in waves by several agents at onc
 | 3 | base: the game boots into the Showcase; then S11a ∥ S7a ∥ S6 (hot) | 2026-12-03 | Base ✔ verified-hw 2026-12-03 (asked for by the owner): the Showcase is the scene the game boots into and returns to, the original demo is the Legacy scene (Debug → Scene = Showcase / Benchmark / Viewer / Legacy), and the Start menu's driver is shared (`scenes/game_menu.c`; a scene's scope greys out the options it does not apply, which also covers the shared Start-menu driver planned for S12c). Bench = All and Shade 0 regressions against the Wave 2 final ROM in one unattended chain, the Showcase tour 8.2–11.0 ms at 60 FPS, Reset Soak in the Showcase 0 B, hot-neutral ([BENCHMARKS.md](BENCHMARKS.md), "Wave 3 base"). Stages: S11a ✔, S7a ✔, S6 ✔, all verified-hw 2026-12-03 in two unattended chains (11 ROMs, no reset by hand), the owner watching the display modes at the TV. Three developer agents and three reviewers; S11a and S7a came back with no must-fix, S6 with one (the TMEM owner's state started zeroed, so slot 0 could count as resident before any load; the host test had hidden it by resetting first). Decisions by the orchestrator: S6's acceptance restated before it started; Bench = Display runs a mode as twelve 5-second parts (three runs of the kind in one ROM); benchmarks force the boot display mode. Blender by the orchestrator: three sprite sheets for S7 (`assets/blender/sprites.blend`). What stays open: D44 (the picture shifts about a pixel with VI Filter = Off); libdragon's `GAMMA_CORRECT` (upstream report optional); texture steps +2 % with the layout pad (the bind and load paths are unpinned); cross-frame TMEM residency needs text and blits confined to part of TMEM; the mesh phase still has about 110 bytes of I-cache |
 | 4 | S12c (two agents: defects and the viewer menu; mesh memory) ∥ S8 (hot); the developer-usability audit (§7.8) and its documentation packages WD1–WD4; then S7b (hot) | 2026-12-03 | S12c-1 ✔, S12c-2 ✔, S8 ✔ (all verified-hw 2026-12-03 in four unattended chains, 16 ROMs), WD1–WD4 ✔. Six developer agents (three stages, two documentation packages, and the audit as a seventh, read-only) and five reviewers. Every review changed its stage: S12c-1's new debug check overwrote sprites with short palettes; S8 had made shadows depend on the engine's floor and left three paths undrawn; S12c-2 used more heap than before in scenes with few small meshes; the docs told the reader to switch scenes every frame. The orchestrator's part: the developer rule and the audit (§7.8), the layout fix for S8 (`LightConfig` packed to 216 bytes), `scene_draw_list` pinned, the trim call in `scene_init()`. Found: D44 (explained), D45 (specular highlights on the wrong side, fix pending). What stays open: S7b; the translucent steps' 3–5 % layout spread (pin the mode helper); the owner's TV check for D44; texture steps ±3 % with the bind path unpinned |
 | 5 | the engine/game boundary (§7.8): WC5 ∥ WC2 ∥ WC3, WC4; then WC6 ∥ WC7; then WC8 (hot); WD5, WD6 and `GETTING_STARTED.md` | 2026-12-03 – | WC4 ✔ (the layout checkers' game roots in `tools/hot_game.py`), WC2 ✔ verified-hw 2026-12-03 (`snd_set_bank()`; Bench = All, Audio, RSP and UI 0 regressions); the Makefile tolerates deleted headers (`-MP`) and `make clean` keeps `build/`'s captures; WC3 ✔ verified-hw 2026-12-03 (presets and fonts a game defines, default initialisers, limits that log, any divisor of the display rate as a cap; All, Audio, RSP and UI 0 regressions, the pad448 twin within +1.9 %, the Showcase tour 8.13–10.94 ms); WC5 ✔ verified-hw 2026-12-03 (the game's option table, `menu_driver`, Debug items by registration, `engine_options_apply()`, `tools/check_boundary.sh` in CI; All, Audio, RSP and UI 0 regressions; the tour ROM now runs Menu Sweep: 34 items, 153 options). Found with it: the Showcase is 0.1–2.2 % slower because the cold per-draw light setup (`lighting_vertex_setup`, `shade_records_cold`, 3.2 KB) moved onto the I-cache lines of `fill_records` and `mesh_draw`; neither `LAYOUT_PAD` nor `HEAP_PAD` moves it off → WC8 pins the per-draw cold helpers at measured colours (with `set_mode_special` and the bind path); WC6 ✔ verified-hw 2026-12-03 (`engine_init_ex()` / `EngineConfig`, `make GAME=<dir>`, `examples/minimal` built in CI, `docs/GETTING_STARTED.md`; All, Audio, RSP and UI 0 regressions; the minimal game on the console: 60 FPS, 1.5 ms of CPU, ROM 384 KB); WC7 ✔ verified-hw 2026-12-03 (`texture_load()` and the demo's texture plan as game data, `mesh_textures`, floor and shadow defines, `scene_init()` resets engine state, `Scene.inherit`; All, Assets and Shade 0 regressions, TMEM inside the gate in the padded twin: the unpinned bind path moved); the layout checker skips a phase a game never draws (`PHASES_USED`); five layouts of a warm block for the per-draw cold helpers measured (BENCHMARKS.md): layout 5 went into WC8a ✔ verified-hw 2026-12-03 (the warm block in `hot_text.ld`, checked by `hot_text.py`: the Showcase 2.3 % faster, texture and smooth steps 2–3 %, and the padded twin now measures the same as the plain build); WC8 ✔ verified-hw 2026-12-03 (the engine owns the per-object loops: `render/instance.h`, scene objects with a mesh, `scene_draw_shadows()`; `floor_set_colors()`; per-camera orbit limits; no game file holds pinned code, `hot_game.py` lists no roots; 0 regressions in six kinds, 64 pillars 14.78 → 14.63 ms, the hot block 608 bytes shorter, golden RDP 24 of 24). **The boundary (§7.8) is done: F1–F7, F9–F24, F33–F38 closed.** Then, 2026-12-04: the docs audit WD5/WD6 ✔ (every doc checked against the code from the newcomer's path); D47 found and fixed ✔ verified-hw (anchored data); S7b ✔ verified-hw (animated billboards and textured particles). Next: the remaining graphics stage S11b and the exit S14 |
-| 6 | S11b (hot); S13 (optional); S14 exit | | |
+| 6 | closes Phase 3: S11b-base, then S11b (hot) ∥ S14a housekeeping ∥ T0 (the Tiny3D spike of §8.2: a throwaway worktree, nothing merged); then S14 exit. S13 dropped | 2026-12-04 – | plan approved by the owner 2026-12-04 |
 
-**Side track, no console time: Phase 4 scouting.** When an agent slot is free from Wave 2 on, one agent builds Tiny3D in the container against the pinned libdragon in a throwaway worktree and draws one quad through the frame queue in ares. It reports whether Tiny3D builds at `39d0d6096`, whether its commands record into an `rspq_queue`, and what must outlive the queue's run. Nothing is merged; the answers shape S6's draw list and S8's sort and rewrite §8 from facts.
+**Phase 4 scouting.** The side track planned here (one agent builds Tiny3D against the pinned libdragon in a throwaway worktree) never ran in Waves 2–5. It is stage T0 of Wave 6 now, with a full question list and go/no-go criteria (§8.2).
 
 ---
 
@@ -926,43 +926,126 @@ The owner, 2026-12-03: "make sure that the documentation of all these new featur
 
 ---
 
-## 8. Phase 4 — Milestone 1: Tiny3D and the GLTF pipeline
+## 8. Phase 4 — Milestone 1: Tiny3D as a second render path, and the environment showcase
 
-The v1 rationale stands, with new numbers: the CPU transform path ran 20–30 pillars at 60 FPS when this was written and runs 48 since Phase 3 S2–S3 (64 at 43 FPS; about 11 µs per drawn triangle, more than half of it libdragon's CPU-side triangle submission); [Tiny3D](https://github.com/HailToDodongo/tiny3d) moves transform and lighting to the RSP, loads GLTF exported from Blender with Fast64, and brings skeletal animation. The Phase 1 tools exist precisely so that this transition is measured rather than assumed. The **parallel-path** architecture from v1 is kept: Tiny3D objects get their own `T3DObjectData` and draw callback through `SceneObject.on_draw`; the CPU pipeline (`mesh_draw()`, floor, particles, billboards, shadows, HUD) stays untouched; bridge functions sync `LightConfig` and `FogConfig` to Tiny3D.
+Planned 2026-12-04 from the engine as it stands at the end of Wave 5, Tiny3D's repository as of late November 2026 (MIT, v1.0.0, actively maintained) and a design review; approved by the owner the same day. **Nothing here has been built or run yet**: statements about Tiny3D rest on reading its `main` branch, and the spike (T0, §8.2) confirms or corrects them at the commit it pins. S14 rewrites this section from T0's facts.
 
-**What Phase 3 built that Phase 4 must respect** (a scouting build of Tiny3D against the pinned libdragon, §7.3, turns these into facts before P4.0 starts):
-- **The frame queue** ([ENGINE.md](ENGINE.md)). Every frame's commands are recorded into an `rspq_queue` (a libdragon preview API) and run at the end of the frame. Tiny3D's commands are recorded too, so every matrix and vertex buffer the RSP reads must stay valid until the queue has run (a pool of four queues, usually two frames in flight), `rspq_wait()` asserts while a frame records, and the libdragon commit Tiny3D targets must still have `rspq_queue_*`.
-- **One TMEM owner and one sorted draw list** (S6, S8) are designed with a slot for Tiny3D draws.
-- **Runtime mesh assets, the viewer and LOD** (S4, S10) overlap F12, F15 and F16: the viewer scene and the Blender MCP workflow are reused, and `.t3dm` models become a second asset kind beside `.mesh`.
-- **Input lag.** Where the CPU keeps up with 60 FPS, frames queue ahead in the triple buffer (about one vblank); F19's latency target is measured with Latency = Lowest.
+Why: the CPU path is CPU-bound at about 9 µs per drawn triangle (1,000 triangles in 14.7 ms). Tiny3D moves vertex transform and lighting to the RSP, loads models exported from Blender through Fast64 and glTF, and brings culling data, fog and, for Phase 5, skeletal animation. The limits then move to the RSP and the RDP, and scenes several times larger become possible.
 
-### P4.0 Tiny3D integration (Docker / Windows / CI) — status: planned
+### 8.1 Decisions and rules
 
-**Problem.** Tiny3D must be built inside the container and reproducibly in CI, against a libdragon commit that still has the frame queue's API. (Done already, in Phase 2 S4b: the submodule is on `preview` at `39d0d6096`, and `.libdragon/config.json` and `.devcontainer` both use the `:preview` image.)
+**The owner's decisions (2026-12-04).**
+- Tiny3D is a **second, optional** render path. A game switches it on at build time (`make T3D=1`, or `GAME_T3D := 1` in its `game.mk`); `examples/minimal` still builds without it; a scene may mix both paths. The CPU path stays: whether it is ever retired is not planned.
+- The phase ends with **Showcase 2: a large environment at 60 FPS, without an animated character** (skeletal animation stays in Phase 5). It is a camera tour and a free camera, not a walkable level: the engine has sphere and box colliders only, and terrain collision belongs to the character phase.
+- The **README and this roadmap are updated as each stage lands**, and a guide (`docs/RENDER_PATHS.md`, §8.6) documents CPU rendering against Tiny3D: when to use which, and how.
 
-**Solution.**
-1. Only if Tiny3D needs a newer libdragon than `39d0d6096`: move the submodule to the `preview` commit Tiny3D targets, `libdragon install`, fix API drift (the frame queue first), `libdragon make clean` (asset formats change), and a full benchmark run as the fresh CPU baseline. Otherwise the Phase 3 exit run is the baseline.
-2. One-day bake-off: libdragon's own `model64`/OpenGL RSP path vs Tiny3D on the same crate model — RSP overlay time (P1.7) and CPU time — decision recorded in `docs/T3D_INTEGRATION.md`.
-3. Vendor Tiny3D as `external/tiny3d` (submodule); build with `libdragon exec bash -c "cd external/tiny3d && ./build.sh"`; Makefile `include external/tiny3d/t3d.mk`; GLTF rule `filesystem/models/%.t3dm: assets/models/%.glb` using `$(T3D_GLTF_TO_3D)`; CI caches the Tiny3D build by submodule SHA.
+**Rules for every stage of this phase.**
+1. A stage's integration commit carries its `README.md` change (feature line, doc-table row, build command, a console picture at 3× when the ROM shows something new), its row here and in the wave log, its subsystem doc and `EXTENDING.md` recipe, and its part of the guide. It is a line of the stage brief's hand-off and of the reviewer's checklist.
+2. The process of §7.7 stays: developer agents in worktrees, a fresh reviewer per stage, one squashed commit per stage, an anchor ROM and an unattended chain per console sitting.
+3. **The CPU path stays byte for byte what it is** through the phase unless a stage says otherwise: the hot map equal, the golden RDP captures 24 of 24, and Bench = All of a Tiny3D build within ±1 % of its twin without Tiny3D.
 
-**Test.** Both ROM variants build in CI; the demo is unchanged on hardware; the Tiny3D overlay's RSP time is measured once Feature 11 lands (libdragon's `rspq_profile` is still blocked at `39d0d6096`, §5.14 P1.7; the engine's own RSP probe and `rsp_wait` slot work).
-**Metric.** Linking Tiny3D (and any libdragon move) must not regress any Bench = All step by more than 5 % (investigate before proceeding).
-**Docs.** SETUP.md (Tiny3D section), WORKFLOW.md, T3D_INTEGRATION.md (new), CLAUDE.md.
+**What the planning research changed against the first plan of this section** (the v1 Features 11–16 and their deltas, kept in git history):
+- The old headline target, "≥ 64 pillars at 60 FPS", is **already met by the CPU path** (14.7 ms). The acceptance metrics are new (§8.4).
+- Tiny3D names no libdragon commit, uses a libdragon-internal symbol and ships generated RSP assembly: **whether it matches the pin (`39d0d6096`) is the first risk**. An older Tiny3D commit, then a libdragon upgrade stage (U1), are the fallbacks.
+- While the engine's frame queue records, libdragon asserts on `rspq_block_begin` and `rspq_overlay_register`. So Tiny3D is initialised outside recording, and a model's display lists are **recorded at load and replayed** in the frame (`rspq_block_run` is allowed). Tiny3D loads a material's texture at its first draw and frees a model's memory at once: the engine preloads at load time and frees through `engine_call_after_rdp()` (D43's rule).
+- `libt3d.a` is one relocatable object, not an archive: the anchored-data patterns of `hot_data.ld` (`*libdragon.a:*`, D47) do not match it. The linker script places it explicitly, last, so that a Tiny3D build leaves every engine, game and libdragon symbol at the colour it has without Tiny3D.
+- Tiny3D is C23 and the engine `gnu17` with a CI that fails on any warning: its headers are included through one wrapper header in one engine directory.
+- That directory is **`src/model/`**, with the API prefix `model_` (`src/t3d/` would clash with `<t3d/t3d.h>` under `-I src`).
+- **The RDP, not transform, is the likely 60 FPS limit** of an environment: the CPU path already keeps it busy 8.5 ms at 1,000 small triangles, and one blended full-screen layer costs 1.2–1.6 ms. A scene is budgeted in screens of fill per material class before anything is modelled.
+- libdragon's own RSP model path (magma, `model64`) is in the tree at the pin, but the one-day bake-off of the first plan is dropped: it has no Fast64 material path and nothing suggests it is cheaper. It is looked at only if no Tiny3D and libdragon pair passes T0.
 
-### Features 11–16 (v1 text applies, with these deltas)
+### 8.2 T0: the Tiny3D spike (Wave 6, beside S11b; a throwaway worktree, nothing merged)
 
-| Feature | v1 scope | Delta in v2 |
+Half a day of desk study first (Tiny3D's sources at the candidate commit against libdragon at the pin: every libdragon symbol it uses, and `rsp_queue.inc` / `rsp_rdpq.inc` at the pin against the version its RSP code was generated for), then a throwaway build. It answers:
+
+| # | Question | Evidence |
 |---|---|---|
-| F11 Tiny3D bootstrap | RSP proof of life: one quad drawn by Tiny3D beside the CPU scene | drawn through the frame queue; `PROF_T3D_SUBMIT` slot; RSP page shows the Tiny3D overlay; metric = RSP + CPU time for a 1-quad frame |
-| F12 GLTF model loading | first Blender model on screen; `docs/BLENDER_SETUP.md` | metric = DFS load time and heap delta per model (memstats) |
-| F13 Textured materials & fog bridge | Fast64 textures; `FogConfig` → Tiny3D fog; `docs/FAST64_MATERIALS.md` | tested in all 7 atmosphere presets; validator clean |
-| F14 Dual-path scene | pillar/platform/pyramid as Blender models; `t3d_demo_scene`; `docs/ASSET_PIPELINE.md` | `BENCH_OBJECTS_T3D` variant; acceptance ≥ 64 pillars at 60 FPS on hardware, against the CPU path at the Phase 3 exit (48 at 60 FPS, 64 at 43 FPS at S3) |
-| F15 Developer tooling | model viewer scene, Tiny3D debug overlay, Blender template; `docs/T3D_INTEGRATION.md` | Phase 3 S4's viewer scene and Blender template gain `.t3dm` models; Tiny3D stats feed `stats.c` |
-| F16 Pipeline polish | LOD workflow, collision from model bounds; `docs/LOD_WORKFLOW.md` | builds on Phase 3 S10's `MeshLOD`; collision-from-bounds gets host tests; v1's triangle budget table stays |
+| 1 | Does it build at the pin without patches? If not: which Tiny3D commit does, or which libdragon commit is needed? | the library and `gltf_to_t3d` built in the container |
+| 2 | Do its headers compile inside an engine file under the CI's warning rule? | one wrapper header, `gnu17`, an empty warning grep |
+| 3 | A quad and a `.t3dm` drawn **through the frame queue** | ares, then 10 minutes on the console: music on, 0 audio gaps, 0 late or torn frames, no RSP crash |
+| 4 | Geometry blocks recorded at load and replayed in the queue; matrices valid with 2–4 frames in flight | a spinning grid under load with a ring of 4 matrices per object (a ring of 1 must visibly fail, which proves the test) |
+| 5 | A mixed frame: sky → Z clear → Tiny3D → CPU meshes, particles, text | a correct picture with `tmem_invalidate()` after the Tiny3D pass; the RDP validator clean |
+| 6 | Depth and camera agreement between the paths | a CPU pillar and a Tiny3D pillar coincide; an intersection line sits where the geometry says |
+| 7 | Texture preload and deferred free | Reset Soak ×10 returns 0 bytes |
+| 8 | Does it fit 4 MB? | ares with 4 MB; a heap table (model, sprites, blocks, matrices, queues) |
+| 9 | First costs | 64 pillars as Tiny3D geometry: CPU ms, RDP busy, FPS; unlit, sun, sun + 4 point lights; with and without RDP anti-aliasing |
+| 10 | One real asset | Fast64 in Blender → `.glb` → `gltf_to_t3d` → on screen (the orchestrator, through the Blender MCP) |
+| 11 | Where libt3d's code, data and RSP code land in the link; the ROM and RAM they cost | `nm` of the linked ROM |
 
-N64 triangle budgets (design-time LOD, from v1): environment prop 20–50, architectural 30–80, humanoid character 150–300, boss/hero 300–500, vehicle/large prop 100–200.
+**Go:** 1–5 and 7 clean on the console, 8 fits, and 64 Tiny3D pillars cost at most a quarter of the CPU path's 14.7 ms of CPU at 60 FPS. **Fallbacks, in this order:** an older Tiny3D commit that matches the pin; Tiny3D drawn between two queue segments; the frame queue off in scenes that use Tiny3D; a libdragon upgrade stage (U1: the frame queue's preview API, the linker anchors of `engine_ld.awk`, the libdragon names `hot_text.ld` and `hot_data.ld` pin, every asset format, and a full re-baseline on the console).
 
----
+### 8.3 Stages
+
+| Stage | Wave | What a game developer gets | Console acceptance | Layout |
+|---|---|---|---|---|
+| U1 | 7 | only if T0 requires it: the libdragon upgrade | a full re-baseline, 0 regressions | changing |
+| T1 · Build integration | 7 | `external/tiny3d` as a submodule pinned by commit, built by `tools/t3d_build.sh`; the build switch; `src/model/` compiled only with it; the linker placement of libt3d; CI builds the demo with Tiny3D, `examples/minimal` without, and a new `examples/t3d` (one quad, later one model: the guide's compiling example) | a Tiny3D build's Bench = All, Audio, RSP and UI within ±1 % of its twin in one sitting; symbol colours and the hot map equal; the minimal game unchanged; budgets reported | the layout files (orchestrator) |
+| T2 · Measurement | 8 | RSP time per frame without `rspq_profile` (a syncpoint before the queue runs, timestamps in an SP interrupt handler; a 4 kHz status sampler as a benchmark-only option); Bench = T3D with geometry built in C: CPU against Tiny3D pillars, lighting levels, immediate against block replay, the paths grouped against interleaved, and the fill classes (1-cycle, fog, anti-aliased, 2-cycle, cut-out, translucent) as full-screen layers; the cost table and the phase's targets | the cost table; the instrument costs ≤ 0.05 ms; Bench = Audio 0 gaps | touches `engine.c`: integrated last in its wave |
+| T3 · Asset pipeline | 8 | Blender + Fast64 → `<game>/assets/models/<name>.glb` (committed; Blender never runs in the build) → `gltf_to_t3d` → `rom:/models/<name>.t3dm`; textures stay ordinary sprites (CI4 by default; a material's tiles and palette within the 4 KB of TMEM); `tools/model_check.py` with a budget file per game (triangles, vertices, the 16-bit coordinate range, TMEM per material, cycle type and blend against the fill budget, chunk sizes); the unit-scale convention; a Fast64 template `.blend` | a Blender model on screen in `examples/t3d`; CI builds it without Blender | neutral |
+| T4 · Model API | 9 | `model_load` / `model_free` (textures preloaded, blocks recorded, the free deferred, a failed load leaving an empty model that is safe to draw), `model_scene_begin(cam, light)`, a scene object that draws a model, the camera, light and fog bridges, the per-frame matrix ring (4 frames × `MODEL_FRAME_MATRICES`, 128 by default, about 32 KB), models in the mesh viewer | Reset Soak 0 bytes; pictures of lights and fog on both paths side by side; the A/B metric of §8.4 | neutral |
+| T5a · Many and large | 10 | a model instance table, LOD chains for models, `model_env_draw` (a BVH frustum query, the visible parts ordered by material), translucent parts drawn back to front through the scene's existing order | the paths grouped against interleaved; **the decision whether any model-side CPU code is pinned** (only if a mixed scene loses more than 3 % and 0.15 ms) | neutral unless it pins |
+| T5b · Shadows and collision | 10 | blob shadows from a model's bounds, projected shadows from a proxy `.mesh`, colliders from the bounds of a model's named parts (the pure core host-tested) | pictures; host tests | neutral |
+| E0 · Showcase concept | 8, beside T2 and T3 | one page: the place, its landmarks, the tour's path; **the budget sheet from T2's cost table** (triangles, parts, screens of fill per material class, textures, heap, RSP and RDP headroom); a grey-box picture from Blender; what is drawn by which path | **the owner approves it before anything is modelled** | — |
+| E1 · Grey-box in the engine | 11 | untextured blocks with the real chunking (a chunk is a Blender object and a BVH leaf: a grid cell of roughly 400–600 world units, 40–150 triangles, split by material), the tour, the three clocks in every view | a hands-on sitting; it passes with ≥ 20 % headroom before the art starts | neutral |
+| E2 · Art | 12 | the models and materials (the orchestrator in Blender, through the MCP), baked light, water with scrolling UVs, fog, times of day, the CPU path's layers (sky, particles, sprites, HUD) | pictures | neutral |
+| E3 · Polish and the Phase 4 exit | 12 | the tour metric in every view; a boot with 4 MB in ares; Reset Soak; every benchmark kind 0 regressions; the guide's last pass with this scene as its worked example; README pictures; this document | a hands-on sitting | neutral |
+
+Waves: 7 is T1 alone (after U1 if needed); 8 is T2 ∥ T3, with E0 by the orchestrator and the owner; 9 is T4 against a fixed API contract, with a documentation agent on the guide; 10 is T5a ∥ T5b; 11 and 12 are the showcase.
+
+**Design rules of the module.**
+- **Beside, not instead.** The pinned instance tables, `MeshLOD`, `draw_order_table` and the projected shadows keep reading `Mesh`; models get cold equivalents of their own in `src/model/`. `SceneObject` stays 80 bytes: a model object uses the existing `on_draw` and `data`.
+- **State in a mixed frame.** The order is sky → Z clear → Tiny3D → the CPU path → grade → HUD. Every `model_*` draw call sets its whole RDP mode and ends with `tmem_invalidate()`. Hence one call for an environment and one for an instance table, never one per prop; a game groups its objects by path.
+- **Bridges, with the differences shown in pictures.** The camera's matrices are copied, not rebuilt on Tiny3D's side. The sun becomes a directional light and the four point lights Tiny3D point lights, with one calibrated falloff constant. Tiny3D has no specular highlight and lights per vertex only: an environment uses baked vertex colour with the ambient and sun tint. Fog range and colour come from `FogConfig`. The sky panorama, the colour grade, particles, billboards and text stay on rdpq, unchanged.
+- **Lazy start.** The first scene that asks for models initialises Tiny3D; scenes and benchmarks of the CPU path keep their heap order and their numbers.
+- **Boundary.** Only `src/model/` includes Tiny3D's headers and `tools/check_boundary.sh` enforces it; no other engine directory depends on `model/` outside `#if ENGINE_T3D`.
+
+### 8.4 Acceptance metrics of the phase
+
+- **A/B in one ROM:** 64 pillars on the Tiny3D path with at most 25 % of the CPU path's CPU time (T2 fixes the final figure).
+- **Ceiling:** the largest pillar count per path with 0 frames shown late over 30 s, and which of the three clocks limits it.
+- **Three clocks:** CPU work, RSP span and RDP busy each at p99 ≤ 80 % of the frame (13.3 ms), with 0 late frames, 0 torn frames and 0 audio gaps.
+- **The environment's tour:** every view at 60.0 FPS under the three-clock rule; drawn triangles at or above the target T2 sets (the expectation is 2,000–3,000, four to six times the first Showcase); the heap inside its declared budget; a boot with 4 MB in ares; input lag reported for Latency = Low and Lowest.
+- **Optionality:** `examples/minimal` builds without Tiny3D; a Tiny3D demo build's Bench = All within ±1 % of its twin; hot map and symbol colours equal.
+
+The first Showcase stays in the ROM as a scene; which scene the game boots into is decided at E3.
+
+### 8.5 Risks, and the stage that retires each
+
+| # | Risk | Retired by |
+|---|---|---|
+| 1 | Tiny3D and the libdragon pin do not match (the build, or what its RSP code assumes) | T0 |
+| 2 | Lifetimes with frames in flight: matrices, a model's free, the lazy texture load | T0 proves it, T4 enforces it |
+| 3 | The RDP's fill rate caps the environment (anti-aliasing, 2-cycle fog, overdraw) | T2's table, E1's grey-box |
+| 4 | No RSP time measurement, so budgets are guesses | T2 |
+| 5 | Linking libt3d moves unpinned code and data | T1 |
+| 6 | The asset chain: Fast64, the Blender version's glTF export, the importer's texture paths | T0 (one asset), T3 |
+| 7 | Audio gaps from long RSP commands | T0, T2 |
+| 8 | Depth, fog and light differ where the paths meet | T0, T4 |
+| 9 | Memory: 852 of 1,024 KB of static RAM in the demo, and the 4 MB rule | T1, T4, E1 |
+| 10 | C23 headers under the no-warnings rule | T0 |
+| 11 | The CPU path's pinned loops lose I-cache lines to model code in a mixed scene | T5a |
+| 12 | Input lag when frames queue behind the RSP | E1 |
+| 13 | Scope: a walkable level, a character | E0 |
+| 14 | An active upstream dependency drifts | T1 (pinned by commit; upgrades only between waves) |
+
+### 8.6 Documentation of the phase
+
+**`docs/RENDER_PATHS.md`: "CPU rendering or Tiny3D: which and how"**, written stage by stage:
+
+| Section | Written by |
+|---|---|
+| 1. The two paths in one table: what runs where, costs, limits | T1 |
+| 2. A decision guide by kind of object (a small game; props that need flat shading, specular or projected shadows; many instances; large static scenery; translucent; sprites and particles) | T5 |
+| 3. Budgeting a frame on three clocks, with the measured cost table and a worked example | T2 |
+| 4. Switching Tiny3D on: the build switch and the compiling example (`examples/t3d`, quoted and checked by `tools/doc_snippets.py`) | T1 |
+| 5. Mixing the paths in one scene: frame order, grouping, texture memory and RDP mode, lifetimes, what not to do while the frame records | T4 |
+| 6. Matching the look: lights, fog, baked colour, anti-aliasing | T4 |
+| 7. Which asset pipeline for which path (JSON → `.mesh`, or Fast64 → `.glb` → `.t3dm`) | T3 |
+| 8. Limits, costs, troubleshooting, moving an object from one path to the other | T5; the last pass at E3 |
+
+The README links the guide from T1 on and gains a "Two render paths" section. Other new documents: `MODELS.md` (the model API, T4), `ASSET_PIPELINE.md` and `BLENDER_SETUP.md` (Fast64, T3), `SHOWCASE2.md` (E2). The `T3D_INTEGRATION.md` of the first plan is folded into `RENDER_PATHS.md` and `MODELS.md`; `LOD_WORKFLOW.md` into the existing `LOD.md`.
+
+Triangle budgets per object carry over from v1 until T2 replaces them with measured ones: environment prop 20–50, architectural 30–80, humanoid character 150–300, boss or hero 300–500, vehicle or large prop 100–200.
 
 ## 9. Phase 5 — Milestone 2: animation & character system
 
