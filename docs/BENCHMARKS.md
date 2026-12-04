@@ -1632,3 +1632,44 @@ A preparation for the stages that add benchmark kinds: the Debug tab's Bench ite
 
 - Bench = All against the anchor: 0 regressions, every step −1.0 to +0.0 % (64 pillars 14.68 → 14.64 ms). Bench = Layout, now boot-only, ran its 12 steps from the boot ROM.
 - With it: a Showcase tour started with Z no longer sends a picture per view to a listening PC (each transfer stalls the game for about 0.2 s; found in the log of a hands-on session); the boot tour of `make SHOWCASE=1` still sends its ten.
+
+## Phase 4 · T0 the Tiny3D spike (2026-12-04, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+A throwaway game on the engine (`examples/t0spike`, the local branch `stage/t0`; nothing merged) that draws with Tiny3D `2f509c4` inside the frame queue, beside the CPU path. Four chains in one sitting: the cost ROM, the mixed ROM (agreement, texture memory, validator, rings, Reset Soak, a 600 s soak with music), the same sequence with 4 MB taken away at boot, and the second ring test; a fifth ROM drew a model authored in Blender with Fast64. Rows: `2026-12-04-p4-t0-{cost,mixed,ring2}-debug-a3d.csv`. What each answer means for Phase 4: [ROADMAP_v2.md](ROADMAP_v2.md) §8.2.
+
+**Cost** (the benchmark's pillar grid and camera, no floor; 240 measured frames a step; the Tiny3D steps submit all 2,048 triangles, the CPU path draws the 1,011 that face the camera):
+
+| Step | Pillars | FPS | CPU ms | Pass µs | RDP busy ms | Late of 240 |
+|---|---|---|---|---|---|---|
+| CPU path | 64 | 60.0 | 14.59 | 13,647 | 8.38 | 0 |
+| Tiny3D, sun, blocks | 64 | 60.0 | 1.96 | 1,077 | 8.36 | 0 |
+| Tiny3D, unlit, blocks | 64 | 60.0 | 1.96 | 1,066 | 8.37 | 0 |
+| Tiny3D, sun + 4 point lights, blocks | 64 | 60.0 | 2.01 | 1,100 | 8.37 | 0 |
+| Tiny3D, sun, immediate (no blocks) | 64 | 60.0 | 2.51 | 1,621 | 8.35 | 0 |
+| Tiny3D, sun, blocks, scale-and-translate matrices | 64 | 60.0 | 1.52 | 604 | 8.38 | 0 |
+| Tiny3D, sun, blocks, static matrices | 64 | 60.0 | 1.17 | 264 | 8.38 | 0 |
+| Tiny3D, sun, blocks, RDP anti-aliasing | 64 | 60.0 | 2.05 | 1,091 | 12.52 | 0 |
+| Tiny3D, sun + 4 point lights, blocks, anti-aliasing | 64 | 55.8 | 2.07 | 1,143 | 12.41 | 19 |
+| Tiny3D, sun, blocks | 128 | 53.5 | 2.98 | 2,045 | 15.76 | 29 |
+| Tiny3D, sun, blocks | 256 | 38.5 | 4.90 | 3,930 | 22.76 | 134 |
+| Tiny3D, sun, blocks, with music | 64 | 60.0 | 2.34 | 1,079 | 8.38 | 0 |
+| CPU path, with music | 64 | 60.0 | 14.93 | 13,656 | 8.40 | 0 |
+
+- **CPU: 13 % of the CPU path's** for the same 64 pillars (1.96 against 14.59 ms for the whole frame; the pass alone 1.08 against 13.65 ms, 8 %). Per object the pass costs 17 µs, of which Tiny3D's rotation-matrix builder and the fixed-point conversion are most: 9 µs with a scale-and-translate builder, 4 µs with a static matrix, 25 µs without blocks. The CPU path costs 213 µs per pillar.
+- **The RDP is the limit.** Its time is the same on both paths (8.4 ms for 64 pillars); 128 pillars keep it busy 15.8 ms and drop to 53.5 FPS with 3 ms of CPU; anti-aliasing costs +50 % RDP time. Lighting on the RSP is nearly free for the CPU; sun and four point lights with anti-aliasing dropped 19 frames with the RDP at 70 % of the frame, which points at the RSP (not measured here).
+- No audio gap in any step.
+
+**The mixed frame** (17 Tiny3D pillars, a quad and Tiny3D's example model, then 17 CPU-path pillars, two textured crates, particles and text): 60.0 FPS, 6.32 ms of CPU, RDP 7.19 ms, 0 late, 0 torn. Position and depth agree between the paths (a shared pillar: 1,730 pixels by both, 0 by Tiny3D alone, 2 by the CPU path alone; depth within 40 of 2^18 units). Without `tmem_invalidate()` after the Tiny3D pass the next CPU-path crate shows the model's texture (its average colour 987/945/975 against 869/666/522 with it). Validator on for 300 frames: 0 errors. Reset Soak ×10: 0 bytes. 600 s with music: 36,240 frames, 0 late, 0 torn, 0 audio gaps. With 4 MB taken at boot: the same results.
+
+**Matrix rings** (256 pillars, no artificial load, the first, middle and last object's matrix read back from the RSP; frames in which the RSP used another frame's matrix, of 119):
+
+| Load | Matrices written | Ring 1 | Ring 2 | Ring 3 | Ring 4 |
+|---|---|---|---|---|---|
+| large pillars (RDP-bound) | in the frame's own update | 0 / 99 / 119 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| large pillars | one frame ahead | 119 / 119 / 119 | 0 / 59 / 119 | 0 / 0 / 0 | 0 / 0 / 0 |
+| small pillars, 5 lights (RSP-bound) | in the frame's own update | 7 / 119 / 119 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| small pillars, 5 lights | one frame ahead | 119 / 119 / 119 | 0 / 113 / 119 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+Tiny3D reads a matrix when the RSP runs the command, so one slot per object is overwritten while the earlier frame still needs it: the pictures of the ring-of-1 steps show pillars at two heights. Ares shows the same pattern. The first ring test (64 pillars behind an RDP load) could not fail: the CPU waited in `display_get` while the RSP read the matrices, and it probed the object read first.
+
+**A model from Blender.** A lantern with two Fast64 materials (Blender 5.2.2, Fast64 2.6.1 at `4851cd3`, background mode) → `.glb` → `gltf_to_t3d` → 2,112 bytes, drawn on the console. The first export asserted in libdragon at load (a texture 96 texels wide set to repeat); the rule and two others are in ROADMAP_v2 §8.2.
