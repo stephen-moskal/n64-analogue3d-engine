@@ -4,19 +4,19 @@
 /*
  * The running scene's per-object draw table, at a fixed D-cache colour.
  *
- * A scene that draws many objects from one table with one pinned loop (the
- * benchmark's bench_draw_objects, the showcase's showcase_draw_instances)
- * reads an entry per object between two mesh_draw() calls. Wherever a static
- * table happens to land, those reads evict something: stack lines, the vertex
+ * A scene that draws many objects from one table with one pinned loop reads
+ * an entry per object between two mesh_draw() calls. Wherever a static table
+ * happens to land, those reads evict something: stack lines, the vertex
  * cache, the rdpq state the triangle loop writes. This block sits at colour
  * 0x0920 (src/engine/hot_data.ld), inside the mesh geometry's colours on
  * purpose: there a read evicts clean geometry lines and nothing else.
  *
- * One block for every such scene, since only one scene runs at a time: a
- * scene lays its own entry type over it while it is the current scene and
- * rebuilds the table in its init (nothing in it survives a scene switch).
+ * Games use it through render/instance.h (Wave 5 WC8): its two entry
+ * layouts, their fill helpers and the engine's pinned loops over them. One
+ * block for every scene, since only one scene runs at a time; scene_init()
+ * empties it before every on_init (nothing in it survives a scene switch).
  * Only the first ENGINE_INSTANCE_TABLE_HOT bytes are clear of the projected
- * shadows' state at 0x0F20: keep what a shadow loop reads inside them.
+ * shadows' state at 0x0F20: what a shadow loop reads stays inside them.
  */
 
 #include <stdint.h>

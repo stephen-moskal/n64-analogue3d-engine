@@ -358,8 +358,9 @@ A translucent group blends with what is already in the framebuffer and writes no
 
 | Scene kind | What to do | Where |
 |---|---|---|
-| Objects in `Scene.objects` (`scene_add_object`) | nothing: set `SceneObject.mesh` to the mesh the object's `on_draw` draws. Every frame `scene_draw()` draws the visible opaque objects in their order, then the translucent ones from the farthest to the nearest (`SCENE_OBJ_TRANSLUCENT` marks an object that blends without a mesh; `SceneObject.sort_offset` nudges one's key) | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#draw-order-phase-3-s8) |
-| A table-driven scene (one pinned loop over a per-object table: the benchmark, the showcase) | one call per frame, at the top of the scene's `on_draw`, with the frame's camera, `scene_view_camera()`: `draw_order_table(table, n, sizeof(entry), offsetof(entry, pos), offsetof(entry, mesh), scene_view_camera())` (`draw_order.h`). It moves the translucent entries behind the opaque ones, which keep their order (a grouping by texture survives), and sorts them back to front. It is CPU work only, legal while the frame records, and it is what `scene_draw()` does for scene objects. The pinned loop then draws the table as it stands | `src/render/draw_order.h` |
+| Objects in `Scene.objects` (`scene_add_object`) | nothing: set `SceneObject.mesh` (the mesh the engine draws, or the one the object's `on_draw` draws). Every frame `scene_draw()` draws the visible opaque objects in their order, then the translucent ones from the farthest to the nearest (`SCENE_OBJ_TRANSLUCENT` marks an object that blends without a mesh; `SceneObject.sort_offset` nudges one's key) | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#draw-order-phase-3-s8) |
+| The engine's instance tables ([Drawing many objects](#drawing-many-objects)) | one call per frame, at the top of the scene's `on_draw`: `instance_order_back_to_front(scene_view_camera())` (or `instance_matrix_order_back_to_front()`), the call below on the engine's table | `src/render/instance.h` |
+| A table of your own drawn by a pinned loop of your own | one call per frame, at the top of the scene's `on_draw`, with the frame's camera, `scene_view_camera()`: `draw_order_table(table, n, sizeof(entry), offsetof(entry, pos), offsetof(entry, mesh), scene_view_camera())` (`draw_order.h`). It moves the translucent entries behind the opaque ones, which keep their order (a grouping by texture survives), and sorts them back to front. It is CPU work only, legal while the frame records, and it is what `scene_draw()` does for scene objects. The pinned loop then draws the table as it stands | `src/render/draw_order.h` |
 
 ```c
 #include "../render/draw_order.h"
@@ -436,7 +437,7 @@ Debug → Bench = **Alpha**, or `make BENCH=1 BENCH_KIND=ALPHA` (`src/scenes/ben
 | 1 / 2 | the same boxes translucent (opacity 140), in the grid's order / sorted every frame |
 | 3 | sorted, with fog (2-cycle): flat boxes, CI4-textured tree boxes and smooth icosahedra in turn |
 | 4 | sorted, no fog: tree boxes (CI4, cut-out texels), crate boxes (RGBA16), smooth icosahedra in turn |
-| 5 | the sorted boxes as `Scene.objects` with `SceneObject.mesh` set: the scene's automatic order (`scene_order_objects()`, timed through `scene_order_ticks()`), drawn by an unpinned `on_draw` |
+| 5 | the sorted boxes as `Scene.objects` with `SceneObject.mesh` set: the scene's automatic order (`scene_order_objects()`, timed through `scene_order_ticks()`), drawn by the engine's pinned object loop (until Wave 5 WC8 by an unpinned `on_draw` of the kind's: the step's numbers before and after differ by that) |
 | 6 | sorted: opaque pillars and `glass_panes.mesh` (a loaded mesh with an opaque base, a decal brass plate on it and translucent panes), alternating |
 | 7 / 8 | 32 boxes with the camera circling once per step (the order changes all the time), sorted / unsorted |
 | 9 | decals: 16 pillars on the floor and their projected shadows in the decal mode (`floor_shadow_decal()`), three held views (far grazing, near grazing, steep and near) |
@@ -506,6 +507,72 @@ No Z-fighting in any view, in either mode.
 
 `rdpq_mode_zmode()` is marked preview at this libdragon pin (each use warns, and CI fails on warnings): its two uses silence the warning locally; the decal Z mode itself is plain RDP hardware.
 
+## Drawing many objects
+
+The loop that calls `mesh_draw()` for each object runs between every two draws, so where its code sits in the CPU's instruction cache matters as much as the mesh code's: the benchmark's object loop, once left to the linker, shared 36 of the mesh code's cache lines and cost 22 µs per object (D35, [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). Since Wave 5 (WC8) the engine owns these loops, pinned beside `mesh_draw()` and the shadow code, so a game draws its objects at the same cost in every build without writing pinned code, editing a linker script or listing anything in its `hot_game.py`.
+
+| | Scene objects | Instance table: position, scale, mesh | Instance table: matrix, mesh |
+|---|---|---|---|
+| What you write | `scene_add_object()` with `.mesh` set and no `on_draw` | `instance_add(mesh, position, scale)` in `on_init` | `instance_matrix_add(mesh, &model)` in `on_init`, matrices rewritten in `on_update` |
+| Drawn by | the engine, after `on_draw` (`scene_draw_objects()`) | `instance_draw(cam, light)` in `on_draw` | `instance_matrix_draw(cam, light)` in `on_draw` |
+| Shadows | `scene_draw_shadows(scene)` (objects with `SCENE_OBJ_CASTS_SHADOW`) | `instance_draw_shadows(cam, light)` (every entry) | none of the engine's: your own list of `ShadowCaster`s |
+| Transform | position, rotation, scale; matrix built per object per frame | position and scale, no rotation; matrix built per object per frame | any matrix, built when it changes |
+| Limit | `SCENE_MAX_OBJECTS` (32) per scene, every kind of object together | `INSTANCE_MAX` (64); a shadow pass reads its first `INSTANCE_SHADOW_HOT` (48) at fixed colours | `INSTANCE_MATRIX_MAX` (22) |
+| Also gives you | colliders and bodies that follow the object, `on_update` per object, flags, selection (`scene_find_object()`), an automatic back-to-front order | nothing else | nothing else |
+| Per-object data at a fixed D-cache colour | no: the object array is in your `Scene` | yes: the engine's 2 KB block at colour 0x0920 (`engine/instance_table.h`) | yes |
+
+Scene objects are for things that move, collide or behave; the tables for scenery and crowds of props, and for more objects than a scene holds. The two tables share the block, so a scene uses one of them; a scene may combine either with scene objects (the table draws in `on_draw`, the objects after it). `scene_init()` empties both tables before every `on_init`. Everything here is declared in `src/render/instance.h` and `src/scene/scene.h`.
+
+### The tables
+
+```c
+#include "../scene/scene.h"
+#include "../render/instance.h"
+#include "../render/mesh_defs.h"
+#include "../render/floor.h"
+
+#define GROVE 6                         // a GROVE x GROVE grid of pillars
+
+static void grove_init(Scene *scene) {
+    mesh_defs_init();                   // the built-in shapes (mesh_defs_cleanup() in on_cleanup)
+    for (int i = 0; i < GROVE * GROVE; i++) {
+        vec3_t pos = {(i % GROVE - (GROVE - 1) * 0.5f) * 120.0f, FLOOR_Y + 100.0f,
+                      (i / GROVE - (GROVE - 1) * 0.5f) * 120.0f};
+        instance_add(mesh_defs_get_pillar(), pos, (vec3_t){25.0f, 100.0f, 25.0f});
+    }
+    scene->lighting.shadow.mode = SHADOW_BLOB;
+}
+
+static void grove_draw(Scene *scene) {
+    (void)scene;
+    const Camera *cam = scene_view_camera();
+    const LightConfig *light = scene_view_light();
+    floor_draw(cam, light);
+    instance_draw_shadows(cam, light);  // after the floor, before the objects
+    instance_draw(cam, light);
+}
+```
+
+- **Entries.** `Instance` is `{position, scale, mesh, shadow_bound}`, 32 bytes, unrotated. `instance_add()` returns the entry's index, or -1 when the table is full or the mesh is NULL (debug builds log the first time); `instance_set()` rewrites one and `instance_set_mesh()` its mesh alone (a level of detail); `instance_get(i)` gives the entry for direct writes in update code (a moving prop's `position`, `scale`, `shadow_bound`), its `mesh` const there, because the drawing loop reads it and a NULL would crash it; `instance_truncate()` and `instance_clear()` shorten it. The loops draw entries `[0, instance_count())` in table order. An entry keeps its mesh pointer: the mesh must stay valid while an entry names it (truncate or clear the table before `mesh_cleanup()` of a mesh it draws; after `on_cleanup` nothing draws until the next `scene_init()` empties the table).
+- **Matrix entries.** `instance_matrix_add(mesh, &model)` copies the matrix (NULL: identity); `instance_matrix_model(i)` returns entry i's matrix to write into, for example `mat4_from_srt(instance_matrix_model(relic), &scale, tilt, yaw, 0, &pos)` every frame for a turning relic and once for props that stand still; `instance_matrix_set_mesh()` changes a level of detail. The matrices and the mesh pointers are two arrays side by side, 68 bytes an entry, so 22 fit the part of the block that a shadow loop may read (the Showcase draws its 22 props this way).
+- **Shadows of a table.** `instance_draw_shadows()` draws nothing when `light->shadow.mode` is `SHADOW_OFF`, else every entry's shadow: projected (the entry's own mesh and matrix) or a blob sized by `shadow_bound`. `instance_add()` and `instance_set()` set it to the mesh's bounding radius times the wider horizontal scale, the object's footprint; write your own value to size a blob differently (the benchmark keeps the size its blobs had before WC8). The pass is profiled as "shadows". `instance_shadow_casters()` is the loop alone, for one `shadow_begin()` / `shadow_end()` around the table's and the scene objects' casters (`scene_shadow_casters()`). The matrix table has no engine shadow pass: a game that wants one draws it from its own list with `shadow_draw_blob()` / `shadow_draw_projected()`, as the Showcase does (its casters choose blob or projected one by one).
+- **Order.** `instance_order_by_texture()` groups the entries by texture, those TMEM holds first ([TEXTURES.md](TEXTURES.md); call it at setup for a static grouping, or in `on_update` every frame). `instance_order_back_to_front(scene_view_camera())` moves the translucent entries behind the opaque ones, farthest first: call it at the top of `on_draw` every frame the camera or the entries move, as for any table ([The draw order](#the-draw-order)); a texture grouping of the opaque entries survives it. `instance_matrix_order_by_texture()` and `instance_matrix_order_back_to_front()` do the same for the matrix layout, both arrays together. Ordering moves entries: an index kept from `instance_add()` names another entry afterwards.
+- **Scene objects:** an object with a mesh and no `on_draw` is drawn by the engine with `mat4_from_srt(scale, rotation, position)`, in the scene's order ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)); `scene_draw_shadows(scene)` in `on_draw` draws the shadows of the visible ones with `SCENE_OBJ_CASTS_SHADOW` and a mesh (blob size: the same footprint rule).
+
+### Cost
+
+The engine's loops are the code the benchmark and the Showcase measured before WC8: `instance_draw()` is the benchmark's old `bench_draw_objects()` without its pattern fill of the matrix (`ENGINE_NOINIT`: eight stores less per object), `instance_matrix_draw()` the Showcase's `showcase_draw_instances()` instruction for instruction, so Bench = Objects and the Showcase tour measure them. On the Analogue 3D the first WC8 build (with the pattern fill still in) drew 64 pillars in 14.64 ms where the build before took 14.78 ms, and its object, shadow, light, particle and fill steps took 0.9–3.0 % less CPU ([BENCHMARKS.md](BENCHMARKS.md)). Per object the position layout costs one `mat4_from_srt()` (no `sinf`/`cosf` for an unrotated axis) and two reads of the entry's two D-cache lines, the matrix layout a read of the mesh pointer; both read their count from pinned data. A scene object costs the same `mat4_from_srt()` (with sine and cosine for each rotated axis), a byte of the draw list and the object's own lines in the `Scene` struct, wherever the game put it; its order costs `scene_order_ticks()`. The shadow passes cost the matrix and one shadow call per caster. Code size, debug build: `instance_draw()` 152 bytes, `scene_draw_objects()` 244, `instance_matrix_draw()` 148, `instance_shadow_casters()` 240, `scene_shadow_casters()` 344; the counts are 8 bytes of pinned data. Measured in ares: [What a game gets](#what-a-game-gets).
+
+### What a game gets
+
+A game that draws through these paths gets the benchmark's per-object cost without any layout work: the loops are in the engine's hot block whatever the game links, and `tools/hot_text.py` checks them for every game (the engine's roots: `scene_draw_objects`, `instance_draw`, `instance_shadow_casters`, `scene_shadow_casters`, and `instance_matrix_draw` as a phase of its own, `mesh_matrix`). A loop the game never calls is not linked and is noted, not checked.
+
+Measured in ares during WC8 (debug builds; ares's timings are an indication, the console's come with the stage's hardware run): a copy of the minimal example game that drew the benchmark's grid of flat pillars, with its camera, spent 25,943 µs a frame on 64 pillars from the position table (1,006 triangles drawn) where Bench = Objects spends 26,137 µs on 64 (1,011 triangles): 405 against 408 µs per pillar, almost all of it `mesh_draw()`. 32 pillars cost 12,963 µs from the table and 13,055 µs as scene objects (503 triangles each): the scene-object path, its order included, costs about 3 µs per object more than the table. In the Legacy scene, whose objects took the engine's path in WC8, the frame's draw time fell from 12.32 to 12.19 ms.
+
+### When to write a pinned loop of your own
+
+Rarely. The engine's paths cover a mesh per object with its transform, the frame's camera and lighting, and the shadows. A per-object loop of a game's own is worth pinning only when it draws dozens of objects every frame and needs something per object the paths cannot do, and a `LAYOUT_PAD=448` build of it measures differently from the plain one. An `on_draw` callback that runs for one or a few objects (the Legacy scene's selection highlight: a brighter copy of the lighting for the selected object only) needs no pinning: it runs a few times a frame, not between every two draws. The recipe for a pinned loop is [EXTENDING.md, "Add per-triangle render code"](EXTENDING.md#add-per-triangle-render-code), step 5; it changes the engine's layout files.
+
 ## Frame Structure
 
 The loop in `engine_run()` (`src/engine/engine.c`), simplified: profiler, stats and debug-tool calls are left out, and so are the audio's two other poll points. The full sequence is in [ENGINE.md](ENGINE.md), "The frame".
@@ -571,6 +638,7 @@ Result: ~4x fewer triangles, 200x fewer state changes, less CPU per-triangle. FP
 | [src/render/floor.c](../src/render/floor.c) | Checkered floor (Z-bias, per-tile fog and point lights) |
 | [src/render/shadow.c](../src/render/shadow.c) | Blob and projected shadows (decals on the floor) |
 | [src/render/draw_order.c](../src/render/draw_order.c) | Back-to-front order of translucent draws: the sort, `draw_order_table()` (host-tested) |
+| [src/render/instance.c](../src/render/instance.c) | The engine's instance tables: entries, capacity, the pinned loops `instance_draw()`, `instance_matrix_draw()`, `instance_shadow_casters()`, their orders (host-tested) |
 | [src/render/particle_draw.c](../src/render/particle_draw.c) | Particle renderer ([PARTICLES.md](PARTICLES.md)) |
 | [src/render/atmosphere.c](../src/render/atmosphere.c) | Fog factor, sky gradient |
 | [src/render/camera.c](../src/render/camera.c) | View/projection matrices, frustum |

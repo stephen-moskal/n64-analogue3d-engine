@@ -8,10 +8,9 @@
  * under the Settings tab's LOD option (Off / On / Tint).
  *
  * Every frame demo_lod_update() picks a level for each mesh object whose
- * mesh is a level of one of the chains and writes it into the object's mesh
- * pointer, the one the pinned object_draw() reads. demo_scene.c's mesh
- * objects (SCENE_OBJ_CASTS_SHADOW) keep that pointer as the first member of
- * their ObjectData (asserted there).
+ * mesh is a level of one of the chains and writes it into the object's
+ * SceneObject.mesh, which the engine draws and casts a shadow from
+ * (demo_scene.c's mesh objects: SCENE_OBJ_CASTS_SHADOW).
  */
 
 #include <stdbool.h>

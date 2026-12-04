@@ -1,4 +1,5 @@
 #include "test.h"
+#include "draw_calls.h"
 #include "scene/scene.h"
 #include <string.h>
 
@@ -288,14 +289,15 @@ static void test_draw_order_scene(void) {
     memset(&list, 0, sizeof(list));
 
     // 0 glass z10, 1 solid, 2 glass z40, 3 flagged z25 (no mesh), 4 no mesh (opaque),
-    // 5 invisible glass, 6 glass without on_draw, 7 inactive solid (drawn: active is about updates)
+    // 5 invisible glass, 6 flagged with neither on_draw nor mesh (nothing to draw),
+    // 7 inactive solid (drawn: active is about updates)
     add_drawn(10, &glass_mesh, 0);
     add_drawn(50, &solid_mesh, 0);
     add_drawn(40, &glass_mesh, 0);
     add_drawn(25, NULL, SCENE_OBJ_TRANSLUCENT);
     add_drawn(5, NULL, 0);
     scene.objects[add_drawn(90, &glass_mesh, 0)].visible = false;
-    scene.objects[add_drawn(80, &glass_mesh, 0)].on_draw = NULL;
+    scene.objects[add_drawn(80, NULL, SCENE_OBJ_TRANSLUCENT)].on_draw = NULL;
     scene.objects[add_drawn(30, &solid_mesh, 0)].active = false;
     CHECK(scene.object_count == 8);
 
@@ -363,6 +365,91 @@ static void test_draw_order_scene(void) {
     scene_objects_init(&scene);
     mesh_cleanup(&glass_mesh);
     mesh_cleanup(&solid_mesh);
+}
+
+// --- Objects the engine draws (Wave 5 WC8) ---
+
+// A mesh and no on_draw: the engine draws the object (scene_draw_objects),
+// so the list holds it, in the same order as an object with a callback
+static void test_engine_drawn_objects(void) {
+    order_meshes();
+    scene_objects_init(&scene);
+    Camera cam;
+    memset(&cam, 0, sizeof(cam));
+    cam.view_dir = (vec3_t){0, 0, 1};
+    SceneDrawList list;
+    memset(&list, 0, sizeof(list));
+
+    // 0 solid by the engine, 1 glass z20 by the engine, 2 solid with a callback,
+    // 3 glass z60 by the engine, 4 nothing to draw, 5 invisible solid by the engine
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {0, 0, 10}, .mesh = &solid_mesh));
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {0, 0, 20}, .mesh = &glass_mesh));
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {0, 0, 30}, .mesh = &solid_mesh, .on_draw = dummy_draw));
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {0, 0, 60}, .mesh = &glass_mesh));
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {0, 0, 70}));
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {0, 0, 80}, .mesh = &solid_mesh, .visible = false));
+    scene_order_objects(&scene, &cam, &list);
+    static const uint8_t want[] = {0, 2, 3, 1};         // opaque in array order, then 60, 20
+    CHECK(list_is(&list, want, 4, 2));
+
+    scene_objects_init(&scene);
+    mesh_cleanup(&glass_mesh);
+    mesh_cleanup(&solid_mesh);
+}
+
+// The scene's shadow casters (scene_shadow_casters, pinned in the engine):
+// every visible object with SCENE_OBJ_CASTS_SHADOW and a mesh, in array
+// order, blob or projected by the mode, the blob sized by the footprint
+static void test_scene_shadow_casters(void) {
+    static Mesh a, b;
+    memset(&a, 0, sizeof(a));
+    memset(&b, 0, sizeof(b));
+    a.bound_radius = 1.5f;
+    b.bound_radius = 2.0f;
+    scene_objects_init(&scene);
+    Camera cam;
+    camera_init(&cam, &CAMERA_DEFAULT);
+    LightConfig light;
+    lighting_init(&light);
+
+    // 0 casts, 1 no flag, 2 casts but invisible, 3 casts without a mesh, 4 casts (rotated)
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {10, 20, 30}, .scale = {4, 9, 6}, .mesh = &a,
+                                           .flags = SCENE_OBJ_CASTS_SHADOW));
+    scene_add_object(&scene, &SCENE_OBJECT(.mesh = &a));
+    scene_add_object(&scene, &SCENE_OBJECT(.mesh = &a, .visible = false, .flags = SCENE_OBJ_CASTS_SHADOW));
+    scene_add_object(&scene, &SCENE_OBJECT(.flags = SCENE_OBJ_CASTS_SHADOW, .on_draw = dummy_draw));
+    scene_add_object(&scene, &SCENE_OBJECT(.position = {-5, 0, 0}, .scale = {3, 1, 2}, .rotation = {0, 1.0f, 0},
+                                           .mesh = &b, .flags = SCENE_OBJ_CASTS_SHADOW | SCENE_OBJ_SELECTABLE));
+
+    light.shadow.mode = SHADOW_BLOB;
+    draw_calls_reset();
+    scene_shadow_casters(&scene, &cam, &light);
+    CHECK(draw_call_count == 2);
+    const DrawCall *c0 = &draw_calls[0], *c1 = &draw_calls[1];
+    CHECK(c0->kind == CALL_BLOB && c0->mesh == &a && c0->cam == &cam && c0->light == &light);
+    CHECK(c0->position.x == 10.0f && c0->position.y == 20.0f && c0->position.z == 30.0f);
+    CHECK_NEAR(c0->bound, 1.5f * 6.0f, 1e-6);           // max(scale.x, scale.z), not the height 9
+    CHECK(c0->model.m[3][0] == 10.0f && c0->model.m[1][1] == 9.0f);
+    CHECK(c1->kind == CALL_BLOB && c1->mesh == &b);
+    CHECK_NEAR(c1->bound, 2.0f * 3.0f, 1e-6);
+    mat4_t want;
+    mat4_from_srt(&want, &(vec3_t){3, 1, 2}, 0, 1.0f, 0, &(vec3_t){-5, 0, 0});
+    CHECK(memcmp(&c1->model, &want, sizeof(want)) == 0);   // the object's rotation included
+
+    light.shadow.mode = SHADOW_PROJECTED;
+    draw_calls_reset();
+    scene_shadow_casters(&scene, &cam, &light);
+    CHECK(draw_call_count == 2 && draw_calls[0].kind == CALL_PROJECTED && draw_calls[1].kind == CALL_PROJECTED);
+
+    // A mirrored object: its blob is sized by the axes' sizes, as an Instance's
+    scene_objects_init(&scene);
+    scene_add_object(&scene, &SCENE_OBJECT(.scale = {-40, 9, -60}, .mesh = &a, .flags = SCENE_OBJ_CASTS_SHADOW));
+    light.shadow.mode = SHADOW_BLOB;
+    draw_calls_reset();
+    scene_shadow_casters(&scene, &cam, &light);
+    CHECK(draw_call_count == 1);
+    CHECK_NEAR(draw_calls[0].bound, 1.5f * 60.0f, 1e-6);
+    scene_objects_init(&scene);
 }
 
 // A default object draws and updates (F21); the variadic form names more
@@ -448,6 +535,8 @@ void run_scene_tests(void) {
     RUN_TEST(test_object_default);
     RUN_TEST(test_add_when_full);
     RUN_TEST(test_draw_order_scene);
+    RUN_TEST(test_engine_drawn_objects);
+    RUN_TEST(test_scene_shadow_casters);
     RUN_TEST(test_add_clears_handles);
     RUN_TEST(test_remove_frees_attachments);
     RUN_TEST(test_set_replaces);

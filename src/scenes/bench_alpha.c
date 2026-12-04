@@ -284,15 +284,10 @@ static void push_table(void) {
     }
 }
 
-// The Scene.objects step: the kind's boxes as scene objects, drawn by this
-// callback through the scene's own (automatic) order. Not pinned, unlike the
-// demo's object_draw: its I-cache cost is in the step's figures.
-static void alpha_object_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    mat4_t model;
-    mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
-    mesh_draw(obj->mesh, &model, cam, light);
-}
-
+// The Scene.objects step: the kind's boxes as scene objects with no on_draw,
+// drawn by the engine's pinned object loop (scene_draw_objects) in the
+// scene's own (automatic) order. Until Wave 5 WC8 an unpinned callback of
+// this file drew them, whose I-cache cost was in the step's figures
 static void remove_scene_objects(Scene *scene) {
     for (; scene_objects_added > 0; scene_objects_added--) scene_remove_object(scene, scene->object_count - 1);
 }
@@ -370,8 +365,7 @@ static void alpha_setup_step(Scene *scene, int param) {
             SceneObject obj = {
                 .position = table[i].pos, .scale = table[i].scale,
                 .active = true, .visible = true,
-                .on_draw = alpha_object_draw,
-                .mesh = table[i].mesh,      // translucent: the scene draws it back to front
+                .mesh = table[i].mesh,      // drawn by the engine; translucent: back to front
             };
             if (scene_add_object(scene, &obj) >= 0) scene_objects_added++;
         }

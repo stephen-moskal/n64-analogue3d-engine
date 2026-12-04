@@ -15,8 +15,9 @@
  * output section that would otherwise take those sections (a section goes to
  * the first rule that matches it in script order). Colours:
  *   0x0000  common, first in .sbss: libdragon's command queue and rdpq state,
- *           the engine's stats and profiler counters (every drawing loop;
- *           several are $gp-relative, so this group must stay in small data)
+ *           the engine's stats and profiler counters, the scene's draw list
+ *           and the instance tables' counts (every drawing loop; several are
+ *           $gp-relative, so this group must stay in small data)
  *   0x0200  triangle formats and the fog config (per triangle), then the
  *           camera and lighting copies every scene draws with (per vertex,
  *           object and face group; scene_draw() fills them, D35), first in
@@ -38,23 +39,23 @@
  *           colours, but another phase (own NOLOAD section; it sits in what
  *           was the pad before the particle pool)
  *   0x0300  particle pool, first in .bss (5.5 KB, to 0x18FF)
- *   0x1C00  unnamed constants (D37), first in .sdata. The compiler keeps the
+ *   0x1E00  unnamed constants (D37), first in .sdata. The compiler keeps the
  *           float constants of each source file in that file's .sdata block
  *           and loads them $gp-relative; they have no symbols. Unpinned,
  *           libdragon's triangle routine read nine of them from wherever
  *           the link put them: on the triangle formats' lines (0x0200) a
  *           drawn triangle cost 10.1 us, clear of them 9.0 (Phase 3 Wave 2
- *           sweep). Two parts: from 0x1C00 the files whose pinned loops run
- *           once per object (the upper stack frames' colours, which those
- *           loops own anyway); from 0x1E40 to 0x1FFF, above every render
- *           stack frame (the release build's reach 0x1E1F at Wave 2; they
+ *           sweep). Two parts, both above every render stack frame (they
  *           move with the frames above the scene's draw call, and
- *           hot_data.py checks the gap) and below the common group, the
- *           files with per-triangle and per-vertex code. A whole file's block is
- *           pinned, cold constants included (they cannot be told apart);
- *           the link fails when the first part outgrows 576 bytes, and
- *           hot_data.py when the second does or when pinned code reads an
- *           unnamed constant outside both.
+ *           hot_data.py checks the gap; the frames there, the frame loop's,
+ *           are touched once a frame): from 0x1E00 the files whose pinned
+ *           code runs once per object; from 0x1E40 to 0x1FFF, below the
+ *           common group, the files with per-triangle and per-vertex code,
+ *           then the floor's tile colours (Wave 5 WC8). A whole file's block
+ *           is pinned, cold constants included (they cannot be told apart);
+ *           the link fails when the first part outgrows 64 bytes, and
+ *           hot_data.py when the second outgrows 448 or when pinned code
+ *           reads an unnamed constant outside both.
  * The floor and shadow colours follow the end of small data (~0x0700) and of
  * each other, so their pads stay small; a group that grows past the next
  * colour costs a larger pad but keeps its colour.
@@ -82,18 +83,21 @@
         KEEP(*(.rodata.engine_layout_pad))
 
 /* ==== sdata_pad ==== */
-    . = . + ((0x1C00 - (. & 0x1FFF)) & 0x1FFF);   /* engine hot data (hot_data.ld) */
+    . = . + ((0x1E00 - (. & 0x1FFF)) & 0x1FFF);   /* engine hot data (hot_data.ld) */
 
 /* ==== sdata ==== */
         __engine_hot_sdata_pre = .;
-        /* The game's scene files with pinned per-object loops (tools/hot_game.py):
-         * their unnamed float constants. The demo game's two; a pattern that
-         * matches no object file places nothing, so another game lists its own
-         * here (or none) without breaking the link. */
-        *scenes/benchmark_scene.o(.sdata)
-        *scenes/demo_scene.o(.sdata)
+        /* The files whose pinned code runs once per object: their unnamed
+         * float constants (camera.o: mat4_from_srt's, 36 bytes), from colour
+         * 0x1E00, above the render stack frames like the part below
+         * (tools/hot_data.py: up to two lines on the top of the scene
+         * callback's frame are a note). A game's own scene file with a pinned
+         * per-object loop adds its .sdata here, after camera.o: 28 bytes are
+         * left. Past 64 bytes the link fails with "cannot move location
+         * counter backwards" at the line below */
         *render/camera.o(.sdata)
-        . = 0x240;      /* relative to .sdata, which starts at colour 0x1C00: colour 0x1E40 */
+        __engine_hot_sdata_pre_end = .;
+        . = 0x40;       /* relative to .sdata, which starts at colour 0x1E00: colour 0x1E40 */
         __engine_hot_sdata_start = .;
         *libdragon.a:rdpq_tri.o(.sdata)
         *libm.a:libm_a-sf_floor.o(.sdata)
@@ -104,6 +108,9 @@
         *render/particle_draw.o(.sdata)
         *render/floor.o(.sdata)
         *render/shadow.o(.sdata)
+        /* the floor's tile colours (floor_set_colors, Wave 5 WC8): last, so the
+         * constants above keep their colours */
+        *render/floor.o(.sdata.floor_colors)
         __engine_hot_sdata_end = .;
 
 /* ==== sbss_pad ==== */
@@ -118,6 +125,8 @@
         *render/particle.o(.sbss.particle_initialized .sbss.particle_pool_allocated)
         /* the scene's draw order: scene_draw_objects() reads an index per object (Phase 3 S8) */
         *scene/scene.o(.bss.scene_draw_list .sbss.scene_draw_list)
+        /* the instance tables' counts: instance_draw() reads its count after every object (Wave 5 WC8) */
+        *render/instance.o(.sbss.instance_n .sbss.instance_matrix_n .bss.instance_n .bss.instance_matrix_n)
         __engine_hot_bss_common_end = .;
         KEEP(*(.sbss.engine_layout_pad))
 

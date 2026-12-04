@@ -4,7 +4,7 @@ the same model tools/hot_data.py checks with (frame sizes read from each
 function's prologue; the stack top calibrated on the Analogue 3D).
 
     libdragon exec python3 tools/stack_map.py build/debug-bench/engine-debug-bench.elf \\
-        bench_draw,bench_draw_objects,mesh_draw,rdpq_triangle [--phase mesh]
+        bench_draw,instance_draw,mesh_draw,rdpq_triangle [--phase mesh]
 
 Prints every function of the phase (frame size, code size, callees inside the
 phase), then the call path given, one frame per line with its address range

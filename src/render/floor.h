@@ -24,7 +24,8 @@
 #ifndef FLOOR_TILES
 #define FLOOR_TILES 10
 #endif
-// The two tile colours before lighting, 0..255 per channel
+// The two tile colours before lighting, 0..255 per channel: the defaults of
+// floor_set_colors() (below)
 #ifndef FLOOR_LIGHT_R
 #define FLOOR_LIGHT_R 0xB0
 #endif
@@ -52,6 +53,16 @@
 #define FLOOR_Z_BIAS 0.005f
 
 void floor_draw(const Camera *cam, const LightConfig *light);
+
+// The tile colours at run time (Wave 5 WC8, F16): the light and the dark
+// squares before lighting, fog and point lights (alpha is ignored). They are
+// engine-wide state: scene_init() puts back the colours the game started with
+// (FLOOR_LIGHT_* / FLOOR_DARK_*, or what it set before its first scene)
+// before every on_init, unless the scene inherits them (SCENE_INHERIT_FLOOR,
+// scene.h). Cold: two stores; floor_draw() reads them once per call
+void floor_set_colors(color_t light, color_t dark);
+// Either pointer may be NULL
+void floor_get_colors(color_t *light, color_t *dark);
 
 // Shadows as decals on this floor (Phase 3 S8): in its plane, with its depth
 // bias, in the RDP's decal Z mode (ShadowConfig.depth_mode). For a scene that

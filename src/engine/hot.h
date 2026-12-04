@@ -67,12 +67,12 @@
   #define ENGINE_HOT       __attribute__((section(".text.engine_hot")))
   #define ENGINE_HOT_LOOP  __attribute__((section(".text.engine_hot"), noipa))
   #define ENGINE_HOT_HEAD  __attribute__((section(".text.engine_hot_head"), noipa))
-  // A per-object loop around mesh_draw() of a scene other than the demo and
-  // the benchmark. Only one scene's loop runs at a time, so it needs no
-  // I-cache lines of its own: hot_text.ld puts it in the head, where its
-  // lines are those of the benchmark's loop in the tail (the mesh phase has
-  // about 100 bytes to spare since Phase 3 S5). tools/hot_text.py checks
-  // each scene's mesh phase on its own.
+  // A per-object loop around mesh_draw() placed in the head instead of the
+  // tail, which holds the mesh code and has little room: the tail wraps onto
+  // the head, so tools/hot_text.py checks such a loop as a mesh phase of its
+  // own (an entry in ENGINE_VARIANTS, or VARIANTS in a game's hot_game.py),
+  // which guarantees it shares no I-cache line with the mesh code. The
+  // engine's matrix-table loop, instance_matrix_draw, is one.
   #define ENGINE_HOT_LOOP_ALT __attribute__((section(".text.engine_hot_loop_alt"), noipa))
   #define ENGINE_HOT_FLOOR __attribute__((section(".text.engine_hot_floor")))
   #define ENGINE_NOINIT    __attribute__((uninitialized))

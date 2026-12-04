@@ -3,20 +3,22 @@
 #include "scene/scene.h"
 #include "render/postfx_grade.h"
 #include "render/sky_band.h"
+#include "render/floor.h"
 #include "input/action.h"
 
 // The engine state every scene starts from (Wave 5 WC7, F23; scene_reset.c):
 // what scene_init() puts back before on_init, what Scene.inherit keeps. The
 // grade, the haze range and the action names are the real modules
 // (postfx_grade.c, sky_band.c, action.c); the fog and sky, the panorama, the
-// shading override and the rumble motors live in modules that need libdragon
-// (atmosphere.c, skybox.c, mesh.c, input.c), so these stand-ins take their
-// place: scene_reset.c only calls them.
+// shading override, the rumble motors and the floor's colours live in modules
+// that need libdragon (atmosphere.c, skybox.c, mesh.c, input.c, floor.c), so
+// these stand-ins take their place: scene_reset.c only calls them.
 
 static FogConfig           fake_fog;
 static SkyConfig           fake_sky;
 static MeshShadingOverride fake_shading;
 static int                 unloads, rumble_stops;
+static color_t             fake_floor[2];
 
 const FogConfig *atmosphere_get_fog(void) { return &fake_fog; }
 const SkyConfig *atmosphere_get_sky(void) { return &fake_sky; }
@@ -29,6 +31,11 @@ void skybox_unload(void) { unloads++; }
 MeshShadingOverride mesh_get_shading_override(void) { return fake_shading; }
 void mesh_set_shading_override(MeshShadingOverride mode) { fake_shading = mode; }
 void input_rumble_stop_all(void) { rumble_stops++; }
+void floor_set_colors(color_t light, color_t dark) { fake_floor[0] = light; fake_floor[1] = dark; }
+void floor_get_colors(color_t *light, color_t *dark) {
+    if (light) *light = fake_floor[0];
+    if (dark) *dark = fake_floor[1];
+}
 
 static const char *const game_names[] = { "Jump", "Attack" };
 static const char *const scene_names[] = { "Orbit X", "Orbit Y", "Zoom In" };
@@ -46,6 +53,8 @@ static void boot_state(void) {
     const char *none[ACTION_MAX - ACTION_GAME_FIRST] = { 0 };
     action_set_names(ACTION_GAME_FIRST, none, ACTION_MAX - ACTION_GAME_FIRST);
     action_set_names(ACTION_GAME_FIRST, game_names, 2);
+    floor_set_colors(RGBA32(FLOOR_LIGHT_R, FLOOR_LIGHT_G, FLOOR_LIGHT_B, 0xFF),
+                     RGBA32(FLOOR_DARK_R, FLOOR_DARK_G, FLOOR_DARK_B, 0xFF));
 }
 
 // What a scene changes while it runs (the Showcase's time of day, the
@@ -60,9 +69,16 @@ static void scene_changes(void) {
     grade_set_deferred(true);
     CHECK(sky_haze_set_range(900.0f, 100.0f));
     action_set_names(ACTION_GAME_FIRST, scene_names, 3);
+    floor_set_colors(RGBA32(0x40, 0x80, 0x30, 0xFF), RGBA32(0x20, 0x40, 0x18, 0xFF));   // a lawn
 }
 
 static bool same_color(color_t a, color_t b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+static bool floor_is_boot(void) {
+    color_t l, d;
+    floor_get_colors(&l, &d);
+    return same_color(l, RGBA32(FLOOR_LIGHT_R, FLOOR_LIGHT_G, FLOOR_LIGHT_B, 0xFF)) &&
+           same_color(d, RGBA32(FLOOR_DARK_R, FLOOR_DARK_G, FLOOR_DARK_B, 0xFF));
+}
 
 static bool fog_is_boot(void) {
     return !fake_fog.enabled && same_color(fake_fog.color, RGBA32(0x80, 0x80, 0x90, 0xFF)) &&
@@ -89,15 +105,17 @@ static void test_first_scene_records(void) {
     scene_reset_engine_state(0);
     CHECK(unloads == 0 && rumble_stops == 0);
     CHECK(fog_is_boot() && haze_is_boot() && grade_is_boot() && names_are_boot());
-    CHECK(fake_shading == MESH_SHADING_MATERIAL);
+    CHECK(fake_shading == MESH_SHADING_MATERIAL && floor_is_boot());
 
     scene_changes();
+    CHECK(!floor_is_boot());
     scene_reset_engine_state(0);                            // the next scene
     CHECK(fog_is_boot());
     CHECK(haze_is_boot());
     CHECK(grade_is_boot());
     CHECK(fake_shading == MESH_SHADING_MATERIAL);
     CHECK(names_are_boot());
+    CHECK(floor_is_boot());
     CHECK(unloads == 1 && rumble_stops == 1);
 }
 
@@ -105,7 +123,7 @@ static void test_first_scene_records(void) {
 static void test_inherit_bits(void) {
     static const unsigned bits[] = {
         SCENE_INHERIT_ATMOSPHERE, SCENE_INHERIT_GRADE, SCENE_INHERIT_PANORAMA,
-        SCENE_INHERIT_SHADING, SCENE_INHERIT_ACTION_NAMES, SCENE_INHERIT_RUMBLE,
+        SCENE_INHERIT_SHADING, SCENE_INHERIT_ACTION_NAMES, SCENE_INHERIT_RUMBLE, SCENE_INHERIT_FLOOR,
     };
     unsigned all = 0;
     for (int b = 0; b < (int)(sizeof(bits) / sizeof(bits[0])); b++) {
@@ -121,6 +139,7 @@ static void test_inherit_bits(void) {
         CHECK((fake_shading == MESH_SHADING_MATERIAL) == (bits[b] != SCENE_INHERIT_SHADING));
         CHECK(names_are_boot() == (bits[b] != SCENE_INHERIT_ACTION_NAMES));
         CHECK((rumble_stops == 1) == (bits[b] != SCENE_INHERIT_RUMBLE));
+        CHECK(floor_is_boot() == (bits[b] != SCENE_INHERIT_FLOOR));
     }
     CHECK(all == SCENE_INHERIT_ALL);                        // the list above is the whole set
 
@@ -129,7 +148,7 @@ static void test_inherit_bits(void) {
     scene_changes();
     unloads = rumble_stops = 0;
     scene_reset_engine_state(SCENE_INHERIT_ALL);
-    CHECK(!fog_is_boot() && !haze_is_boot() && !grade_is_boot() && !names_are_boot());
+    CHECK(!fog_is_boot() && !haze_is_boot() && !grade_is_boot() && !names_are_boot() && !floor_is_boot());
     CHECK(fake_shading == MESH_SHADING_FLAT && unloads == 0 && rumble_stops == 0);
     CHECK(!grade_deferred());                               // who draws the grade is never inherited
 }

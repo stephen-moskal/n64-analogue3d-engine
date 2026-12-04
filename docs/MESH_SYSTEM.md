@@ -297,7 +297,7 @@ Draws the entire mesh with the given model matrix. Everything it reads comes fro
 
 ## Usage Example: Cube
 
-The cube (`src/render/cube.h`) is a unit cube (−1..1) with 6 materials, one per face, each tinting its texture with its own base colour, and 6 face groups. `cube_init(face_slots)` builds it from six texture slots in `CubeFace` order (front +Z, back −Z, top +Y, bottom −Y, right +X, left −X); `cube_get_mesh()` returns it for SceneObject callbacks; `cube_cleanup()` frees it. Which slots, and which sprites are in them, is the game's (until Wave 5 the engine fixed both, finding F14): the demo's six faces are `game_cube_slots` in `src/scenes/game_textures.h`, declared in its scenes' `texture_paths`.
+The cube (`src/render/cube.h`) is a unit cube (−1..1) with 6 materials, one per face, each tinting its texture with its own base colour, and 6 face groups. `cube_init(face_slots)` builds it from six texture slots in `CubeFace` order (front +Z, back −Z, top +Y, bottom −Y, right +X, left −X); `cube_get_mesh()` returns it for a scene object (`SceneObject.mesh`: the engine draws it); `cube_cleanup()` frees it. Which slots, and which sprites are in them, is the game's (until Wave 5 the engine fixed both, finding F14): the demo's six faces are `game_cube_slots` in `src/scenes/game_textures.h`, declared in its scenes' `texture_paths`.
 
 ```c
 #include "../render/cube.h"
@@ -309,7 +309,7 @@ static const int my_faces[CUBE_FACES] = {0, 1, 2, 3, 4, 5};
 
 static void my_init(Scene *scene) {
     cube_init(my_faces);                // or cube_init(NULL): six flat faces in their colours
-    // ... scene_add_object(scene, &SCENE_OBJECT(.mesh = cube_get_mesh(), .on_draw = ...));
+    scene_add_object(scene, &SCENE_OBJECT(.mesh = cube_get_mesh(), .scale = {40, 40, 40}));   // drawn by the engine
 }
 static void my_cleanup(Scene *scene) {
     cube_cleanup();
@@ -702,30 +702,21 @@ Time: growth looks at every free triangle at each step, so it grows with the squ
 
 ## SceneObject Integration
 
-Objects are managed through the scene system via generic callbacks. An `ObjectData` struct stored in `SceneObject.data` holds the mesh reference and behavior flags:
+A mesh is drawn by the engine when a scene object names it (Wave 5 WC8): `SceneObject.mesh` set and no `on_draw` callback. After the scene's `on_draw`, `scene_draw()` builds each such object's model matrix from its scale, rotation and position and calls `mesh_draw()` with the frame's camera and lighting, in its pinned object loop; `scene_draw_shadows(scene)` casts the shadows of those with `SCENE_OBJ_CASTS_SHADOW`.
 
 ```c
-typedef struct {
-    const Mesh *mesh;           // Shared mesh reference (NOT owned)
-    const char *name;           // Display name for HUD
-    bool auto_rotate;
-    float rotate_speed_x, rotate_speed_y;
-} ObjectData;
+#include "../scene/scene.h"
+#include "../render/mesh_defs.h"
 
-// Generic draw callback (used by all mesh objects). It runs between every two
-// mesh_draw calls, so it is ENGINE_HOT, pinned with the mesh phase (D35):
-static ENGINE_HOT void object_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    ObjectData *data = (ObjectData *)obj->data;
-    mat4_t model;
-    mat4_from_srt(&model, &obj->scale,
-                  obj->rotation.x, obj->rotation.y, obj->rotation.z,
-                  &obj->position);
-    // (the selected object is drawn with a brighter copy of `light`)
-    mesh_draw(data->mesh, &model, cam, light);
+static void my_init(Scene *scene) {
+    mesh_defs_init();
+    scene_add_object(scene, &SCENE_OBJECT(
+        .position = {0.0f, 0.0f, 0.0f}, .scale = {60.0f, 80.0f, 60.0f}, .rotation = {0.0f, 0.5f, 0.0f},
+        .mesh = mesh_defs_get_pyramid(), .flags = SCENE_OBJ_CASTS_SHADOW));
 }
 ```
 
-`cam` and `light` are the scene's per-frame view copies (`scene_view_camera()` / `scene_view_light()`, [SCENE_SYSTEM.md](SCENE_SYSTEM.md)).
+The object keeps the `Mesh` pointer: the mesh must outlive it (the shape library's until `mesh_defs_cleanup()`, a loaded mesh until `mesh_cleanup()`). A level of detail rewrites `obj->mesh` in update code (`lod->level[mesh_lod_pick(...)]`, [LOD.md](LOD.md); the Legacy scene's boulders). An `on_draw` callback replaces the engine's draw for an object that needs more than its mesh (the Legacy scene's selected object, drawn with a brighter copy of the lighting); it receives the frame's view copies as `cam` and `light` (`scene_view_camera()` / `scene_view_light()`). Dozens of meshes that need no collider or behaviour go into the engine's instance tables instead ([RENDERING.md](RENDERING.md#drawing-many-objects)); [SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn) has the costs and the rule for callbacks.
 
 ## N64 Constraints
 

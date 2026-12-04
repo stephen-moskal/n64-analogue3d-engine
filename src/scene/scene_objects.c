@@ -1,12 +1,15 @@
 #include "scene.h"
 #include "../render/draw_order.h"
+#include "../render/shadow.h"
 #include "../engine/hot.h"
 #include "../debug/engine_debug.h"
+#include <math.h>
 #include <string.h>
 
 // Scene objects and what is attached to them: colliders in the scene's
-// CollisionWorld and bodies in its PhysicsWorld. No rendering here, so the
-// host tests cover it (tests/host/test_scene.c).
+// CollisionWorld and bodies in its PhysicsWorld, their draw order and their
+// shadow casters. No other rendering here, so the host tests cover it
+// (tests/host/test_scene.c, with stand-ins for the shadow calls).
 
 void scene_objects_init(Scene *scene) {
     scene->object_count = 0;
@@ -145,7 +148,7 @@ void scene_order_objects(const Scene *scene, const Camera *cam, SceneDrawList *l
     int n = 0;
     for (int i = 0; i < count; i++) {
         const SceneObject *obj = &scene->objects[i];
-        if (!obj->visible || !obj->on_draw) continue;
+        if (!obj->visible || (!obj->on_draw && !obj->mesh)) continue;
         if (scene_object_translucent(obj)) {
             const float p[3] = {obj->position.x, obj->position.y, obj->position.z};
             depth[i] = draw_order_depth(cam, p) + obj->sort_offset;
@@ -171,4 +174,32 @@ void scene_order_objects(const Scene *scene, const Camera *cam, SceneDrawList *l
     memcpy(list->index, order, (size_t)n);
     list->first_translucent = (uint8_t)first;
     list->count = (uint8_t)n;
+}
+
+// --- Shadow casters (Wave 5 WC8) ---
+
+// Runs between every two shadow draws: pinned with the shadow code
+// (ENGINE_HOT_HEAD, D35). Array order, every visible object with
+// SCENE_OBJ_CASTS_SHADOW and a mesh, objects added at run time included
+// (D20). The blob's size is the mesh's bounding radius over the wider
+// horizontal axis, a mirrored one by its size, as an Instance's shadow_bound
+// (render/instance.h). mat4_from_srt() writes all sixteen elements: no
+// pattern fill (ENGINE_NOINIT)
+ENGINE_HOT_HEAD void scene_shadow_casters(const Scene *scene, const Camera *cam, const LightConfig *light) {
+    for (int i = 0; i < scene->object_count; i++) {
+        const SceneObject *obj = &scene->objects[i];
+        if (!obj->visible || !(obj->flags & SCENE_OBJ_CASTS_SHADOW) || !obj->mesh) continue;
+
+        mat4_t model ENGINE_NOINIT;
+        mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
+        const float sx = fabsf(obj->scale.x), sz = fabsf(obj->scale.z);
+        ShadowCaster caster = {
+            .mesh = obj->mesh,
+            .model = &model,
+            .position = obj->position,
+            .bound_radius = obj->mesh->bound_radius * (sx > sz ? sx : sz),
+        };
+        if (light->shadow.mode == SHADOW_BLOB) shadow_draw_blob(cam, light, &caster);
+        else                                   shadow_draw_projected(cam, light, &caster);
+    }
 }

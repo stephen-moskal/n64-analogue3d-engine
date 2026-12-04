@@ -46,11 +46,13 @@ scene_draw()                                   engine (scene.c)
   rdpq_clear_z()
   scene->on_draw(scene)                        yours, in this order:
     floor_draw(cam, L)                           the floor (Z read and write)
-    shadow_begin(cam, L)                         shadows (Z read, no Z write) ...
-      shadow_draw_blob() / shadow_draw_projected()   ... one call per caster
+    scene_draw_shadows(scene)                    shadows (Z read, no Z write) of the scene's objects,
+                                                   and/or instance_draw_shadows(cam, L), or your own:
+    shadow_begin(cam, L)                           shadow_begin(), one draw per caster, shadow_end()
+      shadow_draw_blob() / shadow_draw_projected()
     shadow_end()
-    mesh_draw(...)                               objects you draw yourself
-  each visible object's on_draw(obj, cam, L)   objects drawn through Scene.objects
+    instance_draw(cam, L), mesh_draw(...)        an instance table, objects you draw yourself
+  the scene's objects                          Scene.objects: the engine draws each mesh (or its on_draw)
   postfx_scene_grade()                         the grade, unless deferred
   scene->on_post_draw(scene)                   yours: particle_draw(cam), then
                                                  postfx_draw_grade() if you deferred the grade,
@@ -196,7 +198,7 @@ Dark shapes on the ground plane under the objects that cast them. Two kinds, cho
 | `void shadow_draw_projected(const Camera *cam, const LightConfig *light, const ShadowCaster *caster)` | one projected shadow (the caster's light-facing triangles) |
 | `void shadow_end(void)` | ends the pass; it does nothing today (the next drawing sets its own mode), but keep the call |
 
-Which objects cast is the scene's choice. The engine's convention is the `SCENE_OBJ_CASTS_SHADOW` flag on scene objects ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#object-flags)), but nothing in the engine walks the objects for you: each scene that draws shadows has its own caster loop. A plain loop in the scene's `on_draw` is what most scenes need (the Showcase's is one). The Legacy scene's `demo_draw_shadows()` and the benchmark's are pinned (`ENGINE_HOT_HEAD`), which is a cache-layout change only the integrator can make and pays only with many casters ([SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide)); an engine-owned caster pass is roadmap item F6.
+Which objects cast is the scene's choice. The engine's convention is the `SCENE_OBJ_CASTS_SHADOW` flag on scene objects ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#object-flags)), and since Wave 5 (WC8) the engine walks them for you: `scene_draw_shadows(scene)` in the scene's `on_draw`, after the floor, draws the shadow of every visible object with the flag and a mesh, blob or projected by `shadow.mode`, through a loop pinned beside the shadow code ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)); `instance_draw_shadows(cam, light)` does the same for the engine's instance table ([RENDERING.md](RENDERING.md#drawing-many-objects)). Both size a blob by the mesh's bounding radius times the wider horizontal scale, and both do nothing while `shadow.mode` is `SHADOW_OFF`. A scene with casters of its own (the Showcase's props choose blob or projected one by one) calls `shadow_begin()`, the draw functions per caster and `shadow_end()` itself, in a plain loop in `on_draw`.
 
 ### How they look, and their limits
 
@@ -215,15 +217,26 @@ Which objects cast is the scene's choice. The engine's convention is the `SCENE_
 - **Depth.** Z read and write. Its depth is pushed back by `FLOOR_Z_BIAS` (0.005, `floor.h`) so objects standing on it win against it; shadows in the decal mode (`floor_shadow_decal()`) add the same bias.
 - **Collision.** The floor draws; it collides with nothing. Give a scene a ground collider whose top is at `FLOOR_Y` (the example in [SCENE_SYSTEM.md](SCENE_SYSTEM.md#scene-implementation)).
 
-**Configuring it.** The floor's plane, size, tiles and colours are compile-time settings in one place, `src/render/floor.h` (Wave 5, finding F16), each guarded by `#ifndef`, so a game sets its own with `-D` in its `CFLAGS` and rebuilds everything (`make clean` first: the build does not track `CFLAGS`; a `#define` in one of the game's files would reach only that file, and the floor and the shadow plane would disagree): `floor_draw()` is pinned code, and a value read at run time would cost it per vertex. `lighting_init()` takes `FLOOR_Y` as the default `shadow.floor_y` and `SHADOW_BLOB_RADIUS_DEFAULT` (`lighting.h`) as the blob radius, so the shadows follow a moved floor.
+**Its colours at run time.** `floor_set_colors(light, dark)` sets the two tile colours before lighting (alpha ignored), `floor_get_colors(&light, &dark)` reads them (Wave 5 WC8, F16): a game recolours the floor per level or per scene. They are engine-wide state like the fog: `scene_init()` puts back the colours the game started with (the defines below, or what it set before its first scene) before every `on_init`, unless the scene sets `SCENE_INHERIT_FLOOR` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)). `floor_draw()` reads them once per call; they are 8 bytes of static data pinned with the floor's constants above the render stack (`hot_data.ld`, colour 0x1E40 part). The floor code grew by 48 bytes for them, and its per-tile path with point lights takes the colours from its stack frame where it had immediates (three loads per tile; in ares the Showcase's floor, point lights and fog on, measured 0.1–1.6 % slower).
+
+```c
+#include "../render/floor.h"
+
+static void meadow_init(Scene *scene) {
+    (void)scene;
+    floor_set_colors(RGBA32(0x60, 0x90, 0x40, 0xFF), RGBA32(0x48, 0x70, 0x30, 0xFF));   // grass
+}
+```
+
+**Configuring it.** The floor's plane, size and tiles, and the colours it starts with, are compile-time settings in one place, `src/render/floor.h` (Wave 5, finding F16), each guarded by `#ifndef`, so a game sets its own with `-D` in its `CFLAGS` and rebuilds everything (`make clean` first: the build does not track `CFLAGS`; a `#define` in one of the game's files would reach only that file, and the floor and the shadow plane would disagree): `floor_draw()` is pinned code, and a value read at run time would cost it per vertex. `lighting_init()` takes `FLOOR_Y` as the default `shadow.floor_y` and `SHADOW_BLOB_RADIUS_DEFAULT` (`lighting.h`) as the blob radius, so the shadows follow a moved floor.
 
 | Define | Default | What it sets | Change |
 |---|---|---|---|
 | `FLOOR_Y` | `-100.0f` | the plane's height, and the default shadow plane (`lighting_init()`, `floor_shadow_decal()`) | any value; set your ground colliders' tops to it |
 | `FLOOR_HALF_SIZE` | `500.0f` | half the side, world units | any value |
 | `FLOOR_TILES` | `10` | tiles per side (2 triangles each) | it sizes the floor grid that `hot_data.ld` pins at D-cache colour 0x0700 (17 bytes per grid vertex, 11 × 11 today): one more tile per side pushes the shadow group's pad to the next 8 KB (about 8 KB of RAM); from 16 the grid reaches the floor phase's stack and `tools/hot_data.py` fails. Fewer tiles cost nothing |
-| `FLOOR_LIGHT_R`, `_G`, `_B` | `0xB0` each | the light tiles' colour before lighting, 0–255 | any value |
-| `FLOOR_DARK_R`, `_G`, `_B` | `0x50` each | the dark tiles' colour | any value |
+| `FLOOR_LIGHT_R`, `_G`, `_B` | `0xB0` each | the light tiles' colour before lighting, 0–255: the default of `floor_set_colors()` | any value |
+| `FLOOR_DARK_R`, `_G`, `_B` | `0x50` each | the dark tiles' colour: the other default | any value |
 
 ```makefile
 # In the game's game.mk: a 2,000 x 2,000 floor of 10 x 10 tiles at y = 0, green and brown
@@ -232,7 +245,7 @@ CFLAGS += -DFLOOR_LIGHT_R=0x60 -DFLOOR_LIGHT_G=0x90 -DFLOOR_LIGHT_B=0x40
 CFLAGS += -DFLOOR_DARK_R=0x70 -DFLOOR_DARK_G=0x50 -DFLOOR_DARK_B=0x30
 ```
 
-The default values compile to the same code as before Wave 5 (`floor.o` and `shadow.o` byte for byte). Two cautions, both from the pinned code: the floor's float constants live in `floor.o`'s pinned constant block, so a value that is not a round float (one whose low 16 bits are not zero, such as 333.3) adds a 4-byte constant there (`tools/hot_data.py` prints the block's use: 384 of 448 bytes in the debug build); and the build is then a different cache layout, to be measured like any other. A **colour setter at run time** (one floor a game recolours per level) would read the colours per frame in pinned code: it is left to WC8, the stage that owns the pinned draw paths. A game that wants other ground draws its own mesh instead of calling `floor_draw()` and sets `shadow.floor_y` to that ground's height.
+Two cautions, both from the pinned code: the floor's float constants live in `floor.o`'s pinned constant block, so a value that is not a round float (one whose low 16 bits are not zero, such as 333.3) adds a 4-byte constant there (`tools/hot_data.py` prints the block's use: 392 of 448 bytes in the debug build since WC8); and the build is then a different cache layout, to be measured like any other. A game that wants other ground draws its own mesh instead of calling `floor_draw()` and sets `shadow.floor_y` to that ground's height.
 
 ## Atmosphere: fog and the sky
 
@@ -502,7 +515,7 @@ Scene *lit_scene_get(void) {
 }
 ```
 
-This scene has no `on_update` and pushes no controls, so its camera stays where `CAMERA_DEFAULT` puts it (orbital, 300 units from the origin); add an update and an action context to move it ([INPUT.md](INPUT.md#quick-start)). It also pushes no context and makes no `game_menu_*` calls, so a game booted into it has no Start menu and cannot reach Debug → Scene: a scene that offers the menu makes the menu driver's four calls (`menu_driver_begin` / `_update` / `_draw` / `_end`, [EXTENDING.md](EXTENDING.md#add-a-scene)), and [SHOWCASE.md](SHOWCASE.md#how-a-scene-like-this-is-built) walks through a whole scene built that way. One `mesh_draw()` from `on_draw` is fine, and so is a plain loop over many objects, which is what most scenes need: pinning such a loop beside the render path is a cache-layout change only the integrator can make ([SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide)).
+This scene has no `on_update` and pushes no controls, so its camera stays where `CAMERA_DEFAULT` puts it (orbital, 300 units from the origin); add an update and an action context to move it ([INPUT.md](INPUT.md#quick-start)). It also pushes no context and makes no `game_menu_*` calls, so a game booted into it has no Start menu and cannot reach Debug → Scene: a scene that offers the menu makes the menu driver's four calls (`menu_driver_begin` / `_update` / `_draw` / `_end`, [EXTENDING.md](EXTENDING.md#add-a-scene)), and [SHOWCASE.md](SHOWCASE.md#how-a-scene-like-this-is-built) walks through a whole scene built that way. One `mesh_draw()` from `on_draw` is fine, as here, with the shadow calls spelled out. For more objects the engine's own pinned paths do both parts: the pillar as a scene object with `.mesh` and `SCENE_OBJ_CASTS_SHADOW`, drawn by the engine, its shadow by `scene_draw_shadows(scene)`, or many pillars in an instance table ([RENDERING.md](RENDERING.md#drawing-many-objects)).
 
 Fog and sky without a preset, in `on_init` (the bottom band, the fog colour and the background are one colour):
 
@@ -541,7 +554,7 @@ void my_custom_atmosphere(Scene *scene) {
 | Blob sizing and range | radius × `bound_radius / 80`, clamped 0.5–2×; caster at most 400 above the plane | `SHADOW_BLOB_REFERENCE_BOUND`, `SHADOW_BLOB_MAX_HEIGHT`, `shadow.h` (`#ifndef`; pinned code: compile-time, the cautions of the floor's defines apply) | the clamp is a literal |
 | Projected-shadow cut-off | sun `direction[1] < 0.05`: no shadow | literal in `shadow_draw_projected()` | |
 | Projected-shadow vertices | 512 | `MESH_MAX_VERTICES`, `mesh.h` | the scratch is pinned in the D-cache |
-| Floor | 10 × 10 tiles, ±500, y = −100, two greys, depth bias 0.005 | `FLOOR_Y`, `FLOOR_HALF_SIZE`, `FLOOR_TILES`, `FLOOR_LIGHT_*`, `FLOOR_DARK_*`, `FLOOR_Z_BIAS` (`floor.h`, `#ifndef`) | one floor, engine-wide, compile-time ([The floor](#the-floor)); the grid is pinned data; a run-time colour setter is WC8's |
+| Floor | 10 × 10 tiles, ±500, y = −100, two greys, depth bias 0.005 | `FLOOR_Y`, `FLOOR_HALF_SIZE`, `FLOOR_TILES`, `FLOOR_LIGHT_*`, `FLOOR_DARK_*`, `FLOOR_Z_BIAS` (`floor.h`, `#ifndef`) | one floor, engine-wide; size and plane compile-time, the two colours at run time (`floor_set_colors()`, WC8) ([The floor](#the-floor)); the grid is pinned data |
 | Sky bands | 5 | `SKY_MAX_BANDS`, `atmosphere.h` | a larger `band_count` is clamped (debug builds log it once) |
 | Sky strip height | 4 pixels | `SKY_STRIP_H`, `sky_band.h` | |
 | Built-in atmosphere presets | 7 | `ATMOSPHERE_PRESET_COUNT`, `atmosphere.h` (the table `atmosphere_presets[]` in `atmosphere_preset.c`) | a game applies its own with `atmosphere_apply()` (F18, Wave 5) |

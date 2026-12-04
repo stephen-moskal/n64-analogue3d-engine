@@ -4,10 +4,9 @@
 // tour's sequencing and its camera are pure data and logic in
 // showcase_view.c; this file loads, lights and draws them.
 //
-// Everything here is cold code but showcase_draw_instances(), the one loop
-// that calls mesh_draw for every prop: it runs between every two mesh_draw
-// calls, so it is pinned with them (ENGINE_HOT_LOOP_ALT, src/engine/hot.h, D35:
-// on the I-cache lines of the benchmark's object loop, which never runs here).
+// Everything here is cold code: the props are drawn by the engine's pinned
+// matrix-table loop, instance_matrix_draw() (render/instance.h; until Wave 5
+// WC8 this scene's own showcase_draw_instances, the same machine code).
 
 #include "showcase_scene.h"
 #include <libdragon.h>
@@ -29,6 +28,7 @@
 #include "../render/postfx.h"
 #include "../render/particle.h"
 #include "../render/light_anim.h"
+#include "../render/instance.h"
 #include "../input/action.h"
 #include "../ui/text.h"
 #include "../ui/menu.h"
@@ -44,8 +44,6 @@
 #include "../debug/remote.h"
 #include "../engine/engine.h"
 #include "../engine/engine_config.h"
-#include "../engine/hot.h"
-#include "../engine/instance_table.h"
 #include "../engine/util.h"
 
 _Static_assert(SHOW_LIGHTS <= MAX_POINT_LIGHTS, "the relic's light, the torches' and the wisp's fit the point lights");
@@ -63,8 +61,8 @@ _Static_assert(SHOW_HUD_CHARS == UI_SLOT_TEXT - 1, "showcase_view.c formats HUD 
 
 #define ORBIT_SPEED       2.0f      // radians per second at full deflection
 #define ZOOM_SPEED        300.0f    // units per second
-#define CAM_EL_MIN        0.06f     // keeps the camera above the floor and below the zenith
-#define CAM_EL_MAX        1.25f
+#define CAM_EL_MIN        0.06f     // the camera's orbit limits (camera_set_orbit_limits): above the
+#define CAM_EL_MAX        1.25f     //   floor and below the zenith
 #define CAM_DIST_MIN      200.0f
 #define CAM_DIST_MAX      1200.0f
 #define GLIDE_SECONDS     0.7f      // L/R's glide (the tour's is SHOW_GLIDE_FRAMES, frame-locked)
@@ -152,34 +150,14 @@ static const SettingId show_options[] = {
 };
 
 // ------------------------------------------------------------------------
-// The draw table: what showcase_draw_instances() draws every frame, one
-// mesh_draw per entry. It is laid over the engine's pinned per-object block
-// (engine/instance_table.h) while the showcase is the current scene, and
-// rebuilt by every init: the props' matrices once, the relic's every frame,
-// and the update rewrites an entry's mesh when its level of detail changes.
-// The matrices and the mesh pointers are two arrays side by side, 68 bytes a
-// prop (an entry holding both, 16-byte aligned, would take 80), so 22 props
-// fit the block's first 1,536 bytes, the part clear of the shadow state.
+// The draw table: the engine's matrix table (render/instance.h), which
+// instance_matrix_draw() draws every frame, one mesh_draw per entry. Every
+// init fills it: the props' matrices once, the relic's every frame, and the
+// update rewrites an entry's mesh when its level of detail changes. 22
+// entries fit the table's part clear of the shadow state, one per prop.
 // ------------------------------------------------------------------------
 
-#define SHOW_TABLE_MAX 22
-typedef struct {
-    mat4_t      model[SHOW_TABLE_MAX];
-    const Mesh *mesh[SHOW_TABLE_MAX];
-} ShowTable;
-_Static_assert(sizeof(ShowTable) <= ENGINE_INSTANCE_TABLE_HOT, "the draw table stays in the instance block's hot part");
-_Static_assert(SHOW_PROP_COUNT <= SHOW_TABLE_MAX, "every prop has an entry in the draw table");
-#define show_table ((ShowTable *)engine_instance_table)
-
-static int showcase_instance_count;
-
-static ENGINE_HOT_LOOP_ALT void showcase_draw_instances(const Camera *cam, const LightConfig *L) {
-    // The count once: mesh_draw() could write memory, so a global read in
-    // the condition would be read again after every call
-    const int n = showcase_instance_count;
-    ShowTable *t = show_table;
-    for (int i = 0; i < n; i++) mesh_draw(t->mesh[i], &t->model[i], cam, L);
-}
+_Static_assert(SHOW_PROP_COUNT <= INSTANCE_MATRIX_MAX, "every prop has an entry in the draw table");
 
 // ------------------------------------------------------------------------
 // What the scene loads: on the heap while it runs, nothing left after it
@@ -408,7 +386,7 @@ static float footprint(const Mesh *m) {
 // The draw table and the shadow casters, from show_props: a prop whose mesh
 // did not load is left out
 static void place_props(void) {
-    showcase_instance_count = 0;
+    instance_matrix_clear();
     assets->caster_count = 0;
     relic_inst = -1;
     for (int i = 0; i < SHOW_PROP_COUNT; i++) {
@@ -419,10 +397,10 @@ static void place_props(void) {
         ps->level = 0;
         if (!lod || lod->count == 0 || !lod->level[0]->draw) continue;
         mesh_lod_bands(&ps->bands, lod, &p->scale, SHOW_LOD_BIAS);
-        int n = showcase_instance_count++;
+        int n = instance_matrix_add(lod->level[0], NULL);
+        if (n < 0) continue;
         ps->inst = (int8_t)n;
-        show_table->mesh[n] = lod->level[0];
-        mat4_from_srt(&show_table->model[n], &p->scale, 0.0f, p->yaw, 0.0f, &p->pos);
+        mat4_from_srt(instance_matrix_model(n), &p->scale, 0.0f, p->yaw, 0.0f, &p->pos);
         if (i == SHOW_PROP_RELIC) relic_inst = n;
 
         if (p->shadow != SHOW_SHADOW_NONE) {
@@ -809,7 +787,7 @@ static void showcase_init(Scene *scene) {
     // The meshes and the sprites their materials name, placed from the
     // geometry window's start (scene_init reset the placement)
     mesh_textures_init(&tex, &MESH_TEXTURES_CONFIG(.log_row = "SHOW_TEX"));   // rom:/<name>.sprite, slots 8-15
-    showcase_instance_count = 0;
+    instance_matrix_clear();
     relic_inst = -1;
     assets = malloc(sizeof(*assets));
     if (assets) {
@@ -834,8 +812,10 @@ static void showcase_init(Scene *scene) {
     floor_shadow_decal(L);           // shadows as decals on the floor (Phase 3 S8)
     L->shadow.blob_radius = BLOB_RADIUS;
 
-    // The first view, still: its pose is also where a tour's first glide starts
+    // The first view, still: its pose is also where a tour's first glide starts.
+    // The stick orbits within the courtyard's limits (every view lies inside them)
     camera_init(&scene->camera, &CAMERA_DEFAULT);
+    camera_set_orbit_limits(&scene->camera, CAM_EL_MIN, CAM_EL_MAX, CAM_DIST_MIN, CAM_DIST_MAX);
     view_sel = 0;
     view_last = 0;
     view_frames = 0;
@@ -907,10 +887,8 @@ static void showcase_update(Scene *scene, float dt) {
             Camera *c = &scene->camera;
             if (view_sel >= 0) hud_changed = true;
             view_sel = -1;                                  // the player has the camera
-            camera_orbit(c, -ox * ORBIT_SPEED * dt, oy * ORBIT_SPEED * dt);
+            camera_orbit(c, -ox * ORBIT_SPEED * dt, oy * ORBIT_SPEED * dt);   // within the camera's limits (init)
             camera_zoom(c, zoom * ZOOM_SPEED * dt);
-            c->elevation = fminf(fmaxf(c->elevation, CAM_EL_MIN), CAM_EL_MAX);
-            c->distance = fminf(fmaxf(c->distance, CAM_DIST_MIN), CAM_DIST_MAX);
         }
         int step = action_pressed(0, SACT_VIEW_NEXT) - action_pressed(0, SACT_VIEW_PREV);
         if (step) enter_view(scene, view_last + step, false);
@@ -933,7 +911,7 @@ static void showcase_update(Scene *scene, float dt) {
     relic_pos = show_relic_position(relic_t);
     if (relic_inst >= 0) {
         const ShowProp *rp = &show_props[SHOW_PROP_RELIC];
-        mat4_from_srt(&show_table->model[relic_inst], &rp->scale, show_relic_tilt(relic_t),
+        mat4_from_srt(instance_matrix_model(relic_inst), &rp->scale, show_relic_tilt(relic_t),
                       show_relic_yaw(relic_t), 0.0f, &relic_pos);
     }
     LightConfig *L = &scene->lighting;
@@ -957,7 +935,7 @@ static void showcase_update(Scene *scene, float dt) {
             int l = mesh_lod_band_select(&ps->bands, dx * dx + dy * dy + dz * dz, ps->level);
             if (l != ps->level) {
                 ps->level = (int8_t)l;
-                show_table->mesh[ps->inst] = lod->level[l];
+                instance_matrix_set_mesh(ps->inst, lod->level[l]);
             }
         }
     }
@@ -982,7 +960,7 @@ static void showcase_draw(Scene *scene) {
         shadow_begin(cam, L);
         for (int c = 0; c < assets->caster_count; c++) {
             const ShowCaster *sc = &assets->caster[c];
-            ShadowCaster cs = {.mesh = show_table->mesh[sc->inst], .model = &show_table->model[sc->inst],
+            ShadowCaster cs = {.mesh = instance_matrix_mesh(sc->inst), .model = instance_matrix_model(sc->inst),
                                .position = sc->pos, .bound_radius = sc->bound};
             if (sc->projected) shadow_draw_projected(cam, L, &cs);
             else               shadow_draw_blob(cam, L, &cs);
@@ -992,7 +970,7 @@ static void showcase_draw(Scene *scene) {
     }
 
     PROF_BEGIN(PROF_OBJECTS);
-    showcase_draw_instances(cam, L);
+    instance_matrix_draw(cam, L);
     PROF_END(PROF_OBJECTS);
 }
 
@@ -1026,7 +1004,7 @@ static void showcase_cleanup(Scene *scene) {
     // The engine would unload the panorama after this cleanup (F23); unloaded
     // here, SHOW_HEAP's "after" counts it. The grade: the next scene_init()
     skybox_unload();
-    showcase_instance_count = 0;
+    instance_matrix_clear();
     relic_inst = -1;
     if (assets) {
         free_meshes();

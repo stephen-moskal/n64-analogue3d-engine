@@ -56,13 +56,6 @@ Scene *my_scene_get(void);
 
 enum { ACT_JUMP = ACTION_GAME_FIRST };   // your actions (INPUT.md); bound in a context you push
 
-// One pillar from the shape library, drawn by the scene through its object
-static void pillar_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    mat4_t model;
-    mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
-    mesh_draw(obj->mesh, &model, cam, light);
-}
-
 static void my_init(Scene *scene) {
     // Declared textures are already loaded, and scene_init() has reset the
     // camera to CAMERA_DEFAULT: set your own view here
@@ -77,11 +70,13 @@ static void my_init(Scene *scene) {
         COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV, NULL);
 
     // An object: start from SCENE_OBJECT() (visible, active, scale 1), never
-    // from a zeroed SceneObject, which is invisible, inactive and at scale 0
+    // from a zeroed SceneObject, which is invisible, inactive and at scale 0.
+    // A mesh and no on_draw: the engine draws it (and its shadow, below)
     mesh_defs_init();
     scene_add_object(scene, &SCENE_OBJECT(
         .position = {0.0f, FLOOR_Y + 100.0f, 0.0f}, .scale = {40.0f, 100.0f, 40.0f},
-        .mesh = mesh_defs_get_pillar(), .on_draw = pillar_draw, .flags = SCENE_OBJ_CASTS_SHADOW));
+        .mesh = mesh_defs_get_pillar(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    scene->lighting.shadow.mode = SHADOW_BLOB;
 }
 
 static void my_update(Scene *scene, float dt) {
@@ -91,6 +86,7 @@ static void my_update(Scene *scene, float dt) {
 
 static void my_draw(Scene *scene) {
     floor_draw(scene_view_camera(), scene_view_light());   // 3D geometry
+    scene_draw_shadows(scene);                             // after the floor, before the objects
 }
 
 static void my_post_draw(Scene *scene) {
@@ -140,6 +136,7 @@ scene_init(scene)
 │                                what scene->inherit keeps (Wave 5, F23; below)
 ├── scene_objects_init()     — No objects; empty collision and physics worlds
 ├── mesh_placement_reset()   — Mesh geometry placement restarts at the colour window's start
+├── instance_clear(), instance_matrix_clear() — The engine's instance tables empty (Wave 5 WC8)
 ├── lighting_init()          — Default lighting
 ├── camera_init(CAMERA_DEFAULT) — Default camera (Wave 5, F24)
 ├── texture_load_slot()      — For each declared texture (texture_paths / texture_slots)
@@ -167,6 +164,8 @@ Since Wave 5 (finding F23) the engine-wide state a scene can change outside its 
 | The shading override (`mesh_set_shading_override()`) | `mesh.c` | the default (`MESH_SHADING_MATERIAL`) | `SCENE_INHERIT_SHADING` |
 | The game's action names (`action_set_names()`, the Input overlay page) | `action.c` | the defaults (the names registered before the first scene; the demo's `main()` registers the Legacy scene's) | `SCENE_INHERIT_ACTION_NAMES` |
 | Rumble motors left running (`input_rumble()`) | `input.c` | stopped | `SCENE_INHERIT_RUMBLE` |
+| The floor's two tile colours (`floor_set_colors()`, Wave 5 WC8) | `floor.c` | the defaults (`FLOOR_LIGHT_*` / `FLOOR_DARK_*`, greys, or what the game set before its first scene) | `SCENE_INHERIT_FLOOR` |
+| The engine's instance tables (`render/instance.h`, Wave 5 WC8) | `instance.c` | empty, always (`scene_init()` clears them after the reset above; a table the scene before left is never drawn) | — |
 
 What persists, and why:
 
@@ -183,7 +182,6 @@ What persists, and why:
 | A font's colour styles (`text_set_style()`) | registered per font; the code that prints with a style sets it before it draws (the text box at each layout) | that code |
 | The audio poll point and mix mode (`snd_set_poll_point()`, `snd_set_mix_mode()`) | engine tuning, set once by a game; the benchmark changes them for a measurement and restores them | the game; the benchmark kind |
 | The profiler, the stats counters, the overlay page | debug tools that measure across scenes (the Debug tab chooses the page) | the Debug tab |
-| The instance table (`engine/instance_table.h`) | engine memory whose contents are the running scene's: each scene that uses it fills it in `on_init` and keeps its own count, so a table the scene before left is never drawn | the scene |
 | The measurement switches (`mesh_debug_set_*()`, `engine_set_frame_queue()`) | debug tools of the benchmark | the benchmark kind that sets them |
 
 Animated point lights hold no engine-wide state: a scene's `LightAnim` records write `scene->lighting`, which `lighting_init()` resets, and the TMEM owner's record of what TMEM holds stays true across scenes (it is the hardware's state).
@@ -234,10 +232,11 @@ scene_draw(scene)
 ├── Background               — sky_draw() when the sky covers the screen,
 │                              otherwise rdpq_clear(bg_color)
 ├── rdpq_clear_z(ZBUF_MAX)   — Clear Z-buffer
-├── scene->on_draw()         — Scene-level rendering (floor, shadows, 3D)
-├── Per-object on_draw()     — Visible objects with a callback ("objects" profiler slot):
-│                              the opaque ones in their order, then the translucent ones
-│                              back to front (Draw order, below)
+├── scene->on_draw()         — Scene-level rendering (floor, shadows, instance tables, 3D)
+├── The objects              — Visible objects with a mesh or an on_draw ("objects"
+│                              profiler slot): the engine draws each mesh (or calls the
+│                              callback), the opaque ones in their order, then the
+│                              translucent ones back to front (How objects are drawn, below)
 ├── postfx_scene_grade()     — The colour grade over the 3D picture, unless the scene
 │                              draws it itself after its own 3D post-draw work
 │                              (grade_set_deferred; SKY.md)
@@ -291,12 +290,29 @@ typedef struct SceneObject {
     void *data;              // Type-specific data pointer
     void (*on_update)(struct SceneObject *obj, float dt);
     void (*on_draw)(struct SceneObject *obj, const Camera *cam,
-                    const LightConfig *light);
+                    const LightConfig *light);   // NULL: the engine draws `mesh`
 
-    const Mesh *mesh;        // the mesh on_draw draws, if one (Phase 3 S8): orders the object
+    const Mesh *mesh;        // what the engine draws and casts a shadow from; orders the object (S8)
     float sort_offset;       // added to its sort key in the translucent pass (world units)
 } SceneObject;               // 80 bytes on the N64 (static assert: the pinned loops index the array)
 ```
+
+### How objects are drawn
+
+An object with a `mesh` and no `on_draw` is drawn by the engine (Wave 5 WC8): after the scene's `on_draw`, `scene_draw()` builds the model matrix from the object's scale, rotation (Euler angles, applied Y·X·Z) and position (`mat4_from_srt()`, which makes no `sinf`/`cosf` calls for an axis at 0) and calls `mesh_draw()` with the frame's camera and lighting. The loop that does it, `scene_draw_objects()`, is pinned beside the mesh code in the instruction cache, so each object costs the same in every build and the game writes no pinned code ([RENDERING.md](RENDERING.md#drawing-many-objects); for more objects than a scene holds, the engine's instance tables). Before WC8 every scene drew its objects through an `on_draw` callback of its own, which the Legacy scene had to pin and every other scene left wherever the linker put it.
+
+`on_draw` is the exception, for an object that needs more than its mesh: the Legacy scene's selected object (its mesh with a brighter copy of the lighting; the scene sets the callback on the selected object only), a billboard (`billboard_draw`, [BILLBOARDS.md](BILLBOARDS.md)). The engine calls it instead of drawing the mesh, with the frame's camera and lighting. A callback runs between two `mesh_draw()` calls for every object that has it: a few objects cost nothing to speak of, but a callback set on dozens of objects lands wherever the linker puts it and can evict the mesh code twice per object (D35). Such a callback either keeps to a few objects, or is pinned as the Legacy scene's was until WC8 (`ENGINE_HOT` and a root in the game's `hot_game.py`; [EXTENDING.md](EXTENDING.md#add-per-triangle-render-code)). **Its stack frame is not in the layout model:** the data check (`tools/hot_data.py`) models the mesh phase's stack from the engine's loop down, and a callback's frame lies between `scene_draw_objects()` and `mesh_draw()`, so it pushes every frame below it deeper than the model knows. Keep it small (the Legacy scene's `selected_draw()` is 344 bytes, most of it its copy of the lighting; `billboard_draw()` 144), or list the path in your `hot_game.py`, `"mesh": [["scene_draw_objects", "my_callback"]]`, so the check models it.
+
+**Shadows.** `scene_draw_shadows(scene)`, called from the scene's `on_draw` after the floor and before the objects, draws nothing when the frame's lighting has `shadow.mode` `SHADOW_OFF`, else the shadow of every visible object with `SCENE_OBJ_CASTS_SHADOW` and a mesh, in array order: projected (the mesh's silhouette along the sun's direction, with the object's matrix) or a blob, sized by the mesh's bounding radius times the wider of `scale.x` and `scale.z` (the footprint: a tall pillar's blob is as wide as the pillar). Objects added at run time take part as soon as they carry the flag (the demo's ball, D20). The pass is pinned beside the shadow code and profiled as "shadows". `scene_shadow_casters(scene, cam, light)` is the loop alone, to draw the scene's casters and an instance table's (`instance_shadow_casters()`) between one `shadow_begin()` and `shadow_end()`.
+
+```c
+static void my_draw(Scene *scene) {
+    floor_draw(scene_view_camera(), scene_view_light());
+    scene_draw_shadows(scene);          // the objects draw after on_draw
+}
+```
+
+**Cost.** Per object, a `mat4_from_srt()` (plus a `sinf`/`cosf` pair per rotated axis) and the object's own lines of the `Scene` struct, wherever the game put it; per shadow the same matrix and the shadow call. The Legacy scene's objects took the engine's path in WC8 with nothing slower (its old callback also built the matrix, and read three globals and a pointer more).
 
 ### Defaults: start from `SCENE_OBJECT()`
 
@@ -305,17 +321,18 @@ A zero-initialised `SceneObject` is invisible, inactive and at scale 0: it is ad
 | Form | Use |
 |---|---|
 | `SCENE_OBJECT_DEFAULT` | the defaults as a value: `SceneObject o = SCENE_OBJECT_DEFAULT;` then set fields |
-| `SCENE_OBJECT(.position = p, .on_draw = f, ...)` | the defaults with the fields you name; a later field wins, so `.scale = {2, 2, 2}` replaces the default scale and `.scale.y = 4` only its y |
+| `SCENE_OBJECT(.position = p, .mesh = m, ...)` | the defaults with the fields you name; a later field wins, so `.scale = {2, 2, 2}` replaces the default scale and `.scale.y = 4` only its y |
 | `{ SCENE_OBJECT_DEFAULT_FIELDS, .position = p }` | the same as a plain braced initialiser, for a static table of objects |
 
 ```c
-// Before (Wave 4): every field the scene forgets is 0, scale and visibility included
+// Before (Wave 4): every field the scene forgets is 0, scale and visibility included,
+// and the scene drew the object through a callback of its own
 SceneObject crate = {.position = p, .scale = {1, 1, 1}, .active = true, .visible = true,
                      .on_draw = crate_draw, .mesh = &crate_mesh};
 scene_add_object(scene, &crate);
 
-// After
-scene_add_object(scene, &SCENE_OBJECT(.position = p, .on_draw = crate_draw, .mesh = &crate_mesh));
+// After (Wave 5): the engine draws the mesh
+scene_add_object(scene, &SCENE_OBJECT(.position = p, .mesh = &crate_mesh));
 ```
 
 Both forms are compound literals: `scene_add_object()` copies the object, so a temporary is fine.
@@ -340,7 +357,7 @@ int next = scene_find_object(scene, current, +1, SCENE_OBJ_SELECTABLE);
 scene_remove_object(scene, idx);
 ```
 
-Object management, attachments and the per-frame sync live in `src/scene/scene_objects.c`, which has no rendering code; `tests/host/test_scene.c` covers it on the host.
+Object management, attachments, the per-frame sync, the draw order and the shadow casters live in `src/scene/scene_objects.c`, whose only drawing calls are the shadow calls; `tests/host/test_scene.c` covers it on the host (with stand-ins for those calls).
 
 ### Colliders and Physics Bodies
 
@@ -365,40 +382,30 @@ scene_object_set_body(scene, idx, physics_body_add(&scene->physics, &PHYSICS_DEF
 
 | Flag | Meaning |
 |------|---------|
-| `SCENE_OBJ_CASTS_SHADOW` | drawn by the scene's shadow pass |
+| `SCENE_OBJ_CASTS_SHADOW` | drawn by the shadow pass (`scene_draw_shadows()`), with its mesh |
 | `SCENE_OBJ_SELECTABLE` | can be picked (the demo's object mode) |
 | `SCENE_OBJ_TRANSLUCENT` | drawn in the translucent pass (Phase 3 S8): for an object that blends without a translucent `mesh` (one with a translucent `mesh` is there anyway) |
 | `SCENE_OBJ_FLAG_USER` and up | free for game-specific use |
 
-The scene draws shadows itself in `on_draw` (the demo: after the floor, for every visible object with `SCENE_OBJ_CASTS_SHADOW`), and cycles a selection with `scene_find_object()`. Objects added at run time take part as soon as they carry the flag: before S7 the demo drew shadows and cycled selection over the first N objects, so its physics ball, added later, had neither (D20).
+The scene calls the shadow pass in `on_draw` (`scene_draw_shadows()`, [above](#how-objects-are-drawn)), and the demo cycles a selection with `scene_find_object()`. Objects added at run time take part as soon as they carry the flag: before S7 the demo drew shadows and cycled selection over the first N objects, so its physics ball, added later, had neither (D20).
 
 ### Draw order (Phase 3 S8)
 
-Translucent meshes blend with what is already drawn and write no depth, so they must come after every opaque object and from the farthest to the nearest ([RENDERING.md](RENDERING.md#transparency-phase-3-s8)). The scene does this by itself: give an object the mesh its `on_draw` draws, and nothing else.
+Translucent meshes blend with what is already drawn and write no depth, so they must come after every opaque object and from the farthest to the nearest ([RENDERING.md](RENDERING.md#transparency-phase-3-s8)). The scene does this by itself: give an object its mesh, and nothing else.
 
 ```c
-static void draw_mesh_object(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    mat4_t model;
-    mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
-    mesh_draw(obj->mesh, &model, cam, light);
-}
-
-SceneObject obj = {
-    .position = {0, 0, 0}, .scale = {50, 50, 50},
-    .active = true, .visible = true,
-    .on_draw = draw_mesh_object,
-    .mesh = &glass,             // translucent: drawn after the opaque objects, back to front
-};
-scene_add_object(scene, &obj);
+scene_add_object(scene, &SCENE_OBJECT(
+    .scale = {50, 50, 50},
+    .mesh = &glass));           // translucent: drawn after the opaque objects, back to front
 ```
 
-- **Every frame,** right before the objects are drawn, `scene_draw()` builds the draw list with `scene_order_objects(scene, cam, list)` (`scene_objects.c`, pure, host-tested in `tests/host/test_scene.c`): the visible objects with an `on_draw` (`active` is about updates and does not matter here), the opaque ones in their array order, then those for which `scene_object_translucent()` holds (`flags & SCENE_OBJ_TRANSLUCENT`, or `mesh_is_translucent(obj->mesh)`) from the farthest to the nearest. The pinned loop (`scene_draw_objects()`) walks that list. A scene without translucent objects draws in the same order as before S8.
+- **Every frame,** right before the objects are drawn, `scene_draw()` builds the draw list with `scene_order_objects(scene, cam, list)` (`scene_objects.c`, pure, host-tested in `tests/host/test_scene.c`): the visible objects with a mesh or an `on_draw` (`active` is about updates and does not matter here), the opaque ones in their array order, then those for which `scene_object_translucent()` holds (`flags & SCENE_OBJ_TRANSLUCENT`, or `mesh_is_translucent(obj->mesh)`) from the farthest to the nearest. The pinned loop (`scene_draw_objects()`) walks that list. A scene without translucent objects draws in the same order as before S8.
 - **The sort key** is the view depth of `position` (its distance in front of the frame's camera, along the view direction) plus `sort_offset`. Put a mesh's origin at its centre; use `sort_offset` to keep one object in front of another that it overlaps in depth (positive: drawn earlier, as if farther).
 - **The sort** is the insertion sort of `render/draw_order.h`, started from last frame's order of the translucent objects: one comparison per object while the camera moves smoothly. Equal keys keep their order. Entries of last frame's list that are no longer translucent, visible or in range are dropped (an object removed between frames shifts the indices: the list is rebuilt right), new ones are appended in array order before the sort. `scene_order_ticks()` returns the last frame's ordering time (Bench = Alpha's Scene.objects step reports it).
 - **The list** (`SceneDrawList`, `scene_draw_list` in `scene.c`: 34 bytes of static data, the pinned loop reads one byte per object) is rebuilt each frame from the objects as they are then; visibility changed during `on_draw` callbacks takes effect the next frame. Its indices are bytes, so `SCENE_MAX_OBJECTS` can grow up to 255 (static assert in `scene.h`).
 - **Removing an object from an `on_draw` callback is unsupported:** the list holds indices, and a removal shifts the objects under it. `Scene.drawing_objects` is set while the callbacks run, and `scene_remove_object()` asserts on it in debug builds; remove objects in an update. Adding one from a callback is harmless (it is drawn from the next frame).
 - **Debug builds** log, once each, an opaque mesh drawn between two translucent ones within a frame (`mesh_draw: ...`): what an object that blends without `mesh` or the flag produces when a translucent object follows it. While the scene's own list draws, the check's back-to-front comparison is off (`mesh_debug_set_ordered()`): it compares model translations and cannot see `sort_offset`.
-- Scenes that draw from their own table instead of `Scene.objects` call `draw_order_table()` once per frame at the top of their `on_draw`; a table's translucent entries then draw before the scene's opaque objects ([RENDERING.md](RENDERING.md#the-draw-order) has the rule and the ways out).
+- Scenes that draw from a table instead of `Scene.objects` (the engine's instance tables, or one of their own) order it once per frame at the top of their `on_draw` (`instance_order_back_to_front()`, `draw_order_table()`); a table's translucent entries then draw before the scene's opaque objects ([RENDERING.md](RENDERING.md#the-draw-order) has the rule and the ways out).
 
 ## Scene Manager
 
@@ -537,6 +544,9 @@ camera_set_fixed(&scene->camera,
 // Set to follow an object
 camera_set_follow_target(&scene->camera, &object_position,
     (vec3_t){0, 200, -350});   // offset from target
+
+// Keep the orbit above the floor and within 200..1200 units (this camera only)
+camera_set_orbit_limits(&scene->camera, 0.06f, 1.25f, 200.0f, 1200.0f);
 ```
 
 ### Camera Collision
@@ -555,6 +565,7 @@ A ray from the look-at point toward the camera snaps the camera in front of the 
 | Limit | Value | When it is reached |
 |-------|-------|---|
 | Max objects per scene | 32 (`SCENE_MAX_OBJECTS`; at most 255: the draw list indexes objects in bytes) | `scene_add_object()` returns -1 |
+| Instance table entries | 64 position entries (`INSTANCE_MAX`; a shadow pass reads the first 48 at fixed colours, `INSTANCE_SHADOW_HOT`) or 22 matrix entries (`INSTANCE_MATRIX_MAX`), one layout per scene ([RENDERING.md](RENDERING.md#drawing-many-objects)) | `instance_add()` / `instance_matrix_add()` return -1 |
 | Max declared textures per scene | 16 (`SCENE_MAX_TEXTURES`) | the `Scene` initialiser does not compile |
 | Max colliders per scene | 64 (`COLLISION_MAX_COLLIDERS`) | `collision_add_*()` returns -1 ([COLLISION.md](COLLISION.md#limits)) |
 | Max physics bodies per scene | 32 (`PHYSICS_MAX_BODIES`) | `physics_body_add()` returns -1 ([PHYSICS.md](PHYSICS.md#limits)) |
@@ -589,8 +600,8 @@ The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is a developer's tool:
 | File | Purpose |
 |------|---------|
 | [src/scene/scene.h](../src/scene/scene.h) | Scene, SceneObject, SceneManager types |
-| [src/scene/scene.c](../src/scene/scene.c) | Scene lifecycle, background, manager, transitions, soft reset |
-| [src/scene/scene_objects.c](../src/scene/scene_objects.c) | Objects, their colliders and bodies, flags, the per-frame sync (host-tested) |
+| [src/scene/scene.c](../src/scene/scene.c) | Scene lifecycle, background, the engine's object loop (`scene_draw_objects()`, pinned) and shadow pass (`scene_draw_shadows()`), manager, transitions, soft reset |
+| [src/scene/scene_objects.c](../src/scene/scene_objects.c) | Objects, their colliders and bodies, flags, the per-frame sync, the draw order, the shadow casters (`scene_shadow_casters()`, pinned; host-tested) |
 | [src/scene/scene_reset.c](../src/scene/scene_reset.c) | The engine state every scene starts from: the defaults, `Scene.inherit` ([What a scene starts from](#what-a-scene-starts-from); host-tested) |
 | [src/scenes/demo_scene.c](../src/scenes/demo_scene.c) | Demo scene implementation |
 | [src/scenes/benchmark_scene.c](../src/scenes/benchmark_scene.c) | Benchmark scene |

@@ -58,6 +58,13 @@ UPPER = ["main", "engine_run", "scene_manager_draw"]
 ENGINE_CHAINS = {
     "mesh":     [["scene_draw_objects"]],
 }
+# The engine's cold wrappers around its pinned loops (Wave 5 WC8): a scene
+# callback calls the wrapper, the wrapper the loop, so the wrapper's frame
+# lies between the chain and the root
+ENGINE_ENTRY = {
+    "instance_shadow_casters": "instance_draw_shadows",
+    "scene_shadow_casters":    "scene_draw_shadows",
+}
 CHAINS = {}
 for _phase in hot_text.PHASES:
     _chains = [list(c) for c in hot_text.GAME["CHAINS"].get(_phase, [])] + ENGINE_CHAINS.get(_phase, [])
@@ -88,7 +95,7 @@ GROUPS = [
      ["rspq_cur_pointer", "rspq_cur_sentinel", "rspq_block", "rspq_ctx", "rdpq_tracking",
       "rdpq_config", "__rdpq_inited", "rdpq_block_state", "g_prof_on", "g_prof_calls",
       "g_prof_ticks", "g_stats_cur", "particle_initialized", "particle_pool_allocated",
-      "scene_draw_list"]),
+      "scene_draw_list", "instance_n", "instance_matrix_n"]),
     ("__engine_hot_rodata_start", "__engine_hot_rodata_end", 0x0200,
      ["TRIFMT_ZBUF", "TRIFMT_ZBUF_TEX", "TRIFMT_ZBUF_SHADE", "TRIFMT_ZBUF_SHADE_TEX", "g_fog",
       "view_camera", "view_light"]),
@@ -97,21 +104,25 @@ GROUPS = [
     ("__engine_hot_bss_bench", "__engine_hot_bss_vcache", 0x0920, ["engine_instance_table"]),
     ("__engine_hot_bss_vcache", "__engine_hot_bss_particle", 0x1120, ["mesh_vcache", "mesh_vflag"]),
     ("__engine_hot_bss_particle", "__engine_hot_bss_end", 0x0300, ["particle_pool"]),
-    # Unnamed constants of the files with per-triangle and per-vertex code (D37)
-    ("__engine_hot_sdata_start", "__engine_hot_sdata_end", SDATA_COLOUR, []),
+    # Unnamed constants of the files with per-object code (Wave 5 WC8: at 0x1E00)
+    ("__engine_hot_sdata_pre", "__engine_hot_sdata_pre_end", 0x1E00, []),
+    # Unnamed constants of the files with per-triangle and per-vertex code (D37),
+    # then the floor's tile colours (Wave 5 WC8)
+    ("__engine_hot_sdata_start", "__engine_hot_sdata_end", SDATA_COLOUR, ["floor_colors"]),
 ]
 # The unnamed constants (D37): the compiler keeps each source file's float
 # constants in that file's .sdata block and loads them $gp-relative; they have
 # no symbols, so the scan below cannot name them. hot_data.ld pins the blocks
-# of the files with pinned code: from SDATA_PRE (colour 0x1C00) the files whose
-# loops run once per object, from the group above (SDATA_COLOUR) to the top of the
-# cache colours the per-triangle ones. Pinned code must read no unnamed
-# small-data word outside the two, and the second part must end at 0x2000,
-# where the common group's colours begin, and start above every phase's stack.
-SDATA_PRE = "__engine_hot_sdata_pre"
+# of the files with pinned code: from SDATA_PRE (colour 0x1E00, Wave 5 WC8;
+# 0x1C00 before) the files whose code runs once per object, from the group
+# above (SDATA_COLOUR) to the top of the cache colours the per-triangle ones.
+# Pinned code must read no unnamed small-data word outside the two, the second
+# part must end at 0x2000, where the common group's colours begin, and both
+# must lie above every phase's stack.
+SDATA_PRE, SDATA_PRE_END = "__engine_hot_sdata_pre", "__engine_hot_sdata_pre_end"
 SDATA_START, SDATA_END = "__engine_hot_sdata_start", "__engine_hot_sdata_end"
 GP_REF_RE = re.compile(r"^\s*[0-9a-f]+:\s+\S+\s+[^,]+,(-?\d+)\(gp\)\s*$")
-MARKS = {g[0] for g in GROUPS} | {g[1] for g in GROUPS} | {SDATA_PRE}
+MARKS = {g[0] for g in GROUPS} | {g[1] for g in GROUPS} | {SDATA_PRE, SDATA_PRE_END}
 # Phase functions whose static data is not scanned: libdragon's command-buffer
 # switch runs once per ~20-30 triangles and touches a few words of queue state
 # then (the queue pointers themselves are pinned in the common group). Its
@@ -148,10 +159,10 @@ def geometry_window():
 # Arrays of which only a prefix is hot: the shadow scratch is indexed by vertex,
 # so a caster touches its first vertex_count entries (the demo's largest caster,
 # the 6x6 sphere, has fewer than 64; 128 leaves room)
-# The scenes' instance table (engine/instance_table.h) holds the benchmark's 64
-# entries of 32 bytes; its shadow loop
-# casts at most 16 shadows (Bench = Shadows), and 48 entries end where the
-# shadow scratch starts.
+# The scenes' instance table (engine/instance_table.h, render/instance.h) holds
+# up to 64 entries of 32 bytes; the engine's shadow pass over it reads the
+# first INSTANCE_SHADOW_HOT (48), which end where the shadow scratch starts
+# (the benchmark casts at most 16 shadows, Bench = Shadows).
 HOT_PREFIX = {"shadow_scr": 128 * 12, "shadow_state": 128, "engine_instance_table": 48 * 32}
 
 # Pinned per-object tables placed inside the mesh geometry window on purpose
@@ -273,12 +284,60 @@ def symbol_at(syms, starts, addr):
     return None
 
 
+# The per-object constants (camera.o's, colour 0x1E00) are read once per
+# object. Lines of the stack range they share are the top of the range: the
+# scene callback's frame, which the frame touches once (its saved registers),
+# so up to this many lines cost at most a line reload per object and are a
+# note. More means the frames above the scene's draw call (main, engine_run,
+# scene_manager_draw) grew or shrank a lot: an error that says what to do.
+PER_OBJECT_STACK_LINES_OK = 2
+
+
+def per_object_check(phase, const_lo, const_hi, stack_sets, stack_hi):
+    """(None | "note" | "error", message) for the per-object constants"""
+    shared = sorted(sets_of(const_lo, const_hi) & stack_sets)
+    if not shared:
+        return None, ""
+    where = ", ".join(f"{s * DLINE:#06x}" for s in shared)
+    if len(shared) <= PER_OBJECT_STACK_LINES_OK:
+        return "note", (f"{phase}: the per-object constants share {len(shared)} D-cache line(s) with the top of the "
+                         f"stack ({where}): the scene callback's frame, touched once a frame, while the constants "
+                         f"are read once per object: at most one line reload per object, nothing to do")
+    return "error", (f"{phase}: the per-object constants share {len(shared)} D-cache lines with the stack ({where}; "
+                      f"stack to {colour(stack_hi - 1):#06x}): the frames above the scene's draw call (main, "
+                      f"engine_run, scene_manager_draw) changed size. Move camera.o's constants: the sdata part "
+                      f"of src/engine/hot_data.ld, after the per-triangle ones if they fit (docs/HARDWARE.md, "
+                      f"\"Unnamed constants\")")
+
+
+def selftest():
+    """The per-object rule on made-up ranges: constants from colour 0x1E00, the
+    stack's top line moving up over them"""
+    base = 0x80001E00
+    cases = [(0x1E00, None), (0x1E10, "note"), (0x1E20, "note"), (0x1E30, "error")]
+    ok = True
+    for top, want in cases:
+        stack = sets_of(0x80001800, 0x80000000 + top)
+        kind, msg = per_object_check("mesh", base, base + 0x34, stack, 0x80000000 + top)
+        if kind != want or (kind == "error" and "Move camera.o" not in msg) or \
+                (kind == "note" and "nothing to do" not in msg):
+            print(f"selftest FAIL: stack to {top:#06x}: {kind!r}, wanted {want!r}: {msg}")
+            ok = False
+    print("hot_data selftest " + ("OK" if ok else "FAILED"))
+    return 0 if ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("elf")
+    ap.add_argument("elf", nargs="?")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--report", action="store_true", help="report only, never fail")
+    ap.add_argument("--selftest", action="store_true", help="check the per-object constants rule and exit")
     args = ap.parse_args()
+    if args.selftest:
+        return selftest()
+    if not args.elf:
+        ap.error("an ELF is needed")
 
     try:
         funcs, tmarks = hot_text.read_symbols(args.elf)
@@ -335,7 +394,10 @@ def main():
         if size > room:
             errors.append(f"the pinned constants ({SDATA_START}) are {size} bytes: {size - room} past "
                           f"colour 0x2000, onto the common group (move a file's .sdata out, hot_data.ld)")
-        summary.append(f"constants {size}/{room} B")
+        pre = ""
+        if sdata_lo is not None and SDATA_PRE_END in marks:
+            pre = f"{marks[SDATA_PRE_END] - sdata_lo}/{marks[SDATA_START] - sdata_lo} + "
+        summary.append(f"constants {pre}{size}/{room} B")
 
     upper = sum(frame_size(text_of(f)) for f in UPPER if f in funcs)
     caller_sp = STACK_TOP - ENTRY_BYTES - upper
@@ -359,6 +421,11 @@ def main():
             return memo[f]
 
         roots = [r.rstrip("?") for r in hot_text.PHASES[phase] if r.rstrip("?") in funcs]
+
+        def entry_frame(r):
+            wrapper = ENGINE_ENTRY.get(r)
+            return frame_size(text_of(wrapper)) if wrapper in funcs else 0
+
         lows = []
         for chain in CHAINS.get(phase, [[]]):
             missing = [f for f in chain if f not in funcs]
@@ -366,7 +433,7 @@ def main():
                 notes.append(f"{phase}: chain {'>'.join(chain)} skipped, missing {', '.join(missing)}")
                 continue
             frames = sum(frame_size(text_of(f)) for f in chain)
-            lows.append(caller_sp - frames - max(depth(r) for r in roots))
+            lows.append(caller_sp - frames - max(depth(r) + entry_frame(r) for r in roots))
         if not lows:
             continue
         stack_lo, stack_hi = min(lows), caller_sp
@@ -376,6 +443,15 @@ def main():
             if shared:
                 errors.append(f"{phase}: the pinned constants share {len(shared)} D-cache lines with the stack "
                               f"(stack to {colour(stack_hi - 1):#06x}, constants from {SDATA_COLOUR:#06x})")
+            # The per-object part (WC8): above the stack, or at most on the
+            # top lines of the scene callback's frame (per_object_check)
+            if sdata_lo is not None:
+                kind, msg = per_object_check(phase, sdata_lo, marks.get(SDATA_PRE_END, marks[SDATA_START]),
+                                             stack_sets, stack_hi)
+                if kind == "note":
+                    notes.append(msg)
+                elif kind == "error":
+                    errors.append(msg)
 
         # Static data the phase touches: named in its code, or reached
         # through the pointers the scenes pass (REACHED)

@@ -51,11 +51,18 @@ typedef struct SceneObject {
     // Object behavior (optional per-object callbacks)
     void *data;           // Type-specific data pointer
     void (*on_update)(struct SceneObject *obj, float dt);
+    // How the object draws, when it needs more than its mesh (the exception:
+    // a selection highlight, a billboard). NULL: the engine draws `mesh` with
+    // the object's position, rotation and scale, in its pinned object loop.
+    // A callback runs between two mesh_draw() calls for every object it
+    // draws: unpinned, it lands wherever the linker puts it (docs/SCENE_SYSTEM.md,
+    // "How objects are drawn")
     void (*on_draw)(struct SceneObject *obj, const Camera *cam, const LightConfig *light);
 
-    // The mesh on_draw draws, if one (optional, Phase 3 S8). The scene draws
-    // an object whose mesh is translucent (mesh_is_translucent) after every
-    // opaque object, back to front by the view depth of its position; set
+    // The object's mesh: what the engine draws when on_draw is NULL, and what
+    // the shadow pass projects (scene_draw_shadows). The scene draws an object
+    // whose mesh is translucent (mesh_is_translucent) after every opaque
+    // object, back to front by the view depth of its position; set
     // SCENE_OBJ_TRANSLUCENT instead for an object that blends otherwise.
     const Mesh *mesh;
     // Added to the view depth the translucent order sorts by (world units,
@@ -74,7 +81,7 @@ _Static_assert(sizeof(void *) != 4 || sizeof(SceneObject) == 80,
 // zero-initialised SceneObject is invisible, inactive and at scale 0, so it
 // silently draws nothing: start from these instead.
 //   SceneObject o = SCENE_OBJECT_DEFAULT;
-//   scene_add_object(scene, &SCENE_OBJECT(.position = p, .on_draw = crate_draw, .mesh = &crate));
+//   scene_add_object(scene, &SCENE_OBJECT(.position = p, .mesh = &crate));   // drawn by the engine
 // SCENE_OBJECT(...) takes further designated fields after the defaults (a
 // later one wins: .scale = {2, 2, 2}); SCENE_OBJECT_DEFAULT_FIELDS starts a
 // braced initialiser of your own, for a static object table. Overriding a
@@ -105,7 +112,8 @@ enum {
     SCENE_INHERIT_SHADING      = 1 << 3,    // the shading override (mesh_set_shading_override)
     SCENE_INHERIT_ACTION_NAMES = 1 << 4,    // the game's action names (action_set_names)
     SCENE_INHERIT_RUMBLE       = 1 << 5,    // rumble motors left running; else stopped
-    SCENE_INHERIT_ALL          = (1 << 6) - 1,
+    SCENE_INHERIT_FLOOR        = 1 << 6,    // the floor's tile colours (floor_set_colors, Wave 5 WC8)
+    SCENE_INHERIT_ALL          = (1 << 7) - 1,
 };
 
 // --- Scene ---
@@ -201,6 +209,7 @@ typedef struct {
     bool      grade_deferred;
     MeshShadingOverride shading;
     const char *action_names[ACTION_MAX - ACTION_GAME_FIRST];   // NULL: none registered
+    color_t   floor_light, floor_dark;                          // floor_set_colors()
 } SceneEngineState;
 
 void scene_engine_state_capture(SceneEngineState *out);
@@ -315,7 +324,7 @@ _Static_assert(SCENE_MAX_OBJECTS <= 255, "SceneDrawList indexes objects in bytes
 
 // Rebuilds `list` for camera `cam` (scene_draw() does it every frame, with
 // the frame's view camera, before the objects draw): the visible objects with
-// an on_draw (`active` is about updates, not drawing), the opaque ones in
+// an on_draw or a mesh (`active` is about updates, not drawing), the opaque ones in
 // array order, then those for which scene_object_translucent() holds from the
 // farthest to the nearest by the view depth of `position` plus
 // `sort_offset`; equal keys keep their order. The translucent part of the
@@ -327,6 +336,22 @@ void scene_order_objects(const Scene *scene, const Camera *cam, SceneDrawList *l
 // The last frame's scene_order_objects() call in scene_draw(), in TICKS
 // (libdragon's TICKS_PER_SECOND): what the automatic order costs
 uint32_t scene_order_ticks(void);
+
+// --- Shadows of the scene's objects (Wave 5 WC8) ---
+
+// The shadow pass of the scene's objects, for a scene's on_draw, after the
+// floor and before the objects (scene_draw() draws them after on_draw):
+// nothing when the frame's lighting has shadow.mode SHADOW_OFF, else
+// shadow_begin(), the shadow of every visible object with
+// SCENE_OBJ_CASTS_SHADOW and a mesh, blob or projected by the mode, and
+// shadow_end(). Uses the frame's camera and lighting (scene_view_camera() /
+// scene_view_light()). Profiled as "shadows".
+void scene_draw_shadows(const Scene *scene);
+// Only the casters (pinned with the shadow code), for a pass that draws other
+// shadows between the same shadow_begin() and shadow_end()
+// (instance_shadow_casters(), render/instance.h). A blob is sized by the
+// mesh's bounding radius times max(scale.x, scale.z) (ShadowCaster.bound_radius)
+void scene_shadow_casters(const Scene *scene, const Camera *cam, const LightConfig *light);
 
 // --- Scene manager ---
 void  scene_manager_init(SceneManager *mgr);

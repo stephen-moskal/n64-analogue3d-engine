@@ -57,17 +57,29 @@ SWITCH_PATH = ["rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal"
 # The mesh phase is checked per scene where a scene has its own object loop
 # on another scene's lines (ENGINE_HOT_LOOP_ALT: only one scene runs at a time).
 #
-# The engine's roots are listed here and must exist. The game's (its scenes'
-# pinned loops) are in tools/hot_game.py: optional, a missing one is a note
-# (ROADMAP_v2 §7.8 F5: the checks pass without the demo's scenes).
+# The engine's roots are listed here and must exist, except those marked '?':
+# the engine's own per-object loops a game links only when it calls them
+# (Wave 5 WC8: the instance tables, render/instance.h; the scene objects'
+# shadow pass). The game's (its scenes' pinned loops, rarely needed since WC8)
+# are in tools/hot_game.py: optional, a missing one is a note (ROADMAP_v2
+# §7.8 F5: the checks pass without the demo's scenes).
 ENGINE_DRAW = {                     # the phase's drawing functions: every variant of the phase has them
     "mesh":        ["mesh_draw"],
     "floor":       ["floor_draw"],
     "shadow":      ["shadow_begin", "shadow_draw_blob", "shadow_draw_projected"],
     "particle":    ["particle_draw"],
 }
-ENGINE_LOOPS = {                    # the engine's own per-object loops (not part of a game's variant phase)
-    "mesh":        ["scene_draw_objects"],
+ENGINE_LOOPS = {                    # the engine's own per-object loops (not part of a variant phase)
+    "mesh":        ["scene_draw_objects", "instance_draw?"],
+    "shadow":      ["scene_shadow_casters?", "instance_shadow_casters?"],
+}
+# The engine's loops around mesh_draw() kept out of the tail (ENGINE_HOT_LOOP_ALT:
+# the matrix table's, in the head, whose lines the tail wraps onto; a scene
+# draws with one layout of the table at a time), each checked as a phase of its
+# own, which guarantees it shares no line with the mesh code: the name, the
+# engine phase it is a variant of, and its roots
+ENGINE_VARIANTS = {
+    "mesh_matrix": ("mesh", ["instance_matrix_draw"]),
 }
 
 
@@ -91,6 +103,13 @@ GAME_ROOTS = set()                  # names from hot_game.py: absent ones are no
 # a note, unless the game's file names the phase in PHASES_USED: then the game
 # says it draws that phase, and a missing root means a renamed function
 ENGINE_ABSENT = []
+# The engine's optional loops ('?') and variant loops: absent when a game does
+# not call them, a note
+ENGINE_OPTIONAL = {r.rstrip("?") for roots in ENGINE_LOOPS.values() for r in roots if r.endswith("?")}
+ENGINE_OPTIONAL.update(r for _base, roots in ENGINE_VARIANTS.values() for r in roots)
+# Every variant phase: the engine's, then the game's (a game's name wins)
+VARIANTS = dict(ENGINE_VARIANTS)
+VARIANTS.update(GAME["VARIANTS"])
 
 
 def build_phases():
@@ -99,14 +118,15 @@ def build_phases():
         game = list(GAME["ROOTS"].get(phase, []))
         GAME_ROOTS.update(game)
         phases[phase] = draw + ENGINE_LOOPS.get(phase, []) + [g + "?" for g in game]
-    for name, (base, roots) in GAME["VARIANTS"].items():
-        GAME_ROOTS.update(roots)
+    for name, (base, roots) in VARIANTS.items():
+        if name in GAME["VARIANTS"]:
+            GAME_ROOTS.update(roots)
         phases[name] = ENGINE_DRAW[base] + [g + "?" for g in roots]
     return phases
 
 
 PHASES = build_phases()
-VARIANT_OF = {name: base for name, (base, _roots) in GAME["VARIANTS"].items()}
+VARIANT_OF = {name: base for name, (base, _roots) in VARIANTS.items()}
 
 # Callees allowed outside the block. Rare paths: block recording, palettes,
 # asserts and logging; in the buffer switch, the wait for a busy RSP (time
@@ -129,8 +149,6 @@ COLD_OK = {"shade_records_cold", "shade_records_cold.constprop.0",   # once per 
            # mat4_from_srt calls these only for a rotated axis: unrotated
            # objects (every benchmark pillar) make no calls
            "sinf", "cosf",
-           # the benchmark's object loops fetch their mesh once, before the loop
-           "mesh_defs_get_pillar", "mesh_defs_get_sphere",
            # particle_draw groups the emitters by blend mode once, before its loops
            "particle_batches"}
 
@@ -144,6 +162,21 @@ WARM = ["set_mode_special", "shade_records_cold", "lighting_vertex_setup", "tmem
 WARM_ANCHOR = "lighting_vertex_setup"
 RARE = {"rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal", "memset"}
 WARM_SPAN_MAX = 0x3000              # hot end to warm end: a wrapped padding adds 16 KB
+
+# Functions placed in the hot block that no phase reaches, each with the reason
+# it is there anyway (check_orphans: anything else in the block without a phase
+# is an error, so a renamed loop cannot pass unchecked)
+ORPHAN_OK = {
+    # Pinned with the per-draw rdpq helpers (hot_text.ld) for the texture
+    # upload path: texload_*() and rdpq_tex_upload_tlut() call it for every
+    # texture TMEM does not hold. That path is reached through texture_bind(),
+    # which is outside the block, so the phases' scan never follows it there
+    "__rdpq_write8_syncchangeuse": "the texture upload path's (through texture_bind, outside the block)",
+    # The particle phase's. atmosphere.o's ENGINE_HOT functions are one input
+    # section, linked whole for the fog code the mesh phase uses, so a game
+    # without particles carries it unreached
+    "atmosphere_get_fog_enabled": "the particle phase's, linked with atmosphere.o's other hot code",
+}
 
 # Calls made through function pointers, which the disassembly scan cannot
 # follow: caller -> the targets this engine's data actually reaches (the
@@ -227,9 +260,9 @@ def phase_members(elf, funcs, marks):
         # None of the phase's drawing functions linked: this game never draws it
         if not any(d in funcs for d in ENGINE_DRAW[VARIANT_OF.get(phase, phase)]):
             present = []
-        # A game's variant of a phase without any of its own roots in this ELF
-        # is the engine's phase again: nothing to check twice
-        if phase in VARIANT_OF and not any(g in funcs for g in GAME["VARIANTS"][phase][1]):
+        # A variant of a phase without any of its own roots in this ELF is the
+        # engine's phase again: nothing to check twice
+        if phase in VARIANT_OF and not any(g in funcs for g in VARIANTS[phase][1]):
             present = []
         if not present:
             result[phase] = (set(), set(), errors)
@@ -260,6 +293,21 @@ def phase_members(elf, funcs, marks):
                 errors.append(f"{phase}: {m} at {funcs[m][0]:#x} is outside the hot block")
         result[phase] = (members, outside, errors)
     return result
+
+
+def check_orphans(funcs, hot_lo, hot_hi, phases, errors):
+    """Every function in the hot block is a member of some phase. One that is
+    not sits at a pinned place that nothing checks: a loop renamed (its
+    object file's section still puts it in the block, but no root names it any
+    more) or a new loop that was never given a root."""
+    members = set()
+    for m, _outside, _errs in phases.values():
+        members |= m
+    for name, (a, s) in sorted(funcs.items(), key=lambda kv: kv[1][0]):
+        if hot_lo <= a < hot_hi and name not in members and name not in ORPHAN_OK:
+            errors.append(f"{name} at {a:#x} ({s} bytes) is in the hot block but reached from no phase's roots: "
+                          "renamed, or a new loop that needs an entry in ENGINE_LOOPS (tools/hot_text.py) or in "
+                          "the game's hot_game.py (ROOTS)")
 
 
 def check_warm(funcs, marks, phases, errors, notes, verbose):
@@ -326,6 +374,9 @@ def main():
     absent = sorted(g for g in GAME_ROOTS if g not in funcs)
     if absent:
         notes.append("game roots not in this ELF (tools/hot_game.py): " + ", ".join(absent))
+    absent = sorted(g for g in ENGINE_OPTIONAL if g not in funcs)
+    if absent:
+        notes.append("engine loops not in this ELF (not called by this game): " + ", ".join(absent))
     phases = phase_members(args.elf, funcs, marks)
     if ENGINE_ABSENT:
         notes.append("engine drawing functions not in this ELF (not called by this game; its hot_game.py does not "
@@ -353,6 +404,8 @@ def main():
         if args.verbose:
             for m, (a, s) in ranges:
                 print(f"  {phase:12s} {a:#010x} {s:6d}  {m}")
+
+    check_orphans(funcs, hot_lo, hot_hi, phases, errors)
 
     warm = check_warm(funcs, marks, phases, errors, notes, args.verbose)
     if warm:

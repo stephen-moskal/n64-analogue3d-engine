@@ -117,15 +117,14 @@ void demo_lod_update(Scene *scene) {
     MeshLodEye eye = mesh_lod_eye(scene->camera.position, 1.0f);
     for (int i = 0; i < scene->object_count; i++) {
         SceneObject *obj = &scene->objects[i];
-        if (!(obj->flags & SCENE_OBJ_CASTS_SHADOW) || !obj->data) continue;
-        // A mesh object's ObjectData starts with the mesh pointer object_draw reads
-        const Mesh **slot = (const Mesh **)obj->data;
+        if (!(obj->flags & SCENE_OBJ_CASTS_SHADOW) || !obj->mesh) continue;
+        // The level is the object's mesh: the engine draws it and its shadow
         for (int c = 0; c < CHAIN_COUNT; c++) {
             const MeshLOD *lod = &chains[c].lod;
-            int level = mesh_lod_level_of(lod, *slot);
+            int level = mesh_lod_level_of(lod, obj->mesh);
             if (level < 0) continue;
             int next = mode == DEMO_LOD_OFF ? 0 : mesh_lod_pick(lod, &eye, &obj->position, &obj->scale, level);
-            *slot = lod->level[next];
+            obj->mesh = lod->level[next];
             break;
         }
     }

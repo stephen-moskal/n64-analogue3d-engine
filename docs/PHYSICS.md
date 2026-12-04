@@ -20,12 +20,6 @@ enum { ACT_JUMP = ACTION_GAME_FIRST };          // bound in the scene's context 
 
 static int ball = -1;                           // the ball's scene object
 
-static void ball_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    mat4_t model;
-    mat4_from_srt(&model, &obj->scale, 0.0f, 0.0f, 0.0f, &obj->position);
-    mesh_draw(mesh_defs_get_sphere(), &model, cam, light);
-}
-
 static void my_init(Scene *scene) {
     mesh_defs_init();                           // the built-in shapes
     // The ground: a static box on the ENV layer, which a body's ground ray tests
@@ -37,7 +31,7 @@ static void my_init(Scene *scene) {
     vec3_t spawn = {0.0f, 200.0f, 0.0f};
     SceneObject obj = {
         .position = spawn, .scale = {20.0f, 20.0f, 20.0f},   // the sphere is 1 unit: radius 20
-        .active = true, .visible = true, .on_draw = ball_draw,
+        .active = true, .visible = true, .mesh = mesh_defs_get_sphere(),   // drawn by the engine
     };
     ball = scene_add_object(scene, &obj);
     scene_object_set_body(scene, ball, physics_body_add(&scene->physics, &PHYSICS_DEF_BALL, spawn));

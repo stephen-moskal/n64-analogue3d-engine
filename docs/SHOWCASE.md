@@ -8,7 +8,7 @@ Sources:
 
 | File | What |
 |---|---|
-| `src/scenes/showcase_scene.c/.h` | the scene: loading, lights, particles, LOD selection, controls, HUD, the tour's rows and pictures, and the one pinned draw loop |
+| `src/scenes/showcase_scene.c/.h` | the scene: loading, lights, particles, LOD selection, controls, HUD, the tour's rows and pictures (no pinned code: the props are the engine's matrix table) |
 | `src/scenes/showcase_view.c/.h` | its pure logic: the layout (`show_props`), the times of day, the views, the tour's sequencing and camera, the HUD lines and the `SHOW` / `SHOW_DETAIL` rows (host-tested in `tests/host/test_showcase.c`) |
 | `assets/meshes/relic_cube.json`, `pedestal*.json`, `column*.json`, `torch*.json`, `pine*.json` | the scene's own meshes (the orchestrator exports them from `assets/blender/showcase.blend` and commits that source); it also uses `arch`, `barrel*`, `crate`, `boulder*` |
 
@@ -158,19 +158,19 @@ BSS: the scene's statics; the draw table lives in the engine's instance block (b
 
 ## Placement (the hot loop)
 
-`showcase_draw_instances()` is the scene's only pinned code: an `ENGINE_HOT_LOOP_ALT` function of 148 bytes (debug build) that reads the prop count once and calls `mesh_draw()` for each entry of the draw table with the frame's view camera and lighting. It runs between every two `mesh_draw` calls, so it must not share I-cache lines with the mesh phase (D35). `ENGINE_HOT_LOOP` code goes to the tail of the hot block, with `mesh_draw`, and the tail has about 110 bytes left; `ENGINE_HOT_LOOP_ALT` puts the loop in the head instead (`*(.text.engine_hot_loop_alt)` in `src/engine/hot_text.ld`), about 16 KB before the benchmark's object loop `bench_draw_objects` (212 bytes, in the tail), so the two share I-cache lines. That costs nothing, because only one scene runs at a time. The checkers treat the showcase as a mesh phase of its own: `"mesh_show": ("mesh", ["showcase_draw_instances"])` in `VARIANTS` of `tools/hot_game.py`, the game's part of the layout checks, with its stack chain in `CHAINS` there (`tools/hot_text.py` and `tools/hot_data.py` build the phase from it: the mesh phase's drawing functions, this loop, and what the mesh phase reaches).
+The scene has no pinned code of its own (since Wave 5 WC8). Its props are the engine's matrix table (`render/instance.h`: `instance_matrix_add()` in the init, `instance_matrix_model()` for the relic's matrix every frame, `instance_matrix_set_mesh()` when a level changes), drawn by the engine's pinned loop `instance_matrix_draw()`, the same machine code as the scene's former `showcase_draw_instances()` (148 bytes, debug build). That loop runs between every two `mesh_draw` calls, so it must not share I-cache lines with the mesh phase (D35): it sits in the head of the hot block (`ENGINE_HOT_LOOP_ALT`). The checkers treat it as an engine mesh phase of its own, which guarantees it shares no line with the mesh code, `"mesh_matrix"` (`ENGINE_VARIANTS` in `tools/hot_text.py`), with the scene's stack chain in `CHAINS` of `tools/hot_game.py` ([RENDERING.md](RENDERING.md#drawing-many-objects)).
 
-The draw table is laid over the engine's pinned per-object block, `engine_instance_table` ([engine/instance_table.h](../src/engine/instance_table.h), colour 0x0920), which only the running scene uses: the 22 matrices (64 bytes each), then the 22 mesh pointers, 1,496 bytes in the block's first 1,536 (the part clear of the projected shadows' state). An entry holding both, 16-byte aligned, would take 80 bytes and fit 19. The init rebuilds it. The shadow pass (one projected caster) and everything else are cold.
+The table is the engine's pinned per-object block, `engine_instance_table` ([engine/instance_table.h](../src/engine/instance_table.h), colour 0x0920), which only the running scene uses: the 22 matrices (64 bytes each), then the 22 mesh pointers, 1,496 bytes in the block's first 1,536 (the part clear of the projected shadows' state). The init fills it (`scene_init()` has emptied it). The shadow pass (one projected caster and the blobs, each chosen per prop) and everything else are cold.
 
 ## Adding things
 
-- **A prop**: a line in `show_props[]` (`showcase_view.c`): mesh, shadow, position of its origin, a uniform scale (the test checks it), yaw; `SHOW_PROP_COUNT` in the header. The draw table holds 22 (`SHOW_TABLE_MAX`, `showcase_scene.c`, asserted against the block). A new mesh: a `ShowMeshId`, its file name in `mesh_files[]` and its storage in `mesh_store[]` (a chain if it has `_lod<k>` files, else a plain mesh). Mind the CPU: every prop is a `mesh_draw`.
+- **A prop**: a line in `show_props[]` (`showcase_view.c`): mesh, shadow, position of its origin, a uniform scale (the test checks it), yaw; `SHOW_PROP_COUNT` in the header. The draw table holds 22 (the engine's `INSTANCE_MATRIX_MAX`, asserted in `showcase_scene.c`). A new mesh: a `ShowMeshId`, its file name in `mesh_files[]` and its storage in `mesh_store[]` (a chain if it has `_lod<k>` files, else a plain mesh). Mind the CPU: every prop is a `mesh_draw`.
 - **A view**: a line in `views[]` and `SHOW_VIEW_COUNT` (a name of at most 14 characters without spaces or commas; the test checks it, and walks every glide of the tour).
 - **A time of day**: a line in `times[]` and `ShowTimeId`; `torches` and `wisp` say which lights burn.
 
 ## How a scene like this is built
 
-The showcase is an ordinary scene: a `Scene` struct with five callbacks, engine calls in each of them, and one pinned loop. This section walks through what it does, in the order a scene does it, as a smaller scene of the same kind: "Court", four columns and a crate from mesh files with levels of detail, two animated point lights, a time of day with the panorama and a colour grade, sparkles, a HUD line and the Start menu. The code blocks below, in this order, are one source file, `src/scenes/court_scene.c`, that compiles against today's headers (checked on 2026-12-03); each step names the showcase function that does the same at full size and the document with the details.
+The showcase is an ordinary scene: a `Scene` struct with five callbacks and engine calls in each of them, with no pinned code (the engine's loops draw its props). This section walks through what it does, in the order a scene does it, as a smaller scene of the same kind: "Court", four columns and a crate from mesh files with levels of detail, two animated point lights, a time of day with the panorama and a colour grade, sparkles, a HUD line and the Start menu. The code blocks below, in this order, are one source file, `src/scenes/court_scene.c`, that compiles against today's headers (checked again in Wave 5 WC8, when it moved to the engine's matrix table); each step names the showcase function that does the same at full size and the document with the details.
 
 ### 1. Where things go
 
@@ -261,32 +261,36 @@ No wait for the RDP is needed before freeing the slots: `mesh_textures_free()` f
 
 ### 4. Props, their levels, the draw loop
 
-Each prop keeps what drawing needs (its model matrix and the mesh of the level it shows) and what the level choice needs (its switch points at its scale, from `mesh_lod_bands()`). Keep scales uniform: smooth materials are lit in object space only under a rotation times a uniform scale ([RENDERING.md](RENDERING.md#smooth-shading-gouraud)). The level is chosen in `on_update`, never in draw code: the draw loop only reads a mesh pointer ([LOD.md](LOD.md#selection)).
+What drawing needs per prop, its model matrix and the mesh of the level it shows, goes into the engine's matrix table (`render/instance.h`): the engine's pinned loop draws it, at the same cost per prop in every build, with no pinned code in the scene ([RENDERING.md](RENDERING.md#drawing-many-objects)). What the level choice needs, the switch points at the prop's scale from `mesh_lod_bands()`, stays in the scene. Keep scales uniform: smooth materials are lit in object space only under a rotation times a uniform scale ([RENDERING.md](RENDERING.md#smooth-shading-gouraud)). The level is chosen in `on_update`, never in draw code: the draw loop only reads a mesh pointer ([LOD.md](LOD.md#selection)).
 
 ```c
+#include "../render/instance.h"
+
 #define COURT_PROPS 8
 
 typedef struct {
     const MeshLOD *lod;
     MeshLodBands   bands;       // the switch points at this prop's scale, computed once
     vec3_t         pos, scale;
-    mat4_t         model;       // built once: the prop does not move
-    const Mesh    *mesh;        // the level drawn this frame
+    int            entry;       // its entry in the engine's matrix table
     int            level;       // -1 until the first pick
 } CourtProp;
 
 static CourtProp props[COURT_PROPS];
 static int       prop_count;
 
+// on_init (scene_init() has emptied the table)
 static void court_add_prop(const MeshLOD *lod, vec3_t pos, float scale, float yaw) {
     if (prop_count == COURT_PROPS || lod->count == 0 || !lod->level[0]->draw) return;   // not loaded
+    int entry = instance_matrix_add(lod->level[0], NULL);
+    if (entry < 0) return;                                  // the table is full (INSTANCE_MATRIX_MAX)
     CourtProp *p = &props[prop_count++];
     p->lod = lod;
     p->pos = pos;
     p->scale = (vec3_t){scale, scale, scale};
-    mat4_from_srt(&p->model, &p->scale, 0.0f, yaw, 0.0f, &pos);
+    mat4_from_srt(instance_matrix_model(entry), &p->scale, 0.0f, yaw, 0.0f, &pos);   // once: it does not move
     mesh_lod_bands(&p->bands, lod, &p->scale, COURT_LOD_BIAS);
-    p->mesh = lod->level[0];
+    p->entry = entry;
     p->level = -1;
 }
 
@@ -299,18 +303,15 @@ static void court_pick_levels(vec3_t eye) {
         int l = mesh_lod_band_select(&p->bands, dx * dx + dy * dy + dz * dz, p->level);
         if (l != p->level) {
             p->level = l;
-            p->mesh = p->lod->level[l];
+            instance_matrix_set_mesh(p->entry, p->lod->level[l]);
         }
     }
 }
 
-// on_draw: one mesh_draw() per prop
-static void court_draw_props(const Camera *cam, const LightConfig *light) {
-    for (int i = 0; i < prop_count; i++) mesh_draw(props[i].mesh, &props[i].model, cam, light);
-}
+// on_draw: instance_matrix_draw(cam, light) draws every entry (section 8)
 ```
 
-This plain loop is what most scenes need. The showcase draws its 22 props from a pinned table with a pinned loop instead ([below](#what-the-showcase-does-differently-the-pinned-draw-table)); the [decision guide](#drawing-many-objects-a-decision-guide) says when that pays.
+A prop that moves rewrites its matrix in `on_update`, `mat4_from_srt(instance_matrix_model(p->entry), ...)`, as the showcase does for the turning relic. Props without rotation fit the other table layout, `instance_add(mesh, pos, scale)` (64 of them, with a shadow pass of the engine's); props that collide or behave are scene objects. The [decision guide](#drawing-many-objects-a-decision-guide) compares the ways.
 
 ### 5. Point lights and their animation
 
@@ -406,13 +407,14 @@ static void court_draw(Scene *scene) {
     const Camera *cam = scene_view_camera();
     const LightConfig *L = scene_view_light();
     floor_draw(cam, L);
-    if (prop_count > 0) {
-        ShadowCaster c = {.mesh = props[0].mesh, .model = &props[0].model, .position = props[0].pos};
+    if (prop_count > 0) {                       // the first prop casts: its entry's mesh and matrix
+        ShadowCaster c = {.mesh = instance_matrix_mesh(props[0].entry),
+                          .model = instance_matrix_model(props[0].entry), .position = props[0].pos};
         shadow_begin(cam, L);
         shadow_draw_projected(cam, L, &c);
         shadow_end();
     }
-    court_draw_props(cam, L);
+    instance_matrix_draw(cam, L);               // every prop, in table order
 }
 ```
 
@@ -549,47 +551,25 @@ Declare `court_scene_get()` in `court_scene.h`, then start the scene from `src/m
 
 The Debug tab's Scene item lists this game's scenes only (F2). Look at each mesh in the [mesh viewer](VIEWER.md) first. To see where the frame goes, wrap each pass in its profiler slot as the showcase does (`PROF_BEGIN(PROF_FLOOR)` ... `PROF_END(PROF_FLOOR)`, likewise `PROF_SHADOWS`, `PROF_OBJECTS`, `PROF_PARTICLE_UPDATE`, `PROF_PARTICLE_DRAW`, `PROF_HUD`; [PROFILING.md](PROFILING.md)); the sky is timed by `scene_draw()` itself. A Reset Soak (Debug tab) shows whether the cleanup gives back every byte the init took.
 
-### What the showcase does differently: the pinned draw table
+### What the showcase does beyond this
 
-Instead of `props[]` and `court_draw_props()`, the showcase keeps the two things its draw loop reads per object, the model matrices and the mesh pointers, in the engine's pinned per-object block, and draws them with a pinned loop (`showcase_scene.c`):
-
-```c
-#define SHOW_TABLE_MAX 22
-typedef struct {
-    mat4_t      model[SHOW_TABLE_MAX];
-    const Mesh *mesh[SHOW_TABLE_MAX];
-} ShowTable;
-_Static_assert(sizeof(ShowTable) <= ENGINE_INSTANCE_TABLE_HOT, "the draw table stays in the instance block's hot part");
-#define show_table ((ShowTable *)engine_instance_table)
-
-static int showcase_instance_count;
-
-static ENGINE_HOT_LOOP_ALT void showcase_draw_instances(const Camera *cam, const LightConfig *L) {
-    // The count once: mesh_draw() could write memory, so a global read in
-    // the condition would be read again after every call
-    const int n = showcase_instance_count;
-    ShowTable *t = show_table;
-    for (int i = 0; i < n; i++) mesh_draw(t->mesh[i], &t->model[i], cam, L);
-}
-```
-
-Why: the loop runs between every two `mesh_draw()` calls, so wherever the linker puts it, it can evict the mesh phase's code from the I-cache, and its per-object reads can evict the mesh phase's data from the D-cache. Pinned, both sit at fixed places, and the per-object cost stays the same from build to build ([Placement](#placement-the-hot-loop) above). The update writes `show_table->mesh[i]` when a prop's level changes, exactly as `court_pick_levels()` writes `p->mesh`.
+Since Wave 5 WC8 the walk-through draws as the showcase does: both keep their props in the engine's matrix table and draw it with `instance_matrix_draw()` (before WC8 the showcase laid a table of its own over the engine's block and drew it with a pinned loop of its own, `showcase_draw_instances()`, the same machine code as the engine's loop now). Beyond the walk-through, the showcase's casters choose blob or projected shadows one by one and size their blobs by the prop's footprint, in a cold loop over its own caster list in `showcase_draw()`; the relic's matrix is rewritten every frame; and its camera's orbit limits come from `camera_set_orbit_limits()` (0.06–1.25 rad, 200–1200 units: every view of the tour lies inside them).
 
 ## Drawing many objects: a decision guide
 
-Three ways to draw a set of objects with `mesh_draw()`, from the simplest:
+Since Wave 5 (WC8) the engine draws objects through its own pinned loops, so the choice is about what the objects need, not about cache placement:
 
-| | Scene objects with `on_draw` | A loop in the scene's `on_draw` | A pinned table and loop |
-|---|---|---|---|
-| What you write | a `SceneObject` per object (`scene_add_object()`), with `on_draw` set to a function that builds the matrix and calls `mesh_draw()` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#scene-objects), [MESH_SYSTEM.md](MESH_SYSTEM.md#sceneobject-integration)) | an array of your own and a `for` loop, as `court_draw_props()` above | a table laid over `engine_instance_table` and a loop marked `ENGINE_HOT_LOOP_ALT`, as the showcase |
-| Limit | `SCENE_MAX_OBJECTS` (32) per scene, shared with every other object | your array | `ENGINE_INSTANCE_TABLE_BYTES` (2,048 bytes; what a shadow loop reads must stay in the first 1,536): the showcase's 22 entries of matrix and mesh, the benchmark's 64 entries of 32 bytes |
-| Also gives you | colliders and physics bodies that follow the object, flags (`SCENE_OBJ_CASTS_SHADOW`), selection, `on_update` per object | nothing else | nothing else |
-| Per-object cost | stable for the engine's loop (`scene_draw_objects()` is pinned), not for your callback: an unpinned callback lands wherever the linker puts it | moves with the build: the loop and its array are unpinned | the same in every build |
-| Who can do it | any game | any game | a layout change: such loops share the I-cache lines of the benchmark's object loop (212 bytes, of which the showcase's takes 148), and each needs the integrator's edits to `tools/hot_text.py` and `tools/hot_data.py` |
+| | Scene objects | The engine's instance tables | A loop of your own in `on_draw` | A pinned loop of your own |
+|---|---|---|---|---|
+| What you write | `scene_add_object()` with `.mesh` and no `on_draw` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)) | `instance_add()` or `instance_matrix_add()`, then `instance_draw()` / `instance_matrix_draw()` in `on_draw` ([RENDERING.md](RENDERING.md#drawing-many-objects)) | an array and a `for` loop around `mesh_draw()` | a loop marked `ENGINE_HOT_LOOP` and entries in the layout files |
+| Limit | `SCENE_MAX_OBJECTS` (32) per scene, every kind of object together | 64 position entries, or 22 matrix entries | your array | yours |
+| Also gives you | colliders and bodies that follow the object, `on_update` per object, flags, selection, the shadow pass `scene_draw_shadows()`, the automatic back-to-front order | a shadow pass for the position table (`instance_draw_shadows()`), the orders by texture and back to front | whatever your loop does | whatever your loop does |
+| Per-object cost | stable: the engine's loop is pinned (the matrix is built per object per frame) | stable: pinned, and the entries are at a fixed D-cache colour | moves with the build: the loop and its array are unpinned | stable, once placed and verified |
+| Who can do it | any game | any game | any game | a layout change: edits to `src/engine/hot_text.ld`, `hot_data.ld` and the layout checkers, verified on the console |
 
-**What "pinned" costs and requires.** The I-cache is 16 KB and direct-mapped, and the mesh phase's code (from libdragon's triangle routine to the end of `mesh_draw()`) fills all but about 110 bytes of it ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). An object loop that lands on the same cache lines as that code evicts it twice per object: the benchmark's unpinned object loop once did, at +22 µs per object (D35), and which build it happens in depends on unrelated code. Pinning a loop means marking it, listing it as a root of its render phase in the layout checkers, pinning the data it reads per object, and verifying the build on the console with and without `LAYOUT_PAD=448`: the recipe is [EXTENDING.md, "Add per-triangle render code"](EXTENDING.md#add-per-triangle-render-code), step 5. In this repository the layout files belong to the integrator, and a change to them makes a stage hot-changing ([WORKFLOW.md](WORKFLOW.md#hot-neutral-or-hot-changing)).
+**What "pinned" costs and requires.** The I-cache is 16 KB and direct-mapped, and the mesh phase's code (from libdragon's triangle routine to the end of the engine's object loops) fills all but about 600 bytes of it ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). An object loop that lands on the same cache lines as that code evicts it twice per object: the benchmark's unpinned object loop once did, at +22 µs per object (D35), and which build it happens in depends on unrelated code. The engine's loops are pinned for every game; a loop of your own that wants the same needs marking, a root in the layout checkers, its per-object data pinned, and a console run with and without `LAYOUT_PAD=448`: the recipe is [EXTENDING.md, "Add per-triangle render code"](EXTENDING.md#add-per-triangle-render-code), step 5, and in this repository a change to the layout files makes a stage hot-changing ([WORKFLOW.md](WORKFLOW.md#hot-neutral-or-hot-changing)).
 
-**What to choose.** Start with scene objects when the objects need colliders, bodies or per-object behaviour, and with a plain loop when they are scenery. Measure: the engine's object loop is timed in the profiler's `objects` slot, and a loop of your own can be wrapped in `PROF_BEGIN(PROF_OBJECTS)` / `PROF_END(PROF_OBJECTS)` as the showcase does ([PROFILING.md](PROFILING.md)). On the Analogue 3D a drawn triangle costs about 9 µs and a flat 32-triangle pillar draws about 16 of its triangles, roughly 0.15 ms ([BENCHMARKS.md](BENCHMARKS.md), the 2026-12-02 reference); against that, an unpinned loop's few instructions per object are small. What costs tens of microseconds per object is the occasional build in which the loop lands on the mesh phase's cache lines. Move to a pinned table when a scene draws dozens of objects at 60 FPS with little to spare and a `LAYOUT_PAD=448` build of it measures differently from the plain one. An engine-owned pinned draw path that any scene can use without layout work is planned ([ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03), F6).
+**What to choose.** Scene objects when the objects need colliders, bodies or per-object behaviour; the instance tables for scenery and crowds of props, and for more objects than a scene holds; a loop of your own only for what neither does (it pays its placement per build; measure it in the profiler's `objects` slot by wrapping it in `PROF_BEGIN(PROF_OBJECTS)` / `PROF_END(PROF_OBJECTS)`, [PROFILING.md](PROFILING.md)). On the Analogue 3D a drawn triangle costs about 9 µs and a flat 32-triangle pillar draws about 16 of its triangles, roughly 0.15 ms ([BENCHMARKS.md](BENCHMARKS.md), the 2026-12-02 reference); the engine's loops add a matrix and a few loads per object to that, at a cost that does not move between builds.
 
 ## Limits
 

@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -23,7 +23,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 4. In `main()`, choose what the engine sets up: `engine_init_ex(&ENGINE_CONFIG(.title = ..., .audio = ..., .fonts = ...))` ([ENGINE.md](ENGINE.md#configuration-engineconfig)). With sounds, register the bank there (`.sound_bank`, `.sound_count`) or with `SND_BANK()` before it ([Add a sound](#add-a-sound)).
 5. Put assets in `games/mygame/assets/`: they are converted into `build/games/mygame/filesystem/`, the ROM's `rom:/` (sprites, meshes, sounds, fonts, dialog, sprite sheets: the same rules as the demo's `assets/`). The engine's two UI fonts are added to every game; a game font with the same file name replaces the engine's.
 6. Replace the scene with yours ([Add a scene](#add-a-scene) below; the parts about `src/scenes/game_menu.c` and the Debug tab's scene list are the demo's way, your `main.c` registers its own) and the options table with yours ([Give your game its own options and Debug items](#give-your-game-its-own-options-and-debug-items)).
-7. In `games/mygame/hot_game.py`, list the engine phases your scenes draw in `PHASES_USED` (`"mesh"`, `"floor"`, `"shadow"`, `"particle"`; the example lists the first two): for those a renamed or missing engine drawing function fails the layout check, the others' unlinked functions are a note. A game with pinned per-object loops lists them there too (the format: `tools/hot_game.py`, the demo's).
+7. In `games/mygame/hot_game.py`, list the engine phases your scenes draw in `PHASES_USED` (`"mesh"`, `"floor"`, `"shadow"`, `"particle"`; the example lists the first three): for those a renamed or missing engine drawing function fails the layout check, the others' unlinked functions are a note. `CHAINS` names the scene callbacks that call the engine's drawing (the example's `minimal_draw`). A game that draws through the engine's paths (scene objects, the instance tables, the shadow passes) has no pinned code; one with pinned per-object loops of its own lists them there too (the format: `tools/hot_game.py`, the demo's).
 8. Check it as CI checks the example: both variants build without warnings, then, from PowerShell or a POSIX shell (`env` sets the variable inside the container):
 
    ```sh
@@ -51,9 +51,9 @@ A scene is a static `Scene` (`src/scene/scene.h`) whose callbacks the scene mana
 
 | Member | Used by | When |
 |---|---|---|
-| `on_init` | `scene_init()` | after the engine-wide state is put back to the game's defaults (fog, sky, grade, panorama, shading override, action names, rumble: [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)), `scene_objects_init()` (no objects, empty collision and physics worlds), `mesh_placement_reset()` (the scene's meshes are placed from the geometry window's start), `lighting_init()`, `camera_init(&scene->camera, &CAMERA_DEFAULT)` and the declared textures are loaded |
+| `on_init` | `scene_init()` | after the engine-wide state is put back to the game's defaults (fog, sky, grade, panorama, shading override, action names, rumble, floor colours: [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)), `scene_objects_init()` (no objects, empty collision and physics worlds), `mesh_placement_reset()` (the scene's meshes are placed from the geometry window's start), `lighting_init()`, `camera_init(&scene->camera, &CAMERA_DEFAULT)` and the declared textures are loaded |
 | `on_update` | `scene_update()` | every frame, after each active object's `on_update`, before the physics step, the body and collider sync, `camera_update()` and `collision_test_all()` |
-| `on_draw` | `scene_draw()` | after the background (the sky, or a clear to `bg_color`) and the Z clear, before each visible object's `on_draw` |
+| `on_draw` | `scene_draw()` | after the background (the sky, or a clear to `bg_color`) and the Z clear, before the engine draws the scene's objects (each visible object's mesh, or its `on_draw`) |
 | `on_post_draw` | `scene_draw()` | after all object draws: particles, HUD, menu |
 | `on_cleanup` | `scene_cleanup()` | before the declared textures are freed and `object_count` is zeroed |
 | `texture_paths`, `texture_slots`, `texture_count` | `scene_init()`, `scene_cleanup()` | loaded before `on_init`, freed after `on_cleanup` (up to 16) |
@@ -65,6 +65,7 @@ A minimal scene (compare `src/scenes/benchmark_scene.c`):
 ```c
 #include "my_scene.h"                  // Scene *my_scene_get(void); with ../scene/scene.h
 #include "../render/mesh_defs.h"
+#include "../render/floor.h"
 #include "../input/action.h"
 #include "../engine/util.h"             // ARRAY_LEN
 
@@ -75,6 +76,10 @@ static ActionContext my_controls;
 static void my_init(Scene *scene) {
     camera_init(&scene->camera, &CAMERA_DEFAULT);   // scene_init() did this already; set your own CameraConfig here
     mesh_defs_init();
+    // A mesh and no on_draw: the engine draws the object, and its shadow in my_draw
+    scene_add_object(scene, &SCENE_OBJECT(.position = {0.0f, 0.0f, 0.0f}, .scale = {40.0f, 100.0f, 40.0f},
+                                          .mesh = mesh_defs_get_pillar(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    scene->lighting.shadow.mode = SHADOW_BLOB;
     action_context_init(&my_controls, "My Scene", 0, CTX_CONSUME, my_bindings, ARRAY_LEN(my_bindings));
     action_push_context(0, &my_controls);           // player 1's controls while the scene runs
 }
@@ -86,12 +91,10 @@ static void my_update(Scene *scene, float dt) {
 }
 
 static void my_draw(Scene *scene) {
-    vec3_t scale = {40.0f, 100.0f, 40.0f}, pos = {0.0f, 0.0f, 0.0f};
-    mat4_t model;
-    mat4_from_srt(&model, &scale, 0, 0, 0, &pos);
     // the frame's camera and lighting: pinned copies of scene->camera and
     // scene->lighting that scene_draw() made (D35)
-    mesh_draw(mesh_defs_get_pillar(), &model, scene_view_camera(), scene_view_light());
+    floor_draw(scene_view_camera(), scene_view_light());
+    scene_draw_shadows(scene);                      // the objects draw after on_draw
 }
 
 static void my_cleanup(Scene *scene) {
@@ -116,7 +119,7 @@ Steps:
 
 1. In `on_init`, build everything the scene uses and reset every static it keeps: `on_init` runs again after each soft reset and each time the scene is entered.
 2. Push the scene's controls in `on_init` and pop them in `on_cleanup` ([Add controls](#add-controls)). The engine polls the controllers before every update; the Debug shortcuts (D-Up, D-Down) work in every scene.
-3. Draw 3D geometry in `on_draw`, but don't clear the screen or draw the sky: `scene_draw()` already did. Particles, text and the menu go in `on_post_draw`. Pass the renderers `scene_view_camera()` and `scene_view_light()`, not `&scene->camera` / `&scene->lighting`: `scene_draw()` copies the scene's camera and lighting there each frame, at a pinned D-cache colour (D35).
+3. Draw 3D geometry in `on_draw` (the floor, the shadow pass, an instance table: [RENDERING.md](RENDERING.md#drawing-many-objects)), but don't clear the screen or draw the sky: `scene_draw()` already did. Objects with a mesh need no drawing code: the engine draws them after `on_draw`. Particles, text and the menu go in `on_post_draw`. Pass the renderers `scene_view_camera()` and `scene_view_light()`, not `&scene->camera` / `&scene->lighting`: `scene_draw()` copies the scene's camera and lighting there each frame, at a pinned D-cache colour (D35).
 4. Free in `on_cleanup` everything `on_init` created: meshes, emitters, hand-loaded textures, the BGM. Free them at once: frames still queued for the RDP may read a texture or a `UiLayer` surface, and the engine keeps that memory until the RDP is past them (`texture_free_slot()`, `ui_layer_free()`, D43). Memory of your own that the RDP reads (a `sprite_t` you loaded yourself, a surface) goes through `engine_call_after_rdp()` ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)).
 5. In `main.c` (at boot, or in `app_frame()`), include the header and switch with `scene_manager_switch(&scene_mgr, my_scene_get(), TRANSITION_FADE_BLACK, 3.0f)` (the speed is fade progress per second; `TRANSITION_CUT` switches at once).
 6. To pick the scene from Debug → Scene: add a value to `GameScene` in `src/scenes/game_menu.h` (before `GAME_SCENE_COUNT`) and its name to `scene_names[]` in `game_menu.c` (a static assert keeps them the same length; `game_menu_init()` registers them with `debug_menu_set_scenes()`), and handle the value where `main.c`'s `app_frame()` calls `debug_consume_scene_request()` (it returns the chosen index once, -1 otherwise; anything unhandled goes to the Showcase, the scene the game boots into). When `main.c` changes scene by itself, call `debug_menu_set_active_scene()` so the item follows, as `go_home()` does when a benchmark ends.
@@ -165,10 +168,11 @@ Gotchas:
 - **Soft reset:** `scene->reset_requested = true` makes the next `scene_manager_update()` run `scene_cleanup()` and `scene_init()` and skip that frame's update. The menu keeps its values across the reset (the demo's Settings → Reset Scene uses this).
 - **Camera dirty flag:** `camera_update()` rebuilds the matrices only when `camera.dirty` is set (every `camera_*` setter sets it) or in follow mode with a target. Code that writes `Camera` fields directly (`azimuth`, `fixed_position`, `follow_offset`) must set `scene->camera.dirty = true`, as `demo_update()` and `bench_update()` do.
 - **Drawing is recorded, not sent.** The draw callbacks run as usual, but the engine records their RDP commands into a frame queue and hands it to the RSP whole at the end of the frame ([ENGINE.md](ENGINE.md), "Frame queue"). While `on_draw`, the objects' draws and `on_post_draw` run, don't call `rspq_wait()` or libdragon's deferred calls (they assert inside a queue); free a surface the RDP may still read with `engine_call_after_rdp(fn, arg)`. Freeing or replacing a texture slot needs no wait anywhere (it defers itself); a wait, if a scene still needs one, belongs in `on_update`.
-- **What the engine resets for you** (Wave 5, F23): before every `on_init`, a switch or a soft reset, `scene_init()` puts the fog, the sky gradient, the panorama's haze range, the colour grade and its deferral, the shading override and the game's action names back to the game's defaults (the state the run's first scene found) and stops running rumble; the panorama is unloaded right after your `on_cleanup` (on a switch, its memory is back before the next `on_init`). Change them freely and leave them; to continue from the scene before (two sectors of one landscape), set `.inherit = SCENE_INHERIT_ATMOSPHERE` (or `_GRADE`, `_PANORAMA`, `_SHADING`, `_ACTION_NAMES`, `_RUMBLE`) in the `Scene` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)). Set what every scene should share in `main()` before the first scene (it becomes the default).
+- **What the engine resets for you** (Wave 5, F23): before every `on_init`, a switch or a soft reset, `scene_init()` puts the fog, the sky gradient, the panorama's haze range, the colour grade and its deferral, the shading override, the game's action names and the floor's colours back to the game's defaults (the state the run's first scene found), stops running rumble and empties the instance tables; the panorama is unloaded right after your `on_cleanup` (on a switch, its memory is back before the next `on_init`). Change them freely and leave them; to continue from the scene before (two sectors of one landscape), set `.inherit = SCENE_INHERIT_ATMOSPHERE` (or `_GRADE`, `_PANORAMA`, `_SHADING`, `_ACTION_NAMES`, `_RUMBLE`, `_FLOOR`) in the `Scene` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)). Set what every scene should share in `main()` before the first scene (it becomes the default).
 - **What outlives the scene:** the player's system options (frame rate, pacing, the input sync, display, volumes), the music and sound effects, the particle system, the texture slots you loaded by hand, the players' context stacks and ports. Free and pop what you made, stop your music if the next scene should not hear it: the Legacy scene does all of it in `demo_cleanup()`. `texture_cleanup()` frees every slot, not only yours.
 - `scene_add_object()` copies the `SceneObject` and returns -1 once the scene holds 32; the copy starts without a collider or body. Attach them with `scene_object_set_collider()` / `scene_object_set_body()`: the scene then moves the object with its body and the collider with the object, and removes both with the object ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)). `SceneObject.data` must outlive the object: the demo keeps static pools (`object_data[]`, `billboard_data[]`). `world_offset` is stored but not read by the engine.
-- **Flags, not index ranges.** Mark shadow casters and selectable objects with `SCENE_OBJ_CASTS_SHADOW` / `SCENE_OBJ_SELECTABLE` and loop over the flags (`scene_find_object()` cycles a selection): objects added later then take part too (D20).
+- **Flags, not index ranges.** Mark shadow casters and selectable objects with `SCENE_OBJ_CASTS_SHADOW` / `SCENE_OBJ_SELECTABLE`: `scene_draw_shadows()` draws the casters, `scene_find_object()` cycles a selection, and objects added later take part too (D20).
+- **`on_draw` on an object is the exception** (a highlight, a billboard): it replaces the engine's draw of the mesh, a callback set on dozens of objects lands wherever the linker puts it, between every two draws, and its stack frame is not in the layout model unless your `hot_game.py` lists it: keep it small ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)).
 
 ---
 
@@ -205,7 +209,7 @@ mesh_finalize(&platform_mesh);                      // bounds, group analysis, e
 
 Steps:
 
-1. Model around the origin at unit size. The object's transform places it: `mat4_from_srt(&model, &scale, rx, ry, rz, &pos)` (rotation Ry·Rx·Rz), then `mesh_draw(mesh, &model, cam, light)`, as `object_draw()` in `demo_scene.c` does.
+1. Model around the origin at unit size. The object's transform places it: give a scene object the mesh (`SCENE_OBJECT(.mesh = &my_mesh, .position = ..., .scale = ..., .rotation = ...)`), and the engine draws it with `mat4_from_srt(scale, rotation, position)` (rotation Ry·Rx·Rz) in its pinned loop ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)); many copies go into an instance table (`instance_add(&my_mesh, pos, scale)`, [RENDERING.md](RENDERING.md#drawing-many-objects)). Drawing it yourself is `mesh_draw(mesh, &model, scene_view_camera(), scene_view_light())` in `on_draw`.
 2. Wind every triangle counter-clockwise seen from outside, that is, from the side its normals point to.
 3. Give each flat face its own group with one shared normal (the pillar has 10 groups: 8 sides and 2 caps).
 4. Call `mesh_finalize()` after the last group, and `mesh_cleanup()` in `on_cleanup`. It gives each group a contiguous range of at most 32 vertices (`MESH_GROUP_MAX_VERTS`, the vertex cache's size), computes the bounds and analyses the groups, and moves everything drawing reads into one exact-size geometry block that starts with a draw header (`mesh->draw`). No material, vertex or triangle can be added afterwards.
@@ -258,7 +262,7 @@ A runtime mesh is a ROM file, `rom:/meshes/<name>.mesh`, built from committed JS
    mesh_textures_init(&crate_tex, NULL);   // rom:/<name>.sprite into the free slots of 8-15
    MeshLoadStatus st = mesh_load(&crate, "rom:/meshes/crate.mesh", mesh_textures_resolve, &crate_tex);
    if (st != MESH_LOAD_OK) ENGINE_LOG("crate: %s\n", mesh_load_status_name(st));
-   // ... scene_add_object() with &crate, as for a C mesh
+   scene_add_object(scene, &SCENE_OBJECT(.mesh = &crate, .scale = {40, 40, 40}));   // the engine draws it
    // on_cleanup
    mesh_cleanup(&crate);
    mesh_textures_free(&crate_tex);
@@ -278,6 +282,77 @@ Gotchas:
 
 ---
 
+## Draw many objects
+
+**Files:** your scene. Background: [RENDERING.md](RENDERING.md#drawing-many-objects) (the layouts, their limits and cost), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn) (scene objects).
+
+The engine draws objects through its own pinned loops, so a scene with dozens of meshes writes no pinned code and adds nothing to its `hot_game.py`. Choose by what the objects need:
+
+| The objects | Use | At most |
+|---|---|---|
+| move, collide, have behaviour | scene objects: `SCENE_OBJECT(.mesh = ..., ...)` with no `on_draw`; shadows with `scene_draw_shadows(scene)` | 32 per scene, with every other object |
+| scenery without rotation (grids, rows, forests) | the position table: `instance_add(mesh, position, scale)`, `instance_draw()`, `instance_draw_shadows()` | 64 (a shadow pass reads 48 at fixed colours) |
+| rotated or animated props | the matrix table: `instance_matrix_add(mesh, &model)`, `instance_matrix_draw()`; shadows from a list of your own | 22 |
+
+Steps, for a table:
+
+1. **Fill it in `on_init`** (`scene_init()` has emptied it): `instance_add()` or `instance_matrix_add()` per object; both return the entry's index, or -1 when the table is full or the mesh is NULL (debug builds log it once). A scene uses one of the two layouts: filling one empties the other.
+2. **Change it in `on_update`:** a moving entry's `instance_get(i)->position`, a matrix written in place (`mat4_from_srt(instance_matrix_model(i), ...)`), a level of detail with `instance_set_mesh()` / `instance_matrix_set_mesh()` (the mesh field is const elsewhere: a NULL mesh would crash the drawing loop). Group by texture with `instance_order_by_texture()` here, once at setup or every update ([TEXTURES.md](TEXTURES.md#draw-order-by-texture)).
+3. **Draw it in `on_draw`**, with the frame's camera and lighting: first, if any mesh is translucent, `instance_order_back_to_front(scene_view_camera())` (the camera is final only now; never call `camera_update()` yourself for it); then the floor, the shadows (`instance_draw_shadows()`, nothing while `shadow.mode` is off), the table. Scene objects draw after `on_draw`.
+4. **Free meshes after the table lets go of them:** an entry keeps its mesh pointer. In `on_cleanup` nothing more draws, so free them there; during the scene, `instance_truncate()` or `instance_clear()` before `mesh_cleanup()` of a mesh an entry names.
+5. **In your `hot_game.py`:** nothing for the loops (they are the engine's roots); `"shadow"` in `PHASES_USED` once you draw shadows, and your `on_draw` callback in `CHAINS` for the phases it calls ([Start a new game](#start-a-new-game), step 7).
+
+A ring of pillars that stand still, matrices built once, and a pyramid turning in the middle:
+
+```c
+#include <math.h>
+#include "../scene/scene.h"
+#include "../render/instance.h"
+#include "../render/mesh_defs.h"
+#include "../render/floor.h"
+
+static int   spinner;                       // the pyramid's entry in the matrix table
+static float spin;
+
+static void ring_init(Scene *scene) {
+    (void)scene;
+    mesh_defs_init();                       // mesh_defs_cleanup() in on_cleanup
+    for (int i = 0; i < 8; i++) {
+        int e = instance_matrix_add(mesh_defs_get_pillar(), NULL);
+        if (e < 0) break;
+        float a = i * 0.7853982f;           // 45 degrees apart
+        mat4_from_srt(instance_matrix_model(e), &(vec3_t){20.0f, 80.0f, 20.0f}, 0.0f, a, 0.0f,
+                      &(vec3_t){300.0f * cosf(a), FLOOR_Y + 80.0f, 300.0f * sinf(a)});
+    }
+    spinner = instance_matrix_add(mesh_defs_get_pyramid(), NULL);
+    spin = 0.0f;
+}
+
+static void ring_update(Scene *scene, float dt) {
+    (void)scene;
+    spin += dt;
+    mat4_t *m = instance_matrix_model(spinner);       // NULL if the add failed
+    if (m) mat4_from_srt(m, &(vec3_t){60.0f, 80.0f, 60.0f}, 0.0f, spin, 0.0f,
+                         &(vec3_t){0.0f, FLOOR_Y + 80.0f, 0.0f});
+}
+
+static void ring_draw(Scene *scene) {
+    (void)scene;
+    const Camera *cam = scene_view_camera();
+    const LightConfig *light = scene_view_light();
+    floor_draw(cam, light);
+    instance_matrix_draw(cam, light);
+}
+```
+
+Gotchas:
+
+- **Indices move when you order:** `instance_order_*()` moves entries, so an index kept from `instance_add()` (the `spinner` above) names another entry afterwards. A table you order keeps a mesh-to-entry lookup of its own, or finds its entries again after each order.
+- **A table and scene objects in one scene:** the table draws in `on_draw`, before the objects, which matters only for translucency ([RENDERING.md](RENDERING.md#the-draw-order)).
+- **A per-object `on_draw` callback** on dozens of scene objects is the slow case the engine's paths avoid: it lands wherever the linker puts it. Keep callbacks for the few objects that need more than their mesh, and keep their stack frames small: a callback's frame is not in the layout model unless your `hot_game.py` lists it (`"mesh": [["scene_draw_objects", "my_callback"]]`; [SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)).
+
+---
+
 ## Add a translucent object
 
 **Files:** the mesh's builder or its JSON, and the scene that draws it. Background: [RENDERING.md](RENDERING.md#transparency-phase-3-s8) (how it is drawn, the order, the limits), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#draw-order-phase-3-s8).
@@ -289,8 +364,9 @@ Gotchas:
                                                      .transparency = MATERIAL_TRANSPARENCY(140)));  // opacity 140 of 255
    ```
 2. Let the scene order it, by the kind of scene:
-   - **Objects in `Scene.objects`:** set `.mesh = &glass` in the `SceneObject` (the mesh its `on_draw` draws). That is all: the scene draws it after every opaque object, back to front. An object that blends without a mesh (a custom draw) sets `SCENE_OBJ_TRANSLUCENT` instead.
-   - **A table-driven scene** (a pinned loop over its own per-object table): call `draw_order_table()` (`draw_order.h`) once per frame at the top of the scene's `on_draw`, before the loop, with the table, its count and stride, the offsets of each entry's position and mesh pointer, and the frame's camera:
+   - **Objects in `Scene.objects`:** set `.mesh = &glass` in the `SceneObject` (the mesh the engine draws). That is all: the scene draws it after every opaque object, back to front. An object that blends without a mesh (a custom draw) sets `SCENE_OBJ_TRANSLUCENT` instead.
+   - **The engine's instance tables:** call `instance_order_back_to_front(scene_view_camera())` (or `instance_matrix_order_back_to_front()`) once per frame at the top of the scene's `on_draw`, before `instance_draw()` ([RENDERING.md](RENDERING.md#drawing-many-objects)).
+   - **A table of your own** (a pinned loop of your own over it): call `draw_order_table()` (`draw_order.h`) once per frame at the top of the scene's `on_draw`, before the loop, with the table, its count and stride, the offsets of each entry's position and mesh pointer, and the frame's camera:
 
      ```c
      static void my_draw(Scene *scene) {
@@ -707,7 +783,7 @@ The benchmark scene runs the steps (60 warm-up and 240 measured frames each, on 
 4. What the scene resets before every step, so a kind needn't: no instances, floor off, default lighting with no point lights and no shadows, no emitters or fill layers, no CPU burn, and the engine's input sync, pacing, audio mix mode and frame queue. Anything else a kind touches, it sets in every step and undoes in `teardown`.
 5. Run it: Start → Debug → Bench = Pyramids, Scene = Benchmark, A. Every step runs 60 warm-up and 240 measured frames, and the scene fades back to the demo at the end (Start aborts). Or build a ROM that boots into it, `libdragon make BENCH=1 BENCH_KIND=PYRAMIDS`, or into several kinds one after another, `BENCH_KIND="ALL PYRAMIDS"`. In ares: `tools\ares_run.ps1 -Rom engine-debug-bench.z64 -Seconds 600 -Until "^BENCH_PLAYLIST,END" -OutDir build\ares`.
 
-Limits of the interface: it covers kinds whose load is meshes in the instance table, plus what the scene's reset list above already drives. Per-frame CPU work goes in the `update` and `draw` hooks; a kind that draws something of its own (beyond the instance table) needs a new hook in `BenchKindOps`, called from `bench_draw()`, never inside `bench_draw_objects()`. The scene's shadow loop casts a pillar's shadow for every instance, whatever its mesh. The kinds that predate the list (Objects … RSP, `NO_OPS`) are still built into `benchmark_scene.c`; new kinds go in their own file.
+Limits of the interface: it covers kinds whose load is meshes in the instance table, plus what the scene's reset list above already drives. Per-frame CPU work goes in the `update` and `draw` hooks; a kind that draws something of its own (beyond the instance table) needs a new hook in `BenchKindOps`, called from `bench_draw()`, never inside the engine's pinned loops. The shadow pass (`instance_draw_shadows()`) casts every instance's own mesh; the grid's pillars keep the blob size they had before WC8 (`bench_layout_grid()`). The kinds that predate the list (Objects … RSP, `NO_OPS`) are still built into `benchmark_scene.c`; new kinds go in their own file.
 
 A kind file has no `ENGINE_HOT*` code, so it leaves the hot map as it is (`tools/hot_map.py`), which keeps a stage that only adds a kind *hot-neutral* ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
@@ -733,7 +809,7 @@ Gotchas:
 
 - **`bench_compare.py` matches steps by (kind, param)**, so params must be unique within a kind. Kinds with variants encode them in the param: Layout, Mesh and RSP use variant × 1000 + objects (Mesh: 16, 1016 … 7016 at 16 objects).
 - **The `BENCH` row is fixed.** `bench_compare.py` reads only `BENCH` rows with exactly 15 fields and skips any others (plus `BENCH_META` as a label and, with `--prof`, `BENCH_PROF` by column name). Put new data in a new row type, as `BENCH_PROF`, `BENCH_RSPSTATE` and `BENCH_LAYOUT` did.
-- **The object loops are pinned.** `bench_draw_objects()` (`ENGINE_HOT_LOOP`) and `bench_draw_shadows()` (`ENGINE_HOT_HEAD`) sit in the hot-text block: changing them changes the render path's layout ([Add per-triangle render code](#add-per-triangle-render-code)). Keep a new kind's setup out of them.
+- **The object loops are the engine's.** The scene draws the instance table with `instance_draw()` and its shadows with `instance_draw_shadows()` (`render/instance.h`, pinned in the hot-text block since Wave 5 WC8; until then the scene's own `bench_draw_objects()` and `bench_draw_shadows()`): a kind fills the table through `bench_layout_grid()` / `bench_set_instance()` or the engine's `instance_*` calls and adds no pinned code. Keep a new kind's setup out of the drawing.
 - `debugf` is compiled out of release builds: `(void)` the values you only log (see `finish_step()`) and capture with the debug ROM.
 - A per-step `ParticleEmitterDef` needs static storage. The benchmark copies `bench_particles` into the static `step_particles`; a stack copy produced no particles at all.
 
@@ -783,12 +859,14 @@ Gotchas:
 
 ## Add per-triangle render code
 
+**A game rarely needs this** (Wave 5 WC8): the per-object loops a game draws with are the engine's and pinned already (objects with a mesh, the instance tables, the shadow passes; [RENDERING.md](RENDERING.md#drawing-many-objects)). This recipe is for engine code: a new renderer, a new pinned path; and for the rare game loop the engine's paths cannot express ([RENDERING.md](RENDERING.md#when-to-write-a-pinned-loop-of-your-own)). Either changes the engine's layout files.
+
 **Why this needs care.** The VR4300's instruction cache is 16 KB, direct-mapped, with 32-byte lines: two functions whose addresses are equal modulo 16 KB share cache lines and evict each other. When the first S2 triangle loop landed on all 46 lines of libdragon's `rdpq_triangle_rsp`, every triangle paid about 1,100 extra cycles (+38 % CPU, D25), and unrelated edits moved benchmark results by about 6 % as code shifted. So the per-triangle path is linked as one contiguous "hot text" block at the start of `.text`. Details: [HARDWARE.md](HARDWARE.md), section "CPU caches and code placement".
 
 **Files:** your render `.c` file, `src/engine/hot_text.ld`, `tools/hot_text.py`, and for its static data `src/engine/hot_data.ld`, `tools/hot_data.py`.
 
 1. Include `../engine/hot.h` and mark the loop, and every function it calls per triangle or per group, `ENGINE_HOT`.
-   - **A new source file** also needs its float constants pinned: add `*render/<file>.o(.sdata)` to the `sdata` part of `src/engine/hot_data.ld` (the per-triangle list, or the per-object one for a file that only holds an object loop). The compiler loads constants such as `0.5f` from the file's unnamed `.sdata` block; left unpinned they cost up to 12 % per triangle depending on the build (D37, HARDWARE.md). `hot_data.py` fails with "reads N unnamed constant(s) outside the pinned constants" until the file is listed, and prints how much of the 448 bytes is used.
+   - **A new source file** also needs its float constants pinned: add `*render/<file>.o(.sdata)` to the `sdata` part of `src/engine/hot_data.ld`, in one of its two parts. The per-triangle part (colour 0x1E40, 448 bytes, 392 used in the debug build) is for files with per-triangle or per-vertex code; `hot_data.py` prints its use (`constants 36/64 + 392/448 B`) and fails past 448. The per-object part (colour 0x1E00, 64 bytes; `camera.o` uses 36, so 28 are left) is for a file whose pinned code runs once per object, such as a game's own pinned scene loop; past 64 bytes the link fails with `cannot move location counter backwards` at the `. = 0x40` line of `engine.ld`, and the fix is to move the file to the per-triangle part if that has room. The compiler loads constants such as `0.5f` from the file's unnamed `.sdata` block; left unpinned they cost up to 12 % per triangle depending on the build (D37, HARDWARE.md). `hot_data.py` fails with "reads N unnamed constant(s) outside the pinned constants" until the file is listed. A file's cold code adds its constants to the same block (they cannot be told apart): keep cold code with float constants out of a file with pinned code where you can (`camera_limits.c` beside `camera.c`).
 2. Mark local scratch arrays that are fully written before they're read `ENGINE_NOINIT`. libdragon compiles with `-ftrivial-auto-var-init=pattern`, which otherwise fills them on every iteration. From the curved-group triangle loop in `mesh_draw()`:
 
    ```c
@@ -798,18 +876,18 @@ Gotchas:
 3. Add the object file to `src/engine/hot_text.ld`, which selects code **by object file name** (`*render/<file>.o(.text.engine_hot)`) or, for libdragon, by function section; `ENGINE_HOT` code of an unlisted file lands in the catch-all at the end. **Order matters: the block (24.9 KB at Phase 3 S3b) is larger than the 16 KB cache, so its last ~8.9 KB wrap onto its first.** It has three parts:
    - **Head:** the particle code, the per-object loops around the shadow code (`ENGINE_HOT_HEAD`), the shadow code, the floor code, then the floor's helpers from other files (`ENGINE_HOT_FLOOR`, such as `fog_blend_color` in `atmosphere.c`). None of it runs while `mesh_draw` does, so the tail may wrap onto it.
    - **Middle:** what every phase shares: libdragon's triangle path, its per-group mode helpers and its command-buffer switch, then fog (`atmosphere.o`), the camera math (`camera.o`) and lighting (`lighting.o`).
-   - **Tail:** `mesh.o`, then the catch-all: the per-object loops around `mesh_draw` (`ENGINE_HOT_LOOP`) and any other `ENGINE_HOT` code.
+   - **Tail:** `mesh.o`, then the engine's per-object loops around `mesh_draw` (`scene.o`'s `scene_draw_objects`, then `instance.o`'s `instance_draw`, both `ENGINE_HOT_LOOP`, listed by object file), then the catch-all: a game's own `ENGINE_HOT_LOOP` code and any other `ENGINE_HOT` code.
 
-   Each phase's code, from its first function to its last, must fit in 16 KB. The mesh phase runs from the middle to the end of the block (~900 bytes spare at S12a, **about 110 since Phase 3 S5**), so new tail code is paid from that margin: before adding per-triangle code, free bytes first, and measure with `tools/hot_map.py --icache`. Each head phase runs from its own code to the last shared function it calls, which sets the head's order: particles (fog and `mat4_mul_vec3`, the first camera function; ~300 bytes spare), then shadows (the camera math), then the floor (lighting). Code only one head phase uses goes with that phase, which is what `ENGINE_HOT_FLOOR` is for. Renaming or splitting a render file means editing this list; the particle renderer's move to `particle_draw.c` did. How this order was found: [HARDWARE.md](HARDWARE.md), "Layout rules".
+   Each phase's code, from its first function to its last, must fit in 16 KB. The mesh phase runs from the middle to the end of the block (~900 bytes spare at S12a, about 110 from Phase 3 S5, **about 600 at Wave 5 WC8** in the debug build, after the per-object loops moved into the engine), so new tail code is paid from that margin: before adding per-triangle code, free bytes first, and measure with `tools/hot_map.py --icache`. Each head phase runs from its own code to the last shared function it calls, which sets the head's order: particles (fog and `mat4_mul_vec3`, the first camera function; ~200 bytes spare), then shadows (the camera math), then the floor (lighting). Code only one head phase uses goes with that phase, which is what `ENGINE_HOT_FLOOR` is for. Renaming or splitting a render file means editing this list; the particle renderer's move to `particle_draw.c` did. How this order was found: [HARDWARE.md](HARDWARE.md), "Layout rules".
 4. A new drawing loop in the engine is a new phase: add its drawing function(s) to `ENGINE_DRAW` in `tools/hot_text.py`, for example `"decal": ["decal_draw"]`. (A game's own scene loops go into `tools/hot_game.py`, step 5.) Each phase is the roots plus the triangle path (`rdpq_triangle`, `rdpq_triangle_rsp`, `floorf`, `floor`), the per-group rdpq helpers and libdragon's command-buffer switch (`rspq_next_buffer` and what it calls: it runs whenever a command buffer fills, every ~20–30 triangles in libdragon's 2 KB ring, less often in the frame queue's chunks, which grow to 32 KB), extended transitively by every callee that lies inside the block (calls through function pointers are declared in `INDIRECT`). The tool fails if one of those functions lies outside the block or two of them need different lines at the same cache index. Callees outside the block are printed as notes, except those in `COLD_OK`: rare paths (block recording, a busy-RSP wait, asserts, logging) and the texture bind (`texture_bind`, which loads through libdragon's ~7 KB upload path: too large for the mesh phase; Phase 3 S6 keeps it to the binds that miss TMEM).
-5. **The loop that calls your drawing function once per object** runs between every two calls, so it belongs to the phase too (D35: the benchmark's object loop once shared 36 of the mesh phase's lines, +22 µs per object). Put it in a small function of its own marked `ENGINE_HOT_LOOP` (pinned in the tail, with `mesh_draw`) or `ENGINE_HOT_HEAD` (in the head, for loops around shadow or floor code): both keep it out of line and unrenamed. Add it to the phase's roots: an engine loop in `ENGINE_LOOPS` (`tools/hot_text.py`), a game scene's loop in `ROOTS` of `tools/hot_game.py` with its scene callback's stack chain in `CHAINS` there (that file is the game's part of the checks: a name it lists that is not in the ELF is noted, not failed, so a ROM without that scene still passes). And pin what it calls per object (`mat4_from_srt` is `ENGINE_HOT`). **A new scene's loop around `mesh_draw` takes `ENGINE_HOT_LOOP_ALT`** instead (the showcase's `showcase_draw_instances`): the tail has no room left, and only one scene's loop runs at a time, so the linker script puts such a loop in the head where its I-cache lines are those of the benchmark's loop. Give the scene its own mesh phase in `PHASES` (`"mesh_show": ["mesh_draw", "showcase_draw_instances"]`) and the same entries in `hot_data.py` (`CHAINS`, `REACHED`, `GEOMETRY_PHASES`), keep the loop under about 200 bytes (the benchmark's is 212), and draw from the engine's pinned table (`src/engine/instance_table.h`) so the per-object reads have a fixed place too.
+5. **The loop that calls your drawing function once per object** runs between every two calls, so it belongs to the phase too (D35: the benchmark's object loop once shared 36 of the mesh phase's lines, +22 µs per object). Put it in a small function of its own marked `ENGINE_HOT_LOOP` (pinned in the tail, with `mesh_draw`) or `ENGINE_HOT_HEAD` (in the head, for loops around shadow or floor code): both keep it out of line and unrenamed. Add it to the phase's roots: an engine loop in `ENGINE_LOOPS` (`tools/hot_text.py`; a `?` marks one a game links only when it calls it, as the instance tables' loops), a game scene's loop in `ROOTS` of `tools/hot_game.py` with its scene callback's stack chain in `CHAINS` there (that file is the game's part of the checks: a name it lists that is not in the ELF is noted, not failed, so a ROM without that scene still passes). An engine loop reached through a cold wrapper of the engine's (`instance_draw_shadows` around `instance_shadow_casters`) is declared in `ENGINE_ENTRY` (`tools/hot_data.py`), so the wrapper's frame counts in the stack model. And pin what it calls per object (`mat4_from_srt` is `ENGINE_HOT`). **A loop that never runs in a scene with another loop of the tail can share that loop's lines** (`ENGINE_HOT_LOOP_ALT`, in the head, out of the tail's room: the engine's matrix-table loop `instance_matrix_draw`; the tail wraps onto it, and its own mesh phase in the checker guarantees it shares no line with the mesh code): give it a mesh phase of its own as a variant (`ENGINE_VARIANTS` in `tools/hot_text.py`, `"mesh_matrix": ("mesh", ["instance_matrix_draw"])`; a game's own in `VARIANTS` of its `hot_game.py`), with its chain under that name, keep it under about 200 bytes, and draw from the engine's pinned table (`src/engine/instance_table.h`) so the per-object reads have a fixed place too.
 6. Verify with `libdragon exec bash tools/ci_build.sh`, which checks both ELFs, or directly:
 
    ```powershell
    libdragon exec python3 tools/hot_text.py build/debug/engine-debug.elf --verbose
    ```
 
-   The first output line gives the block size and a status per phase. `tools/hot_map.py <elf>` prints the block's functions and the pinned data with offsets instead of addresses, and `--diff <base.elf>` only what differs from another build: a change whose map differs from its base's is "hot-changing" and needs the extra checks of [WORKFLOW.md](WORKFLOW.md#hot-neutral-or-hot-changing).
+   The first output line gives the block size and a status per phase. A function of yours in the block that no root reaches fails as "in the hot block but reached from no phase's roots": give its loop a root (step 5), or, if it is there for a path the scan cannot follow, an `ORPHAN_OK` entry with the reason. `tools/hot_map.py <elf>` prints the block's functions and the pinned data with offsets instead of addresses, and `--diff <base.elf>` only what differs from another build: a change whose map differs from its base's is "hot-changing" and needs the extra checks of [WORKFLOW.md](WORKFLOW.md#hot-neutral-or-hot-changing).
 7. Static data the loop touches (arrays, counters, lookup tables): run `libdragon exec python3 tools/hot_data.py build/debug/engine-debug.elf --verbose`. A note "unpinned data on the stack's lines" means a variable shares D-cache lines with the loop's own stack frames (D34). Pin it: add its input section (`.bss.<name>`, `.sbss.<name>`, `.rodata.<name>`, qualified by object file) to the matching group of `src/engine/hot_data.ld` and its name to that group in `GROUPS` in `tools/hot_data.py`; a large per-loop array gets its own group at a colour clear of the stack range the tool prints (`tools/stack_map.py <elf> <call path>` lists the phase's stack frames and their colours). A new phase also needs its call chain in `CHAINS` (the scene callbacks are function pointers). Data the loop reaches **through a pointer** (a struct passed in, a scene field) is invisible to the disassembly scan: declare it in `REACHED`, and prefer a pinned copy made once per frame, as `scene_draw()` does for the camera and lighting (D35), or a copy at a fixed colour, as `mesh_finalize()` makes of a mesh's face groups and materials. To check that placement no longer depends on layout, build with `make LAYOUT_PAD=448`, which moves every unpinned function and static variable by 448 bytes: the tools' output must not change, and on the A3D the plain and padded builds should agree within ±2 % on the mesh steps (WORKFLOW.md).
 8. Benchmark the change; near the 5 % limit, use a same-ROM A/B (see [Contributing a change](#contributing-a-change)), and check the golden RDP captures if the triangles must stay the same ([DEBUGGING.md](DEBUGGING.md)).
 
@@ -917,14 +995,14 @@ Gotchas:
 
 **Files:** your game's `game.mk` (the demo's: `src/scenes/game.mk`). Background: [LIGHTING.md](LIGHTING.md#the-floor).
 
-1. Choose the values: `FLOOR_Y` (its height, and the shadows' default plane), `FLOOR_HALF_SIZE`, `FLOOR_TILES` (tiles per side), `FLOOR_LIGHT_R/G/B` and `FLOOR_DARK_R/G/B` (the two tile colours before lighting), all in `src/render/floor.h`; the blob shadows' `SHADOW_BLOB_RADIUS_DEFAULT` (`lighting.h`) and `SHADOW_BLOB_REFERENCE_BOUND` / `SHADOW_BLOB_MAX_HEIGHT` (`shadow.h`) go with a new world scale.
+1. Choose the values: `FLOOR_Y` (its height, and the shadows' default plane), `FLOOR_HALF_SIZE`, `FLOOR_TILES` (tiles per side), `FLOOR_LIGHT_R/G/B` and `FLOOR_DARK_R/G/B` (the two tile colours before lighting, which `floor_set_colors()` changes at run time), all in `src/render/floor.h`; the blob shadows' `SHADOW_BLOB_RADIUS_DEFAULT` (`lighting.h`) and `SHADOW_BLOB_REFERENCE_BOUND` / `SHADOW_BLOB_MAX_HEIGHT` (`shadow.h`) go with a new world scale.
 2. Set them with `-D` in `CFLAGS` in the game's `game.mk`, for example `CFLAGS += -DFLOOR_Y=0.0f -DFLOOR_HALF_SIZE=1000.0f` (the Makefile includes `game.mk` for every file of the build), then `make clean` (with `GAME=<dir>` for a game in a directory of its own) and build: the build does not track `CFLAGS`, and `floor.c`, `lighting.c` and `shadow.c` must all see the same values. Never `#define` them in a game file: only that file would see them, and the floor and the shadow plane would disagree.
 3. Put your ground colliders' tops at `FLOOR_Y` and stand your props on it (the Legacy scene's ground and platform and the Showcase's courtyard follow it; the Legacy scene's other props are placed for −100).
 4. Run CI: `tools/hot_data.py` reports `floor.o`'s pinned constant block (a value that is not a round float, such as 333.3, adds a constant there) and the floor grid (more than 10 tiles per side costs about 8 KB of pad).
 
 Gotchas:
 
-- The floor is compile-time only: a colour that changes at run time (per level) is not possible yet, it would read the colours in pinned code (planned with WC8). Draw your own ground mesh instead of `floor_draw()` for anything else, and set `shadow.floor_y` to its height.
+- **Colours at run time** (a floor per level): `floor_set_colors(light, dark)` in the scene's `on_init`, no rebuild (Wave 5 WC8); the next scene starts from the game's colours again unless it sets `SCENE_INHERIT_FLOOR` ([LIGHTING.md](LIGHTING.md#the-floor)). The plane, the size and the tiles stay compile-time. Draw your own ground mesh instead of `floor_draw()` for anything else, and set `shadow.floor_y` to its height.
 - The defaults are the demo's world scale (a 1,000-unit floor at y = −100); the presets' fog distances and the panorama's haze range are scaled to it too ([LIGHTING.md](LIGHTING.md#the-panoramas-haze-range)).
 
 ---

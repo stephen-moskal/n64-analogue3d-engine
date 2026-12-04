@@ -22,8 +22,7 @@
 #include "../debug/engine_debug.h"
 #include "../engine/engine_config.h"
 #include "../engine/engine.h"
-#include "../engine/hot.h"
-#include "../engine/instance_table.h"
+#include "../render/instance.h"
 #include "../engine/util.h"
 #include "../debug/stats.h"
 #include "../debug/profiler.h"
@@ -42,7 +41,7 @@
 #define WARMUP_FRAMES    BENCH_WARMUP_FRAMES     // bench_kind.h
 #define MEASURE_FRAMES   BENCH_MEASURE_FRAMES
 #define MAX_STEPS        BENCH_MAX_STEPS
-#define MAX_INSTANCES    64
+#define MAX_INSTANCES    INSTANCE_MAX      // the engine's instance table (render/instance.h): 64
 #define GRID_SPACING    110.0f
 #define NUM_TEX_BOXES   BENCH_TEX_BOXES   // one single-texture box mesh per texture slot 0..7
 #define CAMERA_SPIN     0.2f       // radians per second of *measured* time (frame-locked)
@@ -99,24 +98,12 @@ static uint64_t   run_start_ticks;
 static uint64_t   acc_tris, acc_uploads;
 static uint32_t   acc_frames;
 
-// Scene content. The instance table is what bench_draw_objects draws, filled
-// by each step's setup (bench_layout_grid, bench_set_instance). One entry is
-// two D-cache lines, read once per object, and the table is pinned at a fixed
-// colour (engine/hot_data.ld: 0x0920, in the mesh geometry's colours, where
-// it evicts two clean geometry lines per object and nothing the triangle
-// loop writes). Left to the linker, its arrays landed on the mesh phase's
-// stack lines and on the pinned rdpq state (S12a review).
-typedef struct {
-    vec3_t      pos;
-    vec3_t      scale;
-    const Mesh *mesh;
-} __attribute__((aligned(16))) BenchInstance;
-_Static_assert(sizeof(BenchInstance) == 32, "BenchInstance is two D-cache lines (hot_data.ld sizes the group)");
+// Scene content. The objects are the engine's instance table
+// (render/instance.h: position, scale, mesh), filled by each step's setup
+// (bench_layout_grid, bench_set_instance) and drawn by instance_draw() and
+// instance_draw_shadows(), the engine's pinned loops: until Wave 5 WC8 this
+// scene's own bench_draw_objects and bench_draw_shadows
 static Mesh       tex_boxes[NUM_TEX_BOXES];
-static int        instance_count;
-// The table lives in the engine's pinned per-object block (engine/instance_table.h)
-#define bench_instances ((BenchInstance *)engine_instance_table)
-_Static_assert(sizeof(BenchInstance) * MAX_INSTANCES <= ENGINE_INSTANCE_TABLE_BYTES, "the instance table holds every instance");
 static int        emitters[4] = {-1, -1, -1, -1};
 static int        fill_layers;
 static FogConfig  saved_fog;
@@ -350,26 +337,32 @@ int bench_layout_grid(int n) {
     while (side * side < n) side++;
     float half = (side - 1) * GRID_SPACING * 0.5f;
     const Mesh *pillar = mesh_defs_get_pillar();
+    const vec3_t scale = BENCH_PILLAR_SCALE;
+    instance_clear();
     for (int i = 0; i < n; i++) {
         int gx = i % side, gz = i / side;
-        bench_instances[i] = (BenchInstance){
-            .pos = {gx * GRID_SPACING - half, 0.0f, gz * GRID_SPACING - half},
-            .scale = BENCH_PILLAR_SCALE, .mesh = pillar,
-        };
+        int k = instance_add(pillar, (vec3_t){gx * GRID_SPACING - half, 0.0f, gz * GRID_SPACING - half}, scale);
+        // The blobs of Bench = Shadows keep the size they had before the
+        // engine's shadow pass (WC8): the bound times the pillar's height
+        // scale, not the engine's footprint (bound times its width), so the
+        // step stays comparable with earlier runs
+        if (k >= 0) instance_get(k)->shadow_bound = pillar->bound_radius * scale.y;
     }
-    instance_count = n;
-    return n;
+    return instance_count();
 }
 
 void bench_set_instance(int i, const Mesh *mesh, vec3_t scale) {
-    assertf(i >= 0 && i < instance_count, "bench_set_instance(%d): %d instances", i, instance_count);
-    bench_instances[i].mesh = mesh;
-    bench_instances[i].scale = scale;
+    Instance *e = instance_get(i);
+    assertf(e, "bench_set_instance(%d): %d instances", i, instance_count());
+    if (!e) return;
+    instance_set_mesh(i, mesh);             // shadow_bound kept: the grid's (bench_layout_grid)
+    e->scale = scale;
 }
 
 void bench_set_instance_pos(int i, vec3_t pos) {
-    assertf(i >= 0 && i < instance_count, "bench_set_instance_pos(%d): %d instances", i, instance_count);
-    bench_instances[i].pos = pos;
+    Instance *e = instance_get(i);
+    assertf(e, "bench_set_instance_pos(%d): %d instances", i, instance_count());
+    if (e) e->position = pos;
 }
 
 const Mesh *bench_tex_box(int slot) {
@@ -379,8 +372,7 @@ const Mesh *bench_tex_box(int slot) {
 
 // The table's entries move, the pinned loop that draws them stays (render/tmem.h)
 void bench_order_by_texture(void) {
-    texture_order_table(bench_instances, instance_count, (int)sizeof(BenchInstance),
-                        (int)offsetof(BenchInstance, mesh));
+    instance_order_by_texture();
 }
 
 void bench_set_floor(bool on) {
@@ -464,7 +456,7 @@ static void setup_step(Scene *scene) {
     if ((int)st->kind != setup_kind) leave_kind();
     destroy_emitters();
     fill_layers = 0;
-    instance_count = 0;
+    instance_clear();
     burn_ms = 0;
     draw_floor = false;
     ui_active = false;
@@ -957,36 +949,6 @@ static void bench_update(Scene *scene, float dt) {
     }
 }
 
-// The per-object loops run between every two shadow or mesh_draw calls, so
-// each is pinned with the code it drives (src/engine/hot.h, D35): unpinned,
-// the object loop once shared 36 of the mesh phase's I-cache lines (+22 us
-// per object)
-static ENGINE_HOT_HEAD void bench_draw_shadows(const Camera *cam, const LightConfig *L) {
-    const Mesh *pillar = mesh_defs_get_pillar();
-    const vec3_t pillar_scale = {40.0f, 100.0f, 40.0f};
-    for (int i = 0; i < instance_count; i++) {
-        mat4_t model;
-        mat4_from_srt(&model, &pillar_scale, 0, 0, 0, &bench_instances[i].pos);
-        ShadowCaster c = {
-            .mesh = pillar, .model = &model, .position = bench_instances[i].pos,
-            .bound_radius = pillar->bound_radius * 100.0f,
-        };
-        if (L->shadow.mode == SHADOW_BLOB) shadow_draw_blob(cam, L, &c);
-        else                               shadow_draw_projected(cam, L, &c);
-    }
-}
-
-// The instance table, as the step's setup filled it: every kind's objects go
-// through this one loop, so a new kind adds no pinned code
-static ENGINE_HOT_LOOP void bench_draw_objects(const Camera *cam, const LightConfig *L) {
-    for (int i = 0; i < instance_count; i++) {
-        const BenchInstance *inst = &bench_instances[i];
-        mat4_t model;
-        mat4_from_srt(&model, &inst->scale, 0, 0, 0, &inst->pos);
-        mesh_draw(inst->mesh, &model, cam, L);
-    }
-}
-
 static void bench_draw(Scene *scene) {
     (void)scene;
     if (!draw_frame) draw_frame = __builtin_frame_address(0);
@@ -1008,17 +970,14 @@ static void bench_draw(Scene *scene) {
         PROF_END(PROF_FLOOR);
     }
 
-    // Shadows go down first (Z-read, no Z-write), like the demo
-    if (L->shadow.mode != SHADOW_OFF) {
-        PROF_BEGIN(PROF_SHADOWS);
-        shadow_begin(cam, L);
-        bench_draw_shadows(cam, L);
-        shadow_end();
-        PROF_END(PROF_SHADOWS);
-    }
+    // Shadows go down first (Z-read, no Z-write), like the demo; nothing while
+    // the step's shadow mode is off. Then the instance table, as the step's
+    // setup filled it: every kind's objects go through the engine's two
+    // pinned loops, so a new kind adds no pinned code
+    instance_draw_shadows(cam, L);
 
     PROF_BEGIN(PROF_OBJECTS);
-    bench_draw_objects(cam, L);
+    instance_draw(cam, L);
     PROF_END(PROF_OBJECTS);
 }
 

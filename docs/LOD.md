@@ -2,7 +2,7 @@
 
 A level of detail (LOD) chain is up to four meshes of one object: level 0 the full detail, each next level coarser (ROADMAP_v2 Phase 3 S10). Each frame the scene picks a level per object from how far away it is, in units of its own size, and points the object at that level's mesh. Distant objects then cost fewer triangles, and the engine is CPU-bound on triangles (about 9 µs each on the Analogue 3D, [BENCHMARKS.md](BENCHMARKS.md)).
 
-The selection happens in the scene's update and writes the one `const Mesh *` the draw loops read: the demo's `ObjectData.mesh`, the benchmark's instance table. `mesh_draw()` and the pinned per-object loops know nothing about LOD, so the render path's cache layout ([HARDWARE.md](HARDWARE.md)) is unchanged: the stage is hot-neutral.
+The selection happens in the scene's update and writes the one `const Mesh *` the draw loops read: a scene object's `SceneObject.mesh`, or an instance-table entry's through `instance_set_mesh()` / `instance_matrix_set_mesh()` ([RENDERING.md](RENDERING.md#drawing-many-objects)). `mesh_draw()` and the pinned per-object loops know nothing about LOD, so the render path's cache layout ([HARDWARE.md](HARDWARE.md)) is unchanged: the stage is hot-neutral.
 
 ## Files
 
@@ -43,8 +43,9 @@ Each takes the object's previous level for the hysteresis, so the caller keeps o
 // once per frame, in on_update (after the camera moved)
 MeshLodEye eye = mesh_lod_eye(scene->camera.position, 1.0f);
 for (int i = 0; i < n; i++) {
-    int l = mesh_lod_pick(&chain.lod, &eye, &obj[i].position, &obj[i].scale, level[i]);
-    if (l != level[i]) { level[i] = l; data[i].mesh = chain.lod.level[l]; }
+    SceneObject *o = &scene->objects[first + i];      // this scene's objects of the chain
+    int l = mesh_lod_pick(&chain.lod, &eye, &o->position, &o->scale, level[i]);
+    if (l != level[i]) { level[i] = l; o->mesh = chain.lod.level[l]; }   // the engine draws o->mesh
 }
 ```
 

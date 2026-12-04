@@ -7,7 +7,6 @@ A multi-mode camera system with perspective projection, frustum culling, collisi
 Every `Scene` owns a `Camera` (`scene->camera`). `scene_init()` resets it to `CAMERA_DEFAULT` before `on_init` (Wave 5, F24: until then a scene that set no camera drew from wherever the previous scene left it): a scene sets its own view in `on_init` with `camera_init()` and a `CameraConfig`, moves it in `on_update` through the `camera_*` setters, and leaves the rest to the engine: `scene_update()` calls `camera_update()` after `on_update`, which rebuilds the matrices only when something changed. Draw code reads the frame's copy, `scene_view_camera()`, never `&scene->camera`.
 
 ```c
-#include <math.h>
 #include "../scene/scene.h"
 #include "../input/action.h"
 
@@ -26,6 +25,10 @@ static const CameraConfig my_camera = {
     .follow_smoothing = 0.1f,
     .fixed_position   = {0.0f, 200.0f, 300.0f},
     .fixed_target     = {0.0f, 0.0f, 0.0f},
+    .elevation_min    = 0.06f,           // the orbit stays above the floor ...
+    .elevation_max    = 1.25f,           // ... and below the zenith
+    .distance_min     = 200.0f,
+    .distance_max     = 1200.0f,
 };
 
 #define LOOK_SPEED 2.0f                  // radians per second at full deflection
@@ -35,16 +38,13 @@ static void my_init(Scene *scene) {
 }
 
 static void my_update(Scene *scene, float dt) {
-    Camera *c = &scene->camera;
     float x = action_value(0, MY_LOOK_X), y = action_value(0, MY_LOOK_Y);
-    if (x != 0.0f || y != 0.0f) {        // the setters mark the camera dirty: only when it moves
-        camera_orbit(c, -x * LOOK_SPEED * dt, y * LOOK_SPEED * dt);
-        c->elevation = fminf(fmaxf(c->elevation, 0.06f), 1.25f);   // tighter than the engine's limits
-    }
+    if (x != 0.0f || y != 0.0f)          // the setters mark the camera dirty: only when it moves
+        camera_orbit(&scene->camera, -x * LOOK_SPEED * dt, y * LOOK_SPEED * dt);   // within the limits above
 }
 ```
 
-A camera that follows something: `camera_set_follow_target(&scene->camera, &player_position, (vec3_t){0, 200, -350})` once (the pointer must stay valid); a fixed one: `camera_set_fixed(&scene->camera, position, target)`. Fields written directly (as the clamp above) need `cam->dirty = true` unless a setter already set it in the same frame ([Dirty Flag Optimization](#dirty-flag-optimization)). The limits that apply to every camera are listed under [Orbital Parameters](#orbital-parameters) and in [CONFIG.md](CONFIG.md#camera-srcrendercamerac); `CAMERA_DEFAULT` is under [Camera Configuration](#camera-configuration).
+A camera that follows something: `camera_set_follow_target(&scene->camera, &player_position, (vec3_t){0, 200, -350})` once (the pointer must stay valid); a fixed one: `camera_set_fixed(&scene->camera, position, target)`. Fields written directly need `cam->dirty = true` unless a setter already set it in the same frame ([Dirty Flag Optimization](#dirty-flag-optimization)). The orbit limits are per camera ([Orbital Parameters](#orbital-parameters)); `CAMERA_DEFAULT` is under [Camera Configuration](#camera-configuration), the defaults' defines in [CONFIG.md](CONFIG.md#camera-srcrendercamerac).
 
 ## Coordinate System
 
@@ -93,11 +93,13 @@ z = target.z + distance * cos(elevation) * cos(azimuth);
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
 | `azimuth` | unbounded | 0.0 | Horizontal angle (radians) |
-| `elevation` | -85 to +85 degrees | 0.3 rad (~17 degrees) | Vertical angle |
-| `distance` | 100 to 1500 | 300 | Distance from target |
+| `elevation` | `elevation_min` to `elevation_max` (default -85 to +85 degrees) | 0.3 rad (~17 degrees) | Vertical angle |
+| `distance` | `distance_min` to `distance_max` (default 100 to 1500) | 300 | Distance from target |
 | `target` | any | (0, 0, 0) | World-space orbit pivot |
 
-`camera_update()` clamps elevation and distance to these ranges. The limits are `#define`s private to `src/render/camera.c` (lines 8–10: `MAX_ELEVATION` 1.4835 rad, `MIN_DISTANCE` 100, `MAX_DISTANCE` 1500) and apply to **every** orbital camera: they are not fields of `Camera` or `CameraConfig`, and a game cannot set them per camera without editing `camera.c` (F17 in [ROADMAP_v2 §7.8](ROADMAP_v2.md#78-the-engine-as-a-product-for-developers-audit-of-2026-12-03)). A scene can clamp tighter after its own changes, as the showcase does (0.06–1.25 rad, 200–1200 units, [below](#set-up-a-camera-for-your-scene)); it cannot go wider.
+`camera_update()` clamps elevation and distance to the camera's own limits (Wave 5 WC8, F17; before, three `#define`s in `camera.c` held them for every camera). Each camera gets them from its `CameraConfig` (`elevation_min`, `elevation_max` in radians, `distance_min`, `distance_max` in world units) or later from `camera_set_orbit_limits(cam, el_min, el_max, d_min, d_max)`, which takes effect at the next update. A pair the config leaves at 0 and 0 gets the default range, `CAMERA_ELEVATION_LIMIT` (±1.4835 rad) and `CAMERA_DISTANCE_MIN` / `_MAX` (100, 1500), so a config written before these fields existed orbits as it did; `CAMERA_DEFAULT` sets them. A pair whose min is above its max keeps the camera's old one, and an elevation limit past ±`CAMERA_ELEVATION_BOUND` (1.5533 rad, 89°) is clamped to it: straight up or down the view has no defined up (the view's up is always world Y); debug builds log each case once. A horizontal-only orbit (elevation 0 to 0) cannot be asked for in a `CameraConfig`, where 0 and 0 mean the default range: call `camera_set_orbit_limits(cam, 0.0f, 0.0f, d_min, d_max)` after `camera_init()`. The Showcase sets 0.06–1.25 rad and 200–1200 units, which every view of its tour lies inside. The limits act in the orbital mode only; a fixed or following camera ignores them.
+
+The limits live in the camera's own struct, in the bytes of the view's former `up` vector (always world Y) and of padding: `Camera` is 432 bytes, within the 436 its pinned frame copy may take (`scene_view_camera()`, at a fixed D-cache colour: the copy ends at 0x0518, 8 bytes before the mesh geometry window at 0x0520), and every field the drawing code reads kept its offset (static asserts in `camera.h`).
 
 #### Orbital Controls
 
@@ -207,7 +209,7 @@ collision_add_sphere(&world, center, radius,
     COLLISION_LAYER_DEFAULT, COLLISION_LAYER_DEFAULT, NULL);
 
 // Ground: DEFAULT + ENV layers (raycast tests against ENV)
-// Extend ±1500 in X/Z to cover the camera at MAX_DISTANCE (1500)
+// Extend ±1500 in X/Z to cover the camera at its default distance limit (CAMERA_DISTANCE_MAX, 1500)
 collision_add_aabb(&world, (vec3_t){-1500,-180,-1500}, (vec3_t){1500,-100,1500},
     COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV,
     COLLISION_LAYER_DEFAULT | COLLISION_LAYER_ENV, NULL);
@@ -234,6 +236,8 @@ typedef struct {
     float follow_smoothing;
     vec3_t fixed_position;
     vec3_t fixed_target;
+    float elevation_min, elevation_max;   // orbit limits; a pair left at 0, 0: the default range
+    float distance_min, distance_max;
 } CameraConfig;
 
 const CameraConfig CAMERA_DEFAULT = {
@@ -249,6 +253,10 @@ const CameraConfig CAMERA_DEFAULT = {
     .follow_smoothing = 0.1f,
     .fixed_position   = {0, 200, 300},
     .fixed_target     = {0, 0, 0},
+    .elevation_min    = -CAMERA_ELEVATION_LIMIT,   // -1.4835 rad, ~-85 degrees
+    .elevation_max    = CAMERA_ELEVATION_LIMIT,
+    .distance_min     = CAMERA_DISTANCE_MIN,       // 100
+    .distance_max     = CAMERA_DISTANCE_MAX,       // 1500
 };
 ```
 
@@ -268,6 +276,8 @@ void camera_init(Camera *cam, const CameraConfig *config);  // also builds the m
 void camera_orbit(Camera *cam, float d_azimuth, float d_elevation);
 void camera_zoom(Camera *cam, float d_distance);
 void camera_shift_target_y(Camera *cam, float d_y);
+void camera_set_orbit_limits(Camera *cam, float elevation_min, float elevation_max,
+                             float distance_min, float distance_max);   // this camera's ranges (F17)
 ```
 
 ### Mode Switching
@@ -385,4 +395,5 @@ void camera_update(Camera *cam) {
 |------|---------|
 | [src/render/camera.h](../src/render/camera.h) | Types, Camera struct, CameraConfig, API |
 | [src/render/camera.c](../src/render/camera.c) | Math, camera logic, frustum, collision |
+| [src/render/camera_limits.c](../src/render/camera_limits.c) | The orbit limits: `camera_set_orbit_limits()`, a config's limits (cold, kept out of `camera.c`, whose float constants are pinned; host-tested) |
 | [src/math/vec3.h](../src/math/vec3.h) | Vector math library |

@@ -5,9 +5,6 @@
 #include <math.h>
 #include <string.h>
 
-#define MAX_ELEVATION  1.4835f   // ~85 degrees
-#define MIN_DISTANCE   100.0f
-#define MAX_DISTANCE   1500.0f
 #define COLLISION_OFFSET 5.0f    // Pull camera forward from hit point
 
 const CameraConfig CAMERA_DEFAULT = {
@@ -23,6 +20,10 @@ const CameraConfig CAMERA_DEFAULT = {
     .follow_smoothing = 0.1f,
     .fixed_position   = {0.0f, 200.0f, 300.0f},
     .fixed_target     = {0.0f, 0.0f, 0.0f},
+    .elevation_min    = -CAMERA_ELEVATION_LIMIT,
+    .elevation_max    = CAMERA_ELEVATION_LIMIT,
+    .distance_min     = CAMERA_DISTANCE_MIN,
+    .distance_max     = CAMERA_DISTANCE_MAX,
 };
 
 // vec3 functions now in math/vec3.h (included via camera.h)
@@ -174,7 +175,10 @@ void camera_init(Camera *cam, const CameraConfig *config) {
     cam->aspect     = (float)ENGINE_SCREEN_W / (float)ENGINE_SCREEN_H;
     cam->near_plane = config->near_plane;
     cam->far_plane  = config->far_plane;
-    cam->up         = (vec3_t){0.0f, 1.0f, 0.0f};
+
+    // Orbit limits (camera_limits.c: cold code whose float constants stay out
+    // of this file's pinned constant block, engine/hot_data.ld)
+    camera_orbit_limits_from_config(cam, config);
 
     // Follow mode
     cam->follow_offset    = config->follow_offset;
@@ -307,11 +311,11 @@ void camera_update(Camera *cam) {
 
     switch (cam->mode) {
     case CAMERA_MODE_ORBITAL:
-        // Clamp orbital parameters
-        if (cam->elevation > MAX_ELEVATION) cam->elevation = MAX_ELEVATION;
-        if (cam->elevation < -MAX_ELEVATION) cam->elevation = -MAX_ELEVATION;
-        if (cam->distance < MIN_DISTANCE) cam->distance = MIN_DISTANCE;
-        if (cam->distance > MAX_DISTANCE) cam->distance = MAX_DISTANCE;
+        // Clamp orbital parameters to this camera's limits (F17)
+        if (cam->elevation > cam->elevation_max) cam->elevation = cam->elevation_max;
+        if (cam->elevation < cam->elevation_min) cam->elevation = cam->elevation_min;
+        if (cam->distance < cam->distance_min) cam->distance = cam->distance_min;
+        if (cam->distance > cam->distance_max) cam->distance = cam->distance_max;
 
         // Compute camera position from spherical coordinates
         {
@@ -353,9 +357,9 @@ void camera_update(Camera *cam) {
     vec3_t diff = vec3_sub(&look_at, &cam->position);
     cam->view_dir = vec3_normalize(&diff);
 
-    // Build view matrix
-    cam->up = (vec3_t){0.0f, 1.0f, 0.0f};
-    mat4_lookat(&cam->view, &cam->position, &look_at, &cam->up);
+    // Build view matrix; the view's up is world Y
+    const vec3_t up = {0.0f, 1.0f, 0.0f};
+    mat4_lookat(&cam->view, &cam->position, &look_at, &up);
 
     // Build projection matrix
     mat4_perspective(&cam->proj, cam->fov_y, cam->aspect,

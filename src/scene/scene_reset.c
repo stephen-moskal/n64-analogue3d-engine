@@ -1,13 +1,15 @@
 // The engine state every scene starts from (Wave 5 WC7, audit finding F23;
 // scene.h, docs/SCENE_SYSTEM.md "What a scene starts from"). Fog, sky, the
-// colour grade, the panorama, the shading override and the action names are
-// engine-wide: until Wave 5 each scene that changed one had to put it back in
-// its cleanup, or the next scene drew with it. scene_init() now puts the set
-// back before every on_init. No rendering code here: host-tested
-// (tests/host/test_scene_reset.c, with stand-ins for the renderer's setters).
+// colour grade, the panorama, the shading override, the action names and the
+// floor's colours (WC8) are engine-wide: until Wave 5 each scene that changed
+// one had to put it back in its cleanup, or the next scene drew with it.
+// scene_init() now puts the set back before every on_init. No rendering code
+// here: host-tested (tests/host/test_scene_reset.c, with stand-ins for the
+// renderer's setters).
 
 #include "scene.h"
 #include "../render/atmosphere.h"
+#include "../render/floor.h"
 #include "../render/postfx_grade.h"
 #include "../render/sky_band.h"
 #include "../render/skybox.h"
@@ -28,6 +30,7 @@ void scene_engine_state_capture(SceneEngineState *out) {
     out->grade_deferred = grade_deferred();
     out->shading = mesh_get_shading_override();
     action_get_names(ACTION_GAME_FIRST, out->action_names, GAME_NAMES);
+    floor_get_colors(&out->floor_light, &out->floor_dark);
 }
 
 void scene_engine_state_apply(const SceneEngineState *s, unsigned inherit) {
@@ -52,6 +55,7 @@ void scene_engine_state_apply(const SceneEngineState *s, unsigned inherit) {
     if (!(inherit & SCENE_INHERIT_SHADING)) mesh_set_shading_override(s->shading);
     if (!(inherit & SCENE_INHERIT_ACTION_NAMES)) action_set_names(ACTION_GAME_FIRST, s->action_names, GAME_NAMES);
     if (!(inherit & SCENE_INHERIT_RUMBLE)) input_rumble_stop_all();
+    if (!(inherit & SCENE_INHERIT_FLOOR)) floor_set_colors(s->floor_light, s->floor_dark);
 }
 
 // The image the scene before loaded goes back to the heap once the RDP is

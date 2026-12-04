@@ -28,11 +28,11 @@ sc64deployer upload minimal-debug.z64                 # then power on or reset t
 sc64deployer debug                                    # second terminal: the ROM's log
 ```
 
-**What you see:** a pyramid turning on the engine's checkered floor, lit by the sun, under a dark blue sky, and a line of text at the top left. **A** stops and starts the pyramid. **Start** opens the Start menu: an Options tab (Frame Rate, Rumble) and, in the debug build, the engine's Debug tab (overlay pages, profiler, RDP validator, Reset Soak, ...; [DEBUGGING.md](DEBUGGING.md#the-debug-tab)).
+**What you see:** a pyramid turning on the engine's checkered floor in front of a row of four pillars, lit by the sun, their shadows on the floor, under a dark blue sky, and a line of text at the top left. **A** stops and starts the pyramid. **Start** opens the Start menu: an Options tab (Frame Rate, Rumble) and, in the debug build, the engine's Debug tab (overlay pages, profiler, RDP validator, Reset Soak, ...; [DEBUGGING.md](DEBUGGING.md#the-debug-tab)).
 
-**What the log says** (debug build), in order: `Minimal example` (the title the game gave the engine), the display's boot rows (`DISPLAY_HDR`, `DISPLAY,boot,...`), `Audio: off (EngineConfig.audio): ...` (the game asked for no audio), `Scene loaded: Minimal (1 objects)` and its `SCENE,switch` row, then the engine's banner and its per-second `BOOT` rows.
+**What the log says** (debug build), in order: `Minimal example` (the title the game gave the engine), the display's boot rows (`DISPLAY_HDR`, `DISPLAY,boot,...`), `Audio: off (EngineConfig.audio): ...` (the game asked for no audio), `Scene loaded: Minimal (5 objects)` and its `SCENE,switch` row, then the engine's banner and its per-second `BOOT` rows.
 
-**What is in the ROM:** the engine and the example's two `.c` files; its filesystem holds the engine's two UI fonts and nothing else. The release ROM is 384 KB and needs 558 KB of static RAM (code, data and the cache-layout pads), against 624 KB and 818 KB for the demo (CI prints both under "Budgets").
+**What is in the ROM:** the engine and the example's two `.c` files; its filesystem holds the engine's two UI fonts and nothing else. The release ROM is 384 KB and needs 566 KB of static RAM (code, data and the cache-layout pads), against 624 KB and 818 KB for the demo (CI prints both under "Budgets").
 
 ## 2. Read the source
 
@@ -41,7 +41,7 @@ Three files and two small settings files:
 | File | What it is |
 |---|---|
 | `examples/minimal/main.c` | `main()`: starts the engine, builds the Start menu, starts the scene, runs the frame loop |
-| `examples/minimal/minimal_scene.c` | the one scene: the floor, the pyramid, the text, the menu calls |
+| `examples/minimal/minimal_scene.c` | the one scene: the floor, the pyramid and the pillars, their shadows, the text, the menu calls |
 | `examples/minimal/minimal.h` | what the two share: action ids, option ids, the scene |
 | `examples/minimal/game.mk` | the game's build settings: its ROM title |
 | `examples/minimal/hot_game.py` | its part of the cache-layout checks: the phases it draws, no pinned code (section 4) |
@@ -88,39 +88,39 @@ Scene *minimal_scene_get(void) { return &minimal_scene; }
 
 `on_init` builds what the scene uses (it runs again on every soft reset and every time the scene is entered), `on_update` runs once per frame with `dt` in seconds, `on_draw` draws the 3D world after the engine cleared the screen to `bg_color`, `on_post_draw` draws 2D on top, and `on_cleanup` frees what `on_init` built. Before `on_init` the engine has reset the scene's camera (an orbit around the origin, `CAMERA_DEFAULT`) and its lighting (a warm sun from the upper right, a little blue ambient light: `lighting_init()`).
 
-### Drawing a mesh
+### Drawing meshes
 
-The pyramid is one of the engine's built-in shapes (`mesh_defs.h`: pillar, platform, pyramid, sphere), added to the scene as an object:
+The pyramid and the pillars are two of the engine's built-in shapes (`mesh_defs.h`: pillar, platform, pyramid, sphere), added to the scene as objects:
 
 ```c examples/minimal/minimal_scene.c
 static void minimal_init(Scene *scene) {
     mesh_defs_init();                   // the built-in shapes: pillar, platform, pyramid, sphere
     pyramid = scene_add_object(scene, &SCENE_OBJECT(
         .position = {0.0f, FLOOR_Y + 80.0f, 0.0f}, .scale = {60.0f, 80.0f, 60.0f},
-        .mesh = mesh_defs_get_pyramid(), .on_draw = draw_mesh_object));
+        .mesh = mesh_defs_get_pyramid(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    for (int i = 0; i < PILLARS; i++) {
+        float x = (i - (PILLARS - 1) * 0.5f) * PILLAR_GAP;
+        scene_add_object(scene, &SCENE_OBJECT(
+            .position = {x, FLOOR_Y + 100.0f, -200.0f}, .scale = {25.0f, 100.0f, 25.0f},
+            .mesh = mesh_defs_get_pillar(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    }
+    scene->lighting.shadow.mode = SHADOW_PROJECTED;   // the meshes' silhouettes, cast by the sun
+    floor_shadow_decal(&scene->lighting);             // lying on the floor
     spinning = true;
 ```
 
-`SCENE_OBJECT(...)` is a visible, active object at scale 1 with the fields you name changed. The pyramid spans −1 to 1 in each axis, so a scale of 80 in Y and a centre 80 above the floor (`FLOOR_Y`, −100) stand it on the floor. The engine draws every visible object after `on_draw`, through its `on_draw` callback, with the frame's camera and lighting:
+`SCENE_OBJECT(...)` is a visible, active object at scale 1 with the fields you name changed. The pyramid spans −1 to 1 in each axis, so a scale of 80 in Y and a centre 80 above the floor (`FLOOR_Y`, −100) stand it on the floor; the pillars are as tall, 200 units, and stand behind it. An object with a `.mesh` and no `on_draw` callback is drawn by the engine, after the scene's `on_draw`, with its position, rotation and scale and the frame's camera and lighting: the loop that does it is pinned beside the mesh code in the CPU's caches, so each object costs the same in every build ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)). An `on_draw` callback is for an object that needs more than its mesh (a highlight, a billboard).
 
-```c examples/minimal/minimal_scene.c
-static void draw_mesh_object(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    mat4_t model;
-    mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
-    mesh_draw(obj->mesh, &model, cam, light);
-}
-```
-
-`mesh_draw()` culls the mesh against the view, lights it and draws it ([MESH_SYSTEM.md](MESH_SYSTEM.md)). The floor is drawn by the scene itself, in `on_draw`; drawing code always passes the renderers `scene_view_camera()` and `scene_view_light()`, the frame's copies at a fixed place in the data cache, never `&scene->camera`:
+`SCENE_OBJ_CASTS_SHADOW` puts an object in the shadow pass, and the two lines after the loop turn shadows on: projected (the mesh's silhouette along the sun's direction; `SHADOW_BLOB` draws a dark square instead) and lying on the floor's plane. The scene draws the floor and calls the pass in `on_draw`, the shadows after the floor and before the objects; drawing code always passes the renderers `scene_view_camera()` and `scene_view_light()`, the frame's copies at a fixed place in the data cache, never `&scene->camera`:
 
 ```c examples/minimal/minimal_scene.c
 static void minimal_draw(Scene *scene) {
-    (void)scene;
     floor_draw(scene_view_camera(), scene_view_light());   // the scene's objects draw after this
+    scene_draw_shadows(scene);                             // on the floor, under the objects
 }
 ```
 
-Your own meshes come from Blender: [Add a Blender mesh](EXTENDING.md#add-a-blender-mesh).
+`mesh_draw()`, which the engine calls for each object, culls the mesh against the view, lights it and draws it ([MESH_SYSTEM.md](MESH_SYSTEM.md)). A scene holds at most 32 objects (`SCENE_MAX_OBJECTS`); for dozens of meshes that need no collider or per-object behaviour (scenery, a crowd of props), the engine's instance tables draw up to 64 from one call ([RENDERING.md](RENDERING.md#drawing-many-objects)). Your own meshes come from Blender: [Add a Blender mesh](EXTENDING.md#add-a-blender-mesh).
 
 ### Input: actions
 
@@ -265,24 +265,26 @@ The options apply live while the menu is open; B (Cancel) puts them back. Menu s
    ```
 
    Then `snd_play(SFX_MENU_OPEN)` plays a row and `snd_music_play()` a track ([AUDIO.md](AUDIO.md#the-sound-bank)). Sound effects must be mono WAV files.
-6. **The cache-layout checks.** The engine's drawing code is pinned to fixed places in the CPU's caches, and CI checks that with `tools/hot_text.py` and `tools/hot_data.py` ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). A game tells them, in its `hot_game.py`, which engine phases it draws and what pinned code of its own its scenes add. The example draws meshes and the floor, never shadows or particles, and has no pinned code:
+6. **The cache-layout checks.** The engine's drawing code is pinned to fixed places in the CPU's caches, and CI checks that with `tools/hot_text.py` and `tools/hot_data.py` ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). A game tells them, in its `hot_game.py`, which engine phases it draws, which of its scene callbacks call the engine's drawing, and what pinned code of its own its scenes add. The example draws meshes, the floor and shadows, never particles, and has no pinned code: the loops that draw its objects and their shadows are the engine's.
 
    ```python examples/minimal/hot_game.py
-   PHASES_USED = ["mesh", "floor"]
+   PHASES_USED = ["mesh", "floor", "shadow"]
 
    ROOTS = {}
    VARIANTS = {}
-   CHAINS = {}
+   # The scene callback that draws the floor and calls the shadow pass: its stack
+   # frame lies above those phases' code
+   CHAINS = {"floor": [["minimal_draw"]], "shadow": [["minimal_draw"]]}
    ```
 
-   For a phase in `PHASES_USED` (`"mesh"`, `"floor"`, `"shadow"`, `"particle"`) a missing engine drawing function fails the check, so a renamed one is caught; the functions of a phase the game never calls are dropped by the linker, which the check notes and skips. Add `"shadow"` or `"particle"` once your scenes draw them. Run the checks on your ELFs the way CI runs them for the example (from PowerShell or a POSIX shell alike; `env` sets the variable inside the container):
+   For a phase in `PHASES_USED` (`"mesh"`, `"floor"`, `"shadow"`, `"particle"`) a missing engine drawing function fails the check, so a renamed one is caught; the functions of a phase the game never calls are dropped by the linker, which the check notes and skips. Add `"particle"` once your scenes draw particles. `CHAINS` names, per phase, the scene callbacks between the engine's frame loop and the phase's code (each a list of the frames in order, one list per scene): the data check models the stack from them. Run the checks on your ELFs the way CI runs them for the example (from PowerShell or a POSIX shell alike; `env` sets the variable inside the container):
 
    ```sh
    libdragon exec env HOT_GAME_FILE=games/mygame/hot_game.py python3 tools/hot_text.py build/games/mygame/debug/mygame-debug.elf
    libdragon exec env HOT_GAME_FILE=games/mygame/hot_game.py python3 tools/hot_data.py build/games/mygame/debug/mygame-debug.elf
    ```
 
-   A game whose scenes draw their objects through the engine (scene objects, as here, or a few `mesh_draw()` calls in `on_draw`) has no pinned code and lists no roots. A scene that draws dozens of objects every frame from a loop of its own may want that loop pinned beside the mesh code (`ENGINE_HOT_LOOP`): read [SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide) first, then [Add per-triangle render code](EXTENDING.md#add-per-triangle-render-code). Pinned code is a change to the engine's layout files (`src/engine/hot_text.ld`, `hot_data.ld`), and its loop goes into `ROOTS` (the format: `tools/hot_game.py`, the demo's).
+   A game whose scenes draw through the engine has no pinned code and lists no roots: scene objects with a mesh, as here, the instance tables for dozens of objects (`instance_draw()`, `instance_matrix_draw()`; [RENDERING.md](RENDERING.md#drawing-many-objects)) and the shadow passes are the engine's pinned loops, at the cost per object the benchmark measures. A game needs pinned code of its own only for a per-object loop that draws something none of these can (read [RENDERING.md](RENDERING.md#when-to-write-a-pinned-loop-of-your-own) first, then [Add per-triangle render code](EXTENDING.md#add-per-triangle-render-code)): that is a change to the engine's layout files (`src/engine/hot_text.ld`, `hot_data.ld`), and its loop goes into `ROOTS` (the format: `tools/hot_game.py`, the demo's).
 7. **Check the boundary** as CI does for the example: `libdragon exec bash tools/check_boundary.sh build/games/mygame/debug --game-objects game` fails when an engine file uses one of your game's symbols. Your game's link is the other half: it links the engine without the demo, so an engine function that needed the demo's code would fail it.
 
-**What a game of its own cannot do yet** (each is a finding of ROADMAP_v2 §7.8, [INDEX.md](INDEX.md#engine-or-game-the-source-tree)): the engine's debug tooling (the Debug tab's code, the overlay pages, the testbed) and the audio code are linked into every ROM, release included, even when the game never shows them or turns audio off: they cost ROM and static RAM, not time. `texture_init()` still loads the demo's cube faces (F14), and the engine's floor is one fixed grid (F16).
+**What a game of its own cannot do yet** (each is a finding of ROADMAP_v2 §7.8, [INDEX.md](INDEX.md#engine-or-game-the-source-tree)): the engine's debug tooling (the Debug tab's code, the overlay pages, the testbed) and the audio code are linked into every ROM, release included, even when the game never shows them or turns audio off: they cost ROM and static RAM, not time. `texture_init()` still loads the demo's cube faces (F14), and the engine's floor is one grid whose size and height are compile-time values (F16; its two colours are set at run time with `floor_set_colors()`, [LIGHTING.md](LIGHTING.md#the-floor)).

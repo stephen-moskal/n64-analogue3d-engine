@@ -20,14 +20,25 @@
 // along a line, it is not coplanar with it. Shadows, which are, add the same
 // bias and draw as decals (shadow.c).
 
-// Checkered tile colors (before lighting)
-#define TILE_LIGHT_R  FLOOR_LIGHT_R
-#define TILE_LIGHT_G  FLOOR_LIGHT_G
-#define TILE_LIGHT_B  FLOOR_LIGHT_B
+// Checkered tile colours before lighting, light then dark (floor_set_colors,
+// F16). floor_draw() reads them once per call; the per-tile path (point
+// lights) takes the components from its own stack frame. Small data, pinned
+// after the per-triangle constants above the render stack (engine/hot_data.ld,
+// the colour 0x1E40 part)
+static color_t floor_colors[2] = {
+    {FLOOR_LIGHT_R, FLOOR_LIGHT_G, FLOOR_LIGHT_B, 0xFF},
+    {FLOOR_DARK_R, FLOOR_DARK_G, FLOOR_DARK_B, 0xFF},
+};
 
-#define TILE_DARK_R   FLOOR_DARK_R
-#define TILE_DARK_G   FLOOR_DARK_G
-#define TILE_DARK_B   FLOOR_DARK_B
+void floor_set_colors(color_t light, color_t dark) {
+    floor_colors[0] = (color_t){light.r, light.g, light.b, 0xFF};
+    floor_colors[1] = (color_t){dark.r, dark.g, dark.b, 0xFF};
+}
+
+void floor_get_colors(color_t *light, color_t *dark) {
+    if (light) *light = floor_colors[0];
+    if (dark) *dark = floor_colors[1];
+}
 
 // Compute additive point light contribution for a floor tile.
 // Returns 0-255 intensity per channel (modulate with tile base color before adding).
@@ -86,14 +97,15 @@ ENGINE_HOT void floor_draw(const Camera *cam, const LightConfig *light) {
     color_t lit = lighting_calculate(light, normal, view_dir, NULL);
 
     // Pre-compute lit tile colors
+    const color_t base_light = floor_colors[0], base_dark = floor_colors[1];
     color_t col_light = RGBA32(
-        (TILE_LIGHT_R * lit.r) / 255,
-        (TILE_LIGHT_G * lit.g) / 255,
-        (TILE_LIGHT_B * lit.b) / 255, 255);
+        (base_light.r * lit.r) / 255,
+        (base_light.g * lit.g) / 255,
+        (base_light.b * lit.b) / 255, 255);
     color_t col_dark = RGBA32(
-        (TILE_DARK_R * lit.r) / 255,
-        (TILE_DARK_G * lit.g) / 255,
-        (TILE_DARK_B * lit.b) / 255, 255);
+        (base_dark.r * lit.r) / 255,
+        (base_dark.g * lit.g) / 255,
+        (base_dark.b * lit.b) / 255, 255);
 
     // Project all grid vertices once — shared edges eliminate sub-pixel gaps
     // between adjacent tiles that cause horizontal line artifacts.
@@ -162,12 +174,10 @@ ENGINE_HOT void floor_draw(const Camera *cam, const LightConfig *light) {
                     float cx = -FLOOR_HALF_SIZE + (col + 0.5f) * TILE_SIZE;
                     float cz = -FLOOR_HALF_SIZE + (row + 0.5f) * TILE_SIZE;
                     color_t pt = floor_point_light_add(light, cx, cz);
-                    int tile_base_r = is_light ? TILE_LIGHT_R : TILE_DARK_R;
-                    int tile_base_g = is_light ? TILE_LIGHT_G : TILE_DARK_G;
-                    int tile_base_b = is_light ? TILE_LIGHT_B : TILE_DARK_B;
-                    int fr = tile.r + (tile_base_r * pt.r) / 255;
-                    int fg = tile.g + (tile_base_g * pt.g) / 255;
-                    int fb = tile.b + (tile_base_b * pt.b) / 255;
+                    const color_t base = is_light ? base_light : base_dark;
+                    int fr = tile.r + (base.r * pt.r) / 255;
+                    int fg = tile.g + (base.g * pt.g) / 255;
+                    int fb = tile.b + (base.b * pt.b) / 255;
                     if (fr > 255) fr = 255;
                     if (fg > 255) fg = 255;
                     if (fb > 255) fb = 255;

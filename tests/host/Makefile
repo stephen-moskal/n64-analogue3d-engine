@@ -27,13 +27,16 @@ ENGINE_SRCS := \
 	$(SRC)/dialog/dialog.c \
 	$(SRC)/engine/display_opts.c \
 	$(SRC)/engine/engine_setup.c \
+	$(SRC)/engine/instance_table.c \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
 	$(SRC)/physics/physics.c \
 	$(SRC)/render/anim_sprite.c \
 	$(SRC)/render/atmosphere_preset.c \
 	$(SRC)/render/camera.c \
+	$(SRC)/render/camera_limits.c \
 	$(SRC)/render/draw_order.c \
+	$(SRC)/render/instance.c \
 	$(SRC)/render/light_anim.c \
 	$(SRC)/render/lighting.c \
 	$(SRC)/render/mesh_build.c \

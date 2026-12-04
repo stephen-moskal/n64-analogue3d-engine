@@ -1,6 +1,7 @@
 // The minimal example's one scene (docs/GETTING_STARTED.md): the engine's
-// floor, a pyramid lit by the sun that A stops and starts, a line of text,
-// and the Start menu.
+// floor, a pyramid lit by the sun that A stops and starts, a row of pillars
+// behind it, their shadows, a line of text, and the Start menu. The engine
+// draws the objects and their shadows: the scene has no drawing loop.
 
 #include "minimal.h"
 #include "engine/util.h"
@@ -10,6 +11,8 @@
 #include "ui/text.h"
 
 #define SPIN_SPEED 1.5f                 // radians per second
+#define PILLARS    4                    // in a row behind the pyramid
+#define PILLAR_GAP 150.0f               // between two pillars
 
 static const ActionBinding bindings[] = {
     BIND(ACT_SPIN, BTN_A),
@@ -19,19 +22,19 @@ static ActionContext controls;
 static bool spinning;
 static int  pyramid;                    // its index in scene->objects
 
-// How a mesh object draws: a model matrix from its scale, rotation and
-// position, then the mesh with the frame's camera and lighting
-static void draw_mesh_object(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    mat4_t model;
-    mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
-    mesh_draw(obj->mesh, &model, cam, light);
-}
-
 static void minimal_init(Scene *scene) {
     mesh_defs_init();                   // the built-in shapes: pillar, platform, pyramid, sphere
     pyramid = scene_add_object(scene, &SCENE_OBJECT(
         .position = {0.0f, FLOOR_Y + 80.0f, 0.0f}, .scale = {60.0f, 80.0f, 60.0f},
-        .mesh = mesh_defs_get_pyramid(), .on_draw = draw_mesh_object));
+        .mesh = mesh_defs_get_pyramid(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    for (int i = 0; i < PILLARS; i++) {
+        float x = (i - (PILLARS - 1) * 0.5f) * PILLAR_GAP;
+        scene_add_object(scene, &SCENE_OBJECT(
+            .position = {x, FLOOR_Y + 100.0f, -200.0f}, .scale = {25.0f, 100.0f, 25.0f},
+            .mesh = mesh_defs_get_pillar(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    }
+    scene->lighting.shadow.mode = SHADOW_PROJECTED;   // the meshes' silhouettes, cast by the sun
+    floor_shadow_decal(&scene->lighting);             // lying on the floor
     spinning = true;
 
     action_context_init(&controls, "Minimal", 0, CTX_CONSUME, bindings, ARRAY_LEN(bindings));
@@ -49,8 +52,8 @@ static void minimal_update(Scene *scene, float dt) {
 }
 
 static void minimal_draw(Scene *scene) {
-    (void)scene;
     floor_draw(scene_view_camera(), scene_view_light());   // the scene's objects draw after this
+    scene_draw_shadows(scene);                             // on the floor, under the objects
 }
 
 static void minimal_post_draw(Scene *scene) {

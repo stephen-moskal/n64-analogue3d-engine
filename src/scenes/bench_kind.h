@@ -63,8 +63,9 @@ BENCH_KINDS(BENCH_KIND_OPS_DECL)
 // BENCH_MAX_STEPS steps per run.
 void bench_add_step(BenchKind kind, int param);
 
-// The instance table: what the scene's object loop draws every frame, one
-// mesh_draw per instance. bench_layout_grid() lays n instances (at most 64)
+// The instance table: the engine's (render/instance.h), which its pinned
+// loop instance_draw() draws every frame, one mesh_draw per instance; a kind
+// may also use that API directly. bench_layout_grid() lays n instances (at most 64)
 // out on a square grid around the origin, each the flat pillar at
 // BENCH_PILLAR_SCALE, and returns how many; bench_set_instance() then changes
 // one instance's mesh and scale. The meshes must stay valid until the next
@@ -88,9 +89,10 @@ const Mesh *bench_tex_box(int slot);
 // status line empties TMEM every frame (render/tmem.h, tmem_order).
 void bench_order_by_texture(void);
 
-// Shadows (LightConfig.shadow, off at the start of every step): the scene's
-// shadow loop draws a pillar's shadow for every instance, whatever its mesh.
-// A kind that wants shadows of other meshes needs that loop extended first.
+// Shadows (LightConfig.shadow, off at the start of every step): the engine's
+// instance_draw_shadows() draws every instance's shadow, of its own mesh and
+// scale. bench_layout_grid() gives the grid's pillars the blob size they had
+// before the engine's pass (Wave 5 WC8); bench_set_instance() keeps it.
 
 // The floor grid under the instances (off at the start of every step)
 void bench_set_floor(bool on);

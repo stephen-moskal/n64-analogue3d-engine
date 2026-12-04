@@ -24,7 +24,6 @@
 #include "../debug/debug_menu.h"
 #include "../debug/engine_debug.h"
 #include "../engine/engine.h"
-#include "../engine/hot.h"
 #include "../debug/stats.h"
 #include "../debug/profiler.h"
 #include "../render/billboard.h"
@@ -36,17 +35,16 @@
 #include "../physics/physics.h"
 
 // ============================================================
-// Object Data — stored in SceneObject.data for mesh objects
+// Object Data — stored in SceneObject.data for mesh objects (the mesh is
+// SceneObject.mesh: the engine draws it and its shadow)
 // ============================================================
 
 typedef struct {
-    const Mesh *mesh;
     const char *name;           // Display name for HUD
     bool auto_rotate;
     float rotate_speed_x;
     float rotate_speed_y;
 } ObjectData;
-_Static_assert(offsetof(ObjectData, mesh) == 0, "demo_lod.c rewrites the mesh pointer through SceneObject.data");
 
 // Static ObjectData storage (avoids heap allocation per object): six shapes,
 // four boulders (demo_lod.c) and the ball
@@ -275,9 +273,6 @@ static bool     ball_resting, ball_rest_logged;
 static float hud_fps = 0.0f;
 static uint32_t hud_fps_ticks = 0;
 
-// Scene pointer (set in demo_init, used by object_draw for selection check)
-static Scene *current_scene = NULL;
-
 // ============================================================
 // Generic SceneObject callbacks
 // ============================================================
@@ -290,31 +285,24 @@ static void object_update(SceneObject *obj, float dt) {
     }
 }
 
-// Runs between every two mesh_draw calls: pinned with the mesh phase (D35)
-static ENGINE_HOT void object_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
-    ObjectData *data = (ObjectData *)obj->data;
+// The selected object's on_draw, brighter: a copy of the frame's lighting
+// with boosted ambient. Every other mesh object has no on_draw and the
+// engine draws it (scene_draw_objects, pinned); demo_update gives this one
+// to the selected object alone, so it runs once a frame and needs no pinning
+// (until Wave 5 WC8 every object drew through it, pinned with the mesh phase)
+static void selected_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
     mat4_t model;
     mat4_from_srt(&model, &obj->scale,
                   obj->rotation.x, obj->rotation.y, obj->rotation.z,
                   &obj->position);
-
-    // Check if this is the selected object — draw brighter
-    bool is_selected = (interaction_mode != MODE_NORMAL && selected_object >= 0 &&
-                        current_scene && &current_scene->objects[selected_object] == obj);
-
-    if (is_selected) {
-        // Stack-local copy with boosted ambient
-        LightConfig boosted = *light;
-        boosted.ambient[0] += 0.35f;
-        boosted.ambient[1] += 0.35f;
-        boosted.ambient[2] += 0.35f;
-        if (boosted.ambient[0] > 1.0f) boosted.ambient[0] = 1.0f;
-        if (boosted.ambient[1] > 1.0f) boosted.ambient[1] = 1.0f;
-        if (boosted.ambient[2] > 1.0f) boosted.ambient[2] = 1.0f;
-        mesh_draw(data->mesh, &model, cam, &boosted);
-    } else {
-        mesh_draw(data->mesh, &model, cam, light);
-    }
+    LightConfig boosted = *light;
+    boosted.ambient[0] += 0.35f;
+    boosted.ambient[1] += 0.35f;
+    boosted.ambient[2] += 0.35f;
+    if (boosted.ambient[0] > 1.0f) boosted.ambient[0] = 1.0f;
+    if (boosted.ambient[1] > 1.0f) boosted.ambient[1] = 1.0f;
+    if (boosted.ambient[2] > 1.0f) boosted.ambient[2] = 1.0f;
+    mesh_draw(obj->mesh, &model, cam, &boosted);
 }
 
 // ============================================================
@@ -328,12 +316,13 @@ static int spawn_object(Scene *scene, const char *name, const Mesh *mesh,
     ObjectData *data = alloc_object_data();
     if (!data) return -1;
 
-    data->mesh = mesh;
     data->name = name;
     data->auto_rotate = auto_rotate;
     data->rotate_speed_x = rot_speed_x;
     data->rotate_speed_y = rot_speed_y;
 
+    // No on_draw: the engine draws the mesh, and its shadow in
+    // scene_draw_shadows() (demo_draw)
     SceneObject obj = {
         .position = pos,
         .rotation = {0, 0, 0},
@@ -343,7 +332,7 @@ static int spawn_object(Scene *scene, const char *name, const Mesh *mesh,
         .flags = SCENE_OBJ_SELECTABLE | SCENE_OBJ_CASTS_SHADOW,
         .data = data,
         .on_update = object_update,
-        .on_draw = object_draw,
+        .mesh = mesh,
     };
 
     return scene_add_object(scene, &obj);
@@ -541,9 +530,6 @@ static void dialog_input_end(void) {
 static void apply_options_now(Scene *scene);
 
 static void demo_init(Scene *scene) {
-    // Store scene pointer for object_draw selection check
-    current_scene = scene;
-
     // The scene state below starts from defaults (lighting_init, camera_init,
     // no torches): every option counts as changed, so the next update applies
     // them all and the scene matches the menu (D27). This scene offers every
@@ -980,10 +966,14 @@ static void demo_update(Scene *scene, float dt) {
     }
 
     // A body being transformed by hand is held in place (kinematic); it falls
-    // again when the transform mode ends
+    // again when the transform mode ends. The selected mesh object draws
+    // brighter through its own on_draw; the engine draws the others
     for (int i = 0; i < scene->object_count; i++) {
-        PhysicsBody *body = physics_body_get(&scene->physics, scene->objects[i].body_handle);
+        SceneObject *obj = &scene->objects[i];
+        PhysicsBody *body = physics_body_get(&scene->physics, obj->body_handle);
         if (body) body->kinematic = interaction_mode == MODE_OBJECT_TRANSFORM && i == selected_object;
+        if (obj->flags & SCENE_OBJ_SELECTABLE)
+            obj->on_draw = (interaction_mode != MODE_NORMAL && i == selected_object) ? selected_draw : NULL;
     }
 
     // --- Camera controls (player 1; not while transforming an object) ---
@@ -1114,41 +1104,8 @@ static void demo_update(Scene *scene, float dt) {
 }
 
 // ============================================================
-// Scene draw — floor only (objects drawn by per-object callbacks)
+// Scene draw — the floor and the shadows (the engine draws the objects)
 // ============================================================
-
-// Every visible shadow caster, including objects added at run time (the
-// ball, D20); only mesh objects carry the flag. Runs between every two shadow
-// draws: pinned with the shadow code (ENGINE_HOT_HEAD, D35).
-static ENGINE_HOT_HEAD void demo_draw_shadows(const Scene *scene, const Camera *cam,
-                                              const LightConfig *light) {
-    for (int i = 0; i < scene->object_count; i++) {
-        const SceneObject *obj = &scene->objects[i];
-        if (!obj->visible || !(obj->flags & SCENE_OBJ_CASTS_SHADOW)) continue;
-
-        const ObjectData *data = (const ObjectData *)obj->data;
-        if (!data || !data->mesh) continue;
-
-        mat4_t model;
-        mat4_from_srt(&model, &obj->scale,
-                      obj->rotation.x, obj->rotation.y, obj->rotation.z,
-                      &obj->position);
-
-        ShadowCaster caster = {
-            .mesh = data->mesh,
-            .model = &model,
-            .position = obj->position,
-            .bound_radius = data->mesh->bound_radius *
-                (obj->scale.x > obj->scale.z ? obj->scale.x : obj->scale.z),
-        };
-
-        if (light->shadow.mode == SHADOW_BLOB) {
-            shadow_draw_blob(cam, light, &caster);
-        } else {
-            shadow_draw_projected(cam, light, &caster);
-        }
-    }
-}
 
 static void demo_draw(Scene *scene) {
     // The sky (when enabled) is drawn by scene_draw() as the background.
@@ -1161,14 +1118,10 @@ static void demo_draw(Scene *scene) {
     floor_draw(cam, light);
     PROF_END(PROF_FLOOR);
 
-    // Draw shadows on floor (after floor, before objects)
-    PROF_BEGIN(PROF_SHADOWS);
-    if (light->shadow.mode != SHADOW_OFF) {
-        shadow_begin(cam, light);
-        demo_draw_shadows(scene, cam, light);
-        shadow_end();
-    }
-    PROF_END(PROF_SHADOWS);
+    // Shadows on the floor (after the floor, before the objects): every
+    // visible mesh object with SCENE_OBJ_CASTS_SHADOW, the ball added at run
+    // time included (D20), through the engine's pinned pass
+    scene_draw_shadows(scene);
 }
 
 // ============================================================
@@ -1304,7 +1257,6 @@ static void demo_cleanup(Scene *scene) {
     ball_object = -1;
     interaction_mode = MODE_NORMAL;
     selected_object = -1;
-    current_scene = NULL;
 }
 
 // ============================================================

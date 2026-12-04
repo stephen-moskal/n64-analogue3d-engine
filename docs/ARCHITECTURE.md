@@ -129,7 +129,7 @@ main.c                       [the demo game: the Start menu, the scene manager, 
 ├── scenes/showcase_scene    [the Showcase, the boot scene: SHOWCASE.md]
 │   ├── scenes/showcase_view [its layout, times of day, views, tour, rows (pure)]
 │   ├── render/mesh_load, render/mesh_lod, render/light_anim, render/floor, render/shadow,
-│   │   render/particle, render/skybox, ui/ui_hud, engine/instance_table
+│   │   render/particle, render/skybox, ui/ui_hud, render/instance
 │   └── scenes/viewer_scene  [borrows the viewer's mesh texture resolver]
 ├── scenes/demo_scene        [the Legacy scene, the original demo]
 │   ├── scenes/demo_controls, demo_lod, demo_light_anim, demo_sky, demo_tour (make TOUR=1)
@@ -229,8 +229,8 @@ engine_run(app), every frame:
     scene_draw(current)
       view copies of the camera and lighting
       sky_draw() or rdpq_clear(bg_color); rdpq_clear_z()
-      scene->on_draw()                         floor, shadows, the scene's own 3D
-      per-object on_draw()                     meshes, billboards
+      scene->on_draw()                         floor, shadows, instance tables, the scene's own 3D
+      the scene's objects                      each mesh drawn by the engine, or the object's on_draw (billboards)
       postfx_scene_grade()                     the colour grade, unless the scene defers it
       scene->on_post_draw()                    particles, (the grade), HUD, dialog box, Start menu
     transition fade                            if transitioning
@@ -384,7 +384,7 @@ See [SCENE_SYSTEM.md](SCENE_SYSTEM.md) for full documentation.
 - **Soft reset**: set `scene->reset_requested = true` to trigger cleanup + reinit next frame (reusable for game logic: level restarts, death screens, debug reset)
 - Up to 32 objects and 16 declared textures per scene; declared textures load before `on_init` and are released after `on_cleanup` (each sprite is freed once the RDP is past the frames that use it)
 - Per-object update/draw callbacks via SceneObject
-- Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (floor, shadows) → per-object on_draw → the colour grade (unless the scene defers it) → on_post_draw (particles → HUD → dialog box → menu)
+- Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (floor, shadows, instance tables) → the scene's objects (each mesh drawn by the engine, or the object's on_draw) → the colour grade (unless the scene defers it) → on_post_draw (particles → HUD → dialog box → menu)
 - `scene_init()` restarts the mesh geometry placement, so a scene's meshes take the same D-cache colours after every boot and reset
 - The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. The scenes that offer the Start menu (the Showcase, the Legacy scene and the mesh viewer) drive it through the menu driver (`ui/menu_driver.c`)
 - Engine-wide state a scene changes (fog, sky, grade, panorama, the shading override, the action names, rumble) is put back to the game's defaults by the scene manager before the next scene's `on_init`, unless that scene inherits it (`Scene.inherit`, Wave 5 F23; [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from))
@@ -513,7 +513,7 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/engine/display_opts.c/h` | The display options' choices, libdragon presets and VI_CTRL bits, the change tracker (pure, host-tested; [DISPLAY.md](DISPLAY.md)) |
 | `src/engine/engine_config.h` | Build constants: screen size, framebuffer count, max dt, guard band |
 | `src/engine/frame_queue.h` | `engine_frame_queue_release()`: gives back the frame queues' memory (the scene manager calls it on scene switches) |
-| `src/engine/instance_table.c/h` | The running scene's per-object draw table at a fixed D-cache colour, for scenes that draw many objects from one pinned loop (the benchmark, the Showcase) |
+| `src/engine/instance_table.c/h` | The running scene's per-object draw table at a fixed D-cache colour (2 KB): the block the engine's instance tables (`src/render/instance.h`) lay their entries over |
 | `src/engine/hot.h` | `ENGINE_HOT`, `ENGINE_HOT_LOOP`, `ENGINE_HOT_LOOP_ALT`, `ENGINE_HOT_HEAD`, `ENGINE_HOT_FLOOR`, `ENGINE_NOINIT`; the mesh geometry colour window (`ENGINE_GEOMETRY_COLOUR_*`) |
 | `src/engine/hot_text.ld`, `hot_data.ld` | I-cache placement of the render hot path (the hot-text link order) and D-cache placement of its static data ([HARDWARE.md](HARDWARE.md)) |
 | `src/engine/engine_ld.awk` | Builds `build/<variant>/engine.ld` from libdragon's `n64.ld` with both fragments |
@@ -527,6 +527,7 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/render/mesh_load.c/h` | Runtime meshes: `mesh_load()` / `mesh_parse()` read an MSH1 file and build through the builder (host-tested; [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4)) |
 | `src/render/mesh_lod.c/h` | Levels of detail: `MeshLOD`, selection with hysteresis, precomputed bands, chains loaded from files (host-tested; [LOD.md](LOD.md)) |
 | `src/render/mesh_defs.c/h` | Shape library: pillar, platform, pyramid, sphere factory functions (host-tested) |
+| `src/render/instance.c/h` | The engine's instance tables (Wave 5 WC8): position-and-scale or matrix entries over the pinned block, their fill helpers and orders, and the pinned loops `instance_draw()`, `instance_matrix_draw()`, `instance_shadow_casters()` ([RENDERING.md](RENDERING.md#drawing-many-objects); host-tested) |
 | `src/render/cube.c/h` | Cube geometry (textured, built on Mesh) |
 | `src/render/lighting.c/h` | Blinn-Phong lighting: `LightConfig`, point lights, shadow settings, the flat path (`lighting_calculate()`) and the per-vertex path of smooth materials (host-tested; [LIGHTING.md](LIGHTING.md)) |
 | `src/render/light_anim.c/h` | Animated point lights: flicker, pulse, orbit, path, `LightAnimTrack` (host-tested; [LIGHT_ANIM.md](LIGHT_ANIM.md)) |
@@ -548,8 +549,8 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/math/vec3.h` | Vector math library (header-only) |
 | `src/collision/collision.c/h` | Collision detection, raycasting, overlap queries (host-tested; [COLLISION.md](COLLISION.md)) |
 | `src/physics/physics.c/h` | Physics simulation: gravity, impulse, bounce, ground detection (host-tested; [PHYSICS.md](PHYSICS.md)) |
-| `src/scene/scene.c/h` | Scene lifecycle, background, view copies of camera and lighting, manager, transitions, soft reset ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)) |
-| `src/scene/scene_objects.c` | Scene objects, their colliders and physics bodies, flags, the per-frame sync (host-tested) |
+| `src/scene/scene.c/h` | Scene lifecycle, background, view copies of camera and lighting, the engine's pinned object loop (each object's mesh, or its `on_draw`) and shadow pass (`scene_draw_shadows()`), manager, transitions, soft reset ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)) |
+| `src/scene/scene_objects.c` | Scene objects, their colliders and physics bodies, flags, the per-frame sync, the draw order, the shadow casters (`scene_shadow_casters()`, pinned) (host-tested) |
 | **Input** | ([INPUT.md](INPUT.md)) |
 | `src/input/input.c/h` | The input core: owns libdragon's joypad module, fresh-read wait, vblank sampling, rumble, input lag |
 | `src/input/pad.c/h` | `PadState`: one controller port as the engine sees it each frame (pure; host-tested) |

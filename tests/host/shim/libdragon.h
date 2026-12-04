@@ -30,5 +30,6 @@ typedef struct surface_s surface_t;
 
 // --- Timer (seeds and profiling; the tests need no real time) ---
 #define TICKS_READ()              0u
+#define TICKS_DISTANCE(from, to)  ((int32_t)((uint32_t)(to) - (uint32_t)(from)))
 
 #endif

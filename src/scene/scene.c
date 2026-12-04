@@ -5,6 +5,8 @@
 #include "../render/mesh.h"
 #include "../render/atmosphere.h"
 #include "../render/postfx.h"
+#include "../render/shadow.h"
+#include "../render/instance.h"
 #include "../engine/engine_config.h"
 #include "../engine/frame_queue.h"
 #include "../engine/hot.h"
@@ -34,13 +36,33 @@ uint32_t scene_order_ticks(void) { return scene_order_time; }
 
 // Runs between every two mesh_draw calls, so it is pinned with the mesh phase
 // (ENGINE_HOT_LOOP, hot_text.ld): unpinned it can share mesh_draw's I-cache
-// lines (D35)
+// lines (D35). An object with a mesh and no on_draw is drawn here, its model
+// matrix built from its position, rotation and scale every frame, so a scene
+// draws its objects without pinned code of its own; an object with an on_draw
+// is drawn by that callback. The matrix is fully written by mat4_from_srt()
+// before mesh_draw() reads it (ENGINE_NOINIT)
 static ENGINE_HOT_LOOP void scene_draw_objects(Scene *scene) {
     const int n = scene_draw_list.count;
     for (int k = 0; k < n; k++) {
         SceneObject *obj = &scene->objects[scene_draw_list.index[k]];
-        obj->on_draw(obj, &view_camera, &view_light);
+        if (obj->on_draw) {
+            obj->on_draw(obj, &view_camera, &view_light);
+        } else {
+            mat4_t model ENGINE_NOINIT;
+            mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z,
+                          &obj->position);
+            mesh_draw(obj->mesh, &model, &view_camera, &view_light);
+        }
     }
+}
+
+void scene_draw_shadows(const Scene *scene) {
+    if (view_light.shadow.mode == SHADOW_OFF) return;
+    PROF_BEGIN(PROF_SHADOWS);
+    shadow_begin(&view_camera, &view_light);
+    scene_shadow_casters(scene, &view_camera, &view_light);
+    shadow_end();
+    PROF_END(PROF_SHADOWS);
 }
 
 // The pinned renderers trust the lighting they are given: the flat path and
@@ -79,6 +101,10 @@ void scene_init(Scene *scene) {
 
     // The scene's meshes take their D-cache colours from the start (D26)
     mesh_placement_reset();
+
+    // The engine's instance tables empty: a scene draws only what it fills
+    instance_clear();
+    instance_matrix_clear();
 
     // Initialize lighting
     lighting_init(&scene->lighting);
