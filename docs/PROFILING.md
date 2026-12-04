@@ -108,7 +108,9 @@ libdragon can also time each RSP microcode overlay (`rspq_profile.h`), but only 
 - At the original pin (`10f3bd43e`) the core `rsp_rdpq` microcode (and H.264) overflowed the RSP's 4 KB IMEM by 96 bytes.
 - At the current pin (`39d0d6096`, Phase 2 S4b) `rsp_rdpq` fits, but the audio mixer's microcode overflows its DMEM data region by 8 bytes, and the mixer cannot be left out.
 
-`tools/rspq_profile.ps1` and `tools/patches/rspq_profile.patch` were written for the original pin; the patch no longer applies. Retry at the next libdragon upgrade. Until then RDP load comes from the hardware counters (RDP rows) and CPU time from the profiler above.
+`tools/rspq_profile.ps1` and `tools/patches/rspq_profile.patch` were written for the original pin; the patch no longer applies. A retry needs another libdragon upgrade, and the plan of 2026-12-04 has one only if Tiny3D requires it (stage U1, [ROADMAP_v2.md](ROADMAP_v2.md) §8.2). Until then RDP load comes from the hardware counters (RDP rows) and CPU time from the profiler above; the engine does not measure RSP time.
+
+**What is planned instead** (Phase 4 stage T2, ROADMAP_v2 §8.3; not built): RSP time per frame without libdragon's profiler. A syncpoint is queued before each recorded frame runs, and an SP interrupt handler takes timestamps, giving the RSP's span for the frame; a status sampler at about 4 kHz is to be a benchmark-only option. T2's acceptance asks the instrument to cost at most 0.05 ms; it is to give the third of the three clocks (CPU, RSP, RDP) that Phase 4's stages are judged on (§8.4).
 
 When it works, the RSP page adds per-overlay RSP time and "Wait RDP" / "Wait CPU" (RSP blocked on the RDP, or starved by the CPU). Never commit the submodule while the patch is applied.
 

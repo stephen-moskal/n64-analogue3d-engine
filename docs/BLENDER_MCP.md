@@ -1,9 +1,11 @@
 # Blender MCP
 
-Claude Code can drive a running Blender through the Blender Lab MCP server: inspect the scene, run `bpy` code, take screenshots and render. In this project it is how assets get from Blender into the engine until the Phase 4 glTF/Tiny3D pipeline exists (ROADMAP_v2 §8, which adds `BLENDER_SETUP.md` and `ASSET_PIPELINE.md` for Fast64):
+Claude Code can drive a running Blender through the Blender Lab MCP server: inspect the scene, run `bpy` code, take screenshots and render. In this project it is how assets get from Blender into the engine's CPU render path:
 
 - **Meshes** become runtime mesh sources, `assets/meshes/<name>.json`, which `make` builds into ROM files the engine loads with `mesh_load()` ([Runtime meshes](#runtime-meshes), Phase 3 S4), or C builder code compiled into the engine. Both come from `tools/blender_mesh_export.py`.
-- **Textures and billboard sprites** become 32×32 PNGs in `assets/`.
+- **Textures, billboard sprites, sprite sheets and the sky panorama** become PNGs in `assets/`, of any size that fits TMEM for a texture ([Making a texture](#making-a-texture-or-billboard-sprite)), RGBA16 by default or CI4 with a sidecar file per asset ([TEXTURES.md](TEXTURES.md#formats)).
+
+Phase 4 plans a second pipeline beside this one, not in its place ([ROADMAP_v2.md](ROADMAP_v2.md) §8.3, stage T3; not built yet): Blender with Fast64 → a committed `.glb` → `gltf_to_t3d` → a `.t3dm` model for the optional Tiny3D render path, documented in `BLENDER_SETUP.md` and `ASSET_PIPELINE.md` when it exists. The JSON → `.mesh` pipeline of this page stays for the CPU path.
 
 The MCP tools appear only in Claude Code sessions started after the server is registered, with Blender running.
 
@@ -55,9 +57,9 @@ The server's own rules, which apply here too: inspect the scene before assuming 
 | Up axis | +Z | +Y (right-handed). The exporter maps (x, y, z) → (x, z, −y): Blender's front view (looking along +Y) shows the engine's +Z side. |
 | Front faces | Normals point outward (Mesh ▸ Normals ▸ Recalculate Outside) | Counter-clockwise seen from outside ([MESH_SYSTEM.md](MESH_SYSTEM.md)) |
 | Size | Model around the origin at about unit size (±1) | The object's `scale` sizes it: the demo's cube is ±80 units, the floor 1000 × 1000 in 100-unit tiles |
-| Shading | Flat or smooth faces | Flat, one lit colour per face (Gouraud: Phase 3 S5). The C output uses face normals only; the JSON output keeps smooth faces' corner normals and marks their material `"shading": "smooth"` |
+| Shading | Flat or smooth faces | Flat faces: one lit colour per face. Smooth faces: lit per vertex (Gouraud, since Phase 3 S5) when their material says `"shading": "smooth"`, which the JSON output writes for a material with smooth faces, with Blender's corner normals. The C output uses face normals only, so its meshes are flat unless the builder code sets `Material.shading` itself ([RENDERING.md](RENDERING.md#smooth-shading-gouraud)) |
 | Colour | Principled BSDF Base Color | `Material.base_color` (sRGB bytes), multiplied by the lighting |
-| Texture | Image Texture into Base Color; UVs inside 0..1 | `MATERIAL_TEXTURED`: 32×32 RGBA16 sprite, UVs 0..32 texels, V flipped. Sprites clamp, they do not tile. The C output's `tex_size` is one value for U and V, so textures must be square there; the JSON output scales by each image's own width and height. |
+| Texture | Image Texture into Base Color; UVs inside 0..1 | `MATERIAL_TEXTURED`: a sprite of any size that fits TMEM (at most 4 KB with rows padded to 8 bytes: 32×32 RGBA16 is 2 KB; RGBA16 by default, CI4 with a sidecar `assets/<name>.mksprite`), UVs in texels, V flipped. Sprites clamp, they do not tile. The C output scales the UVs by one `tex_size` (default 32) for U and V, so its textures must be square; the JSON output scales by each image's own width and height. |
 | Per mesh | | 512 vertices, 341 triangles, 8 materials, 16 face groups, 32 vertices per face group (`MESH_GROUP_MAX_VERTS`, the vertex cache's size). Flat faces duplicate their vertices, so about 250 flat triangles fit in 512 vertices. A bigger group is split for you, at no cost beyond a few copied seam vertices ([below](#groups-over-32-vertices)) |
 | Geometry block | | everything drawing reads, about 32 bytes per vertex + 6 per triangle + 48 per group: up to 2,560 bytes it fits the D-cache colour window and shares memory with other meshes; over ~3 KB it can draw slower. The build's note says which ([MESH_SYSTEM.md](MESH_SYSTEM.md#what-happens-to-my-mesh-and-what-it-costs)) |
 
@@ -72,7 +74,7 @@ note: assets/meshes/geosphere.json: 2 groups, 53 vertices, 80 triangles: a geome
 
 When to care: when the note says the block is larger than the window (merge by distance to weld smooth vertices, use fewer flat faces, or split the object into two meshes; the note says how many vertices fewer would do), or when the build stops at 16 groups or 512 vertices after the split (the error says what to change). Each split part costs a group's setup on every draw, so a mesh of many small parts is slower than one of the same triangles in fewer groups; for the same reason keep LOD levels small rather than one group at any price.
 
-**Triangle budget.** The CPU path costs about 10.7–11.1 µs per drawn triangle of a flat mesh such as the pillar in `mesh_draw`'s triangle loop (`mesh_tris`; Phase 3 S3a, [BENCHMARKS.md](BENCHMARKS.md)): the benchmark holds 48 pillars at 60 FPS (since Phase 3 S2) and draws 32 in 8.8 ms of CPU. Curved groups, lit per triangle, cost about twice as much (spheres: ~22 µs). v1's targets per object: environment prop 20–50, architecture 30–80, character 150–300, boss 300–500 (ROADMAP_v2 §8). A boss is over one mesh's limit (341 triangles, fewer when flat), so split it across meshes.
+**Triangle budget.** Measured on the Analogue 3D in its reference timing mode ([BENCHMARKS.md](BENCHMARKS.md)): the CPU path costs about 9 µs per drawn triangle of a flat mesh such as the pillar in `mesh_draw`'s triangle loop (`mesh_tris`; Phase 3 S3b, and the same in every build since D37 was fixed in Wave 2); the benchmark holds 64 pillars (about 1,000 drawn triangles) at 60 FPS with 14.7 ms of CPU and draws 32 in 7.9 ms (Phase 3 S7b, 2026-12-04). A curved group shaded flat, lit per triangle, costs about twice as much (the 6×6 sphere: ~19.5 µs); smooth-shaded meshes, lit per vertex since Phase 3 S5, cost 13.5–19 µs per drawn triangle (the boulder, the sphere); a flat-shaded curved shape pays for three vertices per triangle (S4's 80-face rock: ~27 µs). v1's targets per object, kept until Phase 4's measurement stage replaces them: environment prop 20–50, architecture 30–80, character 150–300, boss 300–500 (ROADMAP_v2 §8.6). A boss is over one mesh's limit (341 triangles, fewer when flat), so split it across meshes.
 
 **Where files go.**
 
@@ -171,7 +173,7 @@ bpy.ops.render.render(write_still=True)
 result = {"file": r.filepath}
 ```
 
-- The next `libdragon make` converts it to `rom:/tree.sprite` (RGBA16, 5 bits per channel). Pick a slot and declare it on the scene: [EXTENDING.md](EXTENDING.md#add-a-texture).
+- The next `libdragon make` converts it to `rom:/tree.sprite` (RGBA16, 5 bits per channel, by default; the demo's tree ships as CI4 through a one-line `assets/tree.mksprite` holding `--format CI4`, [TEXTURES.md](TEXTURES.md#formats)). Pick a slot and declare it on the scene: [EXTENDING.md](EXTENDING.md#add-a-texture).
 - Any size that fits TMEM works for the engine's quads since Wave 5 (the billboards and the cube take their texture coordinates from the sprite). A 64×32 RGBA16 texture fills all 4 KB of TMEM, leaving no room for a second texture, a palette or mipmaps: keep 32×32 unless the detail is needed.
 - A texture for a mesh is multiplied by the lit base colour, so render flat colour without baked lighting.
 - `render_viewport_to_path` works too, but writes to Blender's temp folder (see Tools): copy the file into `assets/` afterwards.

@@ -206,7 +206,7 @@ CPU software transform + hardware RDP rasterization, hardware 16-bit Z-buffer (n
 - ares: only through `tools\ares_run.ps1` (pictures of the ares window only, one ares at a time); tell the user before a wave whose agents may open ares windows. Console captures: `tools\usb_capture.ps1`; never stop one while a test may be running (`a3d_run.ps1` refuses to start over a running capture). A debug ROM on the SC64 restarts into the next uploaded ROM by itself; a release ROM or a crash screen needs the reset button.
 
 ## Reference Documentation
-- Start here: `docs/INDEX.md` (the documentation by task, which files are the engine and which the demo game, every doc in one line); `docs/CONFIG.md` (every limit, build option and runtime option, and what is safe to change)
+- Start here: `docs/GETTING_STARTED.md` (the minimal example game, read line by line; how to start a game of your own), `docs/INDEX.md` (the documentation by task, which files are the engine and which the demo game, every doc in one line); `docs/CONFIG.md` (every limit, build option and runtime option, and what is safe to change)
 - Engine core: `docs/ENGINE.md`
 - Planning: `docs/ROADMAP_v2.md` (current), `docs/ROADMAP.md` (v1 record of Features 1–10)
 - Environment/workflow: `docs/SETUP.md`, `docs/WORKFLOW.md`, `docs/EXTENDING.md` (how-to recipes, contributing)

@@ -6,7 +6,7 @@ A general-purpose 3D mesh type that separates geometry definition from rendering
 
 Before this system, adding a new 3D object meant writing ~180 lines of C with hardcoded vertex positions, face normals, UV coordinates, RDP mode setup, transform math, backface culling, and lighting calculation. The cube was the only renderable object, and its geometry was inseparable from its rendering code.
 
-The Mesh abstraction separates **what** to draw (geometry + materials) from **how** to draw it (transforms + RDP rendering). This makes adding new objects trivial and is the foundation for every subsequent engine feature: multi-object scenes, model loading ([runtime meshes](#runtime-meshes-phase-3-s4), Phase 3 S4), and T3D RSP-accelerated rendering.
+The Mesh abstraction separates **what** to draw (geometry + materials) from **how** to draw it (transforms + RDP rendering). This makes adding new objects trivial and is the foundation of the CPU render path: multi-object scenes and model loading ([runtime meshes](#runtime-meshes-phase-3-s4), Phase 3 S4). RSP-accelerated rendering with Tiny3D is planned as a second path beside it, not inside it ([Tiny3D](#tiny3d-a-second-path-not-a-mesh-backend)).
 
 ## Architecture
 
@@ -804,9 +804,9 @@ The initial mesh_draw implementation caused a significant frame rate regression 
 
 **Lesson**: On the N64, minimizing RDP state changes is as important as minimizing triangle count. A single `rdpq_set_mode_standard()` call can cost more than several `rdpq_triangle()` calls.
 
-## Future: T3D Migration
+## Tiny3D: a second path, not a mesh backend
 
-Tiny3D (transform and lighting on the RSP) is Milestone 1, planned for Phase 4 as a parallel render path ([ROADMAP_v2.md](ROADMAP_v2.md) §8): Tiny3D objects get their own object data and draw callback through `SceneObject.on_draw`, while `mesh_draw()` and the other CPU layers (floor, particles, billboards, shadows, HUD) stay as they are. Should a `Mesh` ever dispatch to Tiny3D from inside `mesh_draw()` instead, the model pointer belongs in the draw header (`MeshDraw`): `mesh_draw()` reads nothing else from the `Mesh`.
+Decided for Phase 4 on 2026-12-04 ([ROADMAP_v2.md §8](ROADMAP_v2.md#8-phase-4--milestone-1-tiny3d-as-a-second-render-path-and-the-environment-showcase); nothing of it is built yet): Tiny3D (transform and lighting on the RSP) becomes a second, optional render path that a game switches on at build time (`make T3D=1`). Its models live in a separate module, `src/model/` (API prefix `model_`), and are drawn by scene objects through `SceneObject.on_draw`; a scene may mix both paths. `mesh_draw()` does not dispatch to Tiny3D: `Mesh`, `mesh_draw()`, the pinned instance tables, `MeshLOD`, the draw order and the projected shadows stay CPU-path code and keep reading `Mesh`, and the floor, particles, billboards, shadows and HUD stay CPU-rendered. Which path suits which object will be documented in `docs/RENDER_PATHS.md` as Phase 4 builds it.
 
 ## Source Files
 

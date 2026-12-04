@@ -154,7 +154,7 @@ The Opus figures come from a `SND_OPUS=1` build, in which VADPCM at the default 
 - **Opus costs ~2.7 ms more CPU per frame** than VADPCM, because most of libdragon's Opus decoder is CPU code. At this load (about 10 ms of CPU) it pushes frames over budget: p99 22 ms, 1 % low 44 FPS. It also adds ~33 KB of heap while it plays (decoder state and a 48 kHz ring). VADPCM stays the default; Opus suits projects short of ROM with CPU to spare.
 - **Busy effect voices add about 0.45 ms** per frame at the default point.
 
-The best point depends on the loop's structure and on the RSP's load. Rerun Bench = Audio when either changes; Tiny3D (Phase 4) will move transform work to the RSP.
+The best point depends on the loop's structure and on the RSP's load. Rerun Bench = Audio when either changes. Phase 4 plans Tiny3D as an optional second render path that moves transform and lighting to the RSP ([ROADMAP_v2.md](ROADMAP_v2.md) §8): its measurement stage T2 runs Bench = Audio for gaps, and every stage that draws with Tiny3D is judged with 0 audio gaps (§8.4).
 
 ## Encodings and build options
 

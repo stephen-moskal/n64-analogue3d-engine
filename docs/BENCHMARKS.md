@@ -198,7 +198,7 @@ The tests run with fog and sky off (restored afterwards; Mesh variant 5 sets a f
 (textures 2 and 4 match 1 and 8 within 0.2 ms; full rows in the CSV.)
 
 What the baseline says about the CPU path:
-- **Object ceiling ≈ 24–28 pillars (~400–450 triangles) at 60 FPS**, CPU-bound: ~0.42 ms CPU per 32-triangle pillar (≈13 µs per triangle), with the RDP only ~33 % busy. This is the number Tiny3D (Phase 4) and the vertex cache (P3.1) must beat.
+- **Object ceiling ≈ 24–28 pillars (~400–450 triangles) at 60 FPS**, CPU-bound: ~0.42 ms CPU per 32-triangle pillar (≈13 µs per triangle), with the RDP only ~33 % busy. This is the number Tiny3D (Phase 4) and the vertex cache (P3.1) must beat. [2026-12-04: the CPU path beat it on its own in Phase 3: 64 pillars at 60 FPS with 14.7 ms of CPU and about 9 µs per drawn triangle in the console's current timing mode (Phase 3 S7b, below). Phase 4's acceptance is now relative: 64 pillars on the Tiny3D path for at most a quarter of the CPU path's CPU time in one ROM (ROADMAP_v2 §8.4).]
 - **Particles** cost ~1.5 ms CPU per 30 particles (≈50 µs each) and little RDP.
 - **Point lights** are cheap on this path (~0.12 ms each for 16 objects) because lighting is per face group; per-vertex lighting (P3.2) will change that.
 - **Textures:** 48 uploads per frame whatever the number of distinct textures, because every visible face re-uploads (no residency, P3.3). TMEM upload cost is low at this scale.
