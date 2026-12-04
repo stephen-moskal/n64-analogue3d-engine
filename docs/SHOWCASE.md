@@ -100,7 +100,7 @@ tools\a3d_run.ps1 -Roms engine-debug-showcase.z64 -Until "^SHOW,END"
 tools\a3d_shots.ps1 -Log build\usb-engine-debug-showcase.log
 ```
 
-gives the rows and one picture per view, named after the view (`remote_screenshot()`; ares and release ROMs send none).
+gives the rows and one picture per view, named after the view (`remote_screenshot()`; ares and release ROMs send none). Only this boot tour sends pictures: a tour started with Z in any ROM logs its rows and sends none, because each transfer stalls the game for about 0.2 s.
 
 ## Log rows (debug builds)
 

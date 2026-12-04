@@ -619,8 +619,11 @@ static void camera_step(Scene *scene, float dt) {
 // The tour: rows and pictures
 // ------------------------------------------------------------------------
 
+static bool tour_pictures;      // this tour sends a picture per view: the boot tour of make SHOWCASE=1 only
+
 static void tour_begin(Scene *scene, bool at_boot) {
     show_tour_start(&tour, SHOW_VIEW_COUNT, at_boot, !at_boot);
+    tour_pictures = at_boot;
     glide_from = cam_pose(&scene->camera);                  // the first view glides in from here
     view_frames = 0;
     debugf("SHOW_META,build=%s,date=%s %s,views=%d,settle=%d,measure=%d,boot=%d\n", ENGINE_BUILD_NAME,
@@ -701,8 +704,9 @@ static void tour_report(Scene *scene) {
 
     // The picture on screen is this view's last measured frame. The transfer
     // stalls ~0.2 s: after the measurement, in the update, never while a
-    // frame records (debug/remote.h)
-    remote_screenshot(v->name);
+    // frame records (debug/remote.h). Only the boot tour sends it: a tour a
+    // player starts with Z must not hitch at every view because a PC listens
+    if (tour_pictures) remote_screenshot(v->name);
 }
 
 // ------------------------------------------------------------------------
