@@ -104,7 +104,7 @@ It does not resume mid-track because compressed wav64 audio can only seek to pre
 
 A track whose file was not in the ROM when the bank loaded is silent: `snd_music_play()` on it returns at once and leaves the current track playing (debug builds logged the path when the bank loaded).
 
-**A fresh sample ring per track (D31).** The mixer keeps a sample ring per channel and reuses it for the next waveform. In libdragon `39d0d6096`, reusing a ring that last served Opus (or ULC) for a waveform with another sample unit, such as VADPCM, asserts `samplebuffer too small`: the ring is resized with the old codec's margin.
+**A fresh sample ring per track (D31).** The mixer keeps a sample ring per channel and reuses it for the next waveform. In libdragon `39d0d6096`, reusing a ring that last served Opus (or ULC) for a waveform with another sample unit, such as VADPCM, asserts `samplebuffer too small`: the ring is resized with the old codec's margin (the cause in libdragon's source: [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 2; finding 3 is the Opus effect on two voices).
 - A music slot therefore gets a new ring whenever a different track starts on it (`fresh_ring()` in `audio.c`). `mixer_ch_set_limits()` frees a channel's ring when its limits change, so the limit is bumped and restored.
 - Tracks can use any mix of encodings, at the cost of one ring reallocation per track change.
 - Sound effects keep their rings, so **all effects of a bank must share one encoding**. The Makefile converts the whole directory alike. Registering another bank gives every channel a fresh ring.

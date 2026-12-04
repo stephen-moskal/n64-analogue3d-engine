@@ -46,6 +46,7 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | test collisions, cast rays | [COLLISION.md](COLLISION.md#raycasting), [COLLISION.md](COLLISION.md#integration-with-scene-system) | no recipe yet: [COLLISION.md](COLLISION.md#quick-start) |
 | measure performance | [PROFILING.md](PROFILING.md#at-a-glance), [BENCHMARKS.md](BENCHMARKS.md#benchmark-scene-p18) | [Add a profiler slot](EXTENDING.md#add-a-profiler-slot), [Add a stats counter](EXTENDING.md#add-a-stats-counter), [Add a benchmark kind](EXTENDING.md#add-a-benchmark-kind) |
 | debug on the console | [DEBUGGING.md](DEBUGGING.md) (logs, the RDP validator, crashes, [remote restart and pictures](DEBUGGING.md#remote-restart-and-pictures-from-the-console)), [HARDWARE.md](HARDWARE.md#rdp-rules-consolidated) | [Add a Debug tab item](EXTENDING.md#add-a-debug-tab-item) |
+| tell libdragon's behaviour from a bug of your own, or check the workarounds after a libdragon upgrade | [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md) | — |
 | test pure logic on the PC | [DEBUGGING.md](DEBUGGING.md#unit-tests) | [Add a host unit test](EXTENDING.md#add-a-host-unit-test) |
 | understand the cache layout (why code and data are pinned) | [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement), [ENGINE.md](ENGINE.md), [MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26) | [Add per-triangle render code](EXTENDING.md#add-per-triangle-render-code) |
 | pass the layout checks with a game of my own (`hot_game.py`, `PHASES_USED`, `CHAINS`) | [GETTING_STARTED.md](GETTING_STARTED.md#4-start-your-own-game) (step 6), `tools/hot_game.py` (the format) | [Start a new game](EXTENDING.md#start-a-new-game) (steps 7 and 8) |
@@ -114,6 +115,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [HARDWARE.md](HARDWARE.md) | the Analogue 3D and SummerCart64 setup, measured hardware facts, the RDP rules, the CPU caches and why the render path is pinned |
 | [INDEX.md](INDEX.md) | this page |
 | [INPUT.md](INPUT.md) | pads, players, actions, contexts and bindings, analog processing, rumble, input latency |
+| [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md) | what was found in libdragon itself at the pinned version (validator tearing, two mixer asserts, the gamma constant, the unfiltered mode's shift ...): evidence, cause, workaround, a suggested fix, and the checklist after an upgrade |
 | [LIGHTING.md](LIGHTING.md) | the sun, ambient and point lights, shadows, the floor, fog and the sky gradient, the colour grade and fade: reference, call order, example, limits, cost |
 | [LIGHT_ANIM.md](LIGHT_ANIM.md) | animated point lights: flicker, pulse, orbit, path; lights an option owns |
 | [LOD.md](LOD.md) | mesh levels of detail: the distance metric, selection with hysteresis, chains from files, Bench = LOD |

@@ -1,0 +1,143 @@
+# libdragon Findings
+
+What this project found in libdragon itself while building the engine: behaviour of the library that differs from what its API or its comments say, each with the evidence, the place in libdragon's source, and how the engine lives with it.
+
+- **Version.** Everything here was read and reproduced at the pin, libdragon `preview` commit `39d0d6096` (2026-09-15), the `libdragon/` submodule. File and line references are to that commit. After a libdragon upgrade, go through [the checklist](#after-a-libdragon-upgrade) at the end.
+- **Nothing here has been reported upstream.** The owner's decision (2026-12-04) is to keep the findings documented here. Each entry is written so that it can be pasted into a report later: what happens, how to reproduce it, the cause in the source, and a suggested fix. The suggested fixes are untested: the engine works around every finding without patching libdragon.
+- **What this is not.** Engine defects are in the register of [ROADMAP_v2.md](ROADMAP_v2.md) §2 (`D1`–`D47`; the ids below point there). libdragon behaviour that is by design but easy to trip over is listed [further down](#by-design-but-worth-knowing).
+
+| # | Finding | Where in libdragon | What you see | How the engine lives with it | Id |
+|---|---|---|---|---|---|
+| 1 | The RDP validator runs inside interrupt handlers with interrupts off | `src/rdpq/rdpq_debug.c:212-293` | The picture tears while the validator is on (console only) | The validator is off at boot; tearing while it is on is expected | D18 |
+| 2 | A mixer channel's sample ring is resized with the previous waveform's margin | `src/audio/mixer.c:1154-1161` | `samplebuffer too small` assert when VADPCM follows Opus or ULC on a channel | A fresh ring per music track; effects share one encoding | D31 |
+| 3 | An Opus `.wav64` is read as one stream through one file position | `src/audio/wav64_opus.c:76-126` | `opus decode error` assert when one Opus sound plays on two channels | Effects stay VADPCM; Opus for music only | D46 |
+| 4 | `GAMMA_CORRECT` sets the gamma-dither bit, not the gamma bit | `include/vi.h:415`, `include/display.h:209` | `GAMMA_CORRECT` changes nothing visible | The engine passes bit 3 itself; a static assert watches the constant | (S11a) |
+| 5 | The 320-pixel workaround for the unfiltered mode (`X_SCALE` `0x201`) moves the picture | `src/display.c:244`, `266-276`, `423-431` | With `FILTERS_DISABLED` the pixels shift sideways against the filtered modes, with a seam at x ≈ 256 | Documented; Bilinear is the default | D44 |
+| 6 | The validator counts a one-row copy-mode strip one row short | `src/rdpq/rdpq_debug.c` (the copy-mode texel check) | "draw primitive accesses texel … outside of the tile in COPY mode" on a correct blit | Layer blits are split so no one-row last strip is sent | D42 |
+| 7 | A font's render mode is set inside a recorded block the CPU-side mode tracking does not see | `src/rdpq/rdpq_font.c`, `rdpq_mode.c` | Text printed after fill- or copy-mode drawing is invisible | `text_draw()` sets standard mode before every print | (S5) |
+| 8 | `RSP_WAIT_LOOP` checks the clock before it checks the RSP | `include/rsp.h:554-557` | "wait loop timed out" reported for an idle RSP after a long interrupt | The RDP capture waits without a time limit before `rspq_wait()` | (P3 S1) |
+
+## 1. The RDP validator tears the picture (D18)
+
+**What happens.** With `rdpq_debug_start()` active on the console, the lower part of the screen tears whenever the picture changes: the lines below some row show the new frame, the lines above it the old one. libdragon logs `VI WARNING: __vblank_interrupt outside of vblank period` for each late vblank. A release build, or a debug build with the validator off, never shows it. ares has the late interrupts but draws no tear.
+
+**Reproduce.** `libdragon make BENCH=1 BENCH_KIND=UI BENCH_VALIDATOR=1` on the console against the same ROM without `BENCH_VALIDATOR=1`. Measured on the Analogue 3D (2026-09-24, [BENCHMARKS.md](BENCHMARKS.md), "S6.4"): 952 `VI WARNING` lines and 12–46 torn flips per 240 frames with the validator, 0 and 0 without; no run without the validator has ever logged a late vblank.
+
+**Cause.** The validator is fed from interrupt context: the SP interrupt handler calls `rdpq_trace_fetch(true)` (`src/rspq/rspq.c:524`) and the DP interrupt handler calls `rdpq_trace_fetch(false)` (`src/rdpq/rdpq.c:429`). `__rdpq_trace_fetch()` disables interrupts and then calls `__rdpq_trace_flush()`, which disassembles and validates the whole buffer (`rdpq_debug.c:272` and `:291`, both marked `// FIXME: remove this (see __rdpq_trace)`). Validating a command-heavy buffer (text above all) takes milliseconds, so the vblank interrupt is served up to about 400 half-lines late and `VI_ORIGIN` changes while the picture is being scanned.
+
+**It is not frame overrun.** Under the validator the cached-menu steps run at about 60 FPS with 0–5 late frames and still tear; a deliberate overload down to 26 FPS without the validator never tears.
+
+**In the engine.** The validator is off at boot and toggled from the Debug tab at a frame boundary. The Frame overlay page counts torn frames. Judge visuals and timing with it off ([DEBUGGING.md](DEBUGGING.md), [HARDWARE.md](HARDWARE.md)).
+
+**Suggested fix (untested).** What the `FIXME` asks for: only record the buffer's bounds in the interrupt handlers and validate from the main thread (`__rdpq_trace()` already does a fetch and a flush from `rspq_wait()` and friends).
+
+## 2. A reused sample ring is resized with the old codec's margin (D31)
+
+**What happens.** A mixer channel that last played an Opus or ULC waveform asserts `samplebuffer too small` (`src/audio/samplebuffer.c:122` or `:135`) when it starts a waveform with another sample unit, such as VADPCM.
+
+**Reproduce.** Play an Opus `.wav64` on a channel, stop it, play a VADPCM `.wav64` on the same channel. In this engine: `libdragon make BENCH=1 BENCH_KIND=AUDIO SND_OPUS=1` with `fresh_ring()` in `src/audio/audio.c` disabled (the Opus steps run first so that the VADPCM steps reuse their channel). Found in ares when the demo's VADPCM track followed an Opus benchmark step.
+
+**Cause.** In `mixer_ch_play()` (`src/audio/mixer.c:1154-1161`) the ring's unit size is set first, `samplebuffer_set_unit_bytes()`, which recomputes the ring's size from `buf->append_units` (`samplebuffer_recalc_size()`, `samplebuffer.c:114-135`). At that moment `append_units` is still the previous waveform's: `samplebuffer_set_waveform()` copies the new waveform's value only afterwards (`samplebuffer.c:182`). Opus declares a large append margin (a whole frame, in 2-byte units); multiplied by VADPCM's larger unit it no longer fits the ring.
+
+**In the engine.** A music slot gets a new ring whenever a different track starts on it, so music can mix encodings at the cost of one reallocation per track change; sound effects keep their rings, so all effects of a bank share one encoding ([AUDIO.md](AUDIO.md)). Bench = Audio keeps the Opus-then-VADPCM order as a regression test.
+
+**Suggested fix (untested).** Give the ring the new waveform's `append_units` before its unit size is changed (set the waveform first, or pass the margin to `samplebuffer_set_unit_bytes()`).
+
+## 3. One Opus sound cannot play on two channels at once (D46)
+
+**What happens.** The same Opus-encoded `.wav64` started on a second channel while the first still plays asserts in the decoder: `opus decode error: invalid argument` (`src/audio/wav64_opus.c:130`), reached from `mixer_try_play()` / `mixer_poll()`.
+
+**Reproduce.** `wav64_play(&opus_sound, 0)`, a few frames later `wav64_play(&opus_sound, 2)`. Found in ares with an Opus effect in a sound bank (a bank-switch probe, 2026-12-03).
+
+**Cause.** The decoder state is per channel (it lives in the sample ring's state), but the compressed stream is read through the waveform's single file descriptor, `wav->st->current_fd`, and only sequentially: `waveform_opus_read()` seeks when a play starts or loops (`seeking`, lines 82-91) and otherwise reads "the next frame" (lines 116 and 126). Two channels therefore take turns at one file position and each gets the other's frames. The other codecs seek before every read (raw PCM `wav64.c:72`, VADPCM `wav64_vadpcm.c:272`, ULC from its own per-channel `stream_offset`, `wav64_ulc.c:491`) and overlap freely.
+
+**In the engine.** Effects stay VADPCM (the default encoding); Opus is for music, where each track is its own file. The sound module cannot guard against it: the codec of a `wav64_t` is not part of libdragon's public API ([AUDIO.md](AUDIO.md#setup-and-channels)).
+
+**Suggested fix (untested).** Keep the stream's file offset in the per-channel state, as ULC does, and seek to it before each read.
+
+## 4. `GAMMA_CORRECT` sets the dither bit only
+
+**What happens.** `display_init(..., GAMMA_CORRECT, ...)` or `display_change()` with it shows no gamma correction (in ares: no visible change). `GAMMA_CORRECT_DITHER` works.
+
+**Cause.** In `VI_CTRL`, bit 3 (`0x8`) enables gamma correction and bit 2 (`0x4`) the gamma dither (libultra's `VI_CTRL_GAMMA_ON 0x8`, `VI_CTRL_GAMMA_DITHER_ON 0x4`; libdragon itself used `0x8` and `0xC` until 2025). Since commit `ce46e61e0` ("display: refactor to work on top of vi.h", 2025-04-30) `include/vi.h:415` defines `VI_GAMMA_ENABLE = (1<<2)` and `display.h:209` `GAMMA_CORRECT = VI_GAMMA_ENABLE`: the dither without the correction. `VI_GAMMA_DITHER_ENABLE = (1<<2) | (1<<3)` is right.
+
+**In the engine.** Gamma = On passes bit 3 itself (`display_gamma_bits()`, `src/engine/display_opts.c`; `vi_set_gamma()` writes it under its `0xC` mask), On+Dither passes `GAMMA_CORRECT_DITHER`. A static assert in `engine.c` fails when libdragon changes `GAMMA_CORRECT`, so the engine's own constant is looked at again then ([DISPLAY.md](DISPLAY.md#limits-at-this-libdragon-version)).
+
+**Suggested fix.** `VI_GAMMA_ENABLE = (1<<3)`.
+
+## 5. The unfiltered mode at 320 pixels moves the picture (D44)
+
+**What happens.** With `FILTERS_DISABLED` on a 320-pixel 16-bit display the picture does not sit where it does with `FILTERS_RESAMPLE` and the anti-aliased presets. The owner saw it on the Analogue 3D over HDMI on 2026-12-03 ("the whole picture shifts about one pixel horizontally" on switching the filter off) and confirmed it on 2026-12-04 (the pixels shift when the VI filter is off). The filtered modes agree with one another.
+
+**Reproduce.** In this engine: Start → Settings → VI Filter, switch between Bilinear and Off with something sharp near both screen edges on screen (the mesh viewer's bottom HUD line). With bare libdragon: `display_change()` between `FILTERS_RESAMPLE` and `FILTERS_DISABLED` at `RESOLUTION_320x240`, `DEPTH_16_BPP`.
+
+**Cause.** Without resampling, a 16-bit framebuffer of 320 pixels or fewer hits a VI hardware bug on NTSC consoles (libdragon issue #66). libdragon avoids it at exactly 320 pixels by writing `X_SCALE = 0x201` instead of `0x200` at every vblank (`display.c:244`, `:431`), and its comment says the value "will behave exactly like 0x200 would if it worked, and introduce zero rendering artifacts". It is close to that, not equal. `X_SCALE` is the step through the framebuffer per output dot in 1/1024 of a pixel, so output dot *j* (0–639) shows:
+
+- with resampling (`0x200`): position *j* / 2, pixel *p* centred on dot 2*p*;
+- without (`0x201`, nearest pixel): pixel ⌊*j* × 513 / 1024⌋. Pixels 0–255 are on dots 2*p* and 2*p* + 1, centred **half a dot right** of the resampled picture. The extra 1/1024 per dot adds up to one whole dot at dot 512: pixel 256 is one dot wide, and every pixel from 257 on is centred **half a dot left**. The last dot reads position 320.1, the pixel after the end of the line.
+
+So against the filtered modes four fifths of the picture move one way by half a dot, the right fifth the other way, and there is a one-dot seam at x ≈ 256. The half dot to the right is point sampling against interpolation and would be there with `0x200` as well; the seam, the left shift past it and the stray last dot come from `0x201`.
+
+**Evidence.** The registers logged in both modes differ in `X_SCALE` only (`H_VIDEO`, `V_VIDEO`, `Y_SCALE`, the width and the offset field are equal). In ares the shift fitted over the HUD text is +0.50 window pixels for every word left of the seam and −0.50 for every word right of it, with the seam between x 258 and 263 (the arithmetic says 256.5). On the console the shift is confirmed by eye at the TV; its size and its direction on each side of the seam were not measured there (pictures sent from the console are read from RDRAM before the VI and cannot show it), so whether the Analogue 3D's scaler adds to it is not known. The two-photo check that would say is in [DISPLAY.md](DISPLAY.md#off-and-the-pictures-position-d44).
+
+**In the engine.** No correction exists: `H_VIDEO` moves the whole picture by whole dots, twice the error and the wrong way for one side, and libdragon rewrites `X_SCALE` at every vblank. Bilinear is the default filter; Off is offered and documented as the sharpest mode whose picture is not aligned with the others ([DISPLAY.md](DISPLAY.md#off-and-the-pictures-position-d44), "Choosing a default filter").
+
+**Suggested change.** Correct the comment in `display.c` (the workaround has a visible cost: a one-dot seam at x = 256 and an over-read at the line's end), or document it at `FILTERS_DISABLED` in `display.h`.
+
+## 6. The validator miscounts a one-row copy-mode strip (D42)
+
+**What happens.** `rdpq_tex_blit()` draws a surface in strips of `4096 / pitch` rows. When the blit's rows are one more than a multiple of that, the last strip is a single row, and the validator reports "draw primitive accesses texel … outside of the tile in COPY mode" for it. The RDP draws it correctly; nothing is wrong on screen.
+
+**Reproduce.** With the validator on, blit a 16-bit surface region whose height is `k × (4096 / pitch) + 1` rows in copy mode, for example 14 rows of a region 145–156 pixels wide (strips of 13 + 1). In this engine before Phase 3 S12c: Bench = UI step 50 under the validator, 9 errors.
+
+**In the engine.** `ui_layer_draw()` and `ui_layer_draw_part()` split such a blit into two so that no one-row last strip is sent (`src/ui/ui_blit.c`, host-tested with a model of the RDP and of the validator); the sky's panorama draws a one-row piece in 1-cycle mode ([UI.md](UI.md#blits-and-the-rdp-validator-d42-phase-3-s12c), [SKY.md](SKY.md)). A blit of one row in all cannot be split and is still reported.
+
+## 7. A font's mode block hides the render mode from rdpq's tracking
+
+**What happens.** `rdpq_text_print()` (or `rdpq_paragraph_render()`) after drawing in fill mode or copy mode can print nothing, and so can later prints in the same frame. A font sets its render mode inside a pre-recorded rspq block; rdpq's CPU-side mode tracking does not see what a block sets, still believes the earlier mode and emits the glyph rectangles for it. On the Analogue 3D this showed as menu rows vanishing after the menu was reopened.
+
+**Reproduce.** `rdpq_set_mode_fill(colour)`, a fill rectangle, then `rdpq_text_print()` with a plain monochrome font, with rdpq_text's anti-alias fix off (that fix draws a blended rectangle first and sets standard mode as a side effect, which hides the problem).
+
+**In the engine.** `text_draw()` calls `rdpq_set_mode_standard()` before every print, and paragraphs are rendered through `text_render_paragraph()`, never `rdpq_paragraph_render()` directly ([UI.md](UI.md#text-and-the-render-mode)).
+
+## 8. `RSP_WAIT_LOOP` can report a crash for an idle RSP
+
+**What happens.** `rspq_wait()` and the other waits loop under `RSP_WAIT_LOOP(200)` (`include/rsp.h:554-557`). The loop's condition tests the deadline first and calls `rsp_crashf("wait loop timed out")` when it has passed, before the loop body looks at the RSP again. When the CPU is held inside the loop for more than 200 ms by something else, the wait reports an RSP crash although the RSP has finished.
+
+**Reproduce.** A one-frame RDP log (`rdpq_debug_log(true)`) of about 1,000 lines printed from libdragon's interrupt handlers (finding 1) while the main thread sits in `rspq_wait()`; over USB the print is slower still.
+
+**In the engine.** `rdp_debug_frame_end()` waits for the RSP without a time limit before its `rspq_wait()` ([DEBUGGING.md](DEBUGGING.md)).
+
+**Suggested fix (untested).** Test the wait's own condition once more after the deadline has passed, before reporting.
+
+## By design, but worth knowing
+
+Not defects: limits and rules of the library that cost this project time. Each is explained where the engine meets it.
+
+- **A mixer channel is limited to the output rate unless raised**, and release builds do not check: a faster sound asserts `frequency … exceeds configured limit` in a debug build when it starts. Opus is always 48 kHz. `snd_init()` raises each channel group's limit to its fastest sound (D30, [AUDIO.md](AUDIO.md)).
+- **Compressed `.wav64` audio seeks only to skip points**, and there are none unless `audioconv64 --wav-seek` adds them: muted music restarts from the top ([AUDIO.md](AUDIO.md)).
+- **Any `.wav64` use links the Opus and ULC decoders** (about 40 KB); decoding Opus needs the full decoder (about 94 KB more RAM), which the engine makes opt-in (`make SND_OPUS=1`).
+- **After every `SYNC_FULL` the RSP sends no RDP command until the RDP has finished the frame** (a workaround for an RDP hardware bug). The CPU stalls on it unless the frame is recorded into a queue first: the engine's frame queue (D38, [ENGINE.md](ENGINE.md), [HARDWARE.md](HARDWARE.md)).
+- **While an rspq queue records**, `rspq_wait()`, syncpoints, deferred calls, `rspq_block_begin()` and `rspq_overlay_register()` assert; `rspq_block_run()` is allowed ([ENGINE.md](ENGINE.md)).
+- **`rdpq_tex_upload_sub()` keeps tile coordinates in the whole image's space**, and tile coordinates stop at 1023: an image wider than 1024 texels asserts. The sky's 1280-texel panorama loads its pieces by hand ([SKY.md](SKY.md)).
+- **The outlined built-in fonts leave the alpha bit clear when drawn offscreen** (they blend with coverage in place of the alpha test), so a blit of cached text skips them: text cached in a `UiLayer` needs a plain monochrome font ([UI.md](UI.md#fonts-for-cached-text)).
+- **VI registers are written after every vblank handler has run**: a handler that reads the hardware register sees the previous frame's value; `vi_read()` returns libdragon's copy, the value about to be shown (D36, [HARDWARE.md](HARDWARE.md), [DISPLAY.md](DISPLAY.md#how-a-change-reaches-the-vi)).
+- **`libdragon`'s own RSP profiler cannot be used at this pin**: with `RSPQ_PROFILE=1` the audio mixer's RSP code overflows DMEM by 8 bytes ([PROFILING.md](PROFILING.md)).
+- **Fixed upstream already:** the RSP crash in `rspq_highpri_sync` (D28, a race between the mixer's high-priority work and a buffer switch) is fixed by libdragon `7c57c409d`, which the pin includes.
+
+## After a libdragon upgrade
+
+Go through the findings again; an upgrade may fix one, and a workaround that is no longer needed is cost or a limit a game could lose.
+
+| Finding | Check | If it is fixed |
+|---|---|---|
+| 1 (D18) | `grep -n FIXME libdragon/src/rdpq/rdpq_debug.c`; Bench = UI with `BENCH_VALIDATOR=1` on the console: `VI WARNING` lines, torn flips | drop the tearing notes in DEBUGGING.md and HARDWARE.md |
+| 2 (D31) | Bench = Audio with `SND_OPUS=1` and `fresh_ring()` disabled | remove `fresh_ring()`; effects may mix encodings |
+| 3 (D46) | one Opus effect on two voices in ares | Opus effects may overlap; update AUDIO.md and EXTENDING.md |
+| 4 (gamma) | the build: the static assert on `GAMMA_CORRECT` in `engine.c` fails when the constant changes | use `GAMMA_CORRECT` again (`display_opts.c`) |
+| 5 (D44) | `grep -n 0x201 libdragon/src/display.c`; the two-photo check of DISPLAY.md | rewrite DISPLAY.md's section |
+| 6 (D42) | Bench = UI under the validator with the split in `ui_blit.c` disabled: 9 errors at step 50 | the split can go |
+| 7 (text mode) | menu rows after reopening the menu with `text_draw()`'s mode call removed | the call can go (it costs one mode command per print) |
+| 8 (wait loop) | Debug → RDP Log → Capture with the capture's own wait removed | the extra wait can go |
+
+Also after an upgrade: `libdragon make clean` (asset formats), the layout checkers (`hot_text.py`, `hot_data.py`: they name libdragon symbols and sections), the golden RDP capture, and a full benchmark baseline ([WORKFLOW.md](WORKFLOW.md), [HARDWARE.md](HARDWARE.md)).
