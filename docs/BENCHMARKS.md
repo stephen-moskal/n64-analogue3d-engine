@@ -1511,3 +1511,24 @@ Five layouts of a "warm" block, a group of cold functions that run once per draw
 | **5: `set_mode_special` and `shade_records_cold` before the zone, the light setup in it, the bind path right after** | **9.83 ms** | **−1.6 to −3.7 %** | **−2.3 to +1.7 %** | **−1.8 to +1.0 %** | **−1.1 to +0.3 %** |
 
 The zone is the I-cache lines of libdragon's buffer-switch code (`rspq_next_buffer`, `__rspq_deferred_poll`, `memset`: about 1.6 KB that the mesh phase holds but, with the frame queue, hardly ever runs). Layout 5 is the one WC8 adopts: no step is more than 1.7 % slower than the best position the linker happened to find, and the Showcase is 3.7 % faster than in the WC5 ROM (1.9 % faster than in the WC3 ROM, where the helpers lay well by chance).
+
+## Wave 5 · WC8a the warm block: per-draw cold helpers at fixed I-cache colours (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The first part of the wave's hot-changing stage, the orchestrator's: `hot_text.ld` links `lighting_vertex_setup`, `shade_records_cold`, `set_mode_special`, `tmem_bind` and `texture_bind` in a block after the hot block (layout 5 of the table above; [HARDWARE.md](HARDWARE.md), "Warm code"). The hot block itself is byte for byte the same, so the golden RDP captures hold by construction. One unattended chain: a WC7 anchor with `BENCH_KIND="ALPHA MESH"` (the WC7 ROM of the same sitting covers All, TMEM, Assets and Shade), WC8a with `BENCH_KIND="ALL TMEM ASSETS SHADE ALPHA MESH"`, its `LAYOUT_PAD=448` twin, the `make SHOWCASE=1` tour plain and padded, the `make TOUR=1` tour. Files `2026-12-03-w5-wc8a-{all,tmem,assets,shade,alpha,mesh}-...`, `2026-12-03-w5-wc8a-pad448-{all,tmem,shade,alpha,mesh}-...`, `2026-12-03-w5-wc8aanchor-{alpha,mesh}-...`.
+
+| | WC7 | WC8a | WC8a pad448 |
+|---|---|---|---|
+| Regressions in the six kinds against WC7 | | 0 | 0 |
+| 64 pillars | 14.79 ms | 14.78 ms | 14.83 ms |
+| 16 textured boxes, 1 / 8 textures (Bench = All) | 3.53 / 4.24 ms | 3.41 / 4.17 ms | 3.42 / 4.16 ms |
+| Bench = TMEM steps | | −0.6 to −4.8 % | −1.0 to −3.3 % |
+| Bench = Shade, smooth steps | | −2.2 to −3.4 % | −2.4 to −3.7 % |
+| Bench = Assets, textured and smooth meshes | | −2.3 to −3.1 % | −2.4 to −3.5 % |
+| Bench = Alpha steps | | −2.7 to +1.6 % | −1.5 to +3.1 % |
+| Bench = Mesh (flat reference) | | −0.6 to +0.4 % | −0.2 to +0.4 % |
+| Showcase tour, ten views | 8.24–11.16 ms | 8.11–10.86 ms | 8.04–10.82 ms |
+| Menu Sweep, Reset Soak (the tour ROM) | 34 items, 153 options; 0 B | the same; every `SCENE` row `tex_early=0` | |
+
+- **The point is the third column.** The padded twin now measures what the plain build measures on the texture, smooth and Showcase rows (within 0.1–1.9 %, where WC7's twin differed from WC7 by up to 2.5 % on TMEM steps and builds differed from each other by up to 5 %): the helpers no longer move with the rest of the code.
+- **Against WC7:** the Showcase 2.3 % faster in its hero view (10.22 → 9.98 ms), the texture steps 1.7–3.4 %, the smooth steps 2.2–3.4 %; object, light, shadow, particle and flat mesh steps unchanged (−0.4 to +0.4 %).
+- **Still moving:** the Alpha steps (±3 %): their mode changes run libdragon's unpinned `rdpq_mode_*` code; and the Showcase's flat view (10.37 → 10.43 ms). Static RAM is unchanged in the demo (the block's padding, 1.2 KB, came out of the pads behind it); the minimal game pays 8 KB of padding (558 → 566 KB).
