@@ -1532,3 +1532,27 @@ The first part of the wave's hot-changing stage, the orchestrator's: `hot_text.l
 - **The point is the third column.** The padded twin now measures what the plain build measures on the texture, smooth and Showcase rows (within 0.1–1.9 %, where WC7's twin differed from WC7 by up to 2.5 % on TMEM steps and builds differed from each other by up to 5 %): the helpers no longer move with the rest of the code.
 - **Against WC7:** the Showcase 2.3 % faster in its hero view (10.22 → 9.98 ms), the texture steps 1.7–3.4 %, the smooth steps 2.2–3.4 %; object, light, shadow, particle and flat mesh steps unchanged (−0.4 to +0.4 %).
 - **Still moving:** the Alpha steps (±3 %): their mode changes run libdragon's unpinned `rdpq_mode_*` code; and the Showcase's flat view (10.37 → 10.43 ms). Static RAM is unchanged in the demo (the block's padding, 1.2 KB, came out of the pads behind it); the minimal game pays 8 KB of padding (558 → 566 KB).
+
+## Wave 5 · WC8 the engine owns the per-object draw loops (2026-12-03, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The last package of the engine/game boundary and the second part of the wave's hot-changing stage (ROADMAP_v2 §7.8: F6, the hot remainders of F16 and F17): `render/instance.h` (two layouts over the pinned instance table with the loops `instance_draw`, `instance_matrix_draw`, `instance_shadow_casters`), scene objects with a mesh drawn by `scene_draw_objects`, `scene_draw_shadows()`, `floor_set_colors()`, per-camera orbit limits. No game file holds pinned code any more. One unattended chain against the WC8a ROMs of the same sitting: WC8 with `BENCH_KIND="ALL TMEM ASSETS SHADE ALPHA MESH"`, its `LAYOUT_PAD=448` twin, the `make SHOWCASE=1` tour, the `make TOUR=1` tour, then `minimal-debug.z64`. Files `2026-12-03-w5-wc8-{all,tmem,assets,shade,alpha,mesh}-...`, `2026-12-03-w5-wc8-pad448-{all,tmem,alpha,mesh}-...`.
+
+| | WC8a | WC8 | WC8 pad448 |
+|---|---|---|---|
+| Regressions in the six kinds against WC8a | | 0 | 0 |
+| 8 / 64 pillars | 2.80 / 14.78 ms | 2.73 / 14.63 ms | 2.76 / 14.67 ms |
+| 16 pillars with shadows off / blob / projected | 4.55 / 4.91 / 7.36 ms | 4.46 / 4.82 / 7.24 ms | 4.50 / 4.84 / 7.26 ms |
+| 16 textured boxes, 1 / 8 textures (Bench = All) | 3.41 / 4.17 ms | 3.37 / 4.21 ms | 3.40 / 4.25 ms |
+| Bench = Alpha steps | | −3.5 to +0.0 % | −2.3 to +0.9 % |
+| Bench = Mesh, Shade, Assets steps | | −2.2 to +1.2 %, −0.8 to −0.1 %, −3.7 to −0.2 % | −1.3 to +1.7 %, −0.7 to +0.0 %, −1.8 to −0.0 % |
+| Bench = TMEM steps | | −1.5 to +3.0 % | −0.9 to +4.7 % |
+| Showcase tour, ten views | 8.11–10.86 ms | 8.07–10.82 ms, the same draws and triangles | |
+| Menu Sweep, Reset Soak (the tour ROM) | 34 items, 153 options; 0 B | the same; every `SCENE` row `tex_early=0` | |
+| Golden RDP captures (ares, Bench = Mesh) | | 24 of 24 steps identical | |
+
+- **The engine's loops are the old loops, and a little faster.** `instance_draw` is the benchmark's object loop and `instance_matrix_draw` the Showcase's, instruction for instruction, minus the eight pattern stores per object that the compiler added for the model matrix (`ENGINE_NOINIT`): object, light, shadow and particle steps 1.0–3.1 % less CPU, about 2.3 µs per pillar. The Legacy scene's objects no longer go through a 472-byte callback each.
+- **Layout:** the hot block shrank from 25,856 to 25,248 bytes and the mesh phase from 15,604 to 15,160 (608 bytes spare, where there were 160); the warm block moved with the rare zone and shares the same lines as before (42 / 59 / 0 / 0 / 19).
+- **A game gets this for nothing:** the minimal example now draws five objects with projected shadows through the engine's paths, with no pinned code, no `hot_game.py` roots and no line in a layout file: 2.84 ms of CPU a frame at 60 FPS on the console (it was 1.49 ms with one object and no shadows). In ares 64 pillars from an instance table cost what Bench = Objects costs (25.9 against 26.1 ms there), and a scene object about 3 µs more than a table entry.
+- **The floor:** its colours are run-time values now, and its point-light path reads them from the stack where it had constants: the Showcase's floor takes 1.1 % longer (1,784 → 1,804 µs in the hero view), which the faster object loops more than pay for.
+- **Still moving:** the TMEM steps that upload a texture for nearly every object (+2.3 to +4.7 %): libdragon's upload path, about 7 KB, is not pinned; the bind path is.
+- **Not comparable with earlier runs:** Bench = Alpha step 5 (its scene objects are now drawn by the engine's path, 3.3 % faster), and the minimal game (another scene).
