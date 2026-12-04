@@ -1591,3 +1591,37 @@ Found while S7b (animated billboards and particles) was measured: its first ROM 
 - **Cost:** 17.9 KB of static RAM in the demo (818.1 → 836.0 KB) and 14 KB in the minimal game: the padding in front of the three anchors.
 - **What still moves:** the engine's and the game's own unpinned data (linked after the libraries', it moves with what is linked before it: the HUD's remaining 10–15 µs), and unpinned code (the Alpha steps, libdragon's texture upload path).
 - **The lesson for measuring:** a constant that appears in every step and in no slot the change touches is placement until shown otherwise, and a 448-byte pad only tests shifts of that size: compare symbol colours (`nm`, address modulo 8 KB for data and 16 KB for code) between the two ELFs.
+
+## Phase 3 · S7b sprite animation drawn: animated billboards, textured particles (2026-12-04, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The renderer for S7a's sheets ([SPRITE_ANIM.md](SPRITE_ANIM.md)): `render/anim_texture`, parts of a sheet in the TMEM owner, `BillboardData.anim`, `ParticleEmitterDef.sheet`. Hot-changing (`particle_draw` 1,800 → 1,948 bytes). Three review rounds; the first console run led to D47 (above). One unattended acceptance chain on the anchored layout: an anchor of the tree before the stage (`BENCH_KIND=ALL`), S7b with `BENCH_KIND="ALL SPRITES"`, its `LAYOUT_PAD=448` twin, the `make SHOWCASE=1` tour, `BENCH_KIND=SPRITES BENCH_SHOTS=1` (a picture of every step), the `make TOUR=1` tour. Files `2026-12-04-p3-s7b-anchor-all-...`, `2026-12-04-p3-s7b-{all,sprites}-...`, `2026-12-04-p3-s7b-pad448-{all,sprites}-...`.
+
+| | Anchor | S7b | S7b pad448 |
+|---|---|---|---|
+| Bench = All against the anchor | | 0 regressions, +0.2 to +2.1 % (at most 0.07 ms) | 0 regressions, +0.0 to +2.1 % |
+| 64 pillars | 14.61 ms | 14.68 ms | 14.76 ms |
+| Flat particles, 32 / 128 (Bench = All) | 1.57 / 3.15 ms | 1.60 / 3.17 ms | 1.59 / 3.16 ms |
+| 16 textured boxes, 1 / 8 textures | 3.34 / 4.19 ms | 3.37 / 4.20 ms | 3.37 / 4.20 ms |
+| Menu Sweep, Reset Soak (the tour ROM) | | 34 items, 153 options; 0 B; every `SCENE` row `tex_early=0` | |
+| Golden RDP captures (ares, Bench = Mesh); flat particle captures | | 24 of 24 identical; 6 of 6 identical | |
+
+**Bench = Sprites** (23 steps; `uploads_ok=yes` in every step whose sheets fit TMEM whole):
+
+| Step | Uploads a frame | Cost |
+|---|---|---|
+| 8 / 32 / 64 billboards of one sheet larger than TMEM (`gem_spin`, 32×32 frames), in list order | 8 / 32 / 64 | 208 / 199 / 200 µs each |
+| 32 / 64 of them grouped by frame | 8 / 8 | 131 / 118 µs each |
+| 8 / 32 / 64 billboards of one sheet that fits whole (`gem_spin16`) | 1 | 108 / 88 / 85 µs each |
+| 32 / 64 billboards of four whole sheets, grouped | 4 | 98 / 90 µs each |
+| 32 / 64 static billboards (reference) | 1 | 92 / 89 µs each |
+| 64 / 128 flat particles, additive; 128 alpha | 0 | 14.9 / 14.2 µs; 14.1 µs each |
+| 32 / 64 / 96 / 128 textured particles, additive | 1 | 28.8 / 24.8 / 23.5 / 22.9 µs each |
+| 128 textured particles, alpha; both blends | 1 | 22.9; 23.0 µs each |
+| 32 billboards + 128 textured particles | 2 | 92 µs; 22.0 µs each |
+| 16 large textured particles (the picture step) | 1 | 34.5 µs each |
+
+- **The acceptance metric holds:** uploads per frame equal the sheets on screen for sheets that fit TMEM whole, however many sprites show them. An animated billboard of such a sheet costs what a static billboard costs. A sheet larger than TMEM uploads a frame at a time: one upload per billboard in list order, one per distinct frame when the game groups them.
+- **A textured particle costs 1.6 times a flat one** (22.9 against 14.2 µs at 128): libdragon's textured triangle. The flat path is unchanged: the same RDP commands, the particle slot within 12 µs of the anchor in every step.
+- **The demo:** the Showcase's torches burn with the `flame16` sheet: its torch-lit views take 0.22–0.27 ms more than before (gate at sunset 10.65 → 10.87 ms, night wide 10.82 → 11.08 ms; `particle_us` 460–609 → 703–857 µs), its day views the same (hero 9.92 → 9.89 ms); 60 FPS in every view. The Legacy scene's crystal (one animated billboard of the oversized `gem_spin` sheet, a glint on its turn event) adds 0.40 ms of drawing there (6.58 → 6.98 ms).
+- **Pictures from the console** (`BENCH_SHOTS=1`): all four sheets draw as billboards with clean frame edges (frames are inset by half a texel), the picture step shows its sixteen flames, the Showcase's torches show flames. The first build's picture step was empty (the picture was taken before its slow emitter had spawned): it now starts full, and logs how many particles are alive at the picture's frame.
+- **Budgets:** ROM 624 → 640 KB, static RAM 836.0 → 852.0 KB (the sprite benchmark, the engine's sheet code, the four 16-texel sheets); the particle phase has 176 bytes of its I-cache span left and its stack starts 0x30 above the particle pool in the debug build.
