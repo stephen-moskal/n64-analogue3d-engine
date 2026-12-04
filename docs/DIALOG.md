@@ -230,7 +230,7 @@ Compiled text is rdpq_text-ready: colours are `^NN` style switches (ids 2–6, b
 | Localisation | one bank per language (`demo.en.json`, `demo.fr.json`) with the same conversation and line ids; load the one for the chosen language. The fonts cover ASCII only: accented text needs a font with a wider `--range` |
 | More than 4 choices | `MAX_CHOICES` in the compiler, `DIALOG_CHOICE_MAX` in `dialog.h`; the text box's choice list grows upwards (`UI_H`) |
 | Another look | a `UiStyle` (colours, fonts, `tb_*` layout); the text box needs no code changes |
-| A different UI | use `DialogRunner` alone: `dialog_speaker()`, `dialog_text()` (strip `^NN` and the control bytes), `choice_text[]`, `dialog_advance()`, `dialog_choose()` |
+| A different UI | use `DialogRunner` alone: `dialog_speaker()`, `dialog_text()` (strip `^NN` and the control bytes), `choice_text[]`, `dialog_advance()`, `dialog_choose()`; `dialog_running()` says whether a conversation is on, `dialog_stop()` ends it |
 
 Not yet: saving the game's flags (conditions ask the game, which owns its state), and variables that change while a line is on screen.
 

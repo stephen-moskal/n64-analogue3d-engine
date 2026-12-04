@@ -29,7 +29,10 @@
  * around the shadow and floor code (the block is longer than the cache, so
  * its tail wraps onto its head: tail code shares lines only with head code).
  * Both keep the function out of line and unrenamed (noipa), so it stays in
- * its section and tools/hot_text.py finds it by name.
+ * its section and tools/hot_text.py finds it by name. The engine's own
+ * per-object loops use them (render/instance.c, scene_draw_objects() in
+ * scene/scene.c, the shadow passes): a game that draws through those writes
+ * no pinned code (docs/RENDERING.md, "Drawing many objects").
  *
  * ENGINE_HOT_FLOOR pins a helper only the floor uses, defined in another
  * file, next to the floor code in the head instead of with its own file's

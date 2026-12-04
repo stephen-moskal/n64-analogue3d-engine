@@ -36,19 +36,20 @@ Frame queue:             the frame's commands recorded, run on the RSP when the 
 
 ## Display Configuration
 
-From `engine_init()` (`src/engine/engine.c`); the constants are in `src/engine/engine_config.h`:
+From `engine_init_ex()` (`src/engine/engine.c`); the constants are in `src/engine/engine_config.h`, the gamma and VI filter at boot come from the game's `EngineConfig` ([ENGINE.md](ENGINE.md#configuration-engineconfig)):
 
 ```c
-display_init((resolution_t){ .width = ENGINE_SCREEN_W, .height = ENGINE_SCREEN_H, .interlaced = INTERLACE_OFF },
-             DEPTH_16_BPP, ENGINE_FB_COUNT, GAMMA_NONE, FILTERS_RESAMPLE);
+display_init(screen_res, DEPTH_16_BPP, ENGINE_FB_COUNT,       // screen_res: ENGINE_SCREEN_W x ENGINE_SCREEN_H, not interlaced
+             (gamma_t)display_gamma_bits(engine_cfg.gamma),
+             (filter_options_t)display_filter_preset(engine_cfg.vi_filter));
 ```
 
 | Parameter | Value | Notes |
 |-----------|-------|-------|
-| Resolution | 320x240 (`ENGINE_SCREEN_W/H`) | Low-res mode (standard for N64) |
+| Resolution | 320x240 (`ENGINE_SCREEN_W/H`) | Low-res mode (standard for N64); fixed ([CONFIG.md](CONFIG.md#the-screen-resolution)) |
 | Color depth | 16-bit (RGBA5551) | 2 bytes per pixel |
 | Framebuffers | 3 (`ENGINE_FB_COUNT`, triple buffered) | Smooth animation, ~450KB RDRAM |
-| Gamma | None | Linear color space |
+| Gamma, VI filter | Off, Bilinear by default | `EngineConfig.gamma` / `.vi_filter` at boot, `engine_set_gamma()` / `engine_set_vi_filter()` at run time ([DISPLAY.md](DISPLAY.md)) |
 
 ## Z-Buffer
 
@@ -183,7 +184,7 @@ The engine uses:
 - `TRIFMT_ZBUF` for flat-colored Z-buffered geometry: flat-shaded mesh materials when fog is OFF, the floor, shadows and particles (no texture coords)
 - `TRIFMT_ZBUF_SHADE` for untextured mesh materials with hardware fog (shade RGB = lit color, shade A = fog factor), and for smooth ones with or without fog (shade RGB = each vertex's lit color, A = 1 without fog)
 - `TRIFMT_ZBUF_SHADE_TEX` for textured mesh materials with hardware fog, and smooth textured ones
-- `TRIFMT_FILL` for the scene transition fade (2D triangles in standard mode with the blender); UI panels are rectangles (`ui_rect()`)
+- none for the scene transition fade and the colour grade: each is one blended full-screen rectangle (`postfx.c`, since Phase 3 S9; before, the fade was two `TRIFMT_FILL` triangles); UI panels are rectangles (`ui_rect()`)
 
 A textured format with a flat combiner is an RDP error the validator reports (defect D2): `mesh_draw()` picks the format from the material type, its shading and the fog state, and the combiner with it (`RDPQ_COMBINER_SHADE` / `TEX_SHADE` for the shade formats).
 
@@ -256,7 +257,7 @@ Smooth materials keep both tests: a planar smooth group is still culled once by 
 
 ## Lighting
 
-Blinn-Phong lighting computed on the CPU before rasterization. Each material says how (`Material.shading`, [MESH_SYSTEM.md](MESH_SYSTEM.md)): flat, once per planar face group and once per triangle (with the average of its vertex normals) for curved groups, or smooth (Gouraud, Phase 3 S5), once per vertex with the RDP interpolating the colours across each triangle. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full lighting model.
+Blinn-Phong lighting computed on the CPU before rasterization. Each material says how (`Material.shading`, [MESH_SYSTEM.md](MESH_SYSTEM.md)): flat, once per planar face group and once per triangle (with the average of its vertex normals) for curved groups, or smooth (Gouraud, Phase 3 S5), once per vertex with the RDP interpolating the colours across each triangle. See [LIGHTING.md](LIGHTING.md) for the full lighting model and its API.
 
 ### Flat shading
 
@@ -275,9 +276,9 @@ A smooth group's vertices are lit after the vertex cache has transformed them (`
 - **Lighting space, chosen once per draw** (`lighting_vertex_setup()`, at the draw's first smooth group). When the model's 3×3 part is a rotation times a uniform scale (`mat4_from_srt()` with equal scales: equal column lengths and det = s³), the lights are taken into object space once: the sun and half vectors by Rᵀ, the point lights by M⁻¹. A vertex then uses its own unit normal and position as they are: no transform, no normalisation, and without point lights no square root or division. Any other matrix (non-uniform scale, shear, a mirror) lights in world space: each normal goes through the normal matrix and is normalised, each position through the model matrix, as the flat path does. In ares the forced world space (`mesh_debug_set_world_light()`, Bench = Shade variants 10 and 11) cost 38 % more `objects` time on 64 smooth spheres, 25 % more with four point lights.
 - **Point lights** are culled once per draw: one whose sphere misses the object's world bounding sphere adds exactly 0 to every vertex and is left out. Each one that reaches costs a square root and a division per vertex in range.
 - **Specular per vertex** (accepted in review: the S5 brief's per-group specular would look wrong on curved groups, whose averaged normal is meaningless). The highlight is evaluated at each vertex, with the half vector `lighting_calculate()` uses (sun direction plus the camera's view direction, normalised once per draw). `lighting_vertex()` raises n·h to the shininess by squaring it `lighting_spec_squarings(shininess)` times, a count taken once per draw into `LightVertex`: exactly `fast_pow_int()`'s product for a power of two, and for any other value the power of two below it (12 is lit as 8; below 2 the term is n·h itself, where `lighting_calculate()` gives 1). `LightConfig.shininess` should therefore be a power of two (the engine uses 8); `lighting_vertex_setup()` asserts it in debug builds, and `tests/host/test_lighting.c` documents the rounding.
-- **Where the code sits.** `shade_records()` with the per-vertex loop is `ENGINE_HOT` in the mesh phase; the per-draw setup and the world-space loop are cold (`shade_records_cold()`, `lighting_vertex_setup()`): the mesh phase's share of the hot block had no room for them. The first smooth group of every draw therefore runs ~1.2 KB of cold code once (the setup); with the mesh phase covering 15.3 of the I-cache's 16 KB, that code evicts hot lines every time, a fixed cost per smooth draw that ares does not show (Bench = Shade's 64 boulders, smooth against flat, measure it on the console). `LightVertex` (the per-draw lighting inputs and the lights in lighting space, 168 bytes) lives on `mesh_draw()`'s stack: nothing per-vertex is static.
+- **Where the code sits.** `shade_records()` with the per-vertex loop is `ENGINE_HOT` in the mesh phase; the per-draw setup and the world-space loop are cold (`shade_records_cold()`, `lighting_vertex_setup()`): the mesh phase's share of the hot block had no room for them. The first smooth group of every draw therefore runs ~1.2 KB of cold code once (the setup), a fixed cost per smooth draw that ares does not show (Bench = Shade's 64 boulders, smooth against flat, measure it on the console). With the mesh phase covering 15.4 of the I-cache's 16 KB, where that code sits decides what it evicts: since Wave 5 WC8 the per-draw cold helpers are linked in the warm block at measured places, `lighting_vertex_setup` on the lines of libdragon's rarely-run buffer switch, which share no line with the rest of the mesh code ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement), "Warm code"). `LightVertex` (the per-draw lighting inputs and the lights in lighting space, 168 bytes) lives on `mesh_draw()`'s stack: nothing per-vertex is static.
 - **Alpha without fog.** A smooth group's records take the shaded layout, and `fill_records()` writes A = 1 − `fog_calculate_factor(w)` for them as for fogged ones: with fog off that is a call per vertex that returns 0. Skipping it measured +32 bytes in the debug build's mesh phase (−4 in release), so it was not taken while the mesh phase is this full.
-- **Override.** `mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat (read once per draw, release builds too): the demo's Lighting > Shading, the viewer's C-Right, Bench = Shade's flat variants, and every step of Bench = Mesh, which stays the flat reference (its spheres and its golden RDP captures, `docs/benchmarks/2026-12-03-p3-d45-mesh-rdplog-ares.csv`, keep their meaning).
+- **Override.** `mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat (read once per draw, release builds too; `mesh_get_shading_override()` reads it; every `scene_init()` puts it back to the game's default unless `SCENE_INHERIT_SHADING`): the demo's Lighting > Shading, the viewer's C-Right, Bench = Shade's flat variants, and every step of Bench = Mesh, which stays the flat reference (its spheres and its golden RDP captures, `docs/benchmarks/2026-12-03-p3-d45-mesh-rdplog-ares.csv`, keep their meaning).
 - **Cost.** In ares, 16–64 smooth spheres took 13 % less `objects` time than the same spheres flat (a curved group lights each of its 72 vertices with a few dot products instead of each of its ~29 drawn triangles through `lighting_calculate()`), 19 % less with fog, 3 % more with four point lights. Console numbers: [BENCHMARKS.md](BENCHMARKS.md).
 
 ### Bench = Shade
@@ -315,7 +316,7 @@ rdpq_set_prim_color(color);                      // e.g. RGBA32(0, 0, 0, 160)
 rdpq_fill_rectangle(x0, y0, x1, y1);             // rectangles are safe in any mode
 ```
 
-This blends with the existing framebuffer contents. Opaque rectangles use fill mode instead (faster), and the fade draws two `TRIFMT_FILL` triangles in the blended mode (`scene.c`). Meshes blend through their materials: [Transparency](#transparency-phase-3-s8).
+This blends with the existing framebuffer contents. Opaque rectangles use fill mode instead (faster); the scene fade and the colour grade are one such blended rectangle each over the whole screen (`postfx_draw_fade()`, `postfx_draw_grade()` in `postfx.c`). Meshes blend through their materials: [Transparency](#transparency-phase-3-s8).
 
 ## Transparency (Phase 3 S8)
 
@@ -554,7 +555,7 @@ static void grove_draw(Scene *scene) {
 ```
 
 - **Entries.** `Instance` is `{position, scale, mesh, shadow_bound}`, 32 bytes, unrotated. `instance_add()` returns the entry's index, or -1 when the table is full or the mesh is NULL (debug builds log the first time); `instance_set()` rewrites one and `instance_set_mesh()` its mesh alone (a level of detail); `instance_get(i)` gives the entry for direct writes in update code (a moving prop's `position`, `scale`, `shadow_bound`), its `mesh` const there, because the drawing loop reads it and a NULL would crash it; `instance_truncate()` and `instance_clear()` shorten it. The loops draw entries `[0, instance_count())` in table order. An entry keeps its mesh pointer: the mesh must stay valid while an entry names it (truncate or clear the table before `mesh_cleanup()` of a mesh it draws; after `on_cleanup` nothing draws until the next `scene_init()` empties the table).
-- **Matrix entries.** `instance_matrix_add(mesh, &model)` copies the matrix (NULL: identity); `instance_matrix_model(i)` returns entry i's matrix to write into, for example `mat4_from_srt(instance_matrix_model(relic), &scale, tilt, yaw, 0, &pos)` every frame for a turning relic and once for props that stand still; `instance_matrix_set_mesh()` changes a level of detail. The matrices and the mesh pointers are two arrays side by side, 68 bytes an entry, so 22 fit the part of the block that a shadow loop may read (the Showcase draws its 22 props this way).
+- **Matrix entries.** `instance_matrix_add(mesh, &model)` copies the matrix (NULL: identity); `instance_matrix_model(i)` returns entry i's matrix to write into, for example `mat4_from_srt(instance_matrix_model(relic), &scale, tilt, yaw, 0, &pos)` every frame for a turning relic and once for props that stand still; `instance_matrix_set_mesh()` changes a level of detail, `instance_matrix_mesh(i)` reads an entry's mesh, and `instance_matrix_count()`, `instance_matrix_truncate()` and `instance_matrix_clear()` work as their position-table twins. The matrices and the mesh pointers are two arrays side by side, 68 bytes an entry, so 22 fit the part of the block that a shadow loop may read (the Showcase draws its 22 props this way).
 - **Shadows of a table.** `instance_draw_shadows()` draws nothing when `light->shadow.mode` is `SHADOW_OFF`, else every entry's shadow: projected (the entry's own mesh and matrix) or a blob sized by `shadow_bound`. `instance_add()` and `instance_set()` set it to the mesh's bounding radius times the wider horizontal scale, the object's footprint; write your own value to size a blob differently (the benchmark keeps the size its blobs had before WC8). The pass is profiled as "shadows". `instance_shadow_casters()` is the loop alone, for one `shadow_begin()` / `shadow_end()` around the table's and the scene objects' casters (`scene_shadow_casters()`). The matrix table has no engine shadow pass: a game that wants one draws it from its own list with `shadow_draw_blob()` / `shadow_draw_projected()`, as the Showcase does (its casters choose blob or projected one by one).
 - **Order.** `instance_order_by_texture()` groups the entries by texture, those TMEM holds first ([TEXTURES.md](TEXTURES.md); call it at setup for a static grouping, or in `on_update` every frame). `instance_order_back_to_front(scene_view_camera())` moves the translucent entries behind the opaque ones, farthest first: call it at the top of `on_draw` every frame the camera or the entries move, as for any table ([The draw order](#the-draw-order)); a texture grouping of the opaque entries survives it. `instance_matrix_order_by_texture()` and `instance_matrix_order_back_to_front()` do the same for the matrix layout, both arrays together. Ordering moves entries: an index kept from `instance_add()` names another entry afterwards.
 - **Scene objects:** an object with a mesh and no `on_draw` is drawn by the engine with `mat4_from_srt(scale, rotation, position)`, in the scene's order ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)); `scene_draw_shadows(scene)` in `on_draw` draws the shadows of the visible ones with `SCENE_OBJ_CASTS_SHADOW` and a mesh (blob size: the same footprint rule).

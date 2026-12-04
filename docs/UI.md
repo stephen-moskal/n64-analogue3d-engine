@@ -158,7 +158,7 @@ What such a font must be:
 `text_draw()` calls `rdpq_set_mode_standard()` before each print.
 - The font sets its own render mode inside a pre-recorded rspq block, which libdragon's CPU-side mode tracking doesn't see.
 - Without that call, the CPU still believes the previous mode (fill from a panel line, copy from a layer blit) and emits the glyph rectangles for it. The text then comes out invisible, which showed up on the A3D as menu rows vanishing after the menu was reopened.
-- rdpq_text's own "anti-alias fix" rectangle (a blended rectangle behind every print) used to set standard mode as a side effect. The display has no VI anti-aliasing (`FILTERS_RESAMPLE`), so that rectangle is disabled (`TEXT_AA_FIX 0` in `text.c`); in a layer it would also draw dark boxes.
+- rdpq_text's own "anti-alias fix" rectangle (a blended rectangle behind every print) used to set standard mode as a side effect. The display boots without VI anti-aliasing (the Bilinear filter; the AA modes are a player's option, [DISPLAY.md](DISPLAY.md#what-to-expect-in-this-engine)), and the plain UI fonts the engine caches have no partial coverage to blend, so that rectangle is disabled (`TEXT_AA_FIX 0` in `text.c`); in a layer it would also draw dark boxes.
 - The same applies to a paragraph laid out with `rdpq_paragraph_build()`: render it with `text_render_paragraph()`, never `rdpq_paragraph_render()` directly. In S5.3 a page rendered straight after a canvas's fill-mode clear still showed, but every `text_draw()` into another layer later in the frame wrote nothing (the text box's speaker names vanished; found by reading the layer surface back after `rspq_wait()`).
 
 ## UiStyle
@@ -238,7 +238,7 @@ if (hud_panel_due(&hud))                               // true every 10th frame
 hud_panel_draw(&hud, style);                           // backdrop, shadow and the cached text
 ```
 
-A panel is a `UiLayer` at a screen position with a refresh rate. Content is gathered and formatted only when the panel is due, and a line re-renders only if its text changed. The demo HUD is two panels, both refreshing every 10 frames (~6 Hz) with a budget of 2 lines per frame:
+A panel is a `UiLayer` at a screen position with a refresh rate (`hud_panel_set()` takes a ready string, `hud_panel_setf()` a format). Content is gathered and formatted only when the panel is due, and a line re-renders only if its text changed. The demo HUD is two panels, both refreshing every 10 frames (~6 Hz) with a budget of 2 lines per frame:
 - a title panel (20, 10, 280 × 14);
 - a bottom band (0, 186, 320 × 38) with three readouts on the left and three right-aligned.
 

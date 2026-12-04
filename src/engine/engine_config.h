@@ -2,8 +2,11 @@
 #define ENGINE_CONFIG_H
 
 // Engine-wide build constants (ROADMAP_v2 D9). One place for the screen
-// format and the limits the renderer derives from it; change them here, never
-// as literals in render code. Compile-time, so hot loops fold them.
+// format and the limits the renderer derives from it: render code uses these,
+// never literals. Compile-time, so hot loops fold them. The screen format is
+// nevertheless fixed at 320x240, 16-bit, three framebuffers today: the menu
+// and text box layouts, the overlay, the panorama and the VI filters assume
+// it (docs/CONFIG.md, "The screen resolution", lists what a change touches).
 
 // Frame buffer: 320x240, 16-bit, triple-buffered (display_init in engine.c)
 #define ENGINE_SCREEN_W     320

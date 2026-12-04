@@ -65,9 +65,9 @@ _Static_assert(sizeof(void *) != 4 || sizeof(Instance) == 32,
 #define INSTANCE_MAX         (ENGINE_INSTANCE_TABLE_BYTES / (int)sizeof(Instance))   // 64
 #define INSTANCE_SHADOW_HOT  (ENGINE_INSTANCE_TABLE_HOT / (int)sizeof(Instance))     // 48
 
-// Appends an entry; returns its index, or -1 when the table holds
-// INSTANCE_MAX entries (debug builds log the first time). Empties the matrix
-// layout if that was the table's.
+// Appends an entry; returns its index, or -1 when the mesh is NULL or the
+// table holds INSTANCE_MAX entries (debug builds log the first time). Empties
+// the matrix layout if that was the table's.
 int  instance_add(const Mesh *mesh, vec3_t position, vec3_t scale);
 // Rewrites entry i (shadow_bound included); out of range: nothing
 void instance_set(int i, const Mesh *mesh, vec3_t position, vec3_t scale);
@@ -121,8 +121,9 @@ typedef struct {
 _Static_assert(sizeof(InstanceMatrixTable) <= ENGINE_INSTANCE_TABLE_HOT, "the matrix table stays in the block's hot part");
 
 // Appends an entry (the matrix is copied; NULL: identity); returns its index,
-// or -1 when the table holds INSTANCE_MATRIX_MAX entries (debug builds log the
-// first time). Empties the position layout if that was the table's.
+// or -1 when the mesh is NULL or the table holds INSTANCE_MATRIX_MAX entries
+// (debug builds log the first time). Empties the position layout if that was
+// the table's.
 int  instance_matrix_add(const Mesh *mesh, const mat4_t *model);
 // Entry i's matrix for writing in update code (mat4_from_srt() straight into
 // it); NULL outside [0, instance_matrix_count()). The meshes are read and set

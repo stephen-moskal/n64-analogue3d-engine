@@ -188,7 +188,9 @@ typedef struct {
 // Starts a scene from defaults, then runs its on_init: the engine-wide state
 // of the SCENE_INHERIT_* set back to the game's defaults (scene_reset_engine_state,
 // below; except what scene->inherit keeps), no objects, empty collision and
-// physics worlds, lighting_init() on scene->lighting,
+// physics worlds, the mesh geometry placement restarted (mesh_placement_reset),
+// the engine's instance tables emptied (render/instance.h), lighting_init() on
+// scene->lighting,
 // camera_init(&scene->camera, &CAMERA_DEFAULT) (a scene that sets no camera
 // does not inherit the previous scene's), the declared textures loaded.
 // The same for a soft reset (reset_requested) as for a switch.

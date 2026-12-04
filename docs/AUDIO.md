@@ -313,7 +313,7 @@ Audio initialized: 22050 Hz, 12 channels (8 SFX voices); fastest music 22050 Hz,
 
 ### Limits and their defines
 
-All are compile-time defines at the top of `src/audio/audio.h`, each in an `#ifndef`: override one for the whole build with a `CFLAGS` line in the Makefile, then rebuild from clean (`make clean`: make does not track `CFLAGS`, [CONFIG.md](CONFIG.md#audio-srcaudio) says what each costs):
+All are compile-time defines at the top of `src/audio/audio.h`, each in an `#ifndef`: override one for the whole build with a `CFLAGS` line in the game's `game.mk` (the demo's: `src/scenes/game.mk`), then rebuild from clean (`make clean`, with `GAME=<dir>` for a game of its own: make does not track `CFLAGS`; [CONFIG.md](CONFIG.md#how-to-change-a-limit) has the rule, [CONFIG.md](CONFIG.md#audio-srcaudio) what each costs):
 
 ```make
 CFLAGS += -DSND_MAX_SOUNDS=128
@@ -393,7 +393,7 @@ The benchmark restores the poll point and the mix mode when it ends.
 - Muted music restarts from the top when it becomes audible again.
 - Eight effect voices and two music slots by default, so a third track during a crossfade cuts the oldest. There is one listener.
 - One bank at a time, of at most `SND_MAX_SOUNDS` rows (64 by default). Switching banks stops every sound at once, music included, and ids then name the new bank's rows ([Switching banks between levels](#switching-banks-between-levels)).
-- The output rate, the latency, the voices, the music slots and the bank size are compile-time defines in `src/audio/audio.h` (`SND_OUTPUT_HZ` 22,050, `SND_OUTPUT_LATENCY` 4, `SND_VOICES` 8, `SND_MUSIC_SLOTS` 2, `SND_MAX_SOUNDS` 64), each overridable from the Makefile ([Limits and their defines](#limits-and-their-defines)); [CONFIG.md](CONFIG.md#audio-srcaudio) says what each costs.
+- The output rate, the latency, the voices, the music slots and the bank size are compile-time defines in `src/audio/audio.h` (`SND_OUTPUT_HZ` 22,050, `SND_OUTPUT_LATENCY` 4, `SND_VOICES` 8, `SND_MUSIC_SLOTS` 2, `SND_MAX_SOUNDS` 64), each overridable from the game's `game.mk` ([Limits and their defines](#limits-and-their-defines)); [CONFIG.md](CONFIG.md#audio-srcaudio) says what each costs.
 
 ## Source files
 
@@ -406,4 +406,4 @@ The benchmark restores the poll point and the mix mode when it ends.
 | [src/engine/engine.c](../src/engine/engine.c) | `snd_init()`, and `audio_poll()` at the three poll points |
 | [tests/host/test_audio.c](../tests/host/test_audio.c) | bank lookup, voice stealing and positional gain tests |
 | [tools/gen_placeholder_audio.py](../tools/gen_placeholder_audio.py) | regenerates the placeholder WAVs |
-| [Makefile](../Makefile) | WAV/XM conversion, `AUDIOCONV_*_FLAGS`, `SND_OPUS`, debug-only data |
+| [Makefile](../Makefile), [src/scenes/game.mk](../src/scenes/game.mk) | WAV/XM conversion, `AUDIOCONV_*_FLAGS`, `SND_OPUS`; the demo's debug-only encodings (`GAME_DEBUG_ASSETS` in `game.mk`) |

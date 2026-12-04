@@ -91,8 +91,8 @@ static void view_light_clamp(const Scene *scene) {
 // --- Scene lifecycle ---
 
 void scene_init(Scene *scene) {
-    // Engine-wide state (fog, sky, grade, panorama, shading override, action
-    // names, rumble) back to the game's defaults, except what the scene
+    // Engine-wide state (fog, sky, grade, panorama, shading override, floor
+    // colours, action names, rumble) back to the game's defaults, except what the scene
     // inherits (F23, scene_reset.c): no scene draws with what the last one left
     scene_reset_engine_state(scene->inherit);
 

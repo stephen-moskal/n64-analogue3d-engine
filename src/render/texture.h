@@ -101,8 +101,9 @@ void texture_free_stats(TextureFreeStats *out);
 // `stride` bytes (at most 128), each holding a `const Mesh *` at
 // `mesh_offset`. A mesh's key is the slot of its first group with triangles
 // and a textured material; a mesh with several textures is ordered by that
-// one; an entry with no textured mesh counts as untextured. The scene's
-// pinned loop then draws the table in its new order.
+// one; an entry with no textured mesh counts as untextured. The loop that
+// draws the table then draws it in its new order. The engine's instance
+// tables have this built in (instance_order_by_texture(), render/instance.h).
 void texture_order_table(void *table, int n, int stride, int mesh_offset);
 
 #endif

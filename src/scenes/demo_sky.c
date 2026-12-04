@@ -13,7 +13,7 @@ static int  sky_shown = -1;         // the sky's state the Panorama option was g
 static int  graded_preset = -2;     // the atmosphere preset Auto was resolved for
 
 void demo_sky_init(void) {
-    // demo_init's settings_invalidate() has both options applied by the
+    // The scene's init (menu_driver_begin: settings_invalidate) has both options applied by the
     // first update. The demo draws particles in its post-draw: the grade
     // comes after them, not in scene_draw()
     grade_set_deferred(true);

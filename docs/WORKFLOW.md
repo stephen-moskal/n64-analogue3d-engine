@@ -17,7 +17,7 @@ sc64deployer upload .\engine-debug.z64
 # then power on / reset the console — the cart is set to boot the ROM directly
 ```
 
-`libdragon make clean` removes `build/`, the ROM and the generated outputs under `filesystem/` (`*.sprite`, `audio/`, `fonts/`, `dialog/`, `meshes/`, `anim/`); the next `make` regenerates them from `assets/`. Do this whenever the libdragon submodule changes (asset formats are version-specific).
+`libdragon make clean` removes the demo's build folders (`build/debug*`, `build/release*`), its ROMs and the generated outputs under `filesystem/` (`*.sprite`, `audio/`, `fonts/`, `dialog/`, `meshes/`, `anim/`); the next `make` regenerates them from `assets/`. The rest of `build/` stays: console logs, pictures and benchmark CSVs live there, and so do other games' builds (`build/games/`). Clean whenever the libdragon submodule changes (asset formats are version-specific) and after changing a `-D` define in a `game.mk` (make does not track `CFLAGS`).
 
 The same loop builds any other game on the engine with `GAME=<dir>`: `libdragon make GAME=examples/minimal` builds the minimal example into `build/games/minimal/` and `minimal-debug.z64` ([GETTING_STARTED.md](GETTING_STARTED.md)); its assets come from `<dir>/assets/` and go to `build/games/<name>/filesystem/`, and `libdragon make GAME=<dir> clean` removes that game's build only.
 
@@ -110,9 +110,9 @@ Sources live in `assets/`; `make` converts them with the container's tools into 
 
 | Source | Tool (Makefile rule) | Output | Loaded with |
 |--------|----------------------|--------|-------------|
-| `assets/*.png` | `mksprite $(MKSPRITE_FLAGS)` (`--format RGBA16`), or the flags of the sprite's sidecar `assets/<name>.mksprite` (one line; the cube faces, the billboards, the sprite sheets and the panorama use `--format CI4`); a sprite is rebuilt when its sidecar changes | `filesystem/*.sprite` | `texture_load_slot(slot, "rom:/name.sprite")` or a scene's `texture_paths` for textures `mesh_draw()` draws ([TEXTURES.md](TEXTURES.md)); `sprite_load()` for anything else |
+| `assets/*.png` | `mksprite $(MKSPRITE_FLAGS)` (`--format RGBA16`), or the flags of the sprite's sidecar `assets/<name>.mksprite` (one line; the cube faces, the billboards, the sprite sheets and the panorama use `--format CI4`); a sprite is rebuilt when its sidecar changes | `filesystem/*.sprite` | `texture_load_slot(slot, "rom:/name.sprite")`, `texture_load(path, lo, hi)` (the lowest free slot of a range) or a scene's `texture_paths` for textures `mesh_draw()` draws ([TEXTURES.md](TEXTURES.md)); `sprite_load()` for anything else |
 | `assets/sky_panorama.png` + `.mksprite` (`--format CI4`) | the sprite rule; the image must follow the panorama contract (1280×64, 16 colours, entry 0 transparent, entry 1 the haze, horizon at row 56: [SKY.md](SKY.md#panorama-contract)) | `filesystem/sky_panorama.sprite` | `skybox_load("rom:/sky_panorama.sprite")` |
-| `assets/audio/sfx/*.wav` | `audioconv64 $(AUDIOCONV_SFX_FLAGS)` (VADPCM) | `filesystem/audio/sfx/*.wav64` | opened by `snd_init()` from the `sound_bank` table, played with `snd_play()` / `snd_play_at()` |
+| `assets/audio/sfx/*.wav` | `audioconv64 $(AUDIOCONV_SFX_FLAGS)` (VADPCM) | `filesystem/audio/sfx/*.wav64` | a row of the game's sound bank (`snd_set_bank()`, [AUDIO.md](AUDIO.md#the-sound-bank)), opened when the bank loads, played with `snd_play()` / `snd_play_at()` |
 | `assets/audio/music/*.wav` | `audioconv64 $(AUDIOCONV_MUSIC_FLAGS)` (VADPCM) | `filesystem/audio/music/*.wav64` | `snd_music_play()` (looped, crossfaded) |
 | `assets/audio/music/demo.wav` (debug builds) | `audioconv64 --wav-compress 0` / `3` | `build/<variant>/fs-debug/audio/bench/*.wav64` | the audio benchmark's other encodings; debug ROMs only (AUDIO.md) |
 | `assets/fonts/*.ttf` | `mkfont --monochrome --range 20-7F` | `filesystem/fonts/*.font64` | UI fonts for cached text (docs/UI.md) |

@@ -1,6 +1,6 @@
 # Documentation Index
 
-Where to read for a task, which parts of the source tree are the engine and which are the demo game, and what every document is for. As of 2026-12-03 (Phase 3, Wave 4).
+Where to read for a task, which parts of the source tree are the engine and which are the demo game, and what every document is for. As of 2026-12-03 (Phase 3, after Wave 5: the engine/game boundary).
 
 **Start here.** [README.md](../README.md) says what the engine is and what the ROM shows; [SETUP.md](SETUP.md) gets the toolchain running; [GETTING_STARTED.md](GETTING_STARTED.md) then builds the minimal example game (`examples/minimal/`), reads its source with you and starts your own game from a copy of it; [WORKFLOW.md](WORKFLOW.md) is the daily build, run and test loop; [ARCHITECTURE.md](ARCHITECTURE.md) is the overview of the hardware, the frame and the modules; [EXTENDING.md](EXTENDING.md) holds the step-by-step recipes. [Engine or game](#engine-or-game-the-source-tree) below says which files are which and what a game of its own still cannot do.
 
@@ -15,16 +15,18 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | choose what the engine sets up (audio, fonts, the display at boot) | [ENGINE.md](ENGINE.md#configuration-engineconfig) (`engine_init_ex()`, `EngineConfig`) | — |
 | add a scene | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#defining-a-scene) (lifecycle, objects, transitions) | [Add a scene](EXTENDING.md#add-a-scene) |
 | boot the game into my own scene | [GETTING_STARTED.md](GETTING_STARTED.md#starting-the-engine), [ENGINE.md](ENGINE.md#using-it) (the `scene_manager_switch()` before `engine_run()`) | [Start a new game](EXTENDING.md#start-a-new-game) |
+| know what a scene must set up, what the engine resets between scenes and what persists | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from) (`scene_init()`, `Scene.inherit`), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#scene-lifecycle) | [Add a scene](EXTENDING.md#add-a-scene) (its gotchas) |
 | draw a mesh made in Blender | [BLENDER_MCP.md](BLENDER_MCP.md#runtime-meshes), [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4) (`mesh_load()`, the rules, MSH1), [VIEWER.md](VIEWER.md) (look at it first) | [Add a Blender mesh](EXTENDING.md#add-a-blender-mesh) |
 | build a mesh in C | [MESH_SYSTEM.md](MESH_SYSTEM.md#building) | [Add a mesh](EXTENDING.md#add-a-mesh) |
 | give a mesh levels of detail | [LOD.md](LOD.md#chains-from-files) | no recipe yet: [LOD.md](LOD.md#selection) |
 | draw many objects fast | [RENDERING.md](RENDERING.md#drawing-many-objects) (the engine's pinned paths: scene objects, the instance tables `render/instance.h`, the shadow passes), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn), [TEXTURES.md](TEXTURES.md#draw-order-by-texture) | [Draw many objects](EXTENDING.md#draw-many-objects); [SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide) (a decision guide) |
-| texture it | [TEXTURES.md](TEXTURES.md) (slots, RGBA16 or CI4, the TMEM owner) | [Add a texture](EXTENDING.md#add-a-texture) |
+| texture it, load textures into slots | [TEXTURES.md](TEXTURES.md) (slots, `texture_load()`, RGBA16 or CI4, the TMEM owner), [MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh) (a runtime mesh's textures: `mesh_textures`) | [Add a texture](EXTENDING.md#add-a-texture) |
+| make it translucent, or lay a decal on a surface | [RENDERING.md](RENDERING.md#transparency-phase-3-s8), [RENDERING.md](RENDERING.md#decals-phase-3-s8) | [Add a translucent object](EXTENDING.md#add-a-translucent-object), [Add a decal](EXTENDING.md#add-a-decal) |
 | light it: sun, ambient, point lights | [LIGHTING.md](LIGHTING.md#lighting-lightconfig) | no recipe yet: [LIGHTING.md](LIGHTING.md#a-minimal-lit-scene) |
 | shade it smooth (Gouraud) | [RENDERING.md](RENDERING.md#smooth-shading-gouraud), [MESH_SYSTEM.md](MESH_SYSTEM.md#material) | no recipe yet: [LIGHTING.md](LIGHTING.md#smooth-shading-what-changes) |
 | make a light flicker or move | [LIGHT_ANIM.md](LIGHT_ANIM.md) | no recipe yet: [LIGHT_ANIM.md](LIGHT_ANIM.md#types) |
-| add shadows and the floor | [LIGHTING.md](LIGHTING.md#shadows), [LIGHTING.md](LIGHTING.md#the-floor) | no recipe yet: [LIGHTING.md](LIGHTING.md#a-minimal-lit-scene) |
-| add fog and a sky | [LIGHTING.md](LIGHTING.md#atmosphere-fog-and-the-sky), [SKY.md](SKY.md) (the panorama) | no recipe yet: [SKY.md](SKY.md#use-it-in-your-scene), [LIGHTING.md](LIGHTING.md#a-minimal-lit-scene) |
+| add shadows and the floor | [LIGHTING.md](LIGHTING.md#shadows), [LIGHTING.md](LIGHTING.md#the-floor) | [Change the floor](EXTENDING.md#change-the-floor); [LIGHTING.md](LIGHTING.md#a-minimal-lit-scene) |
+| add fog and a sky, or a time of day | [LIGHTING.md](LIGHTING.md#atmosphere-fog-and-the-sky), [LIGHTING.md](LIGHTING.md#presets), [SKY.md](SKY.md) (the panorama) | [Add an atmosphere preset](EXTENDING.md#add-an-atmosphere-preset); [SKY.md](SKY.md#use-it-in-your-scene) |
 | colour-grade the picture or fade between scenes | [LIGHTING.md](LIGHTING.md#colour-grade-and-fade), [SKY.md](SKY.md#colour-grade), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#transitions) | no recipe yet: [LIGHTING.md](LIGHTING.md#colour-grade-and-fade) |
 | add particles (fire, smoke, sparks) | [PARTICLES.md](PARTICLES.md#effect-definitions) | no recipe yet: [PARTICLES.md](PARTICLES.md#quick-start) |
 | add billboards (trees, markers) | [BILLBOARDS.md](BILLBOARDS.md#adding-billboards-to-a-scene) | no recipe yet: [BILLBOARDS.md](BILLBOARDS.md#quick-start) |
@@ -36,6 +38,7 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | give my game its own options, menu sounds and Debug items | [MENU_SYSTEM.md](MENU_SYSTEM.md#engine-and-game-who-supplies-what) (what the engine does, what the game supplies), [MENU_SYSTEM.md](MENU_SYSTEM.md#your-own-options) (a two-tab table) | [Give your game its own options and Debug items](EXTENDING.md#give-your-game-its-own-options-and-debug-items) |
 | offer the Start menu in my scene | [MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine) (the menu driver, `src/ui/menu_driver.h`) | [Add a scene](EXTENDING.md#add-a-scene) (the Start menu) |
 | show text, a HUD, dialog | [UI.md](UI.md) ([HudPanel](UI.md#hudpanel), [UiLayer](UI.md#uilayer)), [DIALOG.md](DIALOG.md#quick-start) | [Add dialog](EXTENDING.md#add-dialog) |
+| use fonts of my own | [UI.md](UI.md#fonts) (`text_load_font()`, `FONT_GAME(n)`), [ENGINE.md](ENGINE.md#configuration-engineconfig) (`EngineConfig.fonts`) | [Add a font](EXTENDING.md#add-a-font) |
 | change the VI filter or gamma | [DISPLAY.md](DISPLAY.md#the-options) | — |
 | change a limit, a build option or a runtime option | [CONFIG.md](CONFIG.md) (every limit and option: its value, where it is set, whether it is safe to change) | — |
 | move things with physics | [PHYSICS.md](PHYSICS.md#integration-pattern), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#colliders-and-physics-bodies) | no recipe yet: [PHYSICS.md](PHYSICS.md#quick-start) |
@@ -44,6 +47,7 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | debug on the console | [DEBUGGING.md](DEBUGGING.md) (logs, the RDP validator, crashes, [remote restart and pictures](DEBUGGING.md#remote-restart-and-pictures-from-the-console)), [HARDWARE.md](HARDWARE.md#rdp-rules-consolidated) | [Add a Debug tab item](EXTENDING.md#add-a-debug-tab-item) |
 | test pure logic on the PC | [DEBUGGING.md](DEBUGGING.md#unit-tests) | [Add a host unit test](EXTENDING.md#add-a-host-unit-test) |
 | understand the cache layout (why code and data are pinned) | [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement), [ENGINE.md](ENGINE.md), [MESH_SYSTEM.md](MESH_SYSTEM.md#geometry-placement-s91-d26) | [Add per-triangle render code](EXTENDING.md#add-per-triangle-render-code) |
+| pass the layout checks with a game of my own (`hot_game.py`, `PHASES_USED`, `CHAINS`) | [GETTING_STARTED.md](GETTING_STARTED.md#4-start-your-own-game) (step 6), `tools/hot_game.py` (the format) | [Start a new game](EXTENDING.md#start-a-new-game) (steps 7 and 8) |
 | contribute a stage | [WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees), [ROADMAP_v2.md](ROADMAP_v2.md#77-parallel-development) (waves, the decision rule), [ROADMAP_v2.md](ROADMAP_v2.md#64-hardening-test-plan) (the stage gate) | [Contributing a change](EXTENDING.md#contributing-a-change) |
 
 ## Engine or game: the source tree
@@ -61,7 +65,7 @@ The demo itself keeps its historical layout: `src/main.c`, `src/scenes/` and `as
 
 | Directory | What it is |
 |---|---|
-| `src/engine/` | **engine**: init and the frame loop, the frame queue, pacing, display options, build constants, cache placement (`hot.h`, `hot_text.ld`, `hot_data.ld`), the pinned per-object table (`instance_table.h`; the API over it is `src/render/instance.h`) |
+| `src/engine/` | **engine**: init and the frame loop (`engine.h`; `EngineConfig` in `engine_setup.h`), the frame queue, pacing and frame-rate caps (`frame_rate.h`), display options, the system options from a game's table (`engine_options.h`), build constants, cache placement (`hot.h`, `hot_text.ld`, `hot_data.ld`), the pinned per-object table (`instance_table.h`; the API over it is `src/render/instance.h`) |
 | `src/render/` | **engine**: camera, meshes (builder, loader, LOD, draw, the texture resolver for runtime meshes `mesh_textures.h`), lighting, shadows, floor, atmosphere, sky panorama, post-effects, textures (slots on demand: `texture_load()`) and the TMEM owner, billboards, particles, animated lights, sprite-sheet animation |
 | `src/scene/` | **engine**: scenes, objects, the scene manager, transitions, the engine state every scene starts from (`scene_reset.c`) |
 | `src/input/` | **engine**: pads, players, action contexts, bindings |
@@ -73,7 +77,7 @@ The demo itself keeps its historical layout: `src/main.c`, `src/scenes/` and `as
 | `src/debug/` | **engine tooling**: Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture, Reset Soak and Menu Sweep, remote restart; compiled out of release builds where marked. The Debug tab takes the game's scenes and items by registration |
 | `src/main.c` | **game**: the demo's `main()`: the Start menu, the scene manager, the scene switches |
 | `examples/minimal/` | **game**: the minimal example game (`main.c`, `minimal_scene.c`, `minimal.h`, `game.mk`, `hot_game.py`), built with `make GAME=examples/minimal` and in CI; [GETTING_STARTED.md](GETTING_STARTED.md) reads it |
-| `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and the demo's Start menu: `game_settings.c/h` (its options table), `game_menu.c/h` (building the menu, its sounds, its system options, its scenes and Debug items); `game_textures.c/h` (its texture slot plan and the cube's faces) |
+| `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and the demo's Start menu: `game_settings.c/h` (its options table), `game_menu.c/h` (building the menu, its sounds, its system options, its scenes and Debug items); `game_sounds.c/h` (its sound bank), `game_textures.c/h` (its texture slot plan and the cube's faces); `game.mk` (its title, ROM names and debug-only data for the Makefile) |
 | `assets/` | **game**: the demo's textures, sounds, dialog, meshes, sprite sheets and `.blend` sources; **engine**: `assets/fonts/`, the two UI fonts every game's ROM gets |
 | `tools/`, `tests/host/` | **engine tooling**: asset builders (`mesh_build.py`, `anim_build.py`, `dialog_build.py`), the Blender exporter, CI, layout checkers, benchmark and console scripts; host unit tests |
 
@@ -104,7 +108,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [DIALOG.md](DIALOG.md) | conversations written in JSON, the runner, game hooks, the text box |
 | [DISPLAY.md](DISPLAY.md) | the VI filter and gamma options, how a change reaches the VI, their measured cost and look |
 | [ENGINE.md](ENGINE.md) | the engine core: `engine_init()` and `engine_init_ex()` with its `EngineConfig`, `engine_run()`, build constants, the frame, the frame queue, pacing, input latency |
-| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (a new game, scene, mesh, Blender mesh, texture, sprite sheet, menu item, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog) and the stage gate for contributions |
+| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (a new game, scene, mesh, Blender mesh, many objects, translucent object, decal, texture, sprite sheet, menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog, font, atmosphere preset, the floor) and the stage gate for contributions |
 | [GETTING_STARTED.md](GETTING_STARTED.md) | from a working toolchain to a game of your own: build and run the minimal example game, read its source, start a game from a copy of it |
 | [HARDWARE.md](HARDWARE.md) | the Analogue 3D and SummerCart64 setup, measured hardware facts, the RDP rules, the CPU caches and why the render path is pinned |
 | [INDEX.md](INDEX.md) | this page |
@@ -112,7 +116,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [LIGHTING.md](LIGHTING.md) | the sun, ambient and point lights, shadows, the floor, fog and the sky gradient, the colour grade and fade: reference, call order, example, limits, cost |
 | [LIGHT_ANIM.md](LIGHT_ANIM.md) | animated point lights: flicker, pulse, orbit, path; lights an option owns |
 | [LOD.md](LOD.md) | mesh levels of detail: the distance metric, selection with hysteresis, chains from files, Bench = LOD |
-| [MENU_SYSTEM.md](MENU_SYSTEM.md) | the tabbed menu's API and data model, the settings table, the Start menu in this engine |
+| [MENU_SYSTEM.md](MENU_SYSTEM.md) | the tabbed menu's API and data model, the settings module (a game's options table), the menu driver (the Start menu in a scene), the system options, the Debug tab's registration |
 | [MESH_SYSTEM.md](MESH_SYSTEM.md) | meshes: materials, the builder, `mesh_draw()`, the shape library, runtime meshes (JSON, MSH1, `mesh_load()`), geometry placement |
 | [PARTICLES.md](PARTICLES.md) | particle effects: definitions, pool and emitters, API, the batch renderer, blend modes, cost |
 | [PHYSICS.md](PHYSICS.md) | bodies, the semi-fixed timestep, gravity, bounce, resting contact, impulses, presets |

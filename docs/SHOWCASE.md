@@ -70,7 +70,7 @@ One table (`show_time()`): each is an atmosphere preset (fog colour, sky bands, 
 | Dusk | Dusk | Dusk | (0.65, 0.30, −0.70), violet, 0.5 | 0.13 / 0.11 / 0.20 | 500–1500 | relic (0.8–1.5), torches, wisp |
 | Night | Night | Night | (0.30, 0.85, 0.45), moonlight blue, 0.35 | 0.08 / 0.08 / 0.15 | 500–1600 | relic (0.9–1.7), torches, wisp |
 
-The grade is drawn by the scene after its particles (`grade_set_deferred(true)`, [SKY.md](SKY.md)); its cleanup sets it Off and gives the grade back to `scene_draw()`.
+The grade is drawn by the scene after its particles (`grade_set_deferred(true)`, [SKY.md](SKY.md)); the next `scene_init()` turns it off and gives it back to `scene_draw()` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)), so the cleanup leaves it alone.
 
 ## Views and the auto tour
 

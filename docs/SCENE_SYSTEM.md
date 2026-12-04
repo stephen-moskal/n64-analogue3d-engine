@@ -28,7 +28,7 @@ SceneManager
 | Start menu (global) | the game's (the demo's: built by `game_menu_init()`, `scenes/game_menu.c`), driven by the engine's menu driver (`ui/menu_driver.c`) in the scenes that offer it (Showcase, Legacy, viewer) | Application |
 | Camera, lighting, collision, physics | Scene | Scene load/unload |
 | Objects, textures | Scene | Scene load/unload |
-| Fog, sky, colour grade, panorama, shading override, action names, rumble | the engine, set by the scene that runs | back to the game's defaults at every `scene_init()` unless the scene inherits them ([What a scene starts from](#what-a-scene-starts-from)) |
+| Fog, sky, colour grade, panorama, shading override, action names, rumble, floor colours | the engine, set by the scene that runs | back to the game's defaults at every `scene_init()` unless the scene inherits them ([What a scene starts from](#what-a-scene-starts-from)) |
 
 ## Defining a Scene
 
@@ -522,7 +522,7 @@ This supports both independent scenes (each with their own origin) and scenes th
 
 ## Camera Modes
 
-Each scene owns a `Camera` with three available modes ([CAMERA.md](CAMERA.md)). The controls below are the demo scene's:
+Each scene owns a `Camera` with three available modes ([CAMERA.md](CAMERA.md)). The controls below are the Legacy scene's:
 
 | Mode | Description | Demo controls |
 |------|-------------|----------|
@@ -603,7 +603,7 @@ The mesh viewer (`src/scenes/viewer_scene.c`, Phase 3 S4) is a developer's tool:
 | [src/scene/scene.c](../src/scene/scene.c) | Scene lifecycle, background, the engine's object loop (`scene_draw_objects()`, pinned) and shadow pass (`scene_draw_shadows()`), manager, transitions, soft reset |
 | [src/scene/scene_objects.c](../src/scene/scene_objects.c) | Objects, their colliders and bodies, flags, the per-frame sync, the draw order, the shadow casters (`scene_shadow_casters()`, pinned; host-tested) |
 | [src/scene/scene_reset.c](../src/scene/scene_reset.c) | The engine state every scene starts from: the defaults, `Scene.inherit` ([What a scene starts from](#what-a-scene-starts-from); host-tested) |
-| [src/scenes/demo_scene.c](../src/scenes/demo_scene.c) | Demo scene implementation |
+| [src/scenes/demo_scene.c](../src/scenes/demo_scene.c) | The Legacy scene (the original demo) |
 | [src/scenes/benchmark_scene.c](../src/scenes/benchmark_scene.c) | Benchmark scene |
 | [src/scenes/viewer_scene.c](../src/scenes/viewer_scene.c) | Mesh viewer scene; also the `rom:/meshes/` scan and the measured load Bench = Assets shares ([VIEWER.md](VIEWER.md)) |
 | [src/scenes/asset_view.c](../src/scenes/asset_view.c) | The viewer's pure logic: sorted file list, fit to the floor, geometry block colours, counts (host-tested) |

@@ -108,7 +108,7 @@ h = normalize(direction - Camera.view_dir)     the same vector for every surface
 | `specular_intensity` | 0.5 | strength of the white highlight, 0..1 |
 | `shininess` | 8 | specular exponent. Use a power of two: smooth materials raise to the largest power of two not above it (12 is lit as 8), and debug builds assert on any other value when a smooth material is drawn; the flat path takes any integer |
 | `point_lights[MAX_POINT_LIGHTS]` | all zero | the point lights (below) |
-| `point_light_count` | 0 | how many entries from the start of `point_lights[]` are considered, at most `MAX_POINT_LIGHTS`. The renderers do not check it (pinned code), so the frame's copy is clamped: a larger count is drawn as `MAX_POINT_LIGHTS`, and debug builds log `point_light_count N above MAX_POINT_LIGHTS (4)` once (Wave 5; before, the flat path and the floor read past the array) |
+| `point_light_count` | 0 | how many entries from the start of `point_lights[]` are considered, at most `MAX_POINT_LIGHTS`. The renderers do not check it (pinned code), so the frame's copy is clamped (`scene_light_clamp()`, `scene.h`, the same clamp for any `LightConfig`): a larger count is drawn as `MAX_POINT_LIGHTS`, and debug builds log `point_light_count N above MAX_POINT_LIGHTS (4)` once (Wave 5; before, the flat path and the floor read past the array) |
 | `shadow` | mode `SHADOW_OFF`, darkness 0.6, `floor_y` −100, `blob_radius` 80 | the shadow settings (below) |
 
 `PointLight`:
@@ -157,7 +157,7 @@ A material with `shading = MATERIAL_SHADE_SMOOTH` (from the mesh file or the bui
 - the highlight is evaluated at every vertex, so `shininess` must be a power of two (above);
 - point lights are culled once per draw: a light whose sphere misses the object's bounding sphere is left out;
 - lighting runs in object space when the model matrix has a uniform scale and in world space otherwise, which costs 38 % more on smooth spheres: keep scales uniform on smooth meshes;
-- `mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat (a global switch: put it back in `on_cleanup` if you change it);
+- `mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat (a global switch; the next `scene_init()` puts it back to the game's default unless the next scene sets `SCENE_INHERIT_SHADING`);
 - the floor and the shadows are not affected.
 
 ### Animated point lights
@@ -177,10 +177,13 @@ Dark shapes on the ground plane under the objects that cast them. Two kinds, cho
 
 | Field | Default | Read by |
 |---|---|---|
-| `mode` | `SHADOW_OFF` | nobody in the engine: the scene reads it to decide what to call (`SHADOW_OFF`, `SHADOW_BLOB`, `SHADOW_PROJECTED`), as the Legacy scene and the benchmark do |
+| `mode` | `SHADOW_OFF` | the engine's shadow passes, `scene_draw_shadows()` and `instance_draw_shadows()`: nothing for `SHADOW_OFF`, a blob per caster for `SHADOW_BLOB`, the silhouette for `SHADOW_PROJECTED`. A scene that draws its own casters reads it to decide what to call (the Showcase) |
 | `darkness` | 0.6 | `shadow_begin()`: the shadow's grey, RGB 45, 45, 49 at 0 down to 5, 5, 9 at 1 (21, 21, 25 at the default). The range is `SHADOW_DARKNESS_MIN`..`SHADOW_DARKNESS_MAX` (0..1): the frame's copy is clamped to it (above 1.125 the grey went negative before its 8-bit cast and wrapped to a light colour; NaN reads as 0), and debug builds log a value outside it once |
 | `floor_y` | −100 | both draw functions: the plane the shadows lie on. Set it to the height of the ground you draw (`FLOOR_Y` for the engine's floor) |
 | `blob_radius` | 80 | `shadow_draw_blob()`: half the blob's side before the caster's scale |
+| `depth_mode` | `SHADOW_DEPTH_OFFSET` | `shadow_begin()`: lifted shadows with the standard Z test, or `SHADOW_DEPTH_DECAL`, the RDP's decal Z mode in the floor's plane ([RENDERING.md](RENDERING.md#shadows-offset-or-decal)) |
+| `offset` | 0.01 (`SHADOW_OFFSET_DEFAULT`) | both draw functions: how far above `floor_y` the shadows lie (0 as decals) |
+| `depth_bias` | 0 (`SHADOW_DEPTH_BIAS_DEFAULT`) | both draw functions: added to the shadows' depth (`FLOOR_Z_BIAS` as decals on the engine's floor). `floor_shadow_decal(&scene->lighting)` sets the decal mode, `floor_y = FLOOR_Y`, `offset` and `depth_bias` together |
 
 `ShadowCaster`, built by the scene per caster and per frame:
 
@@ -205,7 +208,7 @@ Which objects cast is the scene's choice. The engine's convention is the `SCENE_
 - A shadow is an **opaque** dark grey, not a darkening of what is under it: each of R and G is 5 + 40 × (1 − darkness), B is 4 more, whatever the floor's colour, the light or the fog. Shadows are not fogged, so in thick fog they stand out against the fogged floor.
 - Shadows fall only on the plane `y = floor_y`: not on other objects, not on the caster itself, not on uneven ground. A projected shadow passes through anything between the caster and the plane (the Showcase's relic casts its shadow beside its pedestal, not on it).
 - The projected shadow's scratch holds `MESH_MAX_VERTICES` (512) vertices, the most a mesh has.
-- **How a shadow stays above the floor (changes with Phase 3 S8).** Today the shadow lies 0.01 units above `floor_y` (`SHADOW_Y_OFFSET`, `shadow.c`) and the floor pushes its own depth back by 0.005 of the depth range (`Z_BIAS`, `floor.c`), so the shadow wins the depth test against the floor without Z-fighting at most distances. Phase 3 S8 replaces both with the RDP's decal Z mode for shadows, and adds translucent materials (today a material is opaque or alpha-cutout, `Material.alpha_cutout`); this paragraph and the floor's Z-bias below describe the engine before S8.
+- **How a shadow meets the floor** is the scene's choice (`ShadowConfig.depth_mode`, Phase 3 S8). By default a shadow lies `offset` (0.01) units above `floor_y` and the floor pushes its own depth back by `FLOOR_Z_BIAS` (0.005 of the depth range), so the shadow wins the depth test without Z-fighting at most distances, over the floor or anything else below it. `floor_shadow_decal(&scene->lighting)` (`floor.h`) draws the shadows in the floor's own plane in the RDP's decal Z mode instead: no Z-fighting at any distance, but a shadow then shows only where the floor was drawn before it ([RENDERING.md](RENDERING.md#shadows-offset-or-decal)). The Showcase, the Legacy scene, the viewer and the minimal example use decals.
 
 ## The floor
 
@@ -364,7 +367,7 @@ void my_world_scale(void) {
 }
 ```
 
-The range is engine-wide and is not reset by a scene switch (`sky_haze_get_range()` reads it).
+The range is engine-wide state like the fog (`sky_haze_get_range()` reads it): every `scene_init()` puts it back to the game's default, the range set before the run's first scene, unless the scene sets `SCENE_INHERIT_ATMOSPHERE` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)). So call it in `main()` before the first scene for a range every scene shares, or in a scene's `on_init` for that scene alone.
 
 ### API
 
@@ -515,7 +518,7 @@ Scene *lit_scene_get(void) {
 }
 ```
 
-This scene has no `on_update` and pushes no controls, so its camera stays where `CAMERA_DEFAULT` puts it (orbital, 300 units from the origin); add an update and an action context to move it ([INPUT.md](INPUT.md#quick-start)). It also pushes no context and makes no `game_menu_*` calls, so a game booted into it has no Start menu and cannot reach Debug → Scene: a scene that offers the menu makes the menu driver's four calls (`menu_driver_begin` / `_update` / `_draw` / `_end`, [EXTENDING.md](EXTENDING.md#add-a-scene)), and [SHOWCASE.md](SHOWCASE.md#how-a-scene-like-this-is-built) walks through a whole scene built that way. One `mesh_draw()` from `on_draw` is fine, as here, with the shadow calls spelled out. For more objects the engine's own pinned paths do both parts: the pillar as a scene object with `.mesh` and `SCENE_OBJ_CASTS_SHADOW`, drawn by the engine, its shadow by `scene_draw_shadows(scene)`, or many pillars in an instance table ([RENDERING.md](RENDERING.md#drawing-many-objects)).
+This scene has no `on_update` and pushes no controls, so its camera stays where `CAMERA_DEFAULT` puts it (orbital, 300 units from the origin); add an update and an action context to move it ([INPUT.md](INPUT.md#quick-start)). It also makes no menu driver calls, so a game booted into it has no Start menu and cannot reach Debug → Scene: a scene that offers the menu makes the menu driver's four calls (`menu_driver_begin` / `_update` / `_draw` / `_end`, [EXTENDING.md](EXTENDING.md#add-a-scene)), and [SHOWCASE.md](SHOWCASE.md#how-a-scene-like-this-is-built) walks through a whole scene built that way. One `mesh_draw()` from `on_draw` is fine, as here, with the shadow calls spelled out. For more objects the engine's own pinned paths do both parts: the pillar as a scene object with `.mesh` and `SCENE_OBJ_CASTS_SHADOW`, drawn by the engine, its shadow by `scene_draw_shadows(scene)`, or many pillars in an instance table ([RENDERING.md](RENDERING.md#drawing-many-objects)).
 
 Fog and sky without a preset, in `on_init` (the bottom band, the fog colour and the background are one colour):
 
@@ -562,7 +565,7 @@ void my_custom_atmosphere(Scene *scene) {
 | Grade presets | 5 including Off | `GRADE_COUNT`, `postfx_grade.h` (the table in `postfx_grade.c`) | any colour through `grade_set_color()` |
 | Fog | one, linear, camera-space depth | `atmosphere.c` | no height fog, no exponential fog |
 
-All the state on this page is set at run time through the structs and functions above, a game's own atmosphere presets included; the floor's shape and colours, the shadow constants and the built-in preset table are compile-time.
+All the state on this page is set at run time through the structs and functions above, a game's own atmosphere presets and the floor's two colours included; the floor's plane, size and tiles (and the colours it starts with), the shadow constants and the built-in preset table are compile-time.
 
 ## Cost
 

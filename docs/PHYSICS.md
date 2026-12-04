@@ -314,7 +314,7 @@ float physics_body_speed(const PhysicsBody *body);          // |velocity| (uses 
 float physics_body_speed_sq(const PhysicsBody *body);       // |velocity|² (no sqrt)
 ```
 
-Use `speed_sq` for comparisons to avoid `sqrtf` overhead on the VR4300.
+Use `physics_body_speed_sq()` for comparisons to avoid `sqrtf` overhead on the VR4300.
 
 ## Built-in Body Definitions
 
@@ -462,9 +462,9 @@ At 60 FPS with 1 step/frame and 32 bodies: ~9,600 cycles/frame = ~0.1ms. Physics
 - **Reciprocal multiply:** `1.0f / mass` computed once per impulse call, not per step
 - **Fixed-point alternative:** Not used. Float math on VR4300 is fast enough for 32 bodies at 60 FPS, and the code stays readable
 
-## Demo Scene Integration
+## In the Legacy scene
 
-The demo scene (`src/scenes/demo_scene.c`) demonstrates the physics system with a bouncy ball:
+The Legacy scene, the original demo (`src/scenes/demo_scene.c`; Debug → Scene = Legacy), demonstrates the physics system with a bouncy ball:
 
 - **B button** in normal mode spawns a red sphere above the platform: a scene object with a body and a sphere collider on the default layer
 - The ball falls under gravity, bounces on the platform surface (the platform's box collider, top at Y=-85)
@@ -489,4 +489,4 @@ The physics system is designed for incremental expansion:
 - **Moving platforms:** a platform's collider already follows its object; bodies resting on it do not ride along yet (no carry)
 - **Projectile arcs:** Use `gravity_scale < 1.0` for floaty projectiles
 - **Character controller:** PhysicsBody + input = player movement with gravity/jumping
-- **Hit reactions:** `apply_impulse()` with directional knockback vector from combat system
+- **Hit reactions:** `physics_body_apply_impulse()` with directional knockback vector from combat system

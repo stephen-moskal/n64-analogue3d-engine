@@ -857,7 +857,7 @@ static void apply_background(Scene *scene, int preset) {
 // The frame drawn between a soft reset and the first update would otherwise
 // show the engine's defaults: scene_init() has just put back fog, sky and the
 // grade (F23), lighting_init() the light. The change flags stay set
-// (settings_invalidate), so the first update applies every group again, as
+// (settings_invalidate, by menu_driver_begin), so the first update applies every group again, as
 // before; the preset's Fog..Sky rows are marked shown here as they would be
 // there. Not inlined: inlined into demo_init it grew this file's unnamed
 // float constants, a block hot_data.ld pins (it holds 192 bytes either way)
@@ -1012,7 +1012,7 @@ static void demo_update(Scene *scene, float dt) {
 
     // --- Options (game_settings.c) ---
     // Each group is applied when one of its options changes, and every group
-    // after demo_init (settings_invalidate), so the scene always matches the
+    // after the scene's init (settings_invalidate in menu_driver_begin), so the scene always matches the
     // menu (D27). They apply live while the menu is open; Cancel reverts the
     // menu, and so the scene.
 

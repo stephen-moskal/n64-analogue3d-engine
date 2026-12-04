@@ -12,9 +12,10 @@
 #include "../engine/util.h"
 
 // --- Configuration ---
-// Compile-time limits. Override one for the whole build with -D<NAME>=<value>
-// in the Makefile's CFLAGS (every file that includes this header must see the
-// same value). Costs: docs/CONFIG.md, "Audio".
+// Compile-time limits. Override one for the whole build with
+// CFLAGS += -D<NAME>=<value> in the game's game.mk, then a clean build (every
+// file that includes this header must see the same value: never #define one
+// in a source file). Costs: docs/CONFIG.md, "Audio".
 
 #ifndef SND_MAX_SOUNDS
 #define SND_MAX_SOUNDS      64      // rows of a bank the module takes: 3 B of static RAM each (a

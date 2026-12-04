@@ -1,6 +1,6 @@
 # Engine Core
 
-`src/engine/` holds what every game built on the engine shares: the build constants, hardware bring-up and the frame loop. The game (today the demo, in `src/main.c`) only builds its menus and scenes and hands them over.
+`src/engine/` holds what every game built on the engine shares: the build constants, hardware bring-up and the frame loop. The game (the demo in `src/main.c`, or a game in a directory of its own such as `examples/minimal/`) only builds its menus and scenes and hands them over.
 
 | File | Role |
 |---|---|
@@ -9,8 +9,10 @@
 | `engine_setup.c/h` | `EngineConfig`: what `engine_init_ex()` sets up, its defaults (`ENGINE_CONFIG(...)`) and range checks (pure, host-tested; [Configuration](#configuration-engineconfig)) |
 | `engine_options.c/h` | `engine_options_apply()`: a game's menu options handed to the engine's setters ([MENU_SYSTEM.md](MENU_SYSTEM.md#system-options)) |
 | `display_opts.c/h` | the display options' choices, the libdragon preset and VI_CTRL bits of each, and the tracker that follows a change to the VI (pure, host-tested; [DISPLAY.md](DISPLAY.md)) |
-| `hot.h`, `hot_text.ld` | I-cache placement of the render hot path (`ENGINE_HOT`, `ENGINE_HOT_LOOP` / `_HEAD` / `_FLOOR`), `ENGINE_NOINIT`, and the D-cache colour window for mesh geometry (`ENGINE_GEOMETRY_COLOUR_*`) ([HARDWARE.md](HARDWARE.md)) |
+| `frame_rate.h` | which frame-rate caps a display rate allows, the frame budget they give, the vblanks a frame should stay on screen (pure, host-tested; [Pacing and time](#pacing-and-time-s62)) |
+| `hot.h`, `hot_text.ld` | I-cache placement of the render hot path (`ENGINE_HOT`, `ENGINE_HOT_LOOP` / `_LOOP_ALT` / `_HEAD` / `_FLOOR`) and of the per-draw cold helpers (the warm block), `ENGINE_NOINIT`, and the D-cache colour window for mesh geometry (`ENGINE_GEOMETRY_COLOUR_*`) ([HARDWARE.md](HARDWARE.md)) |
 | `hot_data.ld` | D-cache placement of the render path's static data: fixed colours away from the stack (D34) |
+| `instance_table.c/h` | the running scene's per-object draw table, 2 KB at a fixed D-cache colour: the block the engine's instance tables (`src/render/instance.h`) lay their entries over ([RENDERING.md](RENDERING.md#drawing-many-objects)) |
 | `engine_ld.awk` | builds `build/<variant>/engine.ld` from libdragon's `n64.ld` with both fragments |
 | `engine.c` (frame queue) | `engine_set_frame_queue()`, `engine_call_after_rdp()`: each frame recorded into an rspq queue from a pool of up to four (below) |
 | `frame_queue.h` | `engine_frame_queue_release()`: frees the frame queues (the scene manager calls it on a scene switch; its wait runs the deferred frees); `engine_frame_serial()` / `engine_frames_ran()`: which frames the RSP has run (debug checks, D43) |
@@ -19,15 +21,18 @@
 
 ## Using it
 
+The demo's `main()` (`src/main.c`), shortened:
+
 ```c
 int main(void) {
+    snd_set_bank(game_sounds, SOUND_COUNT);  // the game's sounds: engine_init() opens them
     engine_init();                       // display, rdpq, DFS, input, text, audio, atmosphere, Z-buffer
 
     // the game's own setup: the Start menu, the scene manager, the first scene
     game_menu_init(&start_menu);         // the demo's: options, Debug tab, menu driver (MENU_SYSTEM.md)
-    ...
     scene_manager_init(&scene_mgr);
-    scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);
+    testbed_init(&scene_mgr, &start_menu);
+    scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_CUT, 0);
 
     engine_run(&(EngineApp){ .scenes = &scene_mgr, .menu = &start_menu, .on_frame = app_frame });
 }
@@ -79,7 +84,7 @@ int main(void) {
 
 **Not configurable, and why.** The resolution, colour depth and framebuffer count stay build constants (`engine_config.h`): the pinned render code folds them into its per-vertex arithmetic, and much of the UI is laid out in 320×240 pixels ([CONFIG.md](CONFIG.md#the-screen-resolution)). The number of players polled is not offered: libdragon's joypad module reads all four ports at every vblank whatever the engine does with them, and the engine's per-port work is a few microseconds. Frame pacing, the controller read's sync, rumble and the frame queue have setters that cost nothing to call after `engine_init_ex()` (`engine_set_pacing()`, `input_set_sync()`, `input_rumble_enable()`, [CONFIG.md](CONFIG.md#runtime-options)). The engine's debug tooling (the Debug tab's code, the overlay pages, the testbed) is linked into every ROM, release builds included, because the frame loop calls it; a game that never calls `debug_menu_init()` never shows it (a release build compiles out its asserts, logs, the profiler and the RDP validator).
 
-**What a game's ROM holds** (`make GAME=examples/minimal`, release): 384 KB of ROM and 566 KB of static RAM against the demo's 624 KB and 818 KB. Heap after boot, measured in ares with 8 MB of RDRAM (the Expansion Pak; the Analogue 3D reports 8 MB too): with the example's config (no audio, every font) 773,904 B in use and 6,739 KB free, 429 KB more than the demo with its Showcase loaded (913,920 B in use, 6,310 KB free). On a 4 MB console the heap is 4,096 KB smaller, the static RAM and the heap in use the same: about 2,644 KB free for the example and 2,214 KB for the demo (derived: the measured heap total minus 4,194,304 B, minus the measured use; not run on a 4 MB machine).
+**What a game's ROM holds** (`make GAME=examples/minimal`, release): 384 KB of ROM and 574 KB of static RAM against the demo's 624 KB and 818 KB. Heap after boot, measured in ares with 8 MB of RDRAM (the Expansion Pak; the Analogue 3D reports 8 MB too): with the example's config (no audio, every font) 773,904 B in use and 6,739 KB free, 429 KB more than the demo with its Showcase loaded (913,920 B in use, 6,310 KB free). On a 4 MB console the heap is 4,096 KB smaller, the static RAM and the heap in use the same: about 2,644 KB free for the example and 2,214 KB for the demo (derived: the measured heap total minus 4,194,304 B, minus the measured use; not run on a 4 MB machine).
 
 ## Build constants (`engine_config.h`)
 
@@ -141,7 +146,7 @@ The frame's drawing is recorded into an rspq queue (libdragon's `rspq_queue_*`, 
 
   Mesh geometry is not on this list: the CPU transforms it and the frame copies what it needs into the queue, so `mesh_cleanup()` frees at once. A switch to another scene releases the frame queues (`engine_frame_queue_release()`), and its wait runs every deferred free first, so the next scene's loads reuse the memory; a soft reset does not wait, and the frees follow within a frame or two. In debug builds texture frees are checked: see `SCENE` rows in [DEBUGGING.md](DEBUGGING.md).
 - `engine_frame_recording()` (`frame_queue.h`, Wave 5) tells whether a frame is being recorded now, that is, whether the caller runs inside the scene's draw or the overlay. Loaders that build rspq blocks check it and refuse rather than assert: `text_load_font()` returns false there.
-- `engine_set_frame_queue(false)` draws straight into the ring again (Bench = RSP compares both in one ROM). The engine polls libdragon's deferred calls once per frame, because with the queue its own polling points (ring-buffer switches) become rare.
+- `engine_set_frame_queue(false)` draws straight into the ring again (Bench = RSP compares both in one ROM; `engine_frame_queue()` reads the switch). The engine polls libdragon's deferred calls once per frame, because with the queue its own polling points (ring-buffer switches) become rare.
 
 Until S9 the update ran before `display_get()`, so a frame acted on input read before a 10–15 ms wait for a framebuffer; now everything the frame shows reacts to input read after it (next section).
 
@@ -151,6 +156,7 @@ Until S9 the update ran before `display_get()`, so a frame acted on input read b
   - **0**, the display's rate: 60 FPS on NTSC and MPAL, 50 on PAL. The rate is libdragon's `display_get_refresh_rate()` (59.83 Hz measured on NTSC) rounded to a whole number, as libdragon rounds it for its own cap.
   - **A divisor of that rate**, so that every frame stays on screen for the same number of vblanks: on NTSC 60, 30, 20, 15, 12, 10, 6, 5, 4, 3, 2, 1; on PAL 50, 25, 10, 5, 2, 1. The cap is one frame every rate / cap vblanks.
   - **Anything else is refused**: `engine_set_fps_limit()` returns false, debug builds log `engine_set_fps_limit(45): not 0 or a divisor of the display's 60 Hz: the cap stays 0`, and the cap stays what it was. libdragon itself would accept 45 and alternate frames of one and two vblanks: uneven motion, and no single budget to judge a frame against. Note that 30 is refused on PAL (50 Hz).
+  - **Reading it back.** `engine_fps_limit()` returns the cap in force (0: none).
   - **What a game should offer.** Derive the menu's choices from the display's rate rather than writing 30 and 60: the rate itself (0) and its divisors a game can hold, for example rate / 2 (30 on NTSC, 25 on PAL). A fixed list of 30 and 60 shows 30 on a PAL console while the game runs at 50, because the cap is refused (the demo's Frame Rate option does exactly that today). `frame_rate_cap_valid(fps, hz)` in `src/engine/frame_rate.h` is the rule the engine applies.
 
   `engine_frame_budget_ms()` is 1000 / cap, or 1000 / the display's rate without one: 16.67 ms at 60, 33.33 at 30, 50 at 20, 20 on PAL. The engine keeps it in a variable, updated by `engine_init()` once the display's rate is known and by every accepted cap, so reading it is a load. `INPUT_SYNC_AUTO` compares the CPU's work against it, and the frame-time window, the overlay's gauges, CSV dumps and the benchmark judge frames by it. Before Wave 5 it knew only 30 and 60: a cap of 20 was accepted with a 16.67 ms budget, so `INPUT_SYNC_AUTO` stopped waiting for fresh input at a third of the real budget. The arithmetic (the accepted caps, the budget, a budget in vblanks) is `src/engine/frame_rate.h`, host-tested.
@@ -158,7 +164,7 @@ Until S9 the update ran before `display_get()`, so a frame acted on input read b
 - **Z-buffer** from `display_get_zbuf()`: allocated from the top of RDRAM, in a different memory bank from the framebuffers (libdragon notes a speed gain for the RDP).
 - **Presented frames.** A vblank handler (`on_vblank`, installed after the display's own) watches the VI origin and reports how many vblanks each frame stayed on screen (`frametime_record_present`). It reads the origin with `vi_read(VI_ORIGIN)`: libdragon writes the VI registers only after every vblank handler has run, so the hardware register still holds the old framebuffer when the handlers run, and until S9 each flip was seen one vblank late (the counts were right, the timing and the torn half-line were a vblank off). At a steady 60 every frame shows for 1 vblank; a frame shown longer than the target is **late**, a hitch the player can see. The target is the frame budget in vblanks at the display's rate (`frame_rate_target_vblanks()`: 1 at 60, 2 at 30, 3 at 20, 5 at 12 on NTSC; 2 at 25 on PAL); `engine_init()` gives the frame-time module the rate (`frametime_set_refresh_hz()`). Until Wave 5 it knew 30 and 60 only, so under a cap of 20, 15 or 12 every frame counted as late. The handler also reads the VI's current half-line: a flip after the start of the active picture (`VI_V_VIDEO`) is **torn**, the lines below it from the new frame (D18: only with the RDP validator on, see DEBUGGING.md). Frame overlay page: "Shown late N of M" and the 1/2/3+ vblank counts; CSV: `FTP` rows with the dump, `BENCH_PRESENT` rows per benchmark step.
 - **Boot log** (D32): debug builds print a `BOOT` row per second for the first 20 s (frame, wait_display, update, draw, audio and RDP busy ms, averaged over that second). It showed that on the A3D every reset is followed by ~7.5 s of slower CPU, RSP and RDP (HARDWARE.md), so boot-to-benchmark ROMs wait 15 s before their first step.
-- **Display options** (Phase 3 S11a, [DISPLAY.md](DISPLAY.md)): `engine_set_vi_filter()` (Off, Bilinear, AA, AA+Dedither) and `engine_set_gamma()` (Off, On, On+Dither) choose the VI's output processing; the boot default is Bilinear without gamma, what `display_init()` always set. A change is handed to libdragon's `display_change()` at the top of the next frame, before `display_get()`, with the same resolution, depth and buffers: the display is never closed, so the vblank handlers keep their order (D36) and the frame queue its framebuffers. The first frame drawn after it shows in the new mode; the engine prints `DISPLAY` rows when it requests a change and when VI_CTRL shows it (2–3 frames later), and `engine_display_status()` reads the VI registers back. Idle, it costs three compares per frame. The Settings tab's VI Filter and Gamma rows set them (system options, `game_menu_apply_system()`); Bench = Display measures every combination.
+- **Display options** (Phase 3 S11a, [DISPLAY.md](DISPLAY.md)): `engine_set_vi_filter()` (Off, Bilinear, AA, AA+Dedither) and `engine_set_gamma()` (Off, On, On+Dither) choose the VI's output processing; the boot default is Bilinear without gamma, what `display_init()` always set. A change is handed to libdragon's `display_change()` at the top of the next frame, before `display_get()`, with the same resolution, depth and buffers: the display is never closed, so the vblank handlers keep their order (D36) and the frame queue its framebuffers. The first frame drawn after it shows in the new mode; the engine prints `DISPLAY` rows when it requests a change and when VI_CTRL shows it (2–3 frames later), and `engine_display_status()` reads the VI registers back (`engine_vi_filter()` and `engine_gamma()` return what was last set). Idle, it costs three compares per frame. The Settings tab's VI Filter and Gamma rows set them (system options, `game_menu_apply_system()`); Bench = Display measures every combination.
 
 The display and VI APIs above are still marked preview in libdragon (`display_change` and `vi_read` among them); `engine.c` is the only file that uses them, with the deprecation warning silenced there.
 
@@ -171,8 +177,8 @@ Input lag here is the time from the controller read a frame used to the vblank t
 **What the engine does.**
 
 - **Poll point.** `input_poll()` runs after `display_get()` and the audio mix (at its default poll point), right before the game update (the frame above).
-- **Input sync** (`input_set_sync`, input.h). `INPUT_SYNC_AUTO` (default) waits for the read that started at the latest vblank, at most 3 ms, while the frame has room: the average CPU work is under 70 % of the budget. Near the budget it skips the wait, because frames no longer queue there, so a fresher read buys little, and a later start can push the frame past its vblank (S9.1). `INPUT_SYNC_FRESH` always waits. The wait is exact: the engine's vblank handler runs before libdragon's joypad handler and notes whether the SI is idle, and if it is, the read is the first joybus message and is in after two SI interrupts, so libdragon's once-a-second port identification queued behind it is not waited for. In a light scene the wait overlaps the audio mix and costs 0.4–0.6 ms of idle time on the A3D (~1.5 ms in ares); when the CPU is late the read is already in and there is no wait. `INPUT_SYNC_LATEST` never waits and takes the newest complete read, a vblank older.
-- **Pacing** (`engine_set_pacing`). `ENGINE_PACING_THROUGHPUT` (default) renders ahead into the free framebuffer. `ENGINE_PACING_LOW_LATENCY` starts a frame only once the previous one is on screen (the `pace` wait), so a frame shows at the vblank after its read. That holds as long as the frame (CPU and RDP) fits the budget; a frame that does not waits for the next vblank, like double buffering (30 FPS steps instead of 45–55).
+- **Input sync** (`input_set_sync`, read with `input_sync()`, input.h). `INPUT_SYNC_AUTO` (default) waits for the read that started at the latest vblank, at most 3 ms, while the frame has room: the average CPU work is under 70 % of the budget. Near the budget it skips the wait, because frames no longer queue there, so a fresher read buys little, and a later start can push the frame past its vblank (S9.1). `INPUT_SYNC_FRESH` always waits. The wait is exact: the engine's vblank handler runs before libdragon's joypad handler and notes whether the SI is idle, and if it is, the read is the first joybus message and is in after two SI interrupts, so libdragon's once-a-second port identification queued behind it is not waited for. In a light scene the wait overlaps the audio mix and costs 0.4–0.6 ms of idle time on the A3D (~1.5 ms in ares); when the CPU is late the read is already in and there is no wait. `INPUT_SYNC_LATEST` never waits and takes the newest complete read, a vblank older.
+- **Pacing** (`engine_set_pacing`, read with `engine_pacing()`). `ENGINE_PACING_THROUGHPUT` (default) renders ahead into the free framebuffer. `ENGINE_PACING_LOW_LATENCY` starts a frame only once the previous one is on screen (the `pace` wait), so a frame shows at the vblank after its read. That holds as long as the frame (CPU and RDP) fits the budget; a frame that does not waits for the next vblank, like double buffering (30 FPS steps instead of 45–55).
 - **Taps.** The vblank handler samples every completed read the frame loop did not take (below 60 FPS, reads outnumber frames), so a press and release between two frames still arrives as pressed and released.
 
 | Demo setting (Settings → Latency) | Sync | Pacing | Lag, light scene (ares and A3D) |
@@ -190,7 +196,12 @@ Input lag here is the time from the controller read a frame used to the vblank t
 |---|---|
 | [src/engine/engine_config.h](../src/engine/engine_config.h) | build constants |
 | [src/engine/engine.h](../src/engine/engine.h), [src/engine/engine.c](../src/engine/engine.c) | init, the frame loop and the frame queue |
-| [src/engine/frame_queue.h](../src/engine/frame_queue.h) | `engine_frame_queue_release()`, the frame serial for checks |
+| [src/engine/engine_setup.h](../src/engine/engine_setup.h), [src/engine/engine_setup.c](../src/engine/engine_setup.c) | `EngineConfig`, `ENGINE_CONFIG(...)`, the config's range checks ([Configuration](#configuration-engineconfig)) |
+| [src/engine/engine_options.h](../src/engine/engine_options.h), [src/engine/engine_options.c](../src/engine/engine_options.c) | `engine_options_apply()`: the system options of a game's table ([MENU_SYSTEM.md](MENU_SYSTEM.md#system-options)) |
+| [src/engine/frame_queue.h](../src/engine/frame_queue.h) | `engine_frame_queue_release()`, `engine_frame_recording()`, the frame serial for checks |
+| [src/engine/frame_rate.h](../src/engine/frame_rate.h) | the caps a display rate allows, the frame budget |
+| [src/engine/instance_table.h](../src/engine/instance_table.h) | the pinned per-object table under `src/render/instance.h` |
+| [src/engine/util.h](../src/engine/util.h) | `ARRAY_LEN()` |
 | [src/engine/display_opts.h](../src/engine/display_opts.h), [src/engine/display_opts.c](../src/engine/display_opts.c) | display options: mapping to libdragon and VI_CTRL, change tracker ([DISPLAY.md](DISPLAY.md)) |
 | [src/engine/hot.h](../src/engine/hot.h), [src/engine/hot_text.ld](../src/engine/hot_text.ld), [src/engine/hot_data.ld](../src/engine/hot_data.ld) | cache placement of the render path ([HARDWARE.md](HARDWARE.md)) |
 | [src/main.c](../src/main.c) | the demo game: Start menu, scenes, scene switches |

@@ -49,7 +49,7 @@ Formats are chosen per asset by sidecars (below). Phase 3 S6 made the slot textu
 
 The crate could become CI4 without a change only from a source that already has 16 RGBA5551-exact colours (an art decision). A CI4 sprite also costs 2 bytes per palette colour of RDRAM per load (516 bytes per face texture instead of 2048).
 
-Debug ROMs keep RGBA16 twins of the eight CI4 slot textures, `rom:/tex16/<name>.sprite` (`TEX_TWINS` in the Makefile, built under `build/<variant>/fs-debug/` like the audio benchmark's tracks); release ROMs do not pack them. Bench = TMEM loads them to measure RGBA16 against CI4.
+Debug ROMs keep RGBA16 twins of the eight CI4 slot textures, `rom:/tex16/<name>.sprite` (`TEX_TWINS` in the demo's `src/scenes/game.mk`, built under `build/<variant>/fs-debug/` like the audio benchmark's tracks); release ROMs do not pack them. Bench = TMEM loads them to measure RGBA16 against CI4.
 
 ## Asset Pipeline
 
@@ -85,6 +85,7 @@ bool texture_slot_loaded(int slot);
 bool texture_slot_size(int slot, int *w, int *h);    // the sprite's size in texels; false for an empty slot
 uint32_t texture_slots_taken(void);                  // bit i: slot i holds a texture
 int  texture_slot_pick(uint32_t taken, int lo, int hi);  // what texture_load() would take (pure, inline)
+bool texture_slot_valid(int slot);                   // a slot number within 0..TEX_MAX_SLOTS-1 (inline)
 void texture_cleanup(void);                          // frees every slot
 ```
 
@@ -329,4 +330,4 @@ For larger textures, consider CI4/CI8 (indexed color) or split into tiles.
 | [src/render/tmem.h](../src/render/tmem.h), [tmem.c](../src/render/tmem.c) | The TMEM owner: placement, eviction, invalidation, draw order (pure; `tests/host/test_tmem.c`) |
 | [src/scene/scene.c](../src/scene/scene.c) | Loads and frees each scene's declared textures |
 | [src/scenes/bench_tmem.c](../src/scenes/bench_tmem.c) | Bench = TMEM |
-| [Makefile](../Makefile) | Asset conversion rules (PNG → sprite), the RGBA16 twins (`TEX_TWINS`) |
+| [Makefile](../Makefile), [src/scenes/game.mk](../src/scenes/game.mk) | Asset conversion rules (PNG → sprite); the demo's RGBA16 twins (`TEX_TWINS`, debug ROMs only) |

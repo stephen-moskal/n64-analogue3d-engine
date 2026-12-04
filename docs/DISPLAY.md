@@ -13,7 +13,7 @@ The boot default is **Bilinear, Gamma Off**, exactly what `display_init()` set b
 | VI Filter = AA | `FILTERS_RESAMPLE_ANTIALIAS` | AA mode 0 (resample + AA, fetch always), divot | `0x00010` | `0x200` |
 | VI Filter = AA+Dedither | `FILTERS_RESAMPLE_ANTIALIAS_DEDITHER` | AA mode 0, divot, dedither (bit 16) | `0x10010` | `0x200` |
 | Gamma = **Off** (default) | `GAMMA_NONE` | – | `+0x0` | |
-| Gamma = On | bit 3 itself (see [Gamma](#gamma)) | gamma | `+0x8` | |
+| Gamma = On | bit 3 itself (see [Limits at this libdragon version](#limits-at-this-libdragon-version), "Gamma") | gamma | `+0x8` | |
 | Gamma = On+Dither | `GAMMA_CORRECT_DITHER` | gamma, gamma dither (bit 2) | `+0xC` | |
 
 The mask is `DISPLAY_CTRL_MASK` (AA mode, divot, dedither, both gamma bits); a mode's value is the filter's plus the gamma's (AA+Dedither with On+Dither: `0x1001C`). The rest of VI_CTRL is libdragon's: pixel advance `0x3000` and the 16-bit type `0x2`, so the `DISPLAY` rows show e.g. `0x03202` for the default. Twelve combinations, all different, all accepted by libdragon's VI validator (no `VI WARNING` in ares).
@@ -80,7 +80,7 @@ What libdragon does (submodule at `39d0d6096`):
 
 - **No de-dither without resampling.** `FILTERS_DEDITHER` asserts at widths up to 320 (`display.c:300-304`); by hand it would need AA mode none and the `0x201` workaround, which libdragon only sets for `FILTERS_DISABLED`. Not offered.
 - **Divot comes with AA.** libdragon's presets turn it on with the AA pass and never alone; without AA it does nothing (`vi.c:152`).
-- <a id="gamma"></a>**Gamma: libdragon's `GAMMA_CORRECT` sets the dither bit, not the gamma bit.** In VI_CTRL bit 3 is gamma and bit 2 gamma dither (libultra: `VI_CTRL_GAMMA_ON 0x8`, `VI_CTRL_GAMMA_DITHER_ON 0x4`; libdragon itself used `0x8` / `0xC` until 2025). libdragon's commit `ce46e61e0` ("display: refactor to work on top of vi.h", 2025-04-30) defined `VI_GAMMA_ENABLE = (1<<2)` (`vi.h:415`) and `GAMMA_CORRECT = VI_GAMMA_ENABLE`, so `GAMMA_CORRECT` now turns on only the dither, without the correction (in ares: no visible change). `GAMMA_CORRECT_DITHER` (`0xC`) is still right. The engine passes bit 3 itself for On (`display_gamma_bits()`; `vi_set_gamma()` writes it under its `0xC` mask) and `GAMMA_CORRECT_DITHER` for On+Dither. A static assert in `engine.c` fails when libdragon changes `GAMMA_CORRECT`: then revisit `DISPLAY_GAMMA_ON`.
+- **Gamma: libdragon's `GAMMA_CORRECT` sets the dither bit, not the gamma bit.** In VI_CTRL bit 3 is gamma and bit 2 gamma dither (libultra: `VI_CTRL_GAMMA_ON 0x8`, `VI_CTRL_GAMMA_DITHER_ON 0x4`; libdragon itself used `0x8` / `0xC` until 2025). libdragon's commit `ce46e61e0` ("display: refactor to work on top of vi.h", 2025-04-30) defined `VI_GAMMA_ENABLE = (1<<2)` (`vi.h:415`) and `GAMMA_CORRECT = VI_GAMMA_ENABLE`, so `GAMMA_CORRECT` now turns on only the dither, without the correction (in ares: no visible change). `GAMMA_CORRECT_DITHER` (`0xC`) is still right. The engine passes bit 3 itself for On (`display_gamma_bits()`; `vi_set_gamma()` writes it under its `0xC` mask) and `GAMMA_CORRECT_DITHER` for On+Dither. A static assert in `engine.c` fails when libdragon changes `GAMMA_CORRECT`: then revisit `DISPLAY_GAMMA_ON`.
 - 32-bit colour, interlaced and higher resolutions are not offered: the resolution stays 320×240 (`fill_records` and others use the screen size as constants; ROADMAP_v2 §7.3).
 
 ## Measuring

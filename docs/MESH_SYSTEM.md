@@ -68,7 +68,7 @@ typedef struct {
     bool alpha_cutout;      // Discard pixels with alpha=0 (for sprites); a translucent material ignores it
 } Material;                 // 12 bytes (_Static_assert): the draw header copies them
 
-#define MATERIAL_TRANSPARENCY(opacity) ((uint8_t)(255 - (opacity)))
+#define MATERIAL_TRANSPARENCY(opacity) /* 255 - opacity, the opacity clamped to 0..255 */
 static inline uint8_t material_opacity(const Material *m);
 ```
 
@@ -289,7 +289,7 @@ Draws the entire mesh with the given model matrix. Everything it reads comes fro
    - With fog, a flat-shaded triangle's lit colour (the group's, or the curved triangle's) is written into the R G B of its three records; A already holds each vertex's fog factor
    - `rdpq_triangle()` straight from the three records, with Z-buffer, in the format that matches the combiner: `TRIFMT_ZBUF_TEX` (textured) or `TRIFMT_ZBUF` (flat), and `TRIFMT_ZBUF_SHADE_TEX` / `TRIFMT_ZBUF_SHADE` when fog is on or the material is smooth
 
-`mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat until it is set back to `MESH_SHADING_MATERIAL` (the default); `mesh_draw()` reads it once per draw, in release builds too. The demo applies its Lighting > Shading option with it and sets it back in its cleanup; the viewer toggles it with C-Right and restores it; Bench = Shade sets it every step; Bench = Mesh sets it to flat every step, so it stays the flat reference of the golden RDP captures. Each puts it back. Anything else that changes it must put it back.
+`mesh_set_shading_override(MESH_SHADING_FLAT)` draws every smooth material flat until it is set back to `MESH_SHADING_MATERIAL` (the default); `mesh_draw()` reads it once per draw, in release builds too. The Legacy scene applies its Lighting > Shading option with it, the viewer toggles it with C-Right, Bench = Shade sets it every step, and Bench = Mesh sets it to flat every step, so it stays the flat reference of the golden RDP captures. It is engine-wide state: every `scene_init()` puts it back to the game's default unless the scene sets `SCENE_INHERIT_SHADING` ([SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from)), so a scene sets it and leaves it; a benchmark kind puts it back in its teardown, between the steps of one scene.
 
 `mesh_debug_set_no_reuse(true)` (debug builds) refills the records for every triangle, transforming its three corners as the renderer did before S3: the difference in `mesh_tris` is what vertex reuse saves (Bench = Mesh variants 6 and 7). A smooth group's corners are then lit by the cold copy of the per-vertex loop. `mesh_debug_set_world_light(true)` (debug builds) lights smooth groups in world space whatever the model matrix (Bench = Shade variants 10 and 11).
 
