@@ -67,6 +67,7 @@ enum {
     SETTING_SKY,                // bool (Custom)
     SETTING_PANORAMA,           // bool: the sky's panorama band (demo_sky.c)
     SETTING_GRADE,              // int: GradeId, GRADE_AUTO = the atmosphere preset's
+    SETTING_MATERIAL_FX,        // int: DemoWaterMode, the pond's and the path's effects (demo_water.c)
     // Controls tab: one row per remappable demo action, in its order, built
     // by the engine from game_settings_table.controls; int: PadButton
     SETTING_BINDING_FIRST,

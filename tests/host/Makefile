@@ -39,6 +39,7 @@ ENGINE_SRCS := \
 	$(SRC)/render/instance.c \
 	$(SRC)/render/light_anim.c \
 	$(SRC)/render/lighting.c \
+	$(SRC)/render/material_fx.c \
 	$(SRC)/render/mesh_build.c \
 	$(SRC)/render/mesh_defs.c \
 	$(SRC)/render/mesh_load.c \
@@ -103,10 +104,11 @@ MESH_DEPS     := $(MESH_TOOL) $(SRC)/render/mesh.h $(SRC)/engine/hot.h
 MESH_SHAPES   := $(patsubst ../../assets/meshes/%.json,$(BUILD)/mesh/%.mesh,$(wildcard ../../assets/meshes/*.json))
 MESH_FIXTURES := $(patsubst data/%.json,$(BUILD)/mesh/%.mesh,$(wildcard data/test_mesh_*.json))
 MESH_DUMP     := $(BUILD)/mesh_dump
-$(MESH_SHAPES): $(BUILD)/mesh/%.mesh: ../../assets/meshes/%.json $(MESH_DEPS) $(wildcard ../../assets/*.png)
+$(MESH_SHAPES): $(BUILD)/mesh/%.mesh: ../../assets/meshes/%.json $(MESH_DEPS) $(wildcard ../../assets/*.png) \
+		$(wildcard ../../assets/*.mksprite)
 	@mkdir -p $(dir $@)
 	python3 $(MESH_TOOL) $< -o $@
-$(MESH_FIXTURES): $(BUILD)/mesh/%.mesh: data/%.json $(MESH_DEPS) $(wildcard data/*.png)
+$(MESH_FIXTURES): $(BUILD)/mesh/%.mesh: data/%.json $(MESH_DEPS) $(wildcard data/*.png) $(wildcard data/*.mksprite)
 	@mkdir -p $(dir $@)
 	python3 $(MESH_TOOL) --assets data $< -o $@
 $(MESH_DUMP):

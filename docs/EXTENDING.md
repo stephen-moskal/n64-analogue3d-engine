@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -447,10 +447,77 @@ Gotchas:
 - **`scene_cleanup()` frees only declared textures.** A hand-loaded slot that `on_cleanup` doesn't free leaks on every Reset Scene. That was D1: the demo re-loaded its cube faces by hand in `demo_init` and never freed them, 13.5 KB per reset (measured with Reset Soak), fixed in S1 by declaring them.
 - A wrong path stops the debug ROM with libdragon's file-not-found assertion when the slot loads.
 - Every PNG in `assets/` goes into the ROM whether it's used or not (the Makefile converts `assets/*.png`), so delete unused ones; an unused 128×128 `grass_tex.png` was removed in S12 (D22). A texture larger than TMEM fails the upload assert when it is used.
-- RGBA16 unless a sidecar says otherwise (`MKSPRITE_FLAGS`); RGBA16 and CI4 keep one bit of alpha, which is all `Material.alpha_cutout` needs. A sprite with mipmaps, a detail texture, its own sampling parameters (`--texparms`), or in RGBA32 is not kept resident: it is loaded whole at every bind and evicts everything else ([TEXTURES.md](TEXTURES.md#tmem-residency)).
+- RGBA16 unless a sidecar says otherwise (`MKSPRITE_FLAGS`); RGBA16 and CI4 keep one bit of alpha, which is all `Material.alpha_cutout` needs. A sprite with a detail texture built into it, its own sampling parameters (`--texparms`), or in RGBA32 is not kept resident: it is loaded whole at every bind and evicts everything else ([TEXTURES.md](TEXTURES.md#tmem-residency)). A sprite with mip levels (`--mipmap BOX`) is kept resident as one chain since Phase 3 S11b ([below](#add-mipmaps-to-a-ground-texture)).
 - **A new TMEM client** (code that loads a texture outside `texture_bind()`: a blit, a font, a hand-made load like the sky band's) must call `tmem_invalidate()` (`render/tmem.h`), or the next bind trusts TMEM contents it overwrote and the wrong texture shows.
 - The engine's quads take any size: the billboards set their coordinates from the sprite at each draw, the cube from each face's sprite when `cube_init()` runs (load the faces first). A mesh of your own is made for one size: its coordinates are in texels.
 - Generated `.sprite` files are git-ignored and tied to the libdragon version: run `libdragon make clean` after a submodule change.
+
+---
+
+## Add scrolling water
+
+**Files:** the water texture (`assets/<name>.png` + `.mksprite`), the mesh (its JSON or its builder), the scene that loads both. Background: [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b). The demo's pond is the worked example: `assets/meshes/fx_pond.json`, written by `tools/gen_material_assets.py`, loaded by `src/scenes/demo_water.c`.
+
+1. Make a texture that tiles (its right edge continues into its left, its bottom into its top) with sides that are powers of two; 32×32 CI4 (`--format CI4` in `assets/<name>.mksprite`; an effect texture's sidecar must name its format) keeps it at 512 bytes of TMEM.
+2. Give the water's material a scroll. In a runtime mesh:
+
+   ```json
+   {"name": "water", "type": "textured", "texture": "fx_water", "texture_size": [32, 32],
+    "base_color": [215, 235, 255], "shading": "smooth", "alpha": 200, "scroll": [5.0, 1.5]}
+   ```
+
+   In C, `mesh_add_material_fx()` with `MATERIAL_FX_DEF(.scroll_s = MATERIAL_FX_RATE(5), .scroll_t = MATERIAL_FX_RATE(1.5f))` (the example in RENDERING.md). Texture coordinates are in texels and may run past the texture: 0..128 across a quad repeats a 32-texel texture four times.
+3. Load the mesh after `scene_init()` with a resolver (`mesh_textures_init()` + `mesh_textures_resolve`, or the game's own) and draw it as any mesh: a scene object with `.mesh`, or an instance. Free it in `on_cleanup` (`mesh_cleanup()`, then `mesh_textures_free()`).
+4. Look at it in the mesh viewer (Debug → Scene = Viewer: the scroll runs there too), then in your scene in ares, then on the console.
+
+Gotchas:
+
+- **Translucent water** (`"alpha"` below 255) is ordered back to front like any translucent object ([Add a translucent object](#add-a-translucent-object)); put its basin's opaque groups first.
+- **One clock for every scroll,** reset to 0 by every `scene_init()`; pause it with `material_fx_time_pause(true)` while your game's world is paused, or the water keeps flowing behind a pause screen.
+- **Slow scrolls step:** the RDP places a texture in quarter texels, so under about 15 texels per second the steps show on a texture magnified to several pixels per texel. Use a larger texture at a lower texel density, or accept the stepping.
+- **Changing a rate at run time** (`mesh_set_material_fx()`) jumps the texture to where the new rate puts it at the clock's time.
+- A scroll costs nothing per frame beyond the effect path's ~25 µs per draw (Bench = Material): the texture stays resident, only its tile origin moves.
+
+---
+
+## Add a detail texture
+
+**Files:** a second texture (`assets/<detail>.png` + `.mksprite`) and the material that carries it. Background: [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b).
+
+1. Make the detail texture bright: it is multiplied over the base (white leaves the base as it is), so draw its grain as light greys or darker lines on white (`assets/fx_ripple.png`). It tiles, its sides are powers of two, and it is colour-indexed exactly when the base is (one TLUT mode for both tiles).
+2. Add it to the material with a scale, detail texels per base texel, and optionally a scroll of its own (the pond's water):
+
+   ```json
+   "detail": {"texture": "fx_ripple", "texture_size": [32, 32], "scale": 4, "scroll": [-9.0, 6.0]}
+   ```
+
+   In C the scale is its log₂: `.detail_slot = <its slot>, .detail_scale = 2, .detail_scroll_s = MATERIAL_FX_RATE(-9), ...` in the `MATERIAL_FX_DEF(...)`. A runtime mesh's detail texture goes through the same resolver as its base, so it needs a slot of the resolver's range; in C, load it into a slot of your plan.
+3. Check in ares that both textures show and that the validator stays clean (Debug → RDP Check), then on the console.
+
+Gotchas:
+
+- **2-cycle mode:** the detail's triangles fill at half the RDP's pixel rate. Use it on surfaces you see close, not on a full-screen floor, unless Bench = Material's field steps show the RDP has room for it on the console.
+- **Not with mipmaps** (libdragon's mode API has no combiner for both: the detail is dropped and logged), **not with an alpha cut-out** (dropped).
+- **Both textures must be ones the TMEM owner places** (not built with `--texparms`, not RGBA32, not a sheet larger than TMEM): such a detail is left out, such a base is drawn plain without any effect, as `texture_bind()` draws it; each logged once.
+- **TMEM:** the base and the detail stay resident as a pair. Two 32×32 RGBA16 textures fill TMEM, so every other texture drawn between two such draws costs a reload; two CI4 ones take 1 KB and two palette blocks.
+- Each draw of a detail material costs ~42 µs more than a plain one (its combiner is set at each draw), so prefer one larger mesh to many small ones.
+
+---
+
+## Add mipmaps to a ground texture
+
+**Files:** the texture's sidecar `assets/<name>.mksprite` and the materials that use it. Background: [TEXTURES.md](TEXTURES.md#mip-chains-and-pairs-phase-3-s11b), [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b).
+
+1. Add `--mipmap BOX` to the sidecar, with the format: `--format CI4 --mipmap BOX`. mksprite then stores the levels (32×32 CI4: 32, 16, 8 and 4 texels, 736 bytes of TMEM); a texture whose first level fills TMEM (64×32 RGBA16) gets none and `tools/mesh_build.py` says so.
+2. Ask for them in the material: `"mipmap": true` in its JSON (it implies `repeat`), or `.flags = MATERIAL_FX_MIPMAP` in `MATERIAL_FX_DEF(...)`. Materials without it keep drawing the first level, so one sprite serves both.
+3. Look at the surface at a grazing angle in ares, with and without (the demo's Environ → Water FX = No Mips switches the path's mipmaps off): the far part should stop shimmering when the camera moves, the near part should not change. Judge the result at the TV too: pictures are taken before the VI.
+
+Gotchas:
+
+- **Ground that runs into the distance gains; a wall seen face-on does not.** Mipmaps only act where a texture is minified (more than one texel per pixel).
+- **2-cycle mode:** a mipmapped surface fills at half the pixel rate, like a detail texture.
+- **Not with a detail texture or an alpha cut-out** (dropped, logged once).
+- A mipmapped sprite costs a third more RDRAM and TMEM than its first level; the TMEM owner keeps it resident as one entry.
 
 ---
 
@@ -602,7 +669,7 @@ Gotchas:
 | Limit (`menu.h`) | Value | In use in the demo |
 |---|---|---|
 | `MENU_MAX_TABS` | 6 | 6: Settings, Sound, Lighting, Environ, Controls, Debug |
-| `MENU_MAX_ITEMS` (per tab) | 12 | Settings 12 (full), Sound 3, Lighting 12 (full), Environ 8, Controls 11, Debug 12 (full) |
+| `MENU_MAX_ITEMS` (per tab) | 12 | Settings 12 (full), Sound 3, Lighting 12 (full), Environ 9, Controls 11, Debug 12 (full) |
 | `MENU_MAX_OPTIONS` (per item) | 24 | a longer choice list doesn't compile (`CHOICE_TABLE`) |
 | `MENU_VISIBLE_ITEMS` | 7 | longer tabs scroll |
 

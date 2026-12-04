@@ -508,6 +508,197 @@ No Z-fighting in any view, in either mode.
 
 `rdpq_mode_zmode()` is marked preview at this libdragon pin (each use warns, and CI fails on warnings): its two uses silence the warning locally; the decal Z mode itself is plain RDP hardware.
 
+## Material effects (Phase 3 S11b)
+
+**What they are for:** surfaces that move or hold detail without more geometry. A textured material can have *effects*:
+
+| Effect | For | How the RDP does it |
+|---|---|---|
+| **repeat** | a texture tiled across a large surface (a floor, a wall, a field) | the tile wraps at the texture's size (its mask); every effect material repeats |
+| **scroll** | water, lava, clouds, a conveyor belt, a waterfall | the tile's origin moves with the engine's effect clock: the same texels, no vertex rewritten, no reload |
+| **detail texture** | close-up grain on a magnified texture; with both scrolling, two layers of water sliding over each other | a second texture on TILE1 at its own scale (and scroll), multiplied over the first in the RDP's 2-cycle mode |
+| **mipmaps** | ground and walls that run into the distance without shimmering | the sprite's mip levels on TILE0.., the RDP picks and blends two levels per pixel (trilinear), 2-cycle mode |
+
+A material without effects draws exactly as before: its groups take the same path, with the same RDP commands (Bench = Mesh's golden captures), and none of this code runs. An effect material's groups go through the cold mode helper (as translucent and decal groups do) and through a cold bind at each draw; the per-triangle code is unchanged.
+
+### The API
+
+`MaterialFx` (`mesh.h`, 16 bytes) holds a material's effects; build it with `MATERIAL_FX_DEF(...)` (every field not named at its default: no scroll, no detail, no mipmaps) and add the material with `mesh_add_material_fx()` instead of `mesh_add_material()`. The record is copied; `mesh_finalize()` puts it in the mesh's geometry block after the materials. Build it with `MATERIAL_FX_DEF(...)`, as a `Material` with its initialisers: a record filled field by field on the stack holds the toolchain's 0xFE pattern in every field not set (a scroll of −258 units in each rate), and debug builds assert on its flags or reserved bytes with that advice.
+
+| Field / call | Meaning |
+|---|---|
+| `.scroll_s`, `.scroll_t` | the base texture's scroll, in `MATERIAL_FX_RATE(texels_per_second)`: 1/16 texel per second, rounded to the nearest (halves away from zero, as `tools/mesh_build.py` rounds a file's rates, host-tested) and clamped to ±2047.9 (the tool refuses such a rate) |
+| `.detail_slot` | the detail texture's slot; −1 (the default): none |
+| `.detail_scale` | detail texels per base texel as a power of two, −10..5: 2 means four detail texels per base texel (a 32×32 detail repeats every 8 base texels) |
+| `.detail_scroll_s`, `.detail_scroll_t` | the detail's scroll, in its own texels per second |
+| `.flags` `MATERIAL_FX_MIPMAP` | draw the base texture's mip levels (its sprite built with `--mipmap BOX`) |
+| `mesh_add_material_fx(mesh, mat, &fx)` | adds a textured material with effects; returns its index |
+| `mesh_set_material_fx(mesh, i, mat, &fx)` | replaces a material and its effects, before or after `mesh_finalize()`, on a material added with effects (its record's room is reserved at finalize); false otherwise |
+| `mesh_material_fx(mesh, i)` | the record a material draws with, or NULL |
+| `mesh_material_slot(mesh, i)` | the slot a material draws its texture from (an effect material's drawn copy carries its record's handle in `texture_slot`) |
+| `material_fx_time_pause(bool)`, `material_fx_time_set(t)`, `material_fx_time()` | the effects' clock (below; `material_fx.h`) |
+
+A runtime mesh sets them in its JSON material: `"scroll": [s, t]`, `"detail": {"texture", "texture_size", "scale", "scroll"}`, `"mipmap": true`, `"repeat": true` (a repeating texture with no other effect); `tools/mesh_build.py` checks them ([MESH_SYSTEM.md](MESH_SYSTEM.md#the-source-format-assetsmeshesnamejson)).
+
+**Scrolling water:**
+
+```c
+#include "../render/mesh.h"
+
+#define WATER_SLOT 9                                  // the game's slot plan: rom:/fx_water.sprite loaded there
+
+static Mesh pond;
+
+static void pond_build(void) {
+    mesh_init(&pond);
+    int water = mesh_add_material_fx(&pond, MATERIAL_TEX(WATER_SLOT, .transparency = MATERIAL_TRANSPARENCY(200)),
+                                     &MATERIAL_FX_DEF(.scroll_s = MATERIAL_FX_RATE(5), .scroll_t = MATERIAL_FX_RATE(1.5f)));
+    mesh_begin_group(&pond, water);
+    // ... a quad (or a grid) facing up, texture coordinates in texels:
+    //     0..128 across repeats a 32-texel texture four times ...
+    mesh_end_group(&pond);
+    mesh_finalize(&pond);
+}
+```
+
+**A detail texture over it, scrolling the other way** (two-layer water; both textures CI4 or both not):
+
+```c
+#define RIPPLE_SLOT 10
+
+static const MaterialFx two_layer = MATERIAL_FX_DEF(
+    .scroll_s = MATERIAL_FX_RATE(5), .scroll_t = MATERIAL_FX_RATE(1.5f),
+    .detail_slot = RIPPLE_SLOT, .detail_scale = 2,                    // four ripple texels per water texel
+    .detail_scroll_s = MATERIAL_FX_RATE(-9), .detail_scroll_t = MATERIAL_FX_RATE(6));
+// mesh_add_material_fx(&pond, MATERIAL_TEX(WATER_SLOT), &two_layer);
+```
+
+**Mipmaps on a ground texture:** build the sprite with its levels (`assets/ground.mksprite`: `--format CI4 --mipmap BOX`), then
+
+```c
+int ground = mesh_add_material_fx(&field, MATERIAL_TEX(GROUND_SLOT),
+                                  &MATERIAL_FX_DEF(.flags = MATERIAL_FX_MIPMAP));
+```
+
+Changing an effect at run time (the demo's Environ → Water FX turns the path's mipmaps off and on):
+
+```c
+MaterialFx fx = *mesh_material_fx(&field, 0);
+fx.flags = mipmaps_on ? MATERIAL_FX_MIPMAP : 0;
+Material mat = field.materials[0];
+mat.flags &= (uint8_t)~MATERIAL_FX;            // the builder sets that flag itself
+mesh_set_material_fx(&field, 0, mat, &fx);
+```
+
+A record that changes makes the bind set every effect material's tiles again in that frame (the tile cache below keys on a generation that any record change bumps); the same record written again, as when a material is read back and tinted (`mesh_set_material()` on a copy of `mesh->materials[i]`, the demo's LOD tints), changes nothing and costs nothing.
+
+### The effects' clock
+
+Every scroll runs on one engine-wide clock (`material_fx.h`), kept in fixed point (2⁻³² s units, built from each frame's `dt` by its bits, without a float-to-integer conversion: the S7a rule), so a scroll is at the same position at 60 FPS, at 30 FPS and over uneven frames (host-tested: 600 frames of 1/60 s, 300 of 1/30 s and a mix with hitches reach the same clock and the same tile origin), and its position, rate × time modulo the texture's size, is exact however long the game runs and wraps at the texture's period with no jump.
+
+| When | The clock |
+|---|---|
+| every frame | `scene_update()` advances it by the frame's `dt`, before `on_update`: the same `dt` every other motion gets (the engine caps it after a hitch, `ENGINE_MAX_DT`) |
+| a scene starts or is reset | `scene_init()` sets it to 0 and running: a scene's water starts from its authored position, and a reset shows the same picture |
+| the Start menu is open | it runs if the scene keeps updating (the demo's scenes do: water flows while the menu is open, as particles and physics move) |
+| the game pauses its world | `material_fx_time_pause(true)`, and `false` on resume: every scroll stands (the demo's Water FX = Still) |
+| a game saves a scene's state | `material_fx_time()` / `material_fx_time_set()` |
+
+The RDP takes a tile's origin in quarter texels (SET_TILE_SIZE's 10.2 fixed point), so a slow scroll moves in quarter-texel steps: under about 15 texels per second the step shows on a texture magnified to several pixels per texel. Changing a rate moves the texture to where the new rate puts it at the clock's time (a jump unless the clock is at 0): change rates while the surface is out of view, or keep two materials.
+
+### How it is drawn
+
+- **Routing.** `mesh_add_material_fx()` marks the material `MATERIAL_FX` and `mesh_finalize()` writes, in its drawn copy's `texture_slot`, a handle to its record (on the console the record's physical address, ≥ 0x400, never a slot). The mode key's flags send its groups to the cold mode helper (`set_mode_special()`, unchanged: it sets the textured mode as for any special material) and `texture_bind()` sends the handle to the effects' bind (`texture_fx.c`); the hot loop and the triangle formats are untouched.
+- **The bind** binds the base texture through the TMEM owner (and the detail beside it, `tmem_bind_pair()`; mip chains as one entry: [TEXTURES.md](TEXTURES.md#mip-chains-and-pairs-phase-3-s11b)), sets TILE0 (TILE0.. for mip levels: shift k, the origin divided by 2ᵏ) with the wrap masks and the scroll origin, TILE1 for the detail (shift −scale), then the mode bits: the detail combiner, `rdpq_mode_mipmap(MIPMAP_INTERPOLATE, levels − 1)`, the TLUT mode. The tiles are set once per material and frame: while nothing else touches TMEM or TILE0 (the owner's `tile` reads `TMEM_KEY_EFFECT`), the same record at the same clock time finds them in place, so each later draw of it sends only the mode bits that `mesh_draw()`'s mode reset cleared. A scrolled texture is the same resident texture with another tile origin: **no upload per frame beyond the plain material's** (Bench = Material: 1 upload of 544 bytes per frame for 16 or 32 boxes, plain or scrolled).
+- **Combiners** (`mesh_combiners.h`): a detail material's first cycle is base × detail (TEX0 × TEX1), the second lights it as a textured material is lit (× the prim colour flat, × shade smooth or fogged; alpha × the opacity when translucent). A detail texture is multiplied: white leaves the base as it is, darker darkens it, so author detail textures bright (`assets/fx_ripple.png` is mostly white with darker lines). Mipmaps keep the textured combiner, and libdragon adds the level blend as the first cycle.
+- **LOD.** The RDP computes each pixel's level from the texture coordinates' screen derivatives after the perspective divide; the CPU path's records carry S, T and 1/W as for any textured triangle, so nothing changes in them. Checked in ares by Bench = Material's field steps: the far quarter of the picture loses 55 % of its pixel-to-pixel contrast with mipmaps (the speckle of a minified texture is gone) while the near part, magnified, is unchanged (level 0 in both).
+- **Tiles past TILE0.** libdragon's automatic sync tracks only TILE0 for triangles; the bind marks the other tiles it uses in libdragon's tracking (`__rdpq_autosync_use()`), so the next change of TILE1.. gets its `SYNC_TILE` ([TEXTURES.md](TEXTURES.md#mip-chains-and-pairs-phase-3-s11b)).
+- **Fog in 2-cycle mode.** libdragon puts a lone fog formula in the blender's second pass in 2-cycle mode, where the RDP reads the fog factor (shade alpha) from the next pixel (a hardware bug its validator warns of). For an opaque detail or mipmapped material with fog the bind adds a pass-through second pass (`BLENDER_PASS_THROUGH`: the colour × 0 + the colour × 1, no framebuffer read), which keeps fog in the first. A translucent material's blend is that second pass anyway. A side effect: with a blender formula set, libdragon's mode code switches the material's Z mode from opaque to transparent (`rsp_rdpq.inc`, the Z-mode switch after the combiner: standard Z mode follows `SOM_BLENDING`). Without RDP anti-aliasing, which the render path does not enable, the two Z modes draw the same; a game that enables RDP anti-aliasing should look at opaque fogged detail and mipmapped materials again.
+- **A base the owner cannot place** (a sheet bound in parts, RGBA32, a sprite with sampling parameters of its own): the material is drawn without its effects through `texture_bind()`'s whole-sprite path (`rdpq_sprite_upload()`), after the bind has put back the textured combiner and cleared the fog pass an earlier detail group of the same mode left (else libdragon's RSP asserts "Interpolated mipmap cannot work with a custom 2-pass combiner" when that sprite has mip levels, which `rdpq_sprite_upload()` turns on). The tiles such a sprite's levels take are marked in libdragon's autosync too. Bench = Material's variant 14 (debug ROMs) draws exactly this: boxes with two-layer detail sides and a top whose texture has mip levels and texparms of its own.
+
+### Which combinations work
+
+**Drawn** means drawn by Bench = Material with the RDP validator on (its variant in brackets) or by the demo (the Legacy scene's pond and path, the validator off); **expected** means the code path is the same as a drawn cell's and nothing in it depends on the column, but nothing ships that draws it yet; **dropped** is checked by the host tests.
+
+| | Flat lit | Smooth | Fog | Translucent | Decal | Alpha cut-out |
+|---|---|---|---|---|---|---|
+| **Repeat / scroll** (1-cycle) | drawn (1, 2, 6, 11) | expected | drawn (9) | expected | expected | expected |
+| **Detail** (2-cycle) | drawn (3, 13) | drawn, translucent (5; the pond) | expected (fog kept in the first blender pass) | drawn (5; the pond: blend in the second pass) | expected | dropped |
+| **Mipmaps** (2-cycle) | drawn (7, 12; the path) | expected | drawn (10) | expected | expected | dropped |
+| **Detail + scroll on both** | drawn (4) | drawn, translucent (5; the pond) | expected | drawn (5; the pond) | expected | dropped |
+| **Mipmaps + scroll** | expected | expected | expected | expected | expected | dropped |
+| **Mipmaps + detail** | the detail is dropped: libdragon's mode API has no combiner for both (the level blend takes the first cycle the detail needs) |||||| 
+
+"Dropped" means: `mesh_add_material_fx()` drops that part and keeps the rest, and debug builds log it once (`mesh_add_material_fx: ...`); `tools/mesh_build.py` refuses the combination in a mesh file. Other cases that draw without what cannot be drawn, each logged once by the bind (`texture_fx: ... (logged once)`), never garbage: a detail slot that is empty, a detail and a base not both colour-indexed (one TLUT mode for both tiles), a pair that never fits TMEM, a base sprite the owner cannot place (a sheet bound in parts, RGBA32, texparms of its own: drawn plain), a sprite without mip levels under `MATERIAL_FX_MIPMAP`, a side that is not a power of two (clamped there, not repeated or scrolled). Effects on an untextured material, or a mesh file's textured material whose texture does not resolve, are dropped whole.
+
+Every step of Bench = Material was drawn with the RDP validator on in ares, in two runs (the water steps, then the ground, field and fallback steps): no validator warning or error (only the `VI WARNING` lines the validator's own timing causes, D18).
+
+### Limits
+
+- Every texture an effect uses repeats, so its sides must be powers of two (up to 256).
+- A mip chain is at most what mksprite makes of a texture that fits TMEM with its levels: 32×32 CI4 has 4 levels in 736 bytes; 64×32 RGBA16 has none (its first level fills TMEM). At most 7 levels are drawn (TILE7 is libdragon's).
+- The detail and the base must fit TMEM together (two 32×32 RGBA16 fill it; two CI4 take 1 KB and two palette blocks) and be both colour-indexed or neither.
+- Scroll positions are quarter texels on the RDP; rates ±2047.9 texels per second in 1/16 steps.
+- Texture coordinates stay within the RDP's ±1024 texels, so a repeated texture spans at most 2048 texels of one triangle's range (the ground strip: 128 × 512).
+- **2-cycle mode halves the RDP's pixel rate** for the triangles that use a detail or mipmaps (the RDP's specification). What a full screen of it costs is Bench = Material's field steps' `rdp_busy_ms` column on the console (RDP counters do not run in ares): not yet measured at the time of writing; the S11b sitting fills it in.
+- One clock for every scroll: a game that wants one surface to stop while others move gives it a rate of 0 (`mesh_set_material_fx()`).
+
+### What you can configure
+
+| Name | Where | Default | Effect |
+|---|---|---|---|
+| `MaterialFx` fields | `mesh.h`; JSON `scroll`, `detail`, `mipmap`, `repeat` | none | the effects |
+| `MATERIAL_FX_RATE_ONE` | `mesh.h` | 16 | rate units per texel per second (the record's and MSH1's format: not a tunable) |
+| `MATERIAL_FX_DETAIL_SCALE_MIN`, `_MAX` | `mesh.h` | −10, 5 | the detail scale's range (the RDP's tile shift) |
+| `material_fx_time_pause()`, `_set()` | `material_fx.h` | running, 0 at each `scene_init()` | the effects' clock |
+| a sprite's `--mipmap BOX` | `assets/<name>.mksprite` | none | the mip levels a material can draw |
+
+### Cost (Bench = Material)
+
+Debug → Bench = **Material**, or `make BENCH=1 BENCH_KIND=MATERIAL` (`src/scenes/bench_material.c`, not part of All). 17 steps (18 in debug ROMs), `param = variant*1000 + objects`: variants 0–5 at 16 boxes, 0, 2 and 4 again at 32, 6–10 at 16, the field 11–13 at 36 tiles, then in debug ROMs the fallback 14 at 16 boxes.
+
+| Variant | Drawn |
+|---|---|
+| 0 | boxes of the water texture (CI4 32×32), plain: the reference |
+| 1 | the same through the effects' path, nothing moving (`repeat`) |
+| 2 | scrolled (8, 3 texels/s) |
+| 3 | a detail texture (`fx_ripple`, scale 2), still |
+| 4 | detail, both scrolling (two-layer water) |
+| 5 | the same, translucent (opacity 190) and smooth, sorted back to front |
+| 6 / 7 | boxes of the ground texture (CI4 with 4 levels) through the effects' path without / with mipmaps |
+| 8 | the ground texture as a plain material (the chain resident, its first level drawn) |
+| 9 / 10 | 6 and 7 with fog |
+| 11 / 12 / 13 | the fill-rate case: 36 ground tiles filling the screen (a camera looking down at 49°), without mipmaps (1-cycle), mipmapped, with the ripple detail (both 2-cycle) |
+| 14 | a correctness step, debug ROMs only: boxes whose sides carry the two-layer detail and whose top a texture the TMEM owner cannot place (`rom:/fxtest/fx_ground.sprite`: mip levels and texparms of its own, built by `src/scenes/game.mk`), drawn plain after the detail sides in the same mode run. Not a cost step: every box reloads TMEM |
+
+Each step prints after its `BENCH` rows:
+
+```
+BENCH_MATERIAL_HDR,kind,step,param,variant,objects,frames,cpu_avg_ms,rdp_busy_ms,tris,rejected_near,uploads,upload_bytes,hits,misses,mode_changes,fx_binds,fx_tiles_kept,combiner_changes,objects_us,far_contrast,near_contrast
+```
+
+per measured frame: triangles drawn and rejected at the near plane (the field's 0 shows it has no holes), uploads and their bytes, the owner's hits and misses, mode changes, effect binds, binds that found their tiles set, detail combiner switches, the object loop's µs; on the field steps the shimmer measure: the mean luminance difference of neighbouring pixels in the picture's top band (the far ground) and in a band near the bottom, read from the framebuffer the VI shows (debug ROMs).
+
+Measured in ares (debug ROM; times indicative only, the console sitting decides; RDP busy time is console-only):
+
+| Step | Objects µs | Against its reference | Uploads / frame (bytes) | Far / near contrast |
+|---|---|---|---|---|
+| 16 boxes plain | 4404 | — | 1 (544) | |
+| 16 boxes repeat | 4826 | +26 µs per draw | 1 (544) | |
+| 16 boxes scrolled | 4808 | +25 µs per draw: the scroll itself costs nothing more | 1 (544) | |
+| 16 boxes detail | 5079 | +42 µs per draw | 2 (1086) | |
+| 16 boxes detail, both scrolling | 5045 | as still | 2 (1086) | |
+| 16 boxes two-layer translucent smooth | 6048 | (smooth lighting and the sort) | 2 (1086) | |
+| 32 boxes plain / scrolled / two-layer | 8411 / 9174 / 9586 | +24 / +37 µs per draw | 1 / 1 / 2 | |
+| 16 ground boxes, no mipmaps / mipmapped | 4957 / 5065 | +7 µs per draw | 1 (710) | |
+| 16 ground boxes plain (first level) | 4692 | | 1 (710) | |
+| 16 ground boxes with fog, no mipmaps / mipmapped | 5479 / 5571 | | 1 (710) | |
+| field, no mipmaps / mipmapped / detail | 5670 / 5826 / 5917 | | 1 / 1 / 2 | 8.47 / 6.92, **3.81** / 6.92, 6.42 / 4.94 |
+
+The first draw of an effect material in a frame sets its tiles (the cold tile setup); every later draw of it (the other 15 boxes) finds them set (`fx_tiles_kept` 15 of 16) and pays the bind's check and the mode bits that `mesh_draw()` resets per draw: +24–26 µs per draw for repeat or scroll, +42 µs with a detail texture (its combiner is set again at each draw). Console figures, the RDP's busy time for the 2-cycle field and the shimmer at the TV: the S11b sitting ([BENCHMARKS.md](BENCHMARKS.md)).
+
+**What a game pays without effects.** Code: `texture_bind()` reaches the effects' bind, so every game links it: about 9 KB more text than before S11b (the minimal example game: text +8,960 B, ROM 384 → 400 KB, static RAM 588 → 596 KB). Time: one clock advance per frame in `scene_update()` and one compare per `texture_bind()` (a slot number against `TEX_MAX_SLOTS`); Bench = Mesh's golden RDP captures are unchanged, all 24 steps.
+
 ## Drawing many objects
 
 The loop that calls `mesh_draw()` for each object runs between every two draws, so where its code sits in the CPU's instruction cache matters as much as the mesh code's: the benchmark's object loop, once left to the linker, shared 36 of the mesh code's cache lines and cost 22 µs per object (D35, [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)). Since Wave 5 (WC8) the engine owns these loops, pinned beside `mesh_draw()` and the shadow code, so a game draws its objects at the same cost in every build without writing pinned code, editing a linker script or listing anything in its `hot_game.py`.

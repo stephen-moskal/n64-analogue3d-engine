@@ -34,6 +34,9 @@ enum {
 enum {
     MATERIAL_DECAL = 1 << 0,    // coplanar with what was drawn before it (a poster on a wall, later in the
                                 // same mesh): the RDP's decal Z mode, no Z write (RENDERING.md, "Decals")
+    MATERIAL_FX    = 1 << 1,    // the material has effects (Phase 3 S11b, MaterialFx below). Set by
+                                // mesh_add_material_fx(), never by hand: the drawn copy's texture_slot
+                                // then names the effect record, which names the slots
 };
 
 // The two bytes after `shading` were padding: transparency and flags take
@@ -54,8 +57,9 @@ typedef struct {
 } Material;
 _Static_assert(sizeof(Material) == 12, "Material is 12 bytes (draw header copies, MESH_SYSTEM.md)");
 
-// Every Material.flags bit this engine knows; mesh_add_material() and
-// mesh_set_material() assert that no other is set
+// Every Material.flags bit a material given to mesh_add_material(),
+// mesh_set_material() and mesh_add_material_fx() may hold; they assert that no
+// other is set (MATERIAL_FX is the builder's own)
 #define MATERIAL_FLAGS_KNOWN MATERIAL_DECAL
 
 // Opacity as artists give it (0 invisible .. 255 opaque), for
@@ -74,6 +78,72 @@ static inline uint8_t material_opacity(const Material *m) { return (uint8_t)(255
     ((Material){.type = MATERIAL_FLAT_COLOR, .texture_slot = -1, .base_color = {(r), (g), (b)}, __VA_ARGS__})
 #define MATERIAL_TEX(slot, ...) \
     ((Material){.type = MATERIAL_TEXTURED, .texture_slot = (slot), .base_color = {255, 255, 255}, __VA_ARGS__})
+
+// --- Material effects (Phase 3 S11b, docs/RENDERING.md "Material effects") ---
+// A textured material's effects: its texture repeats (wraps) across the
+// surface, and may scroll, carry a detail texture multiplied over it at its
+// own scale (and scroll), or be drawn with its mipmaps. Added with
+// mesh_add_material_fx(); mesh_finalize() puts the record in the mesh's
+// geometry block after the materials. Material stays 12 bytes: the drawn
+// copy of such a material carries MATERIAL_FX, which sends its groups to the
+// cold mode helper as a translucent or decal material's flags do, and in
+// texture_slot the record's handle, which texture_bind() sends to the
+// effects' cold bind (texture_fx.c); materials without effects draw exactly
+// as before. Every texture an effect uses repeats, so its sides must be
+// powers of two.
+//
+// Scroll rates are texels per second times MATERIAL_FX_RATE_ONE (16): +-2047
+// texels per second in steps of 1/16. The position is the rate times the
+// engine's effect clock (material_fx.h: advanced by scene_update(), reset by
+// scene_init()), shown in the RDP's quarter-texel steps.
+#define MATERIAL_FX_RATE_ONE   16
+#define MATERIAL_FX_RATE_MAX   32767           // the largest |rate| a record holds (2047.94 texels/s)
+// Texels per second in rate units: rounded to the nearest, halves away from
+// zero (as tools/mesh_build.py rounds a mesh file's rates), and clamped to
+// +-MATERIAL_FX_RATE_MAX (the tool refuses such a rate instead). A constant
+// expression for a constant argument; the argument is evaluated more than
+// once, so pass a number or a plain variable.
+#define MATERIAL_FX_RATE(texels_per_second) ((int16_t)( \
+    (texels_per_second) * MATERIAL_FX_RATE_ONE >= MATERIAL_FX_RATE_MAX ? MATERIAL_FX_RATE_MAX : \
+    (texels_per_second) * MATERIAL_FX_RATE_ONE <= -MATERIAL_FX_RATE_MAX ? -MATERIAL_FX_RATE_MAX : \
+    (texels_per_second) >= 0 ? (int)((texels_per_second) * MATERIAL_FX_RATE_ONE + 0.5) \
+                             : -(int)(0.5 - (texels_per_second) * MATERIAL_FX_RATE_ONE)))
+// Detail scale: detail texels per base texel as a power of two (the RDP's
+// tile shift): 0 the base's own scale, 2 four detail texels per base texel,
+// -1 one per two
+#define MATERIAL_FX_DETAIL_SCALE_MIN (-10)
+#define MATERIAL_FX_DETAIL_SCALE_MAX 5
+
+// MaterialFx.flags
+enum {
+    MATERIAL_FX_MIPMAP = 1 << 0,   // draw the base texture's mipmaps (its sprite built with mksprite --mipmap BOX),
+                                   // trilinear; a material cannot have both mipmaps and a detail texture
+};
+#define MATERIAL_FX_FLAGS_KNOWN MATERIAL_FX_MIPMAP
+
+typedef struct {
+    int16_t scroll_s, scroll_t;             // the base texture's scroll, MATERIAL_FX_RATE() units
+    int16_t detail_scroll_s, detail_scroll_t;   // the detail texture's, in its own texels
+    int8_t  detail_slot;                    // the detail texture's slot; -1: none
+    int8_t  detail_scale;                   // MATERIAL_FX_DETAIL_SCALE_MIN..MAX
+    uint8_t flags;                          // MATERIAL_FX_MIPMAP
+    // Written by the builder from the material (mesh_add_material_fx(),
+    // mesh_set_material_fx()): what the effects' bind needs of it
+    int8_t  base_slot;                      // its texture_slot
+    uint8_t shading;                        // its shading
+    uint8_t transparency;                   // its transparency
+    uint8_t reserved[2];                    // zero
+} MaterialFx;
+_Static_assert(sizeof(MaterialFx) == 16, "MaterialFx is 16 bytes (geometry block size: tools/mesh_build.py)");
+
+// An effect record with every field not named at its default: no scroll, no
+// detail, no mipmaps (a repeating texture). For example
+//   MATERIAL_FX_DEF(.scroll_s = MATERIAL_FX_RATE(6), .detail_slot = 9, .detail_scale = 2)
+// Build every MaterialFx with it (or copy one a mesh returns): one filled
+// field by field on the stack holds the toolchain's 0xFE pattern in every
+// field not set, and mesh_add_material_fx() / mesh_set_material_fx() assert
+// on its flags or reserved bytes (debug builds; release builds drop them).
+#define MATERIAL_FX_DEF(...) ((MaterialFx){.detail_slot = -1, __VA_ARGS__})
 
 // How mesh_draw() draws translucent and decal groups (Phase 3 S8, docs/RENDERING.md, "Transparency" and
 // "Decals"). Opaque groups are not affected.
@@ -137,6 +207,17 @@ _Static_assert(sizeof(MeshDraw) == 48, "MeshDraw is 48 bytes (geometry block siz
 
 // --- Mesh ---
 
+// Mesh.fx_mask, one bit per material (Phase 3 S11b): as narrow as
+// MESH_MAX_MATERIALS allows, in what is padding after Mesh.backface_cull up
+// to 16 materials
+#if MESH_MAX_MATERIALS <= 16
+typedef uint16_t MeshFxMask;
+#elif MESH_MAX_MATERIALS <= 32
+typedef uint32_t MeshFxMask;
+#else
+#error "MESH_MAX_MATERIALS over 32: Mesh.fx_mask has one bit per material (mesh.h)"
+#endif
+
 typedef struct {
     MeshDraw *draw;             // set by mesh_finalize(); NULL while building or when empty
     // A group with triangles has a translucent material (Phase 3 S8, set by
@@ -172,7 +253,16 @@ typedef struct {
 
     // Flags
     bool backface_cull;         // Enable CPU backface culling (default: true)
+
+    // Material effects (Phase 3 S11b): bit i of fx_mask for a material i
+    // added with mesh_add_material_fx(). `fx` holds their records: while
+    // building a heap array indexed by material (NULL until the first one),
+    // after mesh_finalize() the records in the geometry block, one per bit,
+    // in material order (NULL: none)
+    MeshFxMask fx_mask;
+    MaterialFx *fx;
 } Mesh;
+_Static_assert(MESH_MAX_MATERIALS <= (int)sizeof(MeshFxMask) * 8, "Mesh.fx_mask holds one bit per material");
 
 // --- Lifecycle ---
 
@@ -214,8 +304,38 @@ void mesh_finalize(Mesh *mesh);
 // Replaces a material, before or after mesh_finalize() (billboards change
 // their texture and colour per draw). Out-of-range indices are ignored.
 // After finalizing it also keeps Mesh.translucent in step. Like
-// mesh_add_material(), asserts on unknown Material.flags bits.
+// mesh_add_material(), asserts on unknown Material.flags bits. A material
+// that had effects is drawn without them from then on (its record stays:
+// mesh_set_material_fx() gives them back).
 void mesh_set_material(Mesh *mesh, int index, Material mat);
+
+// --- Material effects (Phase 3 S11b, MaterialFx above) ---
+// Adds a textured material with effects; returns its index as
+// mesh_add_material() does. The record is copied (it may live on the stack).
+// What cannot be drawn is dropped with a log line in debug builds, and the
+// material keeps the rest: effects on an untextured material (none kept),
+// mipmaps together with a detail texture (the detail goes: the RDP's mode
+// API has no combiner for both), an alpha cut-out with mipmaps or a detail
+// texture (the cut-out goes: 2-cycle mode), a detail scale out of range or a
+// rate of -32768 (clamped to the range). Unknown effect flags or non-zero
+// reserved bytes assert in debug builds (a record not built with
+// MATERIAL_FX_DEF()) and are dropped in release builds.
+int  mesh_add_material_fx(Mesh *mesh, Material mat, const MaterialFx *fx);
+// Replaces a material and its effects, before or after mesh_finalize(), on a
+// material added with mesh_add_material_fx() (its record's room is reserved
+// in the geometry block at finalize). False, and nothing changed, for another
+// material. A scroll rate changed this way moves the texture to where the
+// new rate puts it at the clock's time: a jump unless the clock is at 0. A
+// record that changes makes the effects' bind set every effect material's
+// tiles again in that frame (material_fx_records_changed()); the same record
+// written again (a material read back and tinted) costs nothing.
+bool mesh_set_material_fx(Mesh *mesh, int index, Material mat, const MaterialFx *fx);
+// The effects a material is drawn with; NULL when it has none (a material
+// added without, or replaced by mesh_set_material() since)
+const MaterialFx *mesh_material_fx(const Mesh *mesh, int index);
+// The texture slot a material draws its texture from: its texture_slot, or
+// for a material with effects its record's base slot (-1: untextured)
+int  mesh_material_slot(const Mesh *mesh, int index);
 
 // --- Geometry placement (docs/MESH_SYSTEM.md "Geometry placement") ---
 // Each finalized mesh's block sits at a fixed D-cache colour in the window of

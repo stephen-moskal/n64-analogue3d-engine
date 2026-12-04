@@ -10,18 +10,7 @@
 #include "../engine/engine.h"
 #include "../engine/frame_queue.h"
 
-// A slot's texture and how it sits in TMEM (tmem.h)
-typedef struct {
-    sprite_t    *sprite;
-    TmemTexture  tmem;          // key = the slot
-    uint8_t      fmt;           // tex_format_t
-    uint8_t      tlut;          // rdpq_tlut_t to draw it with
-    bool         resident;      // planned by the TMEM owner; false: loaded whole at every bind
-    uint16_t     pitch;         // TMEM bytes per row
-    uint16_t     width, height; // the tile's extent (a 4-bit width rounded up to even)
-    uint16_t     load_bytes;    // RDRAM bytes a load reads: texels, then the palette
-} TexSlot;
-
+// A slot's texture and how it sits in TMEM: TexSlot (texture_internal.h)
 static TexSlot slots[TEX_MAX_SLOTS];
 static int slot_count = 0;
 
@@ -35,6 +24,11 @@ typedef struct {
     TmemRect rect;              // the part the next binds load
 } TexPart;
 static TexPart tex_part[TEX_MAX_SLOTS];
+
+// Mip chains (Phase 3 S11b): a sprite built with mksprite --mipmap is one
+// entry of the TMEM owner, all its levels (TexSlot.tmem.bytes, TexSlot.levels).
+// texture_bind() reaches such a slot through bind_whole(), as before S11b,
+// which binds the chain planned (texture_chain_bind()).
 
 // The render mode as texture_bind() left it within mesh_draw's current mode
 // run (texture_bind's `prev`): its TLUT setting, and whether a sprite loaded
@@ -51,9 +45,10 @@ static void update_slot_count(void) {
 }
 
 // Palette entries a colour-indexed image uses: its highest index + 1 (read
-// from the texels: libdragon's own count is a preview API)
-static int palette_colors(const surface_t *surf, tex_format_t fmt) {
-    int top = 0;
+// from the texels: libdragon's own count is a preview API); `top` the most
+// found so far (a chain's levels share the palette)
+static int palette_colors_from(const surface_t *surf, tex_format_t fmt, int top) {
+    top -= 1;
     for (int y = 0; y < surf->height; y++) {
         const uint8_t *row = (const uint8_t *)surf->buffer + y * surf->stride;
         if (fmt == FMT_CI8) {
@@ -68,12 +63,40 @@ static int palette_colors(const surface_t *surf, tex_format_t fmt) {
     return top + 1;
 }
 
+static int palette_colors(const surface_t *surf, tex_format_t fmt) {
+    return palette_colors_from(surf, fmt, 0);
+}
+
+// A mipmapped sprite's levels as the TMEM owner lays them out (tmem.h), from
+// the sprite; false (out describing nothing) for a sprite of one level or a
+// chain that cannot be planned. Each level must be the one before halved, as
+// mksprite --mipmap makes them: an SHQ sprite's two levels of one size are no
+// chain (libdragon loads it whole)
+static bool sprite_chain(sprite_t *s, tex_format_t fmt, TmemChain *out) {
+    int levels = sprite_get_lod_count(s);
+    uint16_t w[TMEM_MAX_LEVELS] = {0}, h[TMEM_MAX_LEVELS] = {0};
+    bool halved = levels >= 2 && levels <= TMEM_MAX_LEVELS;
+    for (int k = 0; halved && k < levels; k++) {
+        surface_t lod = sprite_get_lod_pixels(s, k);
+        w[k] = (uint16_t)(lod.buffer ? lod.width : 0);
+        h[k] = (uint16_t)(lod.buffer ? lod.height : 0);
+        halved = w[k] == w[0] >> k && h[k] == h[0] >> k;
+    }
+    if (!halved) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    return tmem_chain_layout(out, levels, w, h, TEX_FORMAT_BITDEPTH(fmt));
+}
+
 // What TMEM needs for a sprite: its texels as the texture loader lays them
 // out (rdpq_tex.c: rows padded to 8 bytes, a 4-bit width rounded up to
-// even), and its palette. A sprite the owner cannot plan for (mipmaps, a
-// detail texture or SHQ, its own sampling parameters, RGBA32 or YUV, which
-// split across both halves, a colour-indexed one without a palette) is loaded
-// whole by rdpq_sprite_upload() at every bind, as before Phase 3 S6.
+// even), and its palette. A sprite the owner cannot plan for (a detail
+// texture or SHQ, its own sampling parameters, RGBA32 or YUV, which split
+// across both halves, a colour-indexed one without a palette) is loaded
+// whole by rdpq_sprite_upload() at every bind, as before Phase 3 S6. A
+// mipmapped sprite (Phase 3 S11b) is planned as one entry of all its levels
+// and bound by its own path (texture_chain_bind(), reached from bind_whole()).
 // A sheet (texture_load_sheet, Phase 3 S7b) that does not fit TMEM whole is
 // bound one part at a time; that takes a sprite the owner can plan. Returns
 // false for a sheet that can be bound neither way.
@@ -87,13 +110,27 @@ static bool describe(TexSlot *ts, int slot, bool sheet) {
     bool ci = fmt == FMT_CI4 || fmt == FMT_CI8;
     int colors = ci ? palette_colors(&surf, fmt) : 0;
     int bytes = pitch * surf.height;                    // a sheet's may exceed 16 bits: then it never fits
+    int rdram = surf.stride * surf.height;
+
+    // A mip chain: every level's texels in TMEM, the palette's colours as the
+    // levels use them (mksprite quantises them to the first level's palette)
+    TmemChain chain;
+    bool mip = !sheet && sprite_chain(s, fmt, &chain);
+    if (mip) {
+        bytes = chain.bytes;
+        for (int k = 1; k < chain.levels; k++) {
+            surface_t lod = sprite_get_lod_pixels(s, k);
+            rdram += lod.stride * lod.height;
+            if (ci) colors = palette_colors_from(&lod, fmt, colors);
+        }
+    }
 
     ts->fmt = (uint8_t)fmt;
     ts->tlut = (uint8_t)rdpq_tlut_from_format(fmt);
     ts->pitch = (uint16_t)pitch;
     ts->width = (uint16_t)w;
     ts->height = (uint16_t)surf.height;
-    ts->load_bytes = (uint16_t)(surf.stride * surf.height + colors * (int)sizeof(uint16_t));
+    ts->load_bytes = (uint16_t)(rdram + colors * (int)sizeof(uint16_t));
     ts->tmem = (TmemTexture){
         .key = (int16_t)slot, .bytes = (uint16_t)(bytes > 0xFFFF ? 0xFFFF : bytes),
         .pal_colors = (uint16_t)colors, .pal_fixed = fmt == FMT_CI8,
@@ -102,11 +139,14 @@ static bool describe(TexSlot *ts, int slot, bool sheet) {
     // An SHQ sprite has two levels, so the level count covers it
     rdpq_texparms_t own;
     sprite_detail_t detail;
-    bool plannable = !sprite_get_texparms(s, &own) && sprite_get_lod_count(s) <= 1 &&
+    bool plannable = !sprite_get_texparms(s, &own) && (sprite_get_lod_count(s) <= 1 || mip) &&
                      !sprite_get_detail_pixels(s, &detail, NULL).buffer &&
                      fmt != FMT_RGBA32 && fmt != FMT_YUV16 && (!ci || sprite_get_palette(s));
     bool fits = tmem_fits(&ts->tmem);
-    ts->resident = plannable && fits;
+    // A chain is not `resident` to texture_bind(): it takes bind_whole()'s way
+    // to its own bind, which plans it with the owner
+    ts->resident = plannable && fits && !mip;
+    ts->levels = (uint8_t)(plannable && fits && mip ? chain.levels : 0);
     tex_part[slot] = (TexPart){.parts = sheet && !fits};
     if (tex_part[slot].parts) {
         if (!plannable) {
@@ -117,6 +157,9 @@ static bool describe(TexSlot *ts, int slot, bool sheet) {
         }
         debugf("Texture slot %d: a %dx%d %s sheet larger than TMEM, bound a part at a time\n", slot,
                surf.width, surf.height, tex_format_name(fmt));
+    } else if (ts->levels) {
+        debugf("Texture slot %d: %s with %d mip levels, %d bytes of TMEM\n", slot, tex_format_name(fmt),
+               ts->levels, ts->tmem.bytes);
     } else if (!ts->resident) {
         debugf("Texture slot %d: %s, loaded whole at every bind (no TMEM residency)\n", slot,
                tex_format_name(fmt));
@@ -172,20 +215,36 @@ static __attribute__((noinline)) void bind_part(const TexSlot *ts, int slot) {
 // A sprite the owner does not plan for: loaded whole from TMEM address 0 with
 // its own mode bits (TLUT, mipmapping), as before Phase 3 S6. Nothing else
 // stays resident. A sheet larger than TMEM takes the same way out of
-// texture_bind() and is bound a part at a time instead.
+// texture_bind() and is bound a part at a time instead, a mip chain (Phase 3
+// S11b) planned by the owner (texture_fx.c).
 static __attribute__((noinline)) void bind_whole(const TexSlot *ts) {
     const int slot = ts->tmem.key;
     if (tex_part[slot].parts) {
         bind_part(ts, slot);
         return;
     }
+    if (ts->levels) {
+        texture_chain_bind(slot, (TexModeTrack){ &mode_tlut, &mode_mipmap });
+        return;
+    }
     rdpq_sprite_upload(TILE0, ts->sprite, NULL);
+    // Its mip levels (and detail) on TILE1 and up, which libdragon's autosync
+    // does not know the triangles read (Phase 3 S11b)
+    texture_tiles_in_use(sprite_get_lod_count(ts->sprite) +
+                         (sprite_get_detail_pixels(ts->sprite, NULL, NULL).buffer ? 1 : 0));
     tmem_drop_all(&tmem_rdp);
     mode_tlut = ts->tlut;
     mode_mipmap = true;
     STATS_INC(tex_misses);
     STATS_INC(tex_uploads);
     STATS_ADD(tex_upload_bytes, ts->load_bytes);
+}
+
+// A drawn material with effects (Phase 3 S11b): its texture_slot is the
+// effect record's handle (material_fx.h), anything else out of the slots'
+// range an error the effects' bind reports
+static __attribute__((noinline)) void bind_fx(int handle, int prev) {
+    texture_fx_bind(handle, prev, (TexModeTrack){ &mode_tlut, &mode_mipmap });
 }
 
 void texture_bind(int slot, int prev) {
@@ -195,8 +254,12 @@ void texture_bind(int slot, int prev) {
         mode_tlut = TLUT_NONE;
         mode_mipmap = false;
     }
-    assertf(slot >= 0 && slot < slot_count && slots[slot].sprite, "texture_bind: slot %d is not loaded", slot);
-    if (slot < 0 || slot >= TEX_MAX_SLOTS || !slots[slot].sprite) return;   // release: TILE0 as it was
+    if ((unsigned)slot >= TEX_MAX_SLOTS) {
+        bind_fx(slot, prev);
+        return;
+    }
+    assertf(slot < slot_count && slots[slot].sprite, "texture_bind: slot %d is not loaded", slot);
+    if (!slots[slot].sprite) return;            // release: TILE0 as it was
     const TexSlot *ts = &slots[slot];
 
     if (!ts->resident) {
@@ -234,7 +297,7 @@ void texture_bind(int slot, int prev) {
 // the frame serial at its free; when it reaches the heap, every frame up to
 // that one must have run on the RSP (else it counts as early; an RDP still
 // drawing the last one is not seen, the poison is the stronger check), and
-// its mip level 0 texels and its palette are first overwritten with magenta
+// its texels (every mip level) and its palette are first overwritten with magenta
 // (0xF83F), so a frame that still loaded them would show it. The palette is
 // poisoned only as far as the slot's texels index it (TmemTexture.pal_colors,
 // never more entries than the file stores: mksprite keeps an indexed PNG's
@@ -292,6 +355,12 @@ static void free_check_release(sprite_t *s) {
     free_stats.done++;
     surface_t px = sprite_get_pixels(s);
     poison(s, px.buffer, px.stride * px.height);
+    // Every mip level too (a chain is loaded whole, Phase 3 S11b): a frame
+    // drawing a minified level would show the magenta as well
+    for (int k = 1; k < sprite_get_lod_count(s); k++) {
+        surface_t lod = sprite_get_lod_pixels(s, k);
+        if (lod.buffer) poison(s, lod.buffer, lod.stride * lod.height);
+    }
     uint16_t *pal = sprite_get_palette(s);
     if (pal && pal_colors > 0) poison(s, pal, pal_colors * (int)sizeof(uint16_t));
 }
@@ -323,6 +392,19 @@ static void free_slot(int slot) {
     memset(&slots[slot], 0, sizeof(slots[slot]));
     tex_part[slot] = (TexPart){.parts = false};
     tmem_drop_key(&tmem_rdp, slot);      // its TMEM copy (or parts) no longer its texture
+}
+
+// --- For texture_fx.c (texture_internal.h, Phase 3 S11b) ---
+
+const TexSlot *texture_slot_entry(int slot) {
+    return texture_slot_valid(slot) && slots[slot].sprite ? &slots[slot] : NULL;
+}
+
+bool texture_slot_chain(int slot, TmemChain *out) {
+    const TexSlot *ts = texture_slot_entry(slot);
+    if (ts && ts->levels) return sprite_chain(ts->sprite, (tex_format_t)ts->fmt, out);
+    uint16_t w = ts ? ts->width : 0, h = ts ? ts->height : 0;
+    return tmem_chain_layout(out, 1, &w, &h, ts ? TEX_FORMAT_BITDEPTH((tex_format_t)ts->fmt) : 16);
 }
 
 void texture_cleanup(void) {
@@ -437,14 +519,17 @@ void texture_select_part(int slot, int s0, int t0, int s1, int t1) {
 // A mesh's key for the draw order: the slot of its first group (in group
 // order, whatever the view culls) that has triangles and a textured
 // material. A mesh with several textures (the cube: one per face) is ordered
-// by that one alone; its others do not count.
+// by that one alone; its others do not count. A material with effects (Phase
+// 3 S11b) counts by its base texture's slot.
 static int16_t mesh_key(const Mesh *m) {
     const MeshDraw *d = m ? m->draw : NULL;
     if (!d) return TMEM_KEY_NONE;
     for (int g = 0; g < d->group_count; g++) {
         const Material *mat = &d->materials[d->groups[g].material_index];
-        if (d->groups[g].index_count > 0 && mat->type == MATERIAL_TEXTURED && mat->texture_slot >= 0)
-            return (int16_t)mat->texture_slot;
+        int slot = mat->texture_slot;
+        if (mat->flags & MATERIAL_FX) slot = mesh_material_slot(m, d->groups[g].material_index);
+        if (d->groups[g].index_count > 0 && mat->type == MATERIAL_TEXTURED && slot >= 0)
+            return (int16_t)slot;
     }
     return TMEM_KEY_NONE;
 }

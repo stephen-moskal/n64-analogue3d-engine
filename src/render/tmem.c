@@ -69,7 +69,8 @@ void tmem_drop_key(Tmem *t, int key) {
     const int part = key | TMEM_KEY_PART;
     for (int e = 0; e < TMEM_MAX_ENTRIES; e++)
         if (t->key[e] == key || t->key[e] == part) drop_entry(t, e);
-    if (t->tile == key || t->tile == part) t->tile = TMEM_KEY_NONE;
+    // An effect's tiles may describe the key's texture (Phase 3 S11b): forgotten too
+    if (t->tile == key || t->tile == part || t->tile == TMEM_KEY_EFFECT) t->tile = TMEM_KEY_NONE;
 }
 
 static bool same_rect(TmemRect a, TmemRect b) {
@@ -114,16 +115,18 @@ void tmem_drop_all(Tmem *t) {
 // What placing something on blocks [first, first + n) costs: the entries
 // there (except those in `freed`, already chosen for eviction), the most
 // recent bind among them (0: none, the block run is free), how many there
-// are and how many blocks they hold there
+// are and how many blocks they hold there; `blocked` when one of them may not
+// be evicted (Tmem.keep, a pair's first texture: Phase 3 S11b)
 typedef struct {
     uint32_t newest;
     int      count;
     int      used;
     uint32_t victims;                  // entry mask
+    bool     blocked;
 } Cost;
 
 static Cost cost_of(const Tmem *t, const int8_t *owner, int first, int n, uint32_t freed) {
-    Cost c = {0, 0, 0, 0};
+    Cost c = {0, 0, 0, 0, false};
     for (int b = first; b < first + n; b++) {
         int e = owner[b];
         if (e < 0 || (freed & (1u << e))) continue;
@@ -131,9 +134,13 @@ static Cost cost_of(const Tmem *t, const int8_t *owner, int first, int n, uint32
         if (!(c.victims & (1u << e))) c.count++;
         c.victims |= 1u << e;
         if (t->stamp[e] > c.newest) c.newest = t->stamp[e];
+        if (t->keep & (1u << e)) c.blocked = true;
     }
     return c;
 }
+
+// place()'s answer when every placement would evict a kept entry
+#define PLACE_FAILED TMEM_BYTES
 
 // Least recently used first, then fewer textures evicted, then fewer blocks
 // overwritten; on a tie the candidate found first stays
@@ -146,10 +153,13 @@ static bool cheaper(const Cost *a, const Cost *b) {
 
 // A bind that misses: where the texture goes and what it evicts. Out of
 // line, so a hit (mesh_draw, between triangle batches) runs a few
-// instructions of cold code instead of this.
+// instructions of cold code instead of this. Placements that would evict an
+// entry of Tmem.keep are skipped; when none is left, nothing changes and the
+// answer's addr is PLACE_FAILED (only with keep set: tmem_bind_pair()).
 static __attribute__((noinline)) TmemBind place(Tmem *t, const TmemTexture *tex, uint32_t now) {
     assert(tex->key != TMEM_KEY_NONE && tmem_fits(tex));
     TmemBind r = {.load = true, .set_tile = false, .addr = 0, .palette = -1, .evicted = 0};
+    const TmemBind failed = {.load = false, .set_tile = false, .addr = PLACE_FAILED, .palette = -1, .evicted = 0};
 
     // Which entry holds each block now
     int8_t owner[TMEM_BLOCKS];
@@ -167,12 +177,14 @@ static __attribute__((noinline)) TmemBind place(Tmem *t, const TmemTexture *tex,
     const int top = pneed ? TMEM_PAL_BLOCK0 : TMEM_BLOCKS;
     const int step = need >= 4 ? 4 : 1;
     int at = -1;
-    Cost best = {0, 0, 0, 0};
+    Cost best = {0, 0, 0, 0, false};
     for (int s = 0; s + need <= top; s += step) {
         Cost c = cost_of(t, owner, s, need, 0);
+        if (c.blocked) continue;
         if (at < 0 || cheaper(&c, &best)) { at = s; best = c; }
     }
-    assert(at >= 0);
+    assert(at >= 0 || t->keep);
+    if (at < 0) return failed;
     uint32_t victims = best.victims;
 
     // Palette: from the top, so palettes stay clear of the texels' first fit;
@@ -181,16 +193,31 @@ static __attribute__((noinline)) TmemBind place(Tmem *t, const TmemTexture *tex,
     if (pneed) {
         if (tex->pal_fixed) {
             pal_at = TMEM_PAL_BLOCK0;
-            victims |= cost_of(t, owner, pal_at, pneed, victims).victims;
+            Cost c = cost_of(t, owner, pal_at, pneed, victims);
+            if (c.blocked) return failed;
+            victims |= c.victims;
         } else {
-            Cost pbest = {0, 0, 0, 0};
+            Cost pbest = {0, 0, 0, 0, false};
             pal_at = -1;
             for (int p = TMEM_BLOCKS - pneed; p >= TMEM_PAL_BLOCK0; p--) {
                 Cost c = cost_of(t, owner, p, pneed, victims);
+                if (c.blocked) continue;
                 if (pal_at < 0 || cheaper(&c, &pbest)) { pal_at = p; pbest = c; }
             }
+            if (pal_at < 0) return failed;
             victims |= pbest.victims;
         }
+    }
+
+    // An entry for it: a free one once the victims are gone, else the least
+    // recently used entry goes (more than TMEM_MAX_ENTRIES tiny textures; its
+    // blocks are elsewhere), never a kept one
+    if (!victims && find(t, TMEM_KEY_NONE) < 0) {
+        int lru = -1;
+        for (int i = 0; i < TMEM_MAX_ENTRIES; i++)
+            if (!(t->keep & (1u << i)) && (lru < 0 || t->stamp[i] < t->stamp[lru])) lru = i;
+        if (lru < 0) return failed;
+        victims = 1u << lru;
     }
 
     for (int i = 0; i < TMEM_MAX_ENTRIES; i++) {
@@ -199,17 +226,8 @@ static __attribute__((noinline)) TmemBind place(Tmem *t, const TmemTexture *tex,
             r.evicted++;
         }
     }
-
-    // An entry for it: a free one, else the least recently used entry goes
-    // (more than TMEM_MAX_ENTRIES tiny textures; its blocks are elsewhere)
     int e = find(t, TMEM_KEY_NONE);
-    if (e < 0) {
-        e = 0;
-        for (int i = 1; i < TMEM_MAX_ENTRIES; i++)
-            if (t->stamp[i] < t->stamp[e]) e = i;
-        drop_entry(t, e);
-        r.evicted++;
-    }
+    assert(e >= 0);
     t->key[e] = tex->key;
     t->first[e] = (uint8_t)at;
     t->count[e] = (uint8_t)need;
@@ -267,6 +285,80 @@ TmemBind tmem_bind_part(Tmem *t, const TmemTexture *tex, TmemRect rect) {
     t->tile = pt.key;
     t->tile_part = (int8_t)e;
     return r;
+}
+
+// --- Mip chains and pairs (Phase 3 S11b) ---
+
+int tmem_pitch(int width, int bits) {
+    if (bits == 4) width = (width + 1) & ~1;
+    return (width * bits / 8 + 7) & ~7;
+}
+
+bool tmem_chain_layout(TmemChain *out, int levels, const uint16_t *width, const uint16_t *height, int bits) {
+    memset(out, 0, sizeof(*out));
+    if (levels < 1 || levels > TMEM_MAX_LEVELS || !(bits == 4 || bits == 8 || bits == 16)) return false;
+    int at = 0;
+    for (int k = 0; k < levels; k++) {
+        if (width[k] == 0 || height[k] == 0) break;
+        int pitch = tmem_pitch(width[k], bits);
+        out->offset[k] = (uint16_t)at;
+        out->pitch[k] = (uint16_t)pitch;
+        out->width[k] = width[k];
+        out->height[k] = height[k];
+        at += pitch * height[k];
+        if (at > TMEM_BYTES) break;
+        if (k == levels - 1) {
+            out->levels = (uint8_t)levels;
+            out->bytes = (uint16_t)at;
+            return true;
+        }
+    }
+    memset(out, 0, sizeof(*out));
+    return false;
+}
+
+// Both textures placed from an empty TMEM, a then b beside it: what
+// tmem_bind_pair() falls back to, so what tmem_fits_pair() answers
+static bool place_pair_fresh(Tmem *t, const TmemTexture *a, const TmemTexture *b, TmemBind *ra, TmemBind *rb) {
+    tmem_drop_all(t);
+    t->keep = 0;
+    *ra = place(t, a, ++t->clock);
+    t->keep = (uint16_t)(1u << find(t, a->key));
+    *rb = place(t, b, ++t->clock);
+    t->keep = 0;
+    return rb->addr != PLACE_FAILED;
+}
+
+bool tmem_fits_pair(const TmemTexture *a, const TmemTexture *b) {
+    if (a->key == TMEM_KEY_NONE || b->key == TMEM_KEY_NONE || !tmem_fits(a) || !tmem_fits(b)) return false;
+    if (a->key == b->key) return true;
+    Tmem scratch;
+    tmem_reset(&scratch);
+    TmemBind ra, rb;
+    return place_pair_fresh(&scratch, a, b, &ra, &rb);
+}
+
+bool tmem_bind_pair(Tmem *t, const TmemTexture *a, const TmemTexture *b, TmemBind *ra, TmemBind *rb) {
+    *ra = tmem_bind(t, a);
+    if (b->key == a->key) {
+        *rb = *ra;
+        return true;
+    }
+    if (find(t, b->key) >= 0) {             // resident: a hit evicts nothing
+        *rb = tmem_bind(t, b);
+        return true;
+    }
+    if (!tmem_fits(b)) return false;
+    t->keep = (uint16_t)(1u << find(t, a->key));
+    *rb = place(t, b, ++t->clock);         // a failed placement changes nothing
+    t->keep = 0;
+    if (rb->addr != PLACE_FAILED) return true;
+    // a sits where b cannot go beside it: both again, from the bottom, unless
+    // the two never fit together (then a stays bound alone)
+    if (!tmem_fits_pair(a, b)) return false;
+    bool ok = place_pair_fresh(t, a, b, ra, rb);
+    assert(ok);
+    return ok;
 }
 
 void tmem_order(const Tmem *t, const int16_t *keys, int n, uint8_t *order) {

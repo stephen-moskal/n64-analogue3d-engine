@@ -21,6 +21,9 @@ ifeq ($(SND_OPUS),1)
 GAME_DEBUG_ASSETS += $(DEBUG_FS)/audio/bench/demo_opus.wav64
 endif
 GAME_DEBUG_ASSETS += $(TEX_TWINS:%=$(DEBUG_FS)/tex16/%.sprite)
+# Bench = Material's fallback step: the ground texture with mip levels and
+# sampling parameters of its own, a sprite the TMEM owner does not place
+GAME_DEBUG_ASSETS += $(DEBUG_FS)/fxtest/fx_ground.sprite
 endif
 
 # audioconv64 names its output after the input file: convert into a scratch
@@ -42,3 +45,9 @@ $(DEBUG_FS)/tex16/%.sprite: $(GAME_ASSETS)/%.png
 	@mkdir -p $(dir $@)
 	@echo "    [SPRITE] $@"
 	@$(N64_MKSPRITE) $(MKSPRITE_FLAGS) -o $(dir $@) "$<"
+
+# The ground texture as libdragon's sprite upload draws it, not the owner
+$(DEBUG_FS)/fxtest/fx_ground.sprite: $(GAME_ASSETS)/fx_ground.png
+	@mkdir -p $(dir $@)
+	@echo "    [SPRITE] $@"
+	@$(N64_MKSPRITE) --format CI4 --mipmap BOX --texparms 0,0,1,0 -o $(dir $@) "$<"

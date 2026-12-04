@@ -1,0 +1,30 @@
+{
+  "format": "n64mesh",
+  "version": 1,
+  "name": "test_mesh_fx",
+  "source": {"note": "Phase 3 S11b fixture: material effects (tests/host/test_material_fx.c)"},
+  "materials": [
+    {"name": "stone", "type": "flat", "base_color": [120, 110, 100]},
+    {"name": "water", "type": "textured", "texture": "test_fx_water", "texture_size": [16, 16],
+     "base_color": [200, 220, 255], "alpha": 200, "shading": "smooth", "scroll": [6, -1.5],
+     "detail": {"texture": "test_fx_ripple", "texture_size": [8, 8], "scale": 4, "scroll": [-3, 2.0625]}},
+    {"name": "ground", "type": "textured", "texture": "test_fx_ground", "texture_size": [8, 8],
+     "base_color": [255, 255, 255], "mipmap": true, "scroll": [0.1, -2.03125]},
+    {"name": "tiled", "type": "textured", "texture": "test_fx_water", "texture_size": [16, 16],
+     "base_color": [255, 240, 220], "repeat": true}
+  ],
+  "groups": [
+    {"material": 0,
+     "vertices": [[0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 1, 0, 1, 0, 0, 0], [1, 0, 1, 0, 1, 0, 0, 0], [1, 0, 0, 0, 1, 0, 0, 0]],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 1,
+     "vertices": [[0, 1, 0, 0, 1, 0, 0, 0], [0, 1, 1, 0, 1, 0, 0, 64], [1, 1, 1, 0, 1, 0, 64, 64], [1, 1, 0, 0, 1, 0, 64, 0]],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 2,
+     "vertices": [[0, 2, 0, 0, 1, 0, 0, 0], [0, 2, 1, 0, 1, 0, 0, 32], [1, 2, 1, 0, 1, 0, 32, 32], [1, 2, 0, 0, 1, 0, 32, 0]],
+     "triangles": [[0, 1, 2], [0, 2, 3]]},
+    {"material": 3,
+     "vertices": [[0, 3, 0, 0, 1, 0, 0, 0], [0, 3, 1, 0, 1, 0, 0, 16], [1, 3, 1, 0, 1, 0, 16, 16], [1, 3, 0, 0, 1, 0, 16, 0]],
+     "triangles": [[0, 1, 2], [0, 2, 3]]}
+  ]
+}

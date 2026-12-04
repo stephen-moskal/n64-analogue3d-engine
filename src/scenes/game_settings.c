@@ -1,4 +1,5 @@
 #include "game_settings.h"
+#include "demo_water.h"
 #include "../ui/ui_style.h"
 #include "../render/camera.h"
 #include "../render/lighting.h"
@@ -185,6 +186,13 @@ static const int grade_values[] = {GRADE_AUTO, GRADE_OFF, GRADE_WARM, GRADE_COOL
 CHOICE_TABLE(grade_names, grade_values);
 _Static_assert(ARRAY_LEN(grade_names) == GRADE_COUNT + 1, "Auto, then every grade");
 
+// The pond's and the path's material effects (demo_water.h, Phase 3 S11b):
+// all on, the path without its mipmaps (the shimmer they remove), the
+// effects' clock paused, or neither object shown
+static const char *const material_fx_names[] = {"On", "No Mips", "Still", "Off"};
+static const int material_fx_values[] = {DEMO_WATER_ON, DEMO_WATER_NO_MIPMAPS, DEMO_WATER_STILL, DEMO_WATER_OFF};
+CHOICE_TABLE(material_fx_names, material_fx_values);
+
 // --- Controls tab: the engine builds one row per remappable demo action ---
 
 // The buttons an action can be bound to, in the order a row cycles through
@@ -253,6 +261,7 @@ static const SettingDef defs[SETTING_BINDING_FIRST] = {
     [SETTING_SKY]             = { E, "Sky",          CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
     [SETTING_PANORAMA]        = { E, "Panorama",     CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
     [SETTING_GRADE]           = { E, "Grade",        CHOICES(grade_names),      1, VALUES(SETTING_TYPE_INT, grade_values) },   // Off (opt-in; Auto: the preset's)
+    [SETTING_MATERIAL_FX]     = { E, "Water FX",     CHOICES(material_fx_names), 0, VALUES(SETTING_TYPE_INT, material_fx_values) },  // On
 };
 
 #undef G

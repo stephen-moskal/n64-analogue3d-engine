@@ -28,7 +28,7 @@ SceneManager
 | Start menu (global) | the game's (the demo's: built by `game_menu_init()`, `scenes/game_menu.c`), driven by the engine's menu driver (`ui/menu_driver.c`) in the scenes that offer it (Showcase, Legacy, viewer) | Application |
 | Camera, lighting, collision, physics | Scene | Scene load/unload |
 | Objects, textures | Scene | Scene load/unload |
-| Fog, sky, colour grade, panorama, shading override, action names, rumble, floor colours | the engine, set by the scene that runs | back to the game's defaults at every `scene_init()` unless the scene inherits them ([What a scene starts from](#what-a-scene-starts-from)) |
+| Fog, sky, colour grade, panorama, shading override, action names, rumble, floor colours, the material effects' clock | the engine, set by the scene that runs | back to the game's defaults at every `scene_init()` unless the scene inherits them ([What a scene starts from](#what-a-scene-starts-from)) |
 
 ## Defining a Scene
 
@@ -166,6 +166,7 @@ Since Wave 5 (finding F23) the engine-wide state a scene can change outside its 
 | Rumble motors left running (`input_rumble()`) | `input.c` | stopped | `SCENE_INHERIT_RUMBLE` |
 | The floor's two tile colours (`floor_set_colors()`, Wave 5 WC8) | `floor.c` | the defaults (`FLOOR_LIGHT_*` / `FLOOR_DARK_*`, greys, or what the game set before its first scene) | `SCENE_INHERIT_FLOOR` |
 | The engine's instance tables (`render/instance.h`, Wave 5 WC8) | `instance.c` | empty, always (`scene_init()` clears them after the reset above; a table the scene before left is never drawn) | — |
+| The material effects' clock (`material_fx_time_pause()`, `_set()`, Phase 3 S11b) | `material_fx.c` | 0 and running, always (`scene_init()` resets it after the tables): every scroll starts from its authored position, and a soft reset shows the same picture. `scene_update()` advances it by the frame's `dt` before `on_update` ([RENDERING.md](RENDERING.md#the-effects-clock)) | — |
 
 What persists, and why:
 

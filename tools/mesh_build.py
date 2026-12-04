@@ -54,14 +54,17 @@ MSH1_MAGIC = b"MSH1"
 MSH1_VERSION = 1
 HEADER_BYTES = 24
 MATERIAL_BYTES = 12
+EFFECT_BYTES = 16               # Phase 3 S11b
 GROUP_BYTES = 12
 VERTEX_BYTES = 32
 NONE16 = 0xFFFF
 MAX_STRING_BYTES = 0xFFFF       # string offsets are u16, 0xFFFF = none
 HEADER_FLAG_CULL = 0x0001
+HEADER_FLAG_EFFECTS = 0x0002    # Phase 3 S11b: an effects section follows the materials
 MAT_FLAG_CUTOUT = 0x01
 MAT_FLAG_CULL = 0x02
 MAT_FLAG_DECAL = 0x04           # Phase 3 S8
+FX_FLAG_MIPMAP = 0x01           # effect record flags (Phase 3 S11b)
 MAT_TYPES = {"flat": 0, "textured": 1}
 SHADINGS = {"flat": 0, "smooth": 1}
 
@@ -88,13 +91,25 @@ FORMAT_LIMITS = {"MESH_MAX_VERTICES": 0xFFFF, "MESH_MAX_INDICES": 0xFFFF, "MESH_
 
 TOP_KEYS = {"format", "version", "name", "source", "materials", "groups"}
 MATERIAL_KEYS = {"name", "type", "texture", "texture_size", "base_color", "alpha", "shading",
-                 "alpha_cutout", "decal", "backface_cull"}
+                 "alpha_cutout", "decal", "backface_cull", "repeat", "scroll", "detail", "mipmap"}
+DETAIL_KEYS = {"texture", "texture_size", "scale", "scroll"}
 GROUP_KEYS = {"material", "vertices", "triangles"}
+
+# Material effects (Phase 3 S11b): their limits, read from mesh.h like the
+# mesh limits; sprites are built with the flags of their .mksprite sidecar,
+# else the Makefile's MKSPRITE_FLAGS
+FX_LIMIT_NAMES = ("MATERIAL_FX_RATE_ONE", "MATERIAL_FX_RATE_MAX", "MATERIAL_FX_DETAIL_SCALE_MIN",
+                  "MATERIAL_FX_DETAIL_SCALE_MAX")
+DEFAULT_MKSPRITE_FLAGS = ["--format", "RGBA16"]
+FORMAT_BITS = {"RGBA16": 16, "RGBA32": 32, "CI4": 4, "CI8": 8, "I4": 4, "I8": 8, "IA4": 4, "IA8": 8, "IA16": 16}
+TMEM_BLOCK = 128                # the TMEM owner's planning block (src/render/tmem.h)
+MKSPRITE_MIN_LEVEL_SIDE = 4     # mksprite --mipmap stops before a level side under 4
+MAX_FX_LEVELS = 7               # tiles TILE0..TILE6 (src/render/texture_fx.c)
 
 # The geometry block mesh_finalize() makes of a mesh (draw header, face groups,
 # materials, vertices, indices) and the D-cache colour window it is placed in:
 # read from the engine's headers to tell the author what a mesh costs
-STRUCT_NAMES = ("MeshDraw", "MeshFaceGroup", "Material", "MeshVertex")    # _Static_assert(sizeof(X) == n) in mesh.h
+STRUCT_NAMES = ("MeshDraw", "MeshFaceGroup", "Material", "MeshVertex", "MaterialFx")    # _Static_assert(sizeof(X) == n) in mesh.h
 WINDOW_NAMES = ("ENGINE_GEOMETRY_COLOUR_LO", "ENGINE_GEOMETRY_COLOUR_HI", "ENGINE_GEOMETRY_COLOUR_MAX",
                 "ENGINE_DCACHE_BYTES")
 INDEX_BYTES = 2                 # uint16_t, as in the file
@@ -136,6 +151,15 @@ def read_limits(path):
         if not 1 <= limits[name] <= FORMAT_LIMITS[name]:
             raise MeshError("{}: {} = {} does not fit MSH1 version {} (1..{}): the format needs a new version"
                             .format(path, name, limits[name], MSH1_VERSION, FORMAT_LIMITS[name]))
+    for name in FX_LIMIT_NAMES:
+        m = re.search(r"^[ \t]*#[ \t]*define[ \t]+" + name + r"[ \t]+\(?[ \t]*(-?\d+)[ \t]*\)?", text, re.M)
+        if not m:
+            raise MeshError("{}: no '#define {} <number>' (the effects' limits are read from this header)"
+                            .format(path, name))
+        limits[name] = int(m.group(1))
+    if not (-128 <= limits["MATERIAL_FX_DETAIL_SCALE_MIN"] <= limits["MATERIAL_FX_DETAIL_SCALE_MAX"] <= 127 and
+            1 <= limits["MATERIAL_FX_RATE_MAX"] <= 32767 and limits["MATERIAL_FX_RATE_ONE"] >= 1):
+        raise MeshError("{}: the effects' limits do not fit MSH1's effect record (rates i16, scale i8)".format(path))
     return limits
 
 
@@ -169,11 +193,13 @@ def read_layout(mesh_h, hot_h):
     return layout
 
 
-def block_bytes(layout, materials, groups, vertices, indices):
-    """Bytes of the geometry block mesh_finalize() allocates for a mesh"""
+def block_bytes(layout, materials, groups, vertices, indices, effects=0):
+    """Bytes of the geometry block mesh_finalize() allocates for a mesh (its
+    materials' effect records after the materials, Phase 3 S11b)"""
     a = layout["MESH_BLOCK_ALIGN"]
     up = lambda n: (n + a - 1) // a * a
-    head = up(layout["MeshDraw"] + groups * layout["MeshFaceGroup"] + materials * layout["Material"])
+    head = up(layout["MeshDraw"] + groups * layout["MeshFaceGroup"] + materials * layout["Material"] +
+              (effects * layout["MaterialFx"] if effects else 0))
     return up(head + vertices * layout["MeshVertex"] + indices * INDEX_BYTES)
 
 
@@ -258,6 +284,205 @@ def tmem_bytes(w, h):
     return (w * TEXEL_BYTES + TMEM_ROW_BYTES - 1) // TMEM_ROW_BYTES * TMEM_ROW_BYTES * h
 
 
+# --- Material effects (Phase 3 S11b) ---
+
+def tmem_pitch(w, bits):
+    """TMEM bytes per row as rdpq's loader lays a texture out (tmem_pitch() in
+    src/render/tmem.c): a 4-bit width rounded up to even, rows padded to 8 bytes"""
+    if bits == 4:
+        w = (w + 1) & ~1
+    return (w * bits // 8 + TMEM_ROW_BYTES - 1) // TMEM_ROW_BYTES * TMEM_ROW_BYTES
+
+
+def sprite_build(assets_dir, name, where):
+    """(format, mipmap) of the sprite the Makefile builds from <assets>/<name>.png:
+    the flags of its .mksprite sidecar, else MKSPRITE_FLAGS (--format RGBA16)"""
+    path = os.path.join(assets_dir, name + ".mksprite")
+    flags = DEFAULT_MKSPRITE_FLAGS
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            flags = f.read().split()
+    fmt, mip = None, False
+    for i, flag in enumerate(flags[:-1]):
+        if flag in ("-f", "--format"):
+            fmt = flags[i + 1].upper()
+        elif flag in ("-m", "--mipmap"):
+            mip = flags[i + 1].upper() != "NONE"
+    if fmt not in FORMAT_BITS or fmt == "RGBA32":
+        raise MeshError("{}: texture '{}': its sprite's format must be given in {} (--format CI4, RGBA16, ...; not "
+                        "RGBA32): an effect needs to know its TMEM size".format(where, name, shown(path)))
+    return fmt, mip
+
+
+def mip_sizes(w, h, bits, ci):
+    """The levels mksprite --mipmap BOX makes of a w x h texture: halved while both
+    sides stay at least 4 and its TMEM count (a palette counted as 2 KB) at most 4096"""
+    sizes = [(w, h)]
+    usage = tmem_pitch(w, bits) * h + (2048 if ci else 0)
+    while len(sizes) < 8:
+        mw, mh = sizes[-1][0] // 2, sizes[-1][1] // 2
+        if mw < MKSPRITE_MIN_LEVEL_SIDE or mh < MKSPRITE_MIN_LEVEL_SIDE:
+            break
+        usage += tmem_pitch(mw, bits) * mh
+        if usage > TMEM_BYTES:
+            break
+        sizes.append((mw, mh))
+    return sizes
+
+
+class TexInfo:
+    """A texture as the TMEM owner plans it: its texels (every level of a mip
+    chain) and whether it has a palette"""
+    def __init__(self, name, size, fmt, mip):
+        self.name, self.size, self.fmt, self.mip = name, size, fmt, mip
+        bits = FORMAT_BITS[fmt]
+        self.ci = fmt in ("CI4", "CI8")
+        self.levels = mip_sizes(size[0], size[1], bits, self.ci) if mip else [size]
+        self.bytes = sum(tmem_pitch(w, bits) * h for w, h in self.levels)
+        self.half = TMEM_BYTES // 2 if self.ci else TMEM_BYTES     # colour-indexed texels: the lower half
+
+    def describe(self):
+        return "'{}' ({}x{} {}{}: {} bytes of TMEM)".format(
+            self.name, self.size[0], self.size[1], self.fmt,
+            ", {} mip levels".format(len(self.levels)) if len(self.levels) > 1 else "", self.bytes)
+
+
+def pair_fits(a, b):
+    """Whether the TMEM owner places b beside a from an empty TMEM
+    (tmem_fits_pair(), src/render/tmem.c): a at the bottom, b at the first start
+    past it (runs of 4 blocks or more start on a 4-block boundary), each within
+    its half; a CI8 palette takes every palette block"""
+    blocks = lambda n: (n + TMEM_BLOCK - 1) // TMEM_BLOCK
+    na, nb = blocks(a.bytes), blocks(b.bytes)
+    if (a.ci and a.fmt == "CI8") or (b.ci and b.fmt == "CI8"):
+        return False
+    step = 4 if nb >= 4 else 1
+    start = (na + step - 1) // step * step
+    return na * TMEM_BLOCK <= a.half and start + nb <= b.half // TMEM_BLOCK
+
+
+def is_pow2(n):
+    return n > 0 and n & (n - 1) == 0
+
+
+class Effect:
+    pass
+
+
+def rate_units(x, one):
+    """Texels per second in rate units, rounded to the nearest with halves away
+    from zero: what MATERIAL_FX_RATE() makes of the same number in C (mesh.h),
+    so a rate written in C and in a mesh file is the same record"""
+    r = math.floor(abs(x) * one + 0.5)
+    return int(r) if x >= 0 else -int(r)
+
+
+def parse_rates(v, key, where, limits):
+    """A [s, t] pair of texels per second, in the record's MATERIAL_FX_RATE units"""
+    one, top = limits["MATERIAL_FX_RATE_ONE"], limits["MATERIAL_FX_RATE_MAX"]
+    if not (isinstance(v, list) and len(v) == 2 and all(is_number(x) and math.isfinite(x) for x in v)):
+        raise MeshError("{}: '{}' must be [s, t] in texels per second".format(where, key))
+    out = [rate_units(x, one) for x in v]
+    if any(abs(r) > top for r in out):
+        raise MeshError("{}: '{}' {} is outside -{:g}..{:g} texels per second".format(
+            where, key, v, top / one, top / one))
+    return out
+
+
+def parse_texture_ref(m, where, assets_dir, label):
+    """'texture' and 'texture_size' of a material or a detail: the PNG exists
+    and has that size"""
+    tex = m.get("texture")
+    if not isinstance(tex, str) or not NAME_RE.fullmatch(tex):
+        raise MeshError("{}: '{}texture' must be a sprite's base name (letters, digits, _ and -, at most 31 "
+                        "characters), e.g. \"face_top\" for assets/face_top.png".format(where, label))
+    size = m.get("texture_size")
+    if not (isinstance(size, list) and len(size) == 2 and all(is_int(c) and 1 <= c <= MAX_TEXTURE_SIDE for c in size)):
+        raise MeshError("{}: '{}texture_size' must be [width, height] in texels, each 1..{}"
+                        .format(where, label, MAX_TEXTURE_SIDE))
+    png = os.path.join(assets_dir, tex + ".png")
+    if not os.path.isfile(png):
+        raise MeshError("{}: {}texture '{}': no such file {}".format(where, label, tex, shown(png)))
+    pw, ph = png_size(png)
+    if (pw, ph) != tuple(size):
+        raise MeshError("{}: '{}texture_size' is [{}, {}] but {} is {}x{}".format(
+            where, label, size[0], size[1], shown(png), pw, ph))
+    return tex, tuple(size)
+
+
+def parse_effects(m, mat, where, assets_dir, limits):
+    """A material's effects (Phase 3 S11b, docs/RENDERING.md "Material
+    effects"), or None. Every effect repeats its textures (powers of two)."""
+    keys = [k for k in ("scroll", "detail", "mipmap") if k in m]
+    repeat = get_bool(m, "repeat", bool(keys), where)
+    if keys and not repeat:
+        raise MeshError("{}: 'repeat' is false but the material has {}: every effect repeats its textures"
+                        .format(where, ", ".join("'{}'".format(k) for k in keys)))
+    if not repeat:
+        return None
+    if not mat.textured:
+        raise MeshError("{}: effects ('repeat', 'scroll', 'detail', 'mipmap') are only for a textured material"
+                        .format(where))
+    fx = Effect()
+    fx.scroll = parse_rates(m.get("scroll", [0, 0]), "scroll", where, limits)
+    fx.mipmap = get_bool(m, "mipmap", False, where)
+    if not all(is_pow2(c) for c in mat.size):
+        raise MeshError("{}: texture '{}' is {}x{}: a texture with effects repeats, so its sides must be powers of "
+                        "two".format(where, mat.texture, mat.size[0], mat.size[1]))
+    fmt, mip = sprite_build(assets_dir, mat.texture, where)
+    if fx.mipmap and not mip:
+        raise MeshError("{}: 'mipmap' needs the sprite's mip levels: add --mipmap BOX to {}".format(
+            where, shown(os.path.join(assets_dir, mat.texture + ".mksprite"))))
+    base = TexInfo(mat.texture, mat.size, fmt, mip)
+    if base.bytes > base.half:
+        raise MeshError("{}: texture {} does not fit TMEM ({} bytes{})".format(
+            where, base.describe(), base.half, ", the lower half: colour-indexed texels" if base.ci else ""))
+    if fx.mipmap and len(base.levels) < 2:
+        raise MeshError("{}: 'mipmap': mksprite makes no mip levels of texture {}: its first level fills TMEM "
+                        "already (mksprite counts a palette as 2 KB) or a side is under {}".format(
+                            where, base.describe(), 2 * MKSPRITE_MIN_LEVEL_SIDE))
+    if len(base.levels) > MAX_FX_LEVELS:
+        raise MeshError("{}: texture {}: the engine draws at most {} mip levels".format(
+            where, base.describe(), MAX_FX_LEVELS))
+    fx.detail = None
+    if "detail" in m:
+        d = m["detail"]
+        dwhere = where + ".detail"
+        check_keys(d, DETAIL_KEYS, dwhere)
+        if fx.mipmap:
+            raise MeshError("{}: 'mipmap' and 'detail' on one material: the RDP's mode API has no combiner for both "
+                            "(a detail texture needs the second cycle that mipmaps take); choose one".format(where))
+        if mat.alpha_cutout:
+            raise MeshError("{}: 'alpha_cutout' with a detail texture: it draws in 2-cycle mode, where the engine "
+                            "keeps no cut-out".format(where))
+        tex, size = parse_texture_ref(d, dwhere, assets_dir, "")
+        if not all(is_pow2(c) for c in size):
+            raise MeshError("{}: texture '{}' is {}x{}: a detail texture repeats, so its sides must be powers of two"
+                            .format(dwhere, tex, size[0], size[1]))
+        scale = d.get("scale", 1)
+        lo, hi = limits["MATERIAL_FX_DETAIL_SCALE_MIN"], limits["MATERIAL_FX_DETAIL_SCALE_MAX"]
+        if not (is_number(scale) and scale > 0 and math.isfinite(scale) and
+                math.log2(scale) == int(math.log2(scale)) and lo <= int(math.log2(scale)) <= hi):
+            raise MeshError("{}: 'scale' must be detail texels per base texel, a power of two from 1/{} to {}"
+                            .format(dwhere, 2 ** -lo, 2 ** hi))
+        dfmt, dmip = sprite_build(assets_dir, tex, dwhere)
+        detail = TexInfo(tex, size, dfmt, dmip)
+        if detail.ci != base.ci:
+            raise MeshError("{}: the detail texture {} and the base {} must both be colour-indexed or neither "
+                            "(one TLUT mode for both tiles)".format(dwhere, detail.describe(), base.describe()))
+        if not pair_fits(base, detail):
+            raise MeshError("{}: the base {} and the detail {} do not fit TMEM together ({} bytes{}, one palette "
+                            "each)".format(where, base.describe(), detail.describe(), base.half,
+                                           " for colour-indexed texels" if base.ci else ""))
+        fx.detail = detail
+        fx.detail_scale = int(math.log2(scale))
+        fx.detail_scroll = parse_rates(d.get("scroll", [0, 0]), "scroll", dwhere, limits)
+    elif fx.mipmap and mat.alpha_cutout:
+        raise MeshError("{}: 'alpha_cutout' with mipmaps: they draw in 2-cycle mode, where the engine keeps no "
+                        "cut-out".format(where))
+    return fx
+
+
 def check_keys(obj, allowed, where):
     if not isinstance(obj, dict):
         raise MeshError("{}: must be an object".format(where))
@@ -277,8 +502,11 @@ class Material:
     pass
 
 
-def parse_material(m, where, assets_dir, warnings):
+def parse_material(m, where, assets_dir, warnings, limits):
     check_keys(m, MATERIAL_KEYS, where)
+    # A material with effects is checked against its sprite's own format
+    # (parse_effects); the others against RGBA16, the default
+    effects = any(k in m for k in ("scroll", "detail", "mipmap")) or m.get("repeat") is True
     mat = Material()
     mat.name = m.get("name", "")
     if not isinstance(mat.name, str):
@@ -319,7 +547,7 @@ def parse_material(m, where, assets_dir, warnings):
             raise MeshError("{}: 'texture_size' must be [width, height] in texels, each 1..{}"
                             .format(where, MAX_TEXTURE_SIDE))
         w, h = size
-        if tmem_bytes(w, h) > TMEM_BYTES:
+        if tmem_bytes(w, h) > TMEM_BYTES and not effects:
             raise MeshError("{}: texture '{}' is {}x{}: {} bytes of TMEM as RGBA16 (rows padded to {} bytes), "
                             "over the {} bytes of TMEM"
                             .format(where, tex, w, h, tmem_bytes(w, h), TMEM_ROW_BYTES, TMEM_BYTES))
@@ -340,6 +568,7 @@ def parse_material(m, where, assets_dir, warnings):
             # to alpha compare, which discards fully fogged pixels
             warnings.append("{}: alpha_cutout has no effect on a flat material (not written)".format(where))
             mat.alpha_cutout = False
+    mat.fx = parse_effects(m, mat, where, assets_dir, limits)
     return mat
 
 
@@ -396,9 +625,9 @@ def parse_group(g, where, materials, warnings):
             w, h = mat.size
             uv_outside |= not (-UV_SLACK <= s <= w + UV_SLACK and -UV_SLACK <= t <= h + UV_SLACK)
         grp.vertices.append(f)
-    if uv_outside:
-        warnings.append("{}: texture coordinates outside 0..{} x 0..{}: the sprite is clamped there, not tiled"
-                        .format(where, mat.size[0], mat.size[1]))
+    if uv_outside and mat.fx is None:       # a texture with effects repeats (Phase 3 S11b)
+        warnings.append("{}: texture coordinates outside 0..{} x 0..{}: the sprite is clamped there, not tiled "
+                        "(a material with \"repeat\": true tiles it)".format(where, mat.size[0], mat.size[1]))
 
     tris = g.get("triangles")
     if not isinstance(tris, list) or not tris:
@@ -580,7 +809,7 @@ def build(doc, src, limits, assets_dir, warnings=None, notes=None, layout=None, 
     if len(mats_src) > limits["MESH_MAX_MATERIALS"]:
         raise MeshError("{}: {} materials (max {}, MESH_MAX_MATERIALS)"
                         .format(src, len(mats_src), limits["MESH_MAX_MATERIALS"]))
-    materials = [parse_material(m, "{}: materials[{}]".format(src, i), assets_dir, warnings)
+    materials = [parse_material(m, "{}: materials[{}]".format(src, i), assets_dir, warnings, limits)
                  for i, m in enumerate(mats_src)]
 
     groups_src = doc.get("groups")
@@ -668,7 +897,8 @@ def build(doc, src, limits, assets_dir, warnings=None, notes=None, layout=None, 
 
     # What the mesh costs once loaded: its geometry block and where it sits
     if layout is not None:
-        nbytes = block_bytes(layout, len(materials), len(ranges), len(vertices), len(indices))
+        nbytes = block_bytes(layout, len(materials), len(ranges), len(vertices), len(indices),
+                             sum(1 for m in materials if m.fx is not None))
         where, hint = describe_block(layout, nbytes)
         if split or hint or verbose:
             notes.append("{}: {} groups, {} vertices, {} triangles: a geometry block of {:,} bytes, {}{}"
@@ -690,6 +920,7 @@ def pack(name, materials, ranges, vertices, indices, cull):
 
     add(name)                           # offset 0: the mesh's name
     body = bytearray()
+    effects = []                        # Phase 3 S11b: byte 11 numbers a material's record, 1, 2 ...
     for m in materials:
         flags = ((MAT_FLAG_CUTOUT if m.alpha_cutout else 0) | (MAT_FLAG_CULL if m.cull else 0) |
                  (MAT_FLAG_DECAL if m.decal else 0))
@@ -697,8 +928,18 @@ def pack(name, materials, ranges, vertices, indices, cull):
             tex, w1, h1 = add(m.texture), m.size[0] - 1, m.size[1] - 1
         else:
             tex, w1, h1 = NONE16, 0, 0
+        if m.fx is not None:
+            effects.append(m.fx)
         body += struct.pack(">BBBBBBHBBBB", m.type, m.shading, flags, m.color[0], m.color[1], m.color[2],
-                            tex, w1, h1, 255 - m.alpha, 0)
+                            tex, w1, h1, 255 - m.alpha, len(effects) if m.fx is not None else 0)
+    for fx in effects:
+        d = fx.detail
+        if d is not None:
+            dtex, dw1, dh1, dscale, dscroll = add(d.name), d.size[0] - 1, d.size[1] - 1, fx.detail_scale, fx.detail_scroll
+        else:
+            dtex, dw1, dh1, dscale, dscroll = NONE16, 0, 0, 0, [0, 0]
+        body += struct.pack(">hhhhHBBbBH", fx.scroll[0], fx.scroll[1], dscroll[0], dscroll[1], dtex, dw1, dh1, dscale,
+                            FX_FLAG_MIPMAP if fx.mipmap else 0, 0)
     for mat, vstart, vcount, istart, icount in ranges:
         body += struct.pack(">BBHHHI", mat, vcount, vstart, istart, icount, 0)
     for v in vertices:
@@ -709,7 +950,8 @@ def pack(name, materials, ranges, vertices, indices, cull):
     if len(strings) > MAX_STRING_BYTES:
         raise MeshError("string table of {} bytes (max {})".format(len(strings), MAX_STRING_BYTES))
     body += strings
-    header = MSH1_MAGIC + struct.pack(">HHHHHHII", MSH1_VERSION, HEADER_FLAG_CULL if cull else 0,
+    header = MSH1_MAGIC + struct.pack(">HHHHHHII", MSH1_VERSION,
+                                      (HEADER_FLAG_CULL if cull else 0) | (HEADER_FLAG_EFFECTS if effects else 0),
                                       len(materials), len(ranges), len(vertices), len(indices),
                                       len(strings), zlib.crc32(bytes(body)) & 0xFFFFFFFF)
     assert len(header) == HEADER_BYTES
@@ -854,6 +1096,10 @@ def _read_msh1(data):
     off = HEADER_BYTES
     mats = [struct.unpack(">BBBBBBHBBBB", data[off + k * 12:off + k * 12 + 12]) for k in range(m)]
     off += 12 * m
+    e = sum(1 for r in mats if r[10])
+    assert (e > 0) == bool(flags & HEADER_FLAG_EFFECTS)
+    fxs = [struct.unpack(">hhhhHBBbBH", data[off + k * 16:off + k * 16 + 16]) for k in range(e)]
+    off += 16 * e
     grps = [struct.unpack(">BBHHHI", data[off + k * 12:off + k * 12 + 12]) for k in range(g)]
     off += 12 * g
     verts = [struct.unpack(">8f", data[off + k * 32:off + k * 32 + 32]) for k in range(v)]
@@ -863,13 +1109,18 @@ def _read_msh1(data):
     strings = data[off:]
     assert len(strings) == s, (len(strings), s)
     assert zlib.crc32(data[HEADER_BYTES:]) & 0xFFFFFFFF == crc
-    return {"version": ver, "flags": flags, "materials": mats, "groups": grps, "vertices": verts,
+    return {"version": ver, "flags": flags, "materials": mats, "effects": fxs, "groups": grps, "vertices": verts,
             "indices": idx, "strings": strings}
+
+
+FX_LIMITS_DEFAULT = {"MATERIAL_FX_RATE_ONE": 16, "MATERIAL_FX_RATE_MAX": 32767, "MATERIAL_FX_DETAIL_SCALE_MIN": -10,
+                     "MATERIAL_FX_DETAIL_SCALE_MAX": 5}
 
 
 def selftest():
     limits = {"MESH_MAX_VERTICES": 512, "MESH_MAX_INDICES": 1024, "MESH_MAX_MATERIALS": 8,
               "MESH_MAX_GROUPS": 16, "MESH_GROUP_MAX_VERTS": 32}
+    limits.update(FX_LIMITS_DEFAULT)
     with tempfile.TemporaryDirectory() as tmp:
         with open(os.path.join(tmp, "wide.png"), "wb") as f:
             f.write(_png(16, 8))
@@ -1040,6 +1291,99 @@ def selftest():
         # TMEM rows are 8 bytes
         assert [tmem_bytes(*s) for s in ((16, 8), (3, 1), (64, 32), (61, 33))] == [256, 8, 4096, 4224]
 
+        # Material effects (Phase 3 S11b): the sprites' formats from their
+        # .mksprite sidecars, mip chains as mksprite makes them, the record
+        for name, size, flags in (("water", (32, 32), "--format CI4"), ("ripple", (32, 32), "--format CI4\n"),
+                                  ("ground", (32, 32), "--format CI4 --mipmap BOX"), ("rgb", (32, 32), None),
+                                  ("rgbmip", (32, 32), "--format RGBA16 --mipmap BOX"), ("bigrgb", (64, 32), None),
+                                  ("bigmip", (64, 32), "--format RGBA16 --mipmap BOX"),
+                                  ("odd24", (24, 8), "--format CI4"), ("auto", (32, 32), "--mipmap BOX"),
+                                  ("ci8", (32, 32), "--format CI8")):
+            with open(os.path.join(tmp, name + ".png"), "wb") as f:
+                f.write(_png(*size))
+            if flags is not None:
+                with open(os.path.join(tmp, name + ".mksprite"), "w") as f:
+                    f.write(flags)
+        assert mip_sizes(32, 32, 4, True) == [(32, 32), (16, 16), (8, 8), (4, 4)]
+        assert TexInfo("g", (32, 32), "CI4", True).bytes == 512 + 128 + 64 + 32       # as tmem_chain_layout()
+        assert TexInfo("g", (64, 32), "RGBA16", True).levels == [(64, 32)]   # 4 KB already: mksprite makes no levels
+        assert TexInfo("g", (32, 32), "RGBA16", True).bytes == 2048 + 512 + 128 + 32
+        assert pair_fits(TexInfo("a", (32, 32), "CI4", False), TexInfo("b", (32, 32), "CI4", False))
+        assert pair_fits(TexInfo("a", (32, 32), "RGBA16", False), TexInfo("b", (32, 32), "RGBA16", False))
+        assert not pair_fits(TexInfo("a", (64, 32), "RGBA16", False), TexInfo("b", (8, 8), "RGBA16", False))
+        assert not pair_fits(TexInfo("a", (32, 32), "CI8", False), TexInfo("b", (8, 8), "CI4", False))
+        # a 6-block chain, then a 4-block texture on the next 4-block boundary: 8..11 of the lower half's 16
+        assert pair_fits(TexInfo("a", (32, 32), "CI4", True), TexInfo("b", (32, 32), "CI4", False))
+        # 5 + 11 blocks are the lower half's 16, but the 11 start on block 8
+        assert not pair_fits(TexInfo("a", (32, 40), "CI4", False), TexInfo("b", (32, 88), "CI4", False))
+        water = {"name": "water", "type": "textured", "texture": "water", "texture_size": [32, 32],
+                 "base_color": [200, 220, 255], "alpha": 200, "scroll": [6, -1.5],
+                 "detail": {"texture": "ripple", "texture_size": [32, 32], "scale": 4, "scroll": [-3, 2.0625]}}
+        ground = {"name": "ground", "type": "textured", "texture": "ground", "texture_size": [32, 32],
+                  "base_color": [255, 255, 255], "mipmap": True, "scroll": [0.1, -2.03125]}
+        tiled = {"type": "textured", "texture": "rgb", "texture_size": [32, 32], "base_color": [9, 9, 9],
+                 "repeat": True}
+        warnings, notes = [], []
+        far_uv = _quad(1, y=3.0, uv=(100.0, 0.0))               # tiles: no clamping warning
+        doc = _doc([_flat("stone"), water, ground, tiled], [_quad(0), far_uv, _quad(2, y=1.0), _quad(3, y=2.0)])
+        data = run(doc, warnings, notes)
+        assert data == run(doc) and not any("clamped" in w for w in warnings), warnings
+        f = _read_msh1(data)
+        assert f["flags"] == HEADER_FLAG_CULL | HEADER_FLAG_EFFECTS
+        assert [r[10] for r in f["materials"]] == [0, 1, 2, 3], f["materials"]
+        ripple_at = f["strings"].index(b"ripple\0")
+        assert f["effects"][0] == (96, -24, -48, 33, ripple_at, 31, 31, 2, 0, 0), f["effects"]
+        # rates as MATERIAL_FX_RATE() rounds them: 1.6 units to 2, -32.5 away from zero
+        assert f["effects"][1] == (2, -33, 0, 0, NONE16, 0, 0, 0, FX_FLAG_MIPMAP, 0), f["effects"]
+        assert [rate_units(x, 16) for x in (2.03125, -2.03125, 0.03, 0.04, -0.1, 6)] == [33, -33, 0, 1, -2, 96]
+        assert f["effects"][2] == (0, 0, 0, 0, NONE16, 0, 0, 0, 0, 0), f["effects"]
+        # A file without effects is as before S11b: no flag, byte 11 zero, no section
+        f = _read_msh1(run(_doc([_flat()], [_quad()])))
+        assert f["flags"] == HEADER_FLAG_CULL and f["effects"] == [] and f["materials"][0][10] == 0
+        # "repeat": false is a material without effects
+        f = _read_msh1(run(_doc([dict(tiled, repeat=False)], [_quad()])))
+        assert f["effects"] == [] and f["materials"][0][10] == 0
+        # The block holds a record per material with effects
+        layout16 = dict(layout, MaterialFx=16)
+        assert block_bytes(layout16, 2, 1, 4, 6, 1) - block_bytes(layout16, 2, 1, 4, 6) == 16
+        # The rules, with what a user reads
+        detail = water["detail"]
+        fx_cases = [
+            (dict(water, scroll=[3000, 0]), "'scroll' [3000, 0] is outside -2047.94..2047.94 texels per second"),
+            (dict(water, scroll=[1, "x"]), "'scroll' must be [s, t]"),
+            (dict(ground, texture="water"), "'mipmap' needs the sprite's mip levels: add --mipmap BOX"),
+            (dict(ground, detail=detail), "'mipmap' and 'detail' on one material"),
+            (dict(water, alpha_cutout=True), "'alpha_cutout' with a detail texture"),
+            (dict(ground, alpha_cutout=True), "'alpha_cutout' with mipmaps"),
+            (_flat(scroll=[1, 0]), "only for a textured material"),
+            (dict(water, repeat=False), "'repeat' is false but the material has 'scroll', 'detail'"),
+            (dict(tiled, texture="odd24", texture_size=[24, 8]), "its sides must be powers of two"),
+            (dict(water, detail=dict(detail, texture="odd24", texture_size=[24, 8])),
+             "a detail texture repeats, so its sides must be powers of two"),
+            (dict(water, detail=dict(detail, texture="rgb")), "must both be colour-indexed or neither"),
+            (dict(tiled, texture="bigrgb", texture_size=[64, 32], detail=dict(detail, texture="rgb")),
+             "do not fit TMEM together"),
+            (dict(water, detail=dict(detail, scale=3)), "'scale' must be detail texels per base texel"),
+            (dict(water, detail=dict(detail, scale=64)), "a power of two from 1/1024 to 32"),
+            (dict(water, detail=dict(detail, spin=1)), "unknown keys ['spin']"),
+            (dict(water, detail=dict(detail, texture="nope")), "no such file"),
+            (dict(tiled, texture="auto", mipmap=True), "its sprite's format must be given"),
+            (dict(tiled, texture="ci8", detail=dict(detail, texture="water")), "do not fit TMEM together"),
+            (dict(tiled, texture="bigmip", texture_size=[64, 32], mipmap=True), "mksprite makes no mip levels"),
+        ]
+        for mat, msg in fx_cases:
+            try:
+                run(_doc([mat], [_quad()]))
+            except MeshError as e:
+                assert msg in str(e), (msg, str(e))
+            else:
+                raise AssertionError("expected an error: " + msg)
+        # The detail scale as a fraction; RGBA16 pairs; a mip chain beside its 4 KB limit
+        f = _read_msh1(run(_doc([dict(tiled, detail=dict(detail, texture="rgb", scale=0.25))], [_quad()])))
+        assert f["effects"][0][7] == -2
+        f = _read_msh1(run(_doc([dict(tiled, texture="rgbmip", mipmap=True)], [_quad()])))
+        assert f["effects"][0][8] == FX_FLAG_MIPMAP
+
         # Every rule, with the message a user sees
         def nonunit():
             q = _quad()
@@ -1115,14 +1459,18 @@ def selftest():
         run(_doc([dict(tex, backface_cull=True)], [_quad(0, uv=(12.0, 0.0))]), warnings)
         assert any("clamped" in w for w in warnings), warnings
 
-        # The limits come from the header
+        # The limits come from the header (the effects' too, a negative one in brackets)
         hdr = os.path.join(tmp, "mesh.h")
+        fx_lines = "#define MATERIAL_FX_RATE_ONE   16\n#define MATERIAL_FX_RATE_MAX   32767  // x\n" \
+                   "#define MATERIAL_FX_DETAIL_SCALE_MIN (-10)\n#define MATERIAL_FX_DETAIL_SCALE_MAX 5\n"
         with open(hdr, "w") as f:
-            f.write("".join("#define {} {}   // x\n".format(n, limits[n]) for n in LIMIT_NAMES))
+            f.write("".join("#define {} {}   // x\n".format(n, limits[n]) for n in LIMIT_NAMES) + fx_lines)
         assert read_limits(hdr) == limits
         for text, msg in (("#define MESH_MAX_VERTICES 512\n", "MESH_MAX_INDICES"),
                           ("".join("#define {} {}\n".format(n, 300 if n == "MESH_MAX_MATERIALS" else limits[n])
-                                   for n in LIMIT_NAMES), "MESH_MAX_MATERIALS = 300 does not fit MSH1")):
+                                   for n in LIMIT_NAMES), "MESH_MAX_MATERIALS = 300 does not fit MSH1"),
+                          ("".join("#define {} {}\n".format(n, limits[n]) for n in LIMIT_NAMES),
+                           "MATERIAL_FX_RATE_ONE")):
             with open(hdr, "w") as f:
                 f.write(text)
             try:

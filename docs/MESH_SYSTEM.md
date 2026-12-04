@@ -93,6 +93,15 @@ After `mesh_finalize()` change it with `mesh_set_material()`, which also updates
 
 **Build every `Material` with a designated initialiser** (every field not named is zero: flat shading, opaque, no flags, no cut-out), or with the initialisers `MATERIAL_FLAT(r, g, b, ...)` and `MATERIAL_TEX(slot, ...)` (audit finding F20: `MATERIAL_TEXTURED` is 0, so a zeroed material is textured on slot 0; the enum keeps its order for MSH1 and the mode key), which take further fields after the fixed ones (`MATERIAL_TEX(slot, .alpha_cutout = true)`). Never fill a `Material` field by field on the stack: libdragon compiles with `-ftrivial-auto-var-init=pattern`, which leaves 0xFE in every field not set, so such a material would draw at opacity 1 through the translucent path. `mesh_add_material()` and `mesh_set_material()` assert on `flags` bits outside `MATERIAL_FLAGS_KNOWN` and name that cause.
 
+**Material effects** (Phase 3 S11b; the whole story, with costs and limits, is [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b)). A textured material may scroll, carry a detail texture or draw its mipmaps. The effects do not fit in the 12-byte `Material`, which the draw header copies for every material, so they live in a 16-byte `MaterialFx` record placed after the materials in the geometry block, and only a material added with `mesh_add_material_fx()` has one:
+
+```c
+int water = mesh_add_material_fx(&pond, MATERIAL_TEX(slot_water, .shading = MATERIAL_SHADE_SMOOTH),
+                                 &MATERIAL_FX_DEF(.scroll_s = MATERIAL_FX_RATE(5), .scroll_t = MATERIAL_FX_RATE(1.5)));
+```
+
+The builder sets `MATERIAL_FX` in the material's `flags` (never set it by hand) and keeps your `texture_slot` in the record: in the drawn copy, `texture_slot` holds a handle to the record, which `texture_bind()` recognises and sends to the effects' bind. So read a material's slot with `mesh_material_slot()`, not from `Mesh.materials[i].texture_slot`, and its effects with `mesh_material_fx()`. `mesh_set_material()` on such a material draws it without effects from then on; `mesh_set_material_fx()` changes or restores them.
+
 ### MeshVertex
 
 Per-vertex data in local (model) space.
@@ -204,7 +213,7 @@ typedef struct __attribute__((aligned(16))) {
 } MeshDraw;
 ```
 
-The block is laid out as the header (48 bytes), the face groups (48 bytes each), the materials, then the vertices (16-byte aligned) and the indices. `mesh_draw()` and `shadow_draw_projected()` read only `mesh->draw` from the `Mesh`. A material changed after finalizing goes through `mesh_set_material()`, which updates both copies and `Mesh.translucent` (billboards change their texture and colour per draw); set `backface_cull` before `mesh_finalize()`. `mesh_is_translucent(mesh)` reads `Mesh.translucent` (false for an unfinalized or empty mesh): the draw-order scans read it for every entry, so it sits in the `Mesh` beside `draw`, not in the header, which would cost one more dependent cache line per entry.
+The block is laid out as the header (48 bytes), the face groups (48 bytes each), the materials, the materials' effect records (16 bytes each, Phase 3 S11b; none for most meshes), then the vertices (16-byte aligned) and the indices. `mesh_draw()` and `shadow_draw_projected()` read only `mesh->draw` from the `Mesh`. A material changed after finalizing goes through `mesh_set_material()`, which updates both copies and `Mesh.translucent` (billboards change their texture and colour per draw); set `backface_cull` before `mesh_finalize()`. `mesh_is_translucent(mesh)` reads `Mesh.translucent` (false for an unfinalized or empty mesh): the draw-order scans read it for every entry, so it sits in the `Mesh` beside `draw`, not in the header, which would cost one more dependent cache line per entry.
 
 ### Building
 
@@ -212,12 +221,16 @@ Build a mesh by adding materials, then adding face groups with vertices and tria
 
 ```c
 int  mesh_add_material(Mesh *mesh, Material mat);
+int  mesh_add_material_fx(Mesh *mesh, Material mat, const MaterialFx *fx);   // Phase 3 S11b: with effects
 int  mesh_add_vertex(Mesh *mesh, MeshVertex vert);
 void mesh_add_triangle(Mesh *mesh, uint16_t i0, uint16_t i1, uint16_t i2);
 int  mesh_begin_group(Mesh *mesh, int material_index);
 void mesh_end_group(Mesh *mesh);
 void mesh_finalize(Mesh *mesh);         // last step: vertex ranges, bounds, group analysis, geometry block
 void mesh_set_material(Mesh *mesh, int index, Material mat);   // before or after finalizing
+bool mesh_set_material_fx(Mesh *mesh, int index, Material mat, const MaterialFx *fx);  // the same with effects
+const MaterialFx *mesh_material_fx(const Mesh *mesh, int index);   // NULL: no effects
+int  mesh_material_slot(const Mesh *mesh, int index);   // the slot its texture comes from (-1: none)
 void mesh_placement_reset(void);        // restart the geometry placement (scene_init() calls it)
 void mesh_placement_trim(void);         // end the open page when a batch of loading is done
 void mesh_placement_stats(MeshPlacementStats *out);   // what the placement holds (MESH_HEAP's numbers)
@@ -254,7 +267,9 @@ mesh_finalize(&mesh)             // Bounds, group analysis, exact-size geometry 
 | Function | Returns | Notes |
 |----------|---------|-------|
 | `mesh_add_material` | Material index (0-7) or -1 | Must be added before groups reference it; -1 after `mesh_finalize()` |
-| `mesh_set_material` | void | Replaces a material, before or after `mesh_finalize()` (both copies); an out-of-range index is ignored |
+| `mesh_add_material_fx` | Material index or -1 | `mesh_add_material()` with effects (Phase 3 S11b): the record is checked and placed in the block by `mesh_finalize()`. On an untextured material the effects are dropped (logged once); see [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b) for what is clamped or dropped |
+| `mesh_set_material` | void | Replaces a material, before or after `mesh_finalize()` (both copies); an out-of-range index is ignored. A material that had effects is drawn without them from then on |
+| `mesh_set_material_fx` | true, or false when the material was not added with effects | Replaces a material and its effects, before or after `mesh_finalize()` (the record's room is reserved when it is added): switch mipmaps or a scroll at run time |
 | `mesh_add_vertex` | Vertex index (0-511) or -1 | Grows the build array as needed; -1 after `mesh_finalize()` |
 | `mesh_add_triangle` | void | Adds 3 indices; auto-updates current group's count |
 | `mesh_begin_group` | Group index (0-15) or -1 | Sets index_start to current index count |
@@ -397,7 +412,8 @@ static int crate_textures(const char *name, int w, int h, void *ctx) {
 | `mesh_parse(out, data, size, resolve, ctx)` | Validates the whole file first (table below), then builds `out` through `mesh_init`, `mesh_add_material`, `mesh_begin_group`, `mesh_add_vertex`, `mesh_add_triangle`, `mesh_end_group`, `mesh_finalize`. The builder functions fail silently past their limits, so nothing reaches them unchecked. `out` needs no `mesh_init()`; what it held before is not freed. |
 | `mesh_load(out, path, resolve, ctx)` | Reads the file whole with stdio (`rom:/` through the DFS) into a temporary buffer, calls `mesh_parse()`, frees the buffer. A file larger than any mesh within the limits (~84 KB) is refused before allocating (`MESH_LOAD_LIMIT`). |
 | On failure | `out` is left empty: no memory held, finalized with no geometry, so `mesh_draw()` draws nothing (no assert) and `mesh_cleanup()` frees nothing. The reason goes to the log in debug builds (`mesh_parse: ...`, `mesh_load: <path>: <status>`). |
-| Resolver | Called once per textured material, in material order, only for a file that passed validation, with the texture's name (valid during the call) and size. A slot ≥ 0 makes the material `MATERIAL_TEXTURED` with that slot. A result < 0, or a NULL resolver, makes it `MATERIAL_FLAT_COLOR` in its base colour without cut-out (a cut-out needs a texture), with a warning in the log; the load still succeeds. |
+| Resolver | Called once per textured material, in material order, only for a file that passed validation, with the texture's name (valid during the call) and size. A slot ≥ 0 makes the material `MATERIAL_TEXTURED` with that slot. A result < 0, or a NULL resolver, makes it `MATERIAL_FLAT_COLOR` in its base colour without cut-out (a cut-out needs a texture), with a warning in the log; the load still succeeds. A material with effects (Phase 3 S11b) calls it a second time, right after, for its detail texture: a result < 0 drops only the detail (logged). |
+| Effects | A material's effect record becomes its `MaterialFx` (`mesh_add_material_fx()`, Phase 3 S11b, [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b)): scroll rates, detail texture, scale and scroll, mipmaps. A material whose texture does not resolve drops its effects with it. |
 | Shading | The material record's shading byte becomes `Material.shading` (Phase 3 S5): `"smooth"` materials are lit per vertex, `"flat"` ones as before. |
 | Opacity, decal | The record's transparency byte becomes `Material.transparency` and its decal bit `MATERIAL_DECAL` (Phase 3 S8). A translucent material stays translucent when its texture does not resolve (drawn flat in its base colour, blended). |
 | Memory | The file buffer while loading (the file's size), the build arrays while building, then the geometry block as for a C mesh (including the alignment in front of its colour). A loaded mesh has the same `vertex_count`, groups and block size as the same mesh built in C. |
@@ -504,6 +520,10 @@ Material:
 | `alpha_cutout` | `false` | `true`: texels with alpha 0 are discarded. Textured materials only: on a flat material it is a warning and is not written (in `mesh_draw()` it would still switch on alpha compare, which with fog on discards fully fogged pixels). Ignored while the material is translucent |
 | `decal` | `false` | `true`: the material's groups are decals, drawn in the RDP's decal Z mode on what was drawn before them in the same plane (Phase 3 S8, [RENDERING.md](RENDERING.md#decals-phase-3-s8)). From Blender: the custom property `n64_decal` |
 | `backface_cull` | `true` | the engine has one flag per mesh (`Mesh.backface_cull`): every material must say the same |
+| `repeat` | `true` with any effect below, else `false` | textured materials (Phase 3 S11b, [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b)): the texture repeats across the surface (texture coordinates beyond its size tile it). Every effect repeats; `"repeat": true` alone makes a tiling texture with no other effect; `false` with an effect is an error |
+| `scroll` | `[0, 0]` | `[s, t]` texels per second the texture scrolls, numbers within ±2047.9 (stored in 1/16 texel per second, `MATERIAL_FX_RATE_ONE`, rounded to the nearest with halves away from zero, as `MATERIAL_FX_RATE()` rounds the same number in C: a rate written in C and in a file is the same record) |
+| `detail` | none | a detail texture multiplied over this one: an object of `texture` and `texture_size` (as the material's), `scale` (detail texels per base texel, a power of two from 1/1024 to 32; default 1) and `scroll` (`[s, t]` in its own texels per second; default `[0, 0]`) |
+| `mipmap` | `false` | `true`: draw the texture's mip levels (its `assets/<texture>.mksprite` must hold `--mipmap BOX`) |
 
 Group:
 
@@ -527,8 +547,9 @@ Numbers are stored as 32-bit floats: each is rounded to the nearest one, and one
 6. **Triangles:** indices inside the group; three different vertices; an area: |e1 × e2| > 10⁻⁶ × (longest edge)²; **winding:** (e1 × e2) · (n0 + n1 + n2) > 0, that is, the geometric normal points to the side of the average vertex normal.
 7. **Every vertex** of a group is used by one of its triangles, and **every material** by a group.
 8. **Back-face culling:** the same in every material.
-9. **Limits,** read from `src/render/mesh.h` (`MESH_MAX_VERTICES`, `MESH_MAX_INDICES`, `MESH_MAX_MATERIALS`, `MESH_MAX_GROUPS`, `MESH_GROUP_MAX_VERTS`) so they cannot drift: materials, then indices, then groups and vertices after the split (step 10). The tool also refuses a header whose limits MSH1 version 1 cannot hold (counts over 65535, more than 256 materials, more than 32 vertices per group).
-10. **Group split.** A group of more than `MESH_GROUP_MAX_VERTS` (32) vertices is split exactly as `mesh_finalize()` splits one (`rebuild_groups()` in `mesh_build.c`; the steps: [Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)): if any group is over, every group's vertices are copied in the order its triangles first use them, and each group over the limit becomes several groups with its material. Otherwise nothing moves. The file holds the result, so the group count is known at build time and the loaded mesh is the mesh `mesh_finalize()` would make of the same data. A split prints a note saying what happened and what it cost (below).
+9. **Effects** (Phase 3 S11b): only on a textured material; every texture an effect uses has sides that are powers of two; the sprite's format comes from its `.mksprite` sidecar (`--format`, which an effect texture's sidecar must name; no sidecar: the Makefile's RGBA16) and must not be RGBA32; the texture, with its mip levels when its sidecar has `--mipmap`, fits TMEM (a colour-indexed one the lower half); `mipmap` needs `--mipmap BOX` and levels mksprite will make (`'mipmap': mksprite makes no mip levels` for a 64×32 RGBA16 texture, whose first level fills TMEM); a `detail` texture exists with its size, is colour-indexed exactly when the base is, and fits TMEM beside the base as the TMEM owner places them (`tmem_fits_pair()`: a texture of 4 blocks or more starts on a 4-block boundary; no CI8 in a pair); `scale` is a power of two within `MATERIAL_FX_DETAIL_SCALE_MIN`..`MAX`; rates are within `MATERIAL_FX_RATE_MAX`; `mipmap` and `detail` not together, nor either with `alpha_cutout` (2-cycle mode). The limits are read from `mesh.h`. Texture coordinates beyond the texture are no warning on an effect material: it repeats.
+10. **Limits,** read from `src/render/mesh.h` (`MESH_MAX_VERTICES`, `MESH_MAX_INDICES`, `MESH_MAX_MATERIALS`, `MESH_MAX_GROUPS`, `MESH_GROUP_MAX_VERTS`) so they cannot drift: materials, then indices, then groups and vertices after the split (step 11). The tool also refuses a header whose limits MSH1 version 1 cannot hold (counts over 65535, more than 256 materials, more than 32 vertices per group).
+11. **Group split.** A group of more than `MESH_GROUP_MAX_VERTS` (32) vertices is split exactly as `mesh_finalize()` splits one (`rebuild_groups()` in `mesh_build.c`; the steps: [Groups over 32 vertices](#groups-over-32-vertices-the-split-phase-3-s12c)): if any group is over, every group's vertices are copied in the order its triangles first use them, and each group over the limit becomes several groups with its material. Otherwise nothing moves. The file holds the result, so the group count is known at build time and the loaded mesh is the mesh `mesh_finalize()` would make of the same data. A split prints a note saying what happened and what it cost (below).
 
 Warnings (printed, the build goes on): texture coordinates outside the texture, `alpha_cutout` on a flat material (not written). Notes (printed, the build goes on): a group was split; the mesh's geometry block is larger than the colour window ([What happens to my mesh](#what-happens-to-my-mesh-and-what-it-costs)). Also notes (Phase 3 S8): `alpha_cutout` on a translucent material (written, ignored while it is translucent), and an opaque group after a translucent one in the same mesh (it paints over that glass: put opaque groups first). `-v` prints the block note for every mesh. The output is a pure function of the input (the same bytes every time) and is written whole or not at all. The tool reads the limits and the geometry block's sizes from `src/render/mesh.h` and the colour window from `src/engine/hot.h` (`--mesh-h`, `--hot-h`), so its numbers follow the engine. `--selftest` runs the tool's own tests (CI, "Tools").
 
@@ -555,12 +576,13 @@ Big-endian (as the N64 reads it); every section starts 4-byte aligned. The loade
 |---|---|---|
 | Header | 0 | 24 |
 | Materials | 24 | 12 × M |
-| Groups | 24 + 12M | 12 × G |
-| Vertices | 24 + 12M + 12G | 32 × V |
-| Indices | 24 + 12M + 12G + 32V | 2 × I, then 2 zero bytes when I is odd |
+| Effects (Phase 3 S11b; only with header flag bit 1) | 24 + 12M | 16 × E |
+| Groups | 24 + 12M + 16E | 12 × G |
+| Vertices | 24 + 12M + 16E + 12G | 32 × V |
+| Indices | 24 + 12M + 16E + 12G + 32V | 2 × I, then 2 zero bytes when I is odd |
 | Strings | after the indices | S |
 
-The file is exactly 24 + 12M + 12G + 32V + 4⌈I / 2⌉ + S bytes: no trailing data.
+The file is exactly 24 + 12M + 16E + 12G + 32V + 4⌈I / 2⌉ + S bytes: no trailing data. E, the number of effect records, is the number of materials whose byte 11 is not 0 (0 in every file without effects, which is byte for byte as before S11b).
 
 **Header** (24 bytes):
 
@@ -568,7 +590,7 @@ The file is exactly 24 + 12M + 12G + 32V + 4⌈I / 2⌉ + S bytes: no trailing d
 |---|---|---|
 | 0 | char[4] | magic `"MSH1"` |
 | 4 | u16 | version: 1 |
-| 6 | u16 | flags: bit 0 back-face culling (the mesh's `backface_cull`); bits 1–15 zero |
+| 6 | u16 | flags: bit 0 back-face culling (the mesh's `backface_cull`); bit 1 an effects section follows the materials (Phase 3 S11b; set exactly when E > 0); bits 2–15 zero |
 | 8 | u16 | M, materials: 1 .. `MESH_MAX_MATERIALS` |
 | 10 | u16 | G, groups: 1 .. `MESH_MAX_GROUPS` |
 | 12 | u16 | V, vertices: 1 .. `MESH_MAX_VERTICES` |
@@ -590,7 +612,24 @@ The file is exactly 24 + 12M + 12G + 32V + 4⌈I / 2⌉ + S bytes: no trailing d
 | 8 | u8 | texture width − 1 (1..256 texels); 0 for a flat material |
 | 9 | u8 | texture height − 1; 0 for a flat material |
 | 10 | u8 | transparency: 255 − the JSON's `alpha` (Phase 3 S8; `Material.transparency`). 0 is opaque, so every file written before S8, which holds zero in this reserved byte, loads opaque |
-| 11 | u8 | reserved: zero |
+| 11 | u8 | effect number (Phase 3 S11b): 0 none; else k, the material's record is the k-th of the effects section. The materials with effects are numbered 1, 2 … in material order; only a textured material has one |
+
+**Effect** (16 bytes, Phase 3 S11b; `MaterialFx`, [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b)):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | i16 | scroll S: base texels per second × 16 (`MATERIAL_FX_RATE_ONE`) |
+| 2 | i16 | scroll T |
+| 4 | i16 | detail scroll S: detail texels per second × 16; 0 without a detail |
+| 6 | i16 | detail scroll T |
+| 8 | u16 | detail texture name: offset into the string table; 0xFFFF: no detail |
+| 10 | u8 | detail width − 1; 0 without a detail |
+| 11 | u8 | detail height − 1; 0 without a detail |
+| 12 | i8 | detail scale: log₂ of detail texels per base texel, `MATERIAL_FX_DETAIL_SCALE_MIN`..`MAX` (−10..5); 0 without a detail |
+| 13 | u8 | flags: bit 0 mipmaps (never with a detail); bits 1–7 zero |
+| 14 | u16 | reserved: zero |
+
+Every effect repeats its textures: a record of zeros is a repeating texture with no other effect (`"repeat": true`).
 
 **Group** (12 bytes), in index order:
 
@@ -609,9 +648,9 @@ The groups tile the vertices and the indices: group 0 starts at vertex 0 and ind
 
 **Indices:** u16 each, global (as `Mesh.indices` holds them: a vertex number, not one local to the group), three per triangle; 2 zero bytes follow when I is odd.
 
-**Strings:** NUL-terminated ASCII. Offset 0 holds the mesh's name; the texture names follow, each stored once. The table's last byte is NUL.
+**Strings:** NUL-terminated ASCII. Offset 0 holds the mesh's name; the texture names follow (detail textures' too), each stored once. The table's last byte is NUL.
 
-Reserved fields and flag bits must be zero, and the loader refuses a file where they are not. Later stages add material properties in them without a new format version (S5 the shading byte; S8 the transparency in byte 10 and the decal flag bit 2; S11b next); a file that uses them is refused by an older loader instead of being drawn wrong. The material record's last free byte is 11.
+Reserved fields and flag bits must be zero, and the loader refuses a file where they are not. Later stages add material properties in them without a new format version (S5 the shading byte; S8 the transparency in byte 10 and the decal flag bit 2; S11b the effect number in byte 11, the header flag bit 1 and the effects section); a file that uses them is refused by an older loader instead of being drawn wrong (an older loader refuses the header flag). The material record has no free byte left: a further material property goes into the effect record's reserved bytes or a new section behind another header flag.
 
 **What the loader checks,** before the builder runs:
 
@@ -620,12 +659,14 @@ Reserved fields and flag bits must be zero, and the loader refuses a file where 
 | at least 24 bytes; magic `MSH1` | `MESH_LOAD_FORMAT` |
 | version 1 | `MESH_LOAD_VERSION` |
 | unknown header flags | `MESH_LOAD_FORMAT` |
+| effect numbers not 1, 2 … in material order, or the header's effects flag not matching them | `MESH_LOAD_FORMAT` |
 | M, G, V, I over the `mesh.h` limits | `MESH_LOAD_LIMIT` |
 | a count of zero, I not a multiple of 3, S of 0 or over 65535 | `MESH_LOAD_FORMAT` |
 | the file size against the header (truncated, or trailing bytes) | `MESH_LOAD_FORMAT` |
 | CRC-32 | `MESH_LOAD_CRC` |
 | string table not ending in NUL | `MESH_LOAD_FORMAT` |
-| material: type, shading, unknown flags (bits 3–7), the reserved byte 11; a textured material's name inside the table and not empty; a flat material's texture fields 0xFFFF, 0, 0 | `MESH_LOAD_FORMAT` |
+| material: type, shading, unknown flags (bits 3–7); a textured material's name inside the table and not empty; a flat material's texture fields 0xFFFF, 0, 0 and no effect | `MESH_LOAD_FORMAT` |
+| effect: unknown flags, reserved bytes; without a detail (0xFFFF) every detail field 0; with one, its name inside the table and not empty, its scale in range, no mipmaps | `MESH_LOAD_FORMAT` |
 | group: reserved bytes | `MESH_LOAD_FORMAT` |
 | group: vertex count over `MESH_GROUP_MAX_VERTS` | `MESH_LOAD_LIMIT` |
 | group: material index, empty or partial triangles, not tiling the vertices and indices, an index outside its range, a vertex of its range no triangle uses | `MESH_LOAD_FORMAT` |
@@ -633,7 +674,7 @@ Reserved fields and flag bits must be zero, and the loader refuses a file where 
 | a vertex value that is NaN, infinite or denormal (judged by its bits, before any float operation: the VR4300 traps on a denormal operand) | `MESH_LOAD_FORMAT` |
 | a position beyond ±1,000,000, a normal component beyond ±2, a texture coordinate beyond ±32,768 (`mesh_finalize()`'s sums of squares stay finite) | `MESH_LOAD_FORMAT` |
 
-The loader builds a cut-out only for a textured material whose texture resolved: a cut-out bit on a flat material is ignored, not refused.
+The loader builds a cut-out only for a textured material whose texture resolved: a cut-out bit on a flat material is ignored, not refused. A material's effects are built only when its texture resolved (`mesh_add_material_fx()`), and its detail texture goes through the same resolver, right after its material's texture: a detail that does not resolve is left out with a log line and the material keeps its other effects.
 
 ### The built-in shapes as assets
 
@@ -819,6 +860,7 @@ Decided for Phase 4 on 2026-12-04 ([ROADMAP_v2.md §8](ROADMAP_v2.md#8-phase-4--
 | [src/render/mesh_defs.h](../src/render/mesh_defs.h) | Shape library API (pillar, platform, pyramid, sphere) |
 | [src/render/mesh_defs.c](../src/render/mesh_defs.c) | Geometry generators for each shape |
 | [src/render/mesh_load.h](../src/render/mesh_load.h), [mesh_load.c](../src/render/mesh_load.c) | Runtime meshes: `mesh_load()` / `mesh_parse()` (MSH1 validation, then the builder) |
+| [src/render/material_fx.h](../src/render/material_fx.h), [material_fx.c](../src/render/material_fx.c) | Material effects' pure part (Phase 3 S11b): the effect clock, scroll phases, tile arithmetic, the effect handle a material's draw copy carries (host-tested in `tests/host/test_material_fx.c`, with the effects' builder and loader paths) |
 | [src/render/mesh_textures.h](../src/render/mesh_textures.h), [mesh_textures.c](../src/render/mesh_textures.c), [mesh_textures_load.c](../src/render/mesh_textures_load.c) | The engine's texture resolver for runtime meshes: the name table (pure) and the loading ([The textures of a runtime mesh](#the-textures-of-a-runtime-mesh)) |
 | [tools/mesh_build.py](../tools/mesh_build.py) | JSON source → MSH1, the rules, the group split and the notes on what a mesh costs (`--selftest`) |
 | [tools/blender_mesh_export.py](../tools/blender_mesh_export.py) | Blender → C builder code or the JSON source ([BLENDER_MCP.md](BLENDER_MCP.md)) |

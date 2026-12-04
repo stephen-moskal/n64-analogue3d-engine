@@ -161,7 +161,10 @@ COLD_OK = {"shade_records_cold", "shade_records_cold.constprop.0",   # once per 
 # I-cache colour (docs/HARDWARE.md "Warm code"). The anchor starts on the first
 # line of the rare zone (__engine_hot_rare: libdragon's buffer-switch code,
 # RARE below) and must share lines with no other code of the mesh phase.
-WARM = ["set_mode_special", "shade_records_cold", "lighting_vertex_setup", "tmem_bind", "texture_bind"]
+WARM = ["set_mode_special", "shade_records_cold", "lighting_vertex_setup", "tmem_bind", "texture_bind",
+        # Material effects (Phase 3 S11b): what an effect material's bind runs at every draw
+        "bind_fx", "texture_slot_entry", "texture_fx_bind", "material_fx_time", "material_fx_generation",
+        "fx_set_modes", "fx_set_combiner"]
 WARM_ANCHOR = "lighting_vertex_setup"
 RARE = {"rspq_next_buffer", "__rspq_deferred_poll", "rspq_flush_internal", "memset"}
 WARM_SPAN_MAX = 0x3000              # hot end to warm end: a wrapped padding adds 16 KB

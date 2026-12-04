@@ -117,6 +117,19 @@
         *render/lighting.o(.text.lighting_vertex_setup)
         *render/tmem.o(.text.tmem_bind)
         *render/texture.o(.text.texture_bind)
+        /* Material effects (Phase 3 S11b): what the bind of a material with
+         * effects runs at every draw, reached from texture_bind(): its tiles
+         * are set once per material and frame (texture_fx.c keeps them while
+         * nothing else binds), so every later draw runs only the check and
+         * the mode bits mesh_draw()'s mode reset cleared. On the colours after
+         * the bind path, about 1.7 KB of the matrix and light helpers, which
+         * run before a group's bind, not between it and its triangles. The
+         * tile setup (once per material and frame), loads, logs and the plain
+         * materials' mip chain bind stay cold. */
+        *render/texture.o(.text.bind_fx .text.bind_fx.* .text.texture_slot_entry)
+        *render/texture_fx.o(.text.texture_fx_bind)
+        *render/material_fx.o(.text.material_fx_time .text.material_fx_generation)
+        *render/texture_fx.o(.text.fx_set_modes .text.fx_set_modes.* .text.fx_set_combiner .text.fx_set_combiner.*)
         __engine_warm_end = .;
         /* make LAYOUT_PAD=N: N bytes here move all other code (layout_pad.c) */
         KEEP(*(.text.engine_layout_pad))

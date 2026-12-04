@@ -42,6 +42,17 @@
  * texture is another entry, so a stale frame can never be taken for the one
  * asked. Parts are placed and evicted like whole textures (a CI4 part loads
  * its palette with it: 32x32 CI4 frames, four at once).
+ *
+ * Mip chains (Phase 3 S11b): a texture with mipmaps is one entry whose bytes
+ * are all its levels, one after another from the entry's address, each level's
+ * rows padded as the loader pads them (tmem_chain_layout()). A chain is loaded
+ * and evicted whole, so a bind of it costs one entry like any texture.
+ *
+ * Pairs (Phase 3 S11b): a detail texture is drawn over its base in the same
+ * triangles, so both must be resident at once. tmem_bind_pair() binds the
+ * base, then the detail without evicting the base; when the base sits where
+ * the detail cannot go beside it, both are placed again from an empty TMEM
+ * (two loads, rare: only after a fragmenting sequence of other textures).
  */
 
 #include <stdint.h>
@@ -54,6 +65,10 @@
 #define TMEM_MAX_ENTRIES  16
 #define TMEM_KEY_NONE     (-1)
 #define TMEM_KEY_PART     0x4000                    // set in a part's key (keys below it are whole textures)
+// Tmem.tile after a material effect set the tiles itself (Phase 3 S11b,
+// texture_fx.c): no texture's descriptor; any bind, load, drop or other
+// client replaces it, which tells the effect its tiles are gone
+#define TMEM_KEY_EFFECT   0x7FFF
 
 // A part of a texture: texels [s0, s1) x [t0, t1) of its image (Phase 3 S7b)
 typedef struct {
@@ -75,7 +90,12 @@ typedef struct {
     // the struct as before
     int8_t   tile_part;                    // the entry TILE0 describes while `tile` is a part's key
     TmemRect part[TMEM_MAX_ENTRIES];       // the rectangle a part's entry holds
+    // Pairs (Phase 3 S11b), after the fields above for the same reason: the
+    // entries a placement may not evict (bit e: entry e). 0 outside
+    // tmem_bind_pair(), so every other bind places as before
+    uint16_t keep;
 } Tmem;
+_Static_assert(TMEM_MAX_ENTRIES <= 16, "Tmem.keep holds one bit per entry");
 
 // A texture as TMEM sees it
 typedef struct {
@@ -109,6 +129,44 @@ TmemBind tmem_bind(Tmem *t, const TmemTexture *tex);
 // load sets TILE0 to the rectangle; a hit points TILE0 at it unless it
 // describes it already.
 TmemBind tmem_bind_part(Tmem *t, const TmemTexture *tex, TmemRect rect);
+
+// --- Mip chains (Phase 3 S11b) ---
+// Level k of a chain is (width >> k) x (height >> k) texels as mksprite
+// --mipmap makes it (it stops before a side under 4). TMEM_MAX_LEVELS is the
+// RDP's limit: a chain's levels are tiles base..base+7.
+#define TMEM_MAX_LEVELS   8
+typedef struct {
+    uint8_t  levels;                        // 1: no mipmaps
+    uint16_t bytes;                         // the whole chain: the entry's TmemTexture.bytes
+    uint16_t offset[TMEM_MAX_LEVELS];       // each level's first byte, from the texture's TMEM address
+    uint16_t pitch[TMEM_MAX_LEVELS];        // TMEM bytes per row (8-byte multiple)
+    uint16_t width[TMEM_MAX_LEVELS];        // texels (as given: the tile's extent)
+    uint16_t height[TMEM_MAX_LEVELS];
+} TmemChain;
+
+// TMEM bytes per row of `width` texels of `bits` (4, 8, 16) per texel, as
+// rdpq's loader lays a texture out: a 4-bit width rounded up to even, the row
+// padded to 8 bytes
+int  tmem_pitch(int width, int bits);
+// The layout of a chain of `levels` (1..TMEM_MAX_LEVELS) levels of the given
+// sizes: each level 8-byte aligned after the one before. False (and `out`
+// describing nothing) for a level of no texels, more levels than the RDP has
+// tiles, or a chain past TMEM_BYTES. Pure: host-tested.
+bool tmem_chain_layout(TmemChain *out, int levels, const uint16_t *width, const uint16_t *height, int bits);
+
+// --- Pairs (Phase 3 S11b) ---
+// Whether a and b can be resident together (each fits, the texels of both
+// fit their halves together, the palettes too)
+bool tmem_fits_pair(const TmemTexture *a, const TmemTexture *b);
+// Binds a, then b without evicting a: *ra and *rb say what each bind must do
+// (load or point a tile). When b cannot be placed beside a where a is, every
+// texture is dropped and both are placed again from the bottom (both load).
+// False when the two never fit together (!tmem_fits_pair()): then only a is
+// bound (*ra) and *rb means nothing. TILE0 is left
+// describing the last texture bound, as after tmem_bind(); a caller that sets
+// the tiles itself sets `tile` after. The same key twice binds it once
+// (*rb = *ra). a must tmem_fits().
+bool tmem_bind_pair(Tmem *t, const TmemTexture *a, const TmemTexture *b, TmemBind *ra, TmemBind *rb);
 
 // Another client overwrote TMEM bytes [addr, addr + bytes), and the tile
 // descriptors: every texture that overlaps them is gone, TILE0 is unknown

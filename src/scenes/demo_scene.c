@@ -6,6 +6,7 @@
 #include "demo_sky.h"
 #include "demo_lod.h"
 #include "demo_gem.h"
+#include "demo_water.h"
 #include "demo_light_anim.h"
 #include <string.h>
 #include <stdio.h>
@@ -645,6 +646,9 @@ static void demo_init(Scene *scene) {
     // An animated billboard beside the first tree, and its glint (Phase 3 S7b)
     demo_gem_init(scene);
 
+    // A pond of two-layer water and a mipmapped ground path (Phase 3 S11b)
+    demo_water_init(scene);
+
     ball_prev_vy = 0.0f;
     hud_fps = 0.0f;
     hud_fps_ticks = 0;
@@ -872,6 +876,7 @@ static __attribute__((noinline)) void apply_options_now(Scene *scene) {
     mesh_set_shading_override((MeshShadingOverride)settings_int(SETTING_SHADING));
     apply_background(scene, settings_int(SETTING_ATMOSPHERE));
     demo_sky_apply();
+    demo_water_apply(scene);
 }
 
 // ============================================================
@@ -1046,6 +1051,7 @@ static void demo_update(Scene *scene, float dt) {
     demo_light_anim_update(scene, dt);         // Light Anim: moves the lights just applied
     demo_lod_update(scene);                    // LOD: a level per mesh object
     demo_gem_update(scene, dt);                // the animated billboard and its event
+    demo_water_update(scene);                  // Water FX: the pond's and the path's effects
     if (settings_take(SETTING_SHADING))
         mesh_set_shading_override((MeshShadingOverride)settings_int(SETTING_SHADING));
 
@@ -1253,6 +1259,7 @@ static void demo_cleanup(Scene *scene) {
     emitter_torch_r = -1;
     billboard_cleanup();
     demo_gem_cleanup();
+    demo_water_cleanup();
     demo_sky_cleanup();
     demo_lod_cleanup();
     demo_light_anim_cleanup(scene);

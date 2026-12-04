@@ -38,7 +38,7 @@ The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, 
 | ![The Legacy scene at night: torch flames on the pillars light the pillars and the floor tiles around them](docs/images/atmosphere-night-point-lights.png) | ![A dialog text box over the scene with a speaker name plate and typewriter text](docs/images/dialog-box.png) |
 | **Point lights** with torch particles and a floor lit tile by tile | **Dialog**: conversations written in JSON, typewriter reveal, pages, choices, events |
 
-### Materials: smooth shading, glass, decals
+### Materials: smooth shading, glass, decals, moving and mipmapped textures
 
 | | |
 |---|---|
@@ -46,6 +46,8 @@ The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, 
 | **Flat**: one colour per face group or triangle, the cheapest path | **Smooth**: lit per vertex and interpolated by the RDP, chosen per material |
 | ![Benchmark step: glass boxes in four colours among crates, pines and spheres seen through them](docs/images/alpha-glass.png) | ![Benchmark step: stone pillars with coloured glass panes from a Blender mesh between them](docs/images/alpha-glass-panes.png) |
 | **Transparency**: translucent materials, drawn back to front after the opaque objects | **A translucent mesh from Blender** (glass panes) between opaque pillars; a decal material lies on a surface drawn before it, as projected shadows can on the floor |
+
+**Material effects** ([RENDERING.md](docs/RENDERING.md#material-effects-phase-3-s11b)): a texture can repeat and scroll with no reload (the Legacy scene's pond: two layers of water sliding over each other, a detail texture multiplied over the base) and draw its mip levels where it runs into the distance (the stone path beside it), each per material, from C or a mesh file.
 
 ### Animated sprites
 
@@ -70,7 +72,7 @@ Sprite sheets are described in JSON (clips, frame times, events) and played by a
 | ![Profiler overlay page: CPU time per engine stage in milliseconds with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
 | **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, late frames, measured input lag |
 | ![Input overlay page: four controller ports with live buttons and sticks, read timing, each player's context stack](docs/images/overlay-input.png) | ![Benchmark step: 64 flat-shaded pillars in a grid, the step label at the bottom](docs/images/benchmark-objects.png) |
-| **Input page**: four ports live, controller-read timing, each player's action contexts | **Benchmark scene**: 22 kinds of measured stress steps, CSV rows over USB, compared between builds by a script |
+| **Input page**: four ports live, controller-read timing, each player's action contexts | **Benchmark scene**: 23 kinds of measured stress steps, CSV rows over USB, compared between builds by a script |
 | ![Mesh viewer showing the stone arch from Blender with its vertex, triangle and group counts, load time, heap, geometry block and draw time](docs/images/viewer-arch.png) | ![Mesh viewer showing the relic cube: a textured face in a smooth bronze frame, with its counts and costs](docs/images/viewer-relic.png) |
 | **Mesh viewer**: look at a mesh before it goes into a scene: counts, load time, heap, cache placement, draw time | **Every runtime mesh in the ROM**, with its textures resolved by the engine |
 
@@ -151,11 +153,11 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 |-----------|-------------|------|
 | **Engine core** | Hardware bring-up configured by the game (`EngineConfig`: audio, fonts, title, boot display) and the frame loop; each frame recorded into a queue and handed to the RSP whole; frame pacing (throughput or low latency), 30/60 FPS cap, presented-frame and input-lag tracking | [ENGINE.md](docs/ENGINE.md) |
 | **Display options** | VI filter (Off, Bilinear, AA, AA+Dedither) and gamma (Off, On, On+Dither), changed at run time at a frame boundary; 320×240, 16-bit, triple-buffered | [DISPLAY.md](docs/DISPLAY.md) |
-| **Rendering** | Software 3D transforms (a vertex cache: each visible face group's vertices transformed once) + hardware RDP rasterization, Z-buffer; flat or smooth (Gouraud) shading, transparency and decals per material; the per-object draw loops owned by the engine (scene objects, instance tables); render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
+| **Rendering** | Software 3D transforms (a vertex cache: each visible face group's vertices transformed once) + hardware RDP rasterization, Z-buffer; flat or smooth (Gouraud) shading, transparency and decals per material; material effects (repeating and scrolling textures, a detail texture multiplied over the base, mipmaps); the per-object draw loops owned by the engine (scene objects, instance tables); render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
 | **Mesh System** | Mesh builder, shape library (cube, pillar, platform, pyramid, sphere), runtime meshes loaded from the ROM (`mesh_load()`: exported from Blender as JSON, built into MSH1 files at build time), geometry placed at fixed D-cache colours | [MESH_SYSTEM.md](docs/MESH_SYSTEM.md), [BLENDER_MCP.md](docs/BLENDER_MCP.md) |
 | **Levels of detail** | Chains of up to four meshes per object, chosen by distance over size with hysteresis, in the scene's update | [LOD.md](docs/LOD.md) |
 | **Camera** | Orbital/fixed/follow camera, perspective projection, collision, frustum culling | [CAMERA.md](docs/CAMERA.md) |
-| **Textures** | Sprite slots with per-scene loading; RGBA16 or CI4 (4-bit with a 16-colour palette) per asset; a TMEM owner that loads a texture only when it is not already in TMEM | [TEXTURES.md](docs/TEXTURES.md) |
+| **Textures** | Sprite slots with per-scene loading; RGBA16 or CI4 (4-bit with a 16-colour palette) per asset, mip levels on request; a TMEM owner that loads a texture only when it is not already in TMEM, with mip chains and a base and detail texture resident together | [TEXTURES.md](docs/TEXTURES.md) |
 | **Lighting** | Blinn-Phong with a configurable sun, ambient and up to 4 point lights, lit once per face group or per vertex for smooth materials | [LIGHTING.md](docs/LIGHTING.md) |
 | **Animated lights** | Flicker, pulse, orbit and path animations for point lights, frame-rate independent | [LIGHT_ANIM.md](docs/LIGHT_ANIM.md) |
 | **Shadows and floor** | Blob shadows and projected shadow silhouettes on the floor plane; a checkered floor grid lit and fogged per tile | [LIGHTING.md](docs/LIGHTING.md) |
@@ -172,7 +174,7 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 | **UI** | Three styles, cached text layers, HUD panels, tabbed menu (model + view), text box; the Start-menu driver every menu scene uses (`src/ui/menu_driver.c`: the game passes its menu and its sounds) | [UI.md](docs/UI.md), [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Settings** | Options from a game's own table: choices and values side by side, typed accessors, change tracking, remappable controls; the engine's own options (frame rate, latency, display, volumes) in one call (the demo's table is `src/scenes/game_settings.c`) | [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Dialog** | Conversations in JSON compiled at build time; events, conditions, variables, choices | [DIALOG.md](docs/DIALOG.md) |
-| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene (22 kinds + All); mesh viewer; screenshot tour; remote restart and pictures from the console (SC64, debug ROMs); host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md), [VIEWER.md](docs/VIEWER.md) |
+| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene (23 kinds + All); mesh viewer; screenshot tour; remote restart and pictures from the console (SC64, debug ROMs); host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md), [VIEWER.md](docs/VIEWER.md) |
 
 ## The Scenes in the ROM
 
@@ -180,7 +182,7 @@ The ROM holds four scenes; Start → Debug → **Scene** switches between them (
 
 - **Showcase** ([SHOWCASE.md](docs/SHOWCASE.md)), the scene the game boots into: a shrine courtyard of 22 props made in Blender, with levels of detail, smooth-shaded stone and bronze, the relic cube turning over its pedestal, four times of day (Day, Sunset, Dusk, Night), each an atmosphere preset with its colour grade from Sunset on, four animated point lights, torch flames from an animated sprite sheet and sparkles, the sky panorama, ten named views and a measured auto tour. 60 FPS on the console in every view, 8.0–11.1 ms of CPU.
 - **Legacy** (the original demo, `src/scenes/demo_scene.c`): the scene where every option of the Start menu applies.
-  - Textured rotating cube, pillars, pyramid, platform, a sphere and four boulders with levels of detail, billboard trees, a spinning crystal (an animated billboard) whose glint plays on its events
+  - Textured rotating cube, pillars, pyramid, platform, a sphere and four boulders with levels of detail, billboard trees, a spinning crystal (an animated billboard) whose glint plays on its events, a pond whose two layers of water scroll over each other and a mipmapped stone path running into the distance (Environ → Water FX)
   - Orbital, fixed and follow cameras; the analog stick orbits, the C-buttons zoom and shift the view
   - Blinn-Phong lighting with configurable sun direction, colour and intensity; flat or smooth shading; point lights with per-tile floor illumination, torch flames and an optional flicker and orbit
   - Blob and projected shadows
@@ -192,7 +194,7 @@ The ROM holds four scenes; Start → Debug → **Scene** switches between them (
   - A dialog conversation with choices (Debug → Dialog)
   - Background music and sound effects (muted at boot: Start → Sound → Master)
   - Scene reset without a console restart
-- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 22 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha, sprites) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind (three measurement-only kinds, layout, RSP and display, run from a boot-benchmark ROM). CSV rows over USB.
+- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 23 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha, sprites, material) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind (three measurement-only kinds, layout, RSP and display, run from a boot-benchmark ROM). CSV rows over USB.
 - **Viewer** ([VIEWER.md](docs/VIEWER.md)): one mesh at a time, the built-in shapes and every runtime mesh in the ROM, with its counts, load time, heap, geometry colours and draw time. Start opens the Start menu; leave through Debug → Scene.
 
 ## Quick Start
@@ -288,7 +290,8 @@ n64-analogue3d-engine/
 │   │                          # instance (the engine's per-object draw loops), draw_order; lighting, light_anim,
 │   │                          # shadow, floor; atmosphere + atmosphere_preset (fog, sky gradient, presets),
 │   │                          # skybox + sky_band (panorama), postfx + postfx_grade; texture + tmem (slots, the TMEM
-│   │                          # owner); billboard; particle + particle_draw; anim_sprite (sprite-sheet player), anim_texture (a sheet with its image)
+│   │                          # owner) + texture_fx / material_fx (material effects: scroll, detail, mip levels)
+│   │                          # billboard; particle + particle_draw; anim_sprite (sprite-sheet player), anim_texture (a sheet with its image)
 │   ├── input/                 # pad (controller state per port), action (players, contexts, bindings), input (the core)
 │   ├── collision/             # Sphere/AABB colliders, raycasting, layers
 │   ├── physics/               # Bodies: gravity, bounce, impulse, ground detection
@@ -297,7 +300,8 @@ n64-analogue3d-engine/
 │   ├── scenes/                # The demo game's scenes:
 │   │   ├── showcase_scene.c/h, showcase_view.c/h      # the Showcase and its pure logic
 │   │   ├── demo_scene.c/h + demo_controls, demo_lod,  # the Legacy scene, its controls, LOD, animated lights,
-│   │   │   demo_light_anim, demo_sky, demo_tour       #   sky options and the screenshot tour (make TOUR=1)
+│   │   │   demo_light_anim, demo_sky, demo_water,     #   sky options, the pond and path (material effects),
+│   │   │   demo_tour                                  #   and the screenshot tour (make TOUR=1)
 │   │   ├── viewer_scene.c/h, asset_view.c/h           # the mesh viewer and its pure logic
 │   │   ├── benchmark_scene.c/h, bench_kind.h, bench_*.c   # the benchmark and its kinds
 │   │   ├── game_menu.c/h, game_settings.c/h            # the demo's Start menu: building it, sounds, Debug items; its options
@@ -373,7 +377,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Engine Core](docs/ENGINE.md) | Init and its configuration (`EngineConfig`), the frame loop, the frame queue, pacing, input latency |
 | [Configuration](docs/CONFIG.md) | Every limit, build option and runtime option: its value, where it is set, whether it is safe to change |
 | [Architecture](docs/ARCHITECTURE.md) | N64 hardware overview, libdragon stack, module graph, boot and the frame, a summary of every subsystem, source files |
-| [Rendering Pipeline](docs/RENDERING.md) | RDP modes, Z-buffer, triangle formats, the vertex cache, culling, flat and smooth shading, frame structure |
+| [Rendering Pipeline](docs/RENDERING.md) | RDP modes, Z-buffer, triangle formats, the vertex cache, culling, flat and smooth shading, transparency and decals, material effects (scroll, detail textures, mipmaps), frame structure |
 | [Lighting](docs/LIGHTING.md) | Sun, ambient and point lights, shadows, the floor, fog and the sky gradient, the colour grade and fade: API, call order, example, limits, cost |
 | [Animated Lights](docs/LIGHT_ANIM.md) | Flicker, pulse, orbit and path animations for point lights |
 | [Sky and Post-Effects](docs/SKY.md) | The panorama band and its image contract, the colour grade, the bloom verdict |
@@ -385,7 +389,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Particles](docs/PARTICLES.md) | Emitters, effect definitions, the batch renderer |
 | [Billboards](docs/BILLBOARDS.md) | Camera-facing textured quads |
 | [Animated Sprites](docs/SPRITE_ANIM.md) | Sprite sheets, their player, and drawing them on billboards and particles |
-| [Texture System](docs/TEXTURES.md) | Asset pipeline, formats (RGBA16, CI4), sprite slots, the TMEM owner, draw order by texture |
+| [Texture System](docs/TEXTURES.md) | Asset pipeline, formats (RGBA16, CI4), mip levels, sprite slots, the TMEM owner (mip chains, two textures resident), draw order by texture |
 | [Audio](docs/AUDIO.md) | Sound module, sound bank, encodings, poll point and measured cost |
 | [Camera System](docs/CAMERA.md) | Orbital camera, coordinate system, math library, frustum culling |
 | [Collision System](docs/COLLISION.md) | Colliders, raycasting, layers, overlap queries |
@@ -403,7 +407,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [libdragon Findings](docs/LIBDRAGON_FINDINGS.md) | What was found in libdragon at the pinned version: evidence, cause, the engine's workaround, a checklist after an upgrade |
 | [Environment Setup](docs/SETUP.md) | Windows 11 and macOS: Docker, libdragon CLI, ares, SummerCart64 + driver |
 | [Development Workflow](docs/WORKFLOW.md) | Build cycle, debugging, asset pipeline, parallel work in worktrees, hardware testing |
-| [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, many objects, translucent object, decal, texture, animated sprite sheet, Start menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog, font, atmosphere preset, the floor) and the contribution stage gate |
+| [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, many objects, translucent object, decal, texture, scrolling water, detail texture, mipmaps, animated sprite sheet, Start menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog, font, atmosphere preset, the floor) and the contribution stage gate |
 
 ## Roadmap at a Glance
 

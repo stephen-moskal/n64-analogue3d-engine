@@ -11,14 +11,17 @@
 #define MSH1_VERSION          1
 #define MSH1_HEADER_BYTES     24
 #define MSH1_MATERIAL_BYTES   12
+#define MSH1_EFFECT_BYTES     16        // Phase 3 S11b
 #define MSH1_GROUP_BYTES      12
 #define MSH1_VERTEX_BYTES     32
 #define MSH1_NONE16           0xFFFF
 #define MSH1_MAX_STRING_BYTES 0xFFFF
 #define MSH1_HDR_CULL         0x0001    // header flags
+#define MSH1_HDR_EFFECTS      0x0002    // Phase 3 S11b: an effects section follows the materials
 #define MSH1_MAT_CUTOUT       0x01      // material flags
 #define MSH1_MAT_CULL         0x02
 #define MSH1_MAT_DECAL        0x04      // Phase 3 S8
+#define MSH1_FX_MIPMAP        0x01      // effect flags (Phase 3 S11b)
 #define MSH1_TYPE_FLAT        0
 #define MSH1_TYPE_TEXTURED    1
 #define MSH1_SHADING_SMOOTH   1
@@ -28,7 +31,7 @@
 
 // The largest file within the engine's limits: mesh_load() refuses anything
 // bigger before allocating for it
-#define MSH1_MAX_FILE_BYTES (MSH1_HEADER_BYTES + MESH_MAX_MATERIALS * MSH1_MATERIAL_BYTES + \
+#define MSH1_MAX_FILE_BYTES (MSH1_HEADER_BYTES + MESH_MAX_MATERIALS * (MSH1_MATERIAL_BYTES + MSH1_EFFECT_BYTES) + \
                              MESH_MAX_GROUPS * MSH1_GROUP_BYTES + MESH_MAX_VERTICES * MSH1_VERTEX_BYTES + \
                              ((MESH_MAX_INDICES * 2 + 3) & ~3) + MSH1_MAX_STRING_BYTES)
 
@@ -37,9 +40,9 @@ _Static_assert(MESH_GROUP_MAX_VERTS <= 32, "MSH1 v1 checks group ranges in a 32-
 
 // Where the sections of a checked file start, and its counts
 typedef struct {
-    const uint8_t *materials, *groups, *vertices, *indices;
+    const uint8_t *materials, *effects, *groups, *vertices, *indices;
     const char *strings;
-    int material_count, group_count, vertex_count, index_count;
+    int material_count, effect_count, group_count, vertex_count, index_count;
     uint32_t string_bytes;
     bool backface_cull;
 } Msh1;
@@ -81,7 +84,7 @@ static MeshLoadStatus msh1_check(Msh1 *f, const uint8_t *d, size_t size) {
     if (memcmp(d, "MSH1", 4) != 0) REJECT(MESH_LOAD_FORMAT, "not an MSH1 file");
     if (rd16(d + 4) != MSH1_VERSION) REJECT(MESH_LOAD_VERSION, "unknown MSH1 version (rebuild with tools/mesh_build.py)");
     uint16_t flags = rd16(d + 6);
-    if (flags & ~MSH1_HDR_CULL) REJECT(MESH_LOAD_FORMAT, "unknown header flags");
+    if (flags & ~(MSH1_HDR_CULL | MSH1_HDR_EFFECTS)) REJECT(MESH_LOAD_FORMAT, "unknown header flags");
     f->material_count = rd16(d + 8);
     f->group_count = rd16(d + 10);
     f->vertex_count = rd16(d + 12);
@@ -97,16 +100,33 @@ static MeshLoadStatus msh1_check(Msh1 *f, const uint8_t *d, size_t size) {
     if (f->string_bytes == 0 || f->string_bytes > MSH1_MAX_STRING_BYTES)
         REJECT(MESH_LOAD_FORMAT, "bad string table size");
 
+    // Effects (Phase 3 S11b): a material's byte 11 numbers its record in the
+    // effects section, 1, 2 ... in material order; the header flag says the
+    // section is there
+    f->materials = d + MSH1_HEADER_BYTES;
+    if (size < MSH1_HEADER_BYTES + (size_t)f->material_count * MSH1_MATERIAL_BYTES)
+        REJECT(MESH_LOAD_FORMAT, "file size does not match the header (truncated?)");
+    f->effect_count = 0;
+    for (int m = 0; m < f->material_count; m++) {
+        int k = f->materials[m * MSH1_MATERIAL_BYTES + 11];
+        if (k == 0) continue;
+        if (k != f->effect_count + 1) REJECT(MESH_LOAD_FORMAT, "effect records not numbered 1, 2 ... in material order");
+        f->effect_count++;
+    }
+    if (((flags & MSH1_HDR_EFFECTS) != 0) != (f->effect_count > 0))
+        REJECT(MESH_LOAD_FORMAT, "the header's effects flag and the materials' effect numbers disagree");
+
     size_t index_bytes = ((size_t)f->index_count * 2 + 3) & ~(size_t)3;
     size_t need = MSH1_HEADER_BYTES + (size_t)f->material_count * MSH1_MATERIAL_BYTES +
+                  (size_t)f->effect_count * MSH1_EFFECT_BYTES +
                   (size_t)f->group_count * MSH1_GROUP_BYTES + (size_t)f->vertex_count * MSH1_VERTEX_BYTES +
                   index_bytes + f->string_bytes;
     if (size != need) REJECT(MESH_LOAD_FORMAT, "file size does not match the header (truncated?)");
     if (msh1_crc32(d + MSH1_HEADER_BYTES, size - MSH1_HEADER_BYTES) != rd32(d + 20))
         REJECT(MESH_LOAD_CRC, "checksum mismatch");
 
-    f->materials = d + MSH1_HEADER_BYTES;
-    f->groups = f->materials + f->material_count * MSH1_MATERIAL_BYTES;
+    f->effects = f->materials + f->material_count * MSH1_MATERIAL_BYTES;
+    f->groups = f->effects + f->effect_count * MSH1_EFFECT_BYTES;
     f->vertices = f->groups + f->group_count * MSH1_GROUP_BYTES;
     f->indices = f->vertices + f->vertex_count * MSH1_VERTEX_BYTES;
     f->strings = (const char *)(f->indices + index_bytes);
@@ -118,15 +138,39 @@ static MeshLoadStatus msh1_check(Msh1 *f, const uint8_t *d, size_t size) {
         const uint8_t *r = f->materials + m * MSH1_MATERIAL_BYTES;
         uint8_t type = r[0], shading = r[1], mflags = r[2];
         uint16_t name = rd16(r + 6);
-        // Byte 10 is the transparency (Phase 3 S8): any value; byte 11 reserved
+        // Byte 10 is the transparency (Phase 3 S8): any value; byte 11 the
+        // effect number (Phase 3 S11b), checked above
         if (type > MSH1_TYPE_TEXTURED || shading > MSH1_SHADING_SMOOTH ||
-            (mflags & ~(MSH1_MAT_CUTOUT | MSH1_MAT_CULL | MSH1_MAT_DECAL)) || r[11] != 0)
+            (mflags & ~(MSH1_MAT_CUTOUT | MSH1_MAT_CULL | MSH1_MAT_DECAL)))
             REJECT(MESH_LOAD_FORMAT, "bad material record (type, shading, flags or reserved bytes)");
         if (type == MSH1_TYPE_TEXTURED) {
             if (name >= f->string_bytes || f->strings[name] == '\0')
                 REJECT(MESH_LOAD_FORMAT, "texture name outside the string table");
         } else if (name != MSH1_NONE16 || r[8] != 0 || r[9] != 0) {
             REJECT(MESH_LOAD_FORMAT, "flat material with texture fields");
+        } else if (r[11] != 0) {
+            REJECT(MESH_LOAD_FORMAT, "effects on a flat material");
+        }
+    }
+
+    // Effect records (Phase 3 S11b): known flags, zero reserved bytes, a
+    // detail texture named in the table with its scale in range, or no detail
+    // fields at all; mipmaps and a detail texture never together
+    for (int e = 0; e < f->effect_count; e++) {
+        const uint8_t *r = f->effects + e * MSH1_EFFECT_BYTES;
+        uint16_t name = rd16(r + 8);
+        int8_t scale = (int8_t)r[12];
+        if ((r[13] & ~MSH1_FX_MIPMAP) || rd16(r + 14) != 0)
+            REJECT(MESH_LOAD_FORMAT, "bad effect record (flags or reserved bytes)");
+        if (name == MSH1_NONE16) {
+            if (r[10] || r[11] || r[12] || rd16(r + 4) || rd16(r + 6))
+                REJECT(MESH_LOAD_FORMAT, "effect record with detail fields but no detail texture");
+        } else {
+            if (name >= f->string_bytes || f->strings[name] == '\0')
+                REJECT(MESH_LOAD_FORMAT, "detail texture name outside the string table");
+            if (scale < MATERIAL_FX_DETAIL_SCALE_MIN || scale > MATERIAL_FX_DETAIL_SCALE_MAX)
+                REJECT(MESH_LOAD_FORMAT, "detail scale out of range");
+            if (r[13] & MSH1_FX_MIPMAP) REJECT(MESH_LOAD_FORMAT, "mipmaps and a detail texture in one effect");
         }
     }
 
@@ -219,12 +263,32 @@ MeshLoadStatus mesh_parse(Mesh *out, const void *data, size_t size,
                 mat.texture_slot = slot;
                 mat.alpha_cutout = (r[2] & MSH1_MAT_CUTOUT) != 0;
             } else {
-                // Flat in its base colour, so no cut-out either
+                // Flat in its base colour, so no cut-out either (nor effects)
                 debugf("mesh_parse: texture '%s' (%dx%d) not resolved: material %d drawn flat\n",
                        name, w, h, m);
             }
         }
-        mesh_add_material(out, mat);
+        if (r[11] && mat.type == MATERIAL_TEXTURED) {
+            // Its effects (Phase 3 S11b); a detail texture that does not
+            // resolve is left out, the rest stays
+            const uint8_t *e = f.effects + (r[11] - 1) * MSH1_EFFECT_BYTES;
+            MaterialFx fx = MATERIAL_FX_DEF(
+                .scroll_s = (int16_t)rd16(e), .scroll_t = (int16_t)rd16(e + 2),
+                .detail_scroll_s = (int16_t)rd16(e + 4), .detail_scroll_t = (int16_t)rd16(e + 6),
+                .detail_scale = (int8_t)e[12], .flags = (e[13] & MSH1_FX_MIPMAP) ? MATERIAL_FX_MIPMAP : 0);
+            if (rd16(e + 8) != MSH1_NONE16) {
+                const char *name = f.strings + rd16(e + 8);
+                int w = e[10] + 1, h = e[11] + 1;
+                int slot = resolve ? resolve(name, w, h, ctx) : -1;
+                fx.detail_slot = (int8_t)(slot >= 0 ? slot : -1);
+                if (slot < 0)
+                    debugf("mesh_parse: detail texture '%s' (%dx%d) not resolved: material %d drawn without it\n",
+                           name, w, h, m);
+            }
+            mesh_add_material_fx(out, mat, &fx);
+        } else {
+            mesh_add_material(out, mat);
+        }
     }
 
     for (int g = 0; g < f.group_count; g++) {

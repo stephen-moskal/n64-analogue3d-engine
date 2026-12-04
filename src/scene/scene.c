@@ -7,6 +7,7 @@
 #include "../render/postfx.h"
 #include "../render/shadow.h"
 #include "../render/instance.h"
+#include "../render/material_fx.h"
 #include "../engine/engine_config.h"
 #include "../engine/frame_queue.h"
 #include "../engine/hot.h"
@@ -106,6 +107,10 @@ void scene_init(Scene *scene) {
     instance_clear();
     instance_matrix_clear();
 
+    // The material effects' clock at 0 and running (Phase 3 S11b): a scene
+    // and its soft reset start their scrolls where they were authored
+    material_fx_time_reset();
+
     // Initialize lighting
     lighting_init(&scene->lighting);
 
@@ -134,6 +139,11 @@ void scene_init(Scene *scene) {
 
 void scene_update(Scene *scene, float dt) {
     if (!scene->loaded) return;
+
+    // The material effects' clock (Phase 3 S11b, material_fx.h): the frame's
+    // dt, as every other motion of the scene gets it; held while the game
+    // pauses it
+    material_fx_time_advance(dt);
 
     // Update objects with per-object callbacks
     for (int i = 0; i < scene->object_count; i++) {

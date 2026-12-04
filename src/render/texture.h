@@ -29,7 +29,12 @@ void texture_cleanup(void);
 // again, across draws and frames, only TILE0 is pointed at it if needed; a
 // colour-indexed one also gets the TLUT render mode. `prev` is the slot this
 // draw bound last with no render-mode reset since (rdpq_set_mode_standard()
-// clears the TLUT mode), -1 otherwise.
+// clears the TLUT mode), -1 otherwise. A material with effects (Phase 3
+// S11b) passes its effect record's handle instead of a slot (mesh.h
+// MaterialFx, material_fx.h): its textures, tiles and mode bits are then set
+// by the effects' cold bind. A mipmapped sprite (mksprite --mipmap) is
+// planned and loaded with all its levels; a material without effects draws
+// its first level (mipmapping is the effect MATERIAL_FX_MIPMAP).
 void texture_bind(int slot, int prev);
 
 // Dynamic per-slot loading (for scene-based texture management). A slot is
@@ -120,6 +125,16 @@ typedef struct {
 } TextureFreeStats;
 
 void texture_free_stats(TextureFreeStats *out);
+
+// Material effects (Phase 3 S11b, docs/RENDERING.md "Material effects"):
+// binds of a material with effects since boot, how many of them found their
+// tiles still set (the same material again, nothing bound since), and how
+// often one switched the detail texture's combiner on or off (Bench =
+// Material's rows)
+typedef struct {
+    uint32_t binds, tiles_kept, combiner_changes;
+} TextureFxStats;
+void texture_fx_stats(TextureFxStats *out);
 
 // Draw order by texture for a table-driven scene (tmem_order(), which says
 // what it saves when), in update or setup code: reorders `n` entries of

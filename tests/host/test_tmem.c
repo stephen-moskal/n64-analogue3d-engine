@@ -470,6 +470,125 @@ static void test_tmem_order(void) {
     CHECK(true);
 }
 
+// Mip chains (Phase 3 S11b): levels one after another, each level's rows
+// padded to 8 bytes as the loader pads them (a 4-bit width rounded to even)
+static void test_tmem_chain_layout(void) {
+    CHECK(tmem_pitch(32, 4) == 16 && tmem_pitch(8, 4) == 8 && tmem_pitch(3, 4) == 8 && tmem_pitch(1, 4) == 8);
+    CHECK(tmem_pitch(32, 16) == 64 && tmem_pitch(3, 16) == 8 && tmem_pitch(5, 8) == 8 && tmem_pitch(17, 8) == 24);
+
+    // 32x32 CI4 as mksprite --mipmap makes it: 32, 16, 8, 4 (it stops before 2)
+    static const uint16_t w[4] = {32, 16, 8, 4}, h[4] = {32, 16, 8, 4};
+    TmemChain c;
+    CHECK(tmem_chain_layout(&c, 4, w, h, 4));
+    CHECK(c.levels == 4 && c.bytes == 512 + 128 + 64 + 32);
+    CHECK(c.offset[0] == 0 && c.offset[1] == 512 && c.offset[2] == 640 && c.offset[3] == 704);
+    CHECK(c.pitch[0] == 16 && c.pitch[1] == 8 && c.pitch[2] == 8 && c.pitch[3] == 8);
+    CHECK(c.width[3] == 4 && c.height[3] == 4);
+    // The same as RGBA16: 2 KB + 512 + 128 + 32
+    CHECK(tmem_chain_layout(&c, 4, w, h, 16) && c.bytes == 2048 + 512 + 128 + 32 && c.offset[3] == 2688);
+    // One level is an ordinary texture
+    CHECK(tmem_chain_layout(&c, 1, w, h, 16) && c.levels == 1 && c.bytes == 2048);
+    // A chain past TMEM, an empty level, too many levels, an unknown depth: nothing
+    static const uint16_t big_w[2] = {64, 32}, big_h[2] = {32, 16};
+    CHECK(!tmem_chain_layout(&c, 2, big_w, big_h, 16) && c.levels == 0 && c.bytes == 0);
+    static const uint16_t zero[2] = {8, 0};
+    CHECK(!tmem_chain_layout(&c, 2, zero, zero, 16));
+    uint16_t nine[9] = {256, 128, 64, 32, 16, 8, 4, 2, 1};
+    CHECK(!tmem_chain_layout(&c, 9, nine, nine, 4));
+    CHECK(!tmem_chain_layout(&c, 0, w, h, 16) && !tmem_chain_layout(&c, 2, w, h, 32));
+
+    // A chain is one entry: bound, hit, evicted whole
+    Tmem t;
+    tmem_reset(&t);
+    TmemTexture chain = { .key = 4, .bytes = 736, .pal_colors = 16 };        // the CI4 chain above
+    TmemBind r = tmem_bind(&t, &chain);
+    CHECK(r.load && r.addr == 0x000 && r.palette == 15 && tmem_resident_count(&t) == 1);
+    CHECK(!bind(&t, chain) && bind(&t, ci4(5)));
+    r = tmem_bind(&t, &(TmemTexture){ .key = 6, .bytes = 1536 });           // RGBA16 elsewhere: chain stays
+    CHECK(r.load && tmem_resident(&t, 4) && tmem_resident(&t, 5));
+}
+
+// Pairs (Phase 3 S11b): a detail texture beside its base, never evicting it
+static void test_tmem_pairs(void) {
+    Tmem t;
+    TmemBind ra, rb;
+    tmem_reset(&t);
+    TmemTexture base = ci4(1), detail = ci4(2);
+    CHECK(tmem_fits_pair(&base, &detail));
+    CHECK(tmem_bind_pair(&t, &base, &detail, &ra, &rb));
+    CHECK(ra.load && rb.load && ra.addr == 0x000 && rb.addr == 0x200 && ra.palette == 15 && rb.palette == 14);
+    CHECK(t.tile == 2);                                       // TILE0 describes the last bound, as after tmem_bind
+    CHECK(tmem_bind_pair(&t, &base, &detail, &ra, &rb));      // both resident: two hits
+    CHECK(!ra.load && !rb.load && ra.addr == 0x000 && rb.addr == 0x200);
+    CHECK(tmem_bind_pair(&t, &base, &base, &ra, &rb) && rb.addr == ra.addr);   // one texture twice: one bind
+
+    // Eviction with a pair: four CI4 textures fill the lower half; the pair's
+    // base evicts the least recently used one, its detail the next, never the base
+    tmem_reset(&t);
+    for (int k = 0; k < 4; k++) bind(&t, ci4(k));
+    TmemTexture b5 = ci4(5), d6 = ci4(6);
+    CHECK(tmem_bind_pair(&t, &b5, &d6, &ra, &rb));
+    CHECK(ra.load && ra.addr == 0x000 && rb.load && rb.addr == 0x200);
+    CHECK(tmem_resident(&t, 5) && tmem_resident(&t, 6) && !tmem_resident(&t, 0) && !tmem_resident(&t, 1));
+    CHECK(tmem_resident(&t, 2) && tmem_resident(&t, 3));
+    // The base just bound is the most recent, so LRU alone would spare it too:
+    // here only `keep` does. RGBA16 2 KB base at 0x200 (blocks 4..19, after a
+    // CI4 texture): a 2 KB detail fits nowhere beside it (runs start every
+    // 512 bytes), so both are placed again from the bottom
+    tmem_reset(&t);
+    CHECK(bind(&t, ci4(1)));                                  // 0x000
+    TmemTexture big_base = rgba16(7), big_detail = rgba16(8);
+    CHECK(bind(&t, big_base) && tmem_bind(&t, &big_base).addr == 0x200);
+    CHECK(tmem_fits_pair(&big_base, &big_detail));
+    CHECK(tmem_bind_pair(&t, &big_base, &big_detail, &ra, &rb));
+    CHECK(ra.load && rb.load && ra.addr == 0x000 && rb.addr == 0x800);
+    CHECK(tmem_resident(&t, 7) && tmem_resident(&t, 8) && !tmem_resident(&t, 1));
+    CHECK(tmem_bind_pair(&t, &big_base, &big_detail, &ra, &rb) && !ra.load && !rb.load);
+    // The detail resident already: a hit, the base loads around it
+    tmem_reset(&t);
+    CHECK(bind(&t, ci4(2)));                                  // the detail, 0x000
+    CHECK(tmem_bind_pair(&t, &base, &detail, &ra, &rb));
+    CHECK(ra.load && ra.addr == 0x200 && !rb.load && rb.addr == 0x000);
+
+    // Pairs that never fit together: two 3 KB textures; two CI8 palettes at 0
+    TmemTexture three_a = { .key = 1, .bytes = 3072 }, three_b = { .key = 2, .bytes = 3072 };
+    CHECK(!tmem_fits_pair(&three_a, &three_b));
+    tmem_reset(&t);
+    CHECK(bind(&t, ci4(9)));
+    CHECK(!tmem_bind_pair(&t, &three_a, &three_b, &ra, &rb));     // a bound alone, beside what was there
+    CHECK(ra.load && ra.addr == 0x200 && tmem_resident(&t, 1) && !tmem_resident(&t, 2) && tmem_resident(&t, 9));
+    TmemTexture ci8a = { .key = 1, .bytes = 512, .pal_colors = 256, .pal_fixed = true };
+    TmemTexture ci8b = { .key = 2, .bytes = 512, .pal_colors = 256, .pal_fixed = true };
+    CHECK(!tmem_fits_pair(&ci8a, &ci8b));
+    CHECK(tmem_fits_pair(&ci8a, &(TmemTexture){ .key = 3, .bytes = 512, .pal_colors = 16 }) == false);  // CI8 takes every palette block
+    // A CI4 chain and a CI4 detail fit the lower half together
+    TmemTexture chain = { .key = 4, .bytes = 736, .pal_colors = 16 };
+    CHECK(tmem_fits_pair(&chain, &detail));
+    // A base that takes all of TMEM: the detail never fits; the base is bound
+    // alone, and every later bind places as before (keep is cleared)
+    tmem_reset(&t);
+    TmemTexture full = { .key = 1, .bytes = 4096 };
+    CHECK(!tmem_bind_pair(&t, &full, &detail, &ra, &rb));
+    CHECK(ra.load && tmem_resident(&t, 1) && !tmem_resident(&t, 2) && t.keep == 0);
+    CHECK(!tmem_bind_pair(&t, &full, &detail, &ra, &rb) && tmem_resident(&t, 1));
+    CHECK(bind(&t, ci4(2)) && !tmem_resident(&t, 1));         // an ordinary bind evicts it as usual
+
+    // An effect's tiles (TMEM_KEY_EFFECT): any bind, drop or client replaces
+    // the mark, which tells the effects' bind its tiles are gone
+    tmem_reset(&t);
+    bind(&t, ci4(3));
+    t.tile = TMEM_KEY_EFFECT;
+    TmemTexture k3 = ci4(3);
+    ra = tmem_bind(&t, &k3);                                  // a plain bind of the same texture: TILE0 pointed again
+    CHECK(!ra.load && ra.set_tile && t.tile == 3);
+    t.tile = TMEM_KEY_EFFECT;
+    tmem_drop_key(&t, 9);                                     // any slot reloaded: the effect's tiles may have named it
+    CHECK(t.tile == TMEM_KEY_NONE);
+    t.tile = TMEM_KEY_EFFECT;
+    tmem_drop_range(&t, 0, 0);
+    CHECK(t.tile == TMEM_KEY_NONE);
+}
+
 void run_tmem_tests(void) {
     RUN_TEST(test_tmem_global_start);                        // first: tmem_rdp as the program starts
     RUN_TEST(test_tmem_fits);
@@ -487,4 +606,6 @@ void run_tmem_tests(void) {
     RUN_TEST(test_tmem_fewer_victims);
     RUN_TEST(test_tmem_order);
     RUN_TEST(test_tmem_apply_order);
+    RUN_TEST(test_tmem_chain_layout);
+    RUN_TEST(test_tmem_pairs);
 }

@@ -1,4 +1,5 @@
 #include "mesh.h"
+#include "material_fx.h"
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
@@ -32,11 +33,14 @@ void mesh_cleanup(Mesh *mesh) {
     } else {
         free(mesh->vertices);
         free(mesh->indices);
+        if (!mesh->finalized) free(mesh->fx);   // the effects' build array (after finalize: in the block)
     }
     mesh->draw = NULL;
     mesh->block = NULL;
     mesh->vertices = NULL;
     mesh->indices = NULL;
+    mesh->fx = NULL;
+    mesh->fx_mask = 0;
     mesh->vertex_count = mesh->vertex_capacity = 0;
     mesh->index_count = mesh->index_capacity = 0;
     mesh->material_count = 0;
@@ -104,12 +108,159 @@ static bool any_translucent(const Mesh *mesh) {
     return false;
 }
 
+static MaterialFx *fx_slot(const Mesh *mesh, int index);
+
 void mesh_set_material(Mesh *mesh, int index, Material mat) {
+    // A material read back from mesh->materials (the LOD tints) keeps its effects
+    if (index >= 0 && index < mesh->material_count && (mat.flags & MATERIAL_FX)) {
+        const MaterialFx *fx = fx_slot(mesh, index);
+        if (fx) {
+            MaterialFx keep = *fx;
+            mat.flags &= (uint8_t)~MATERIAL_FX;
+            mesh_set_material_fx(mesh, index, mat, &keep);
+            return;
+        }
+    }
     ASSERT_MATERIAL_FLAGS(mat);
     if (index < 0 || index >= mesh->material_count) return;
     mesh->materials[index] = mat;
     if (mesh->draw) mesh->draw->materials[index] = mat;   // the copy drawing reads
     if (mesh->finalized) mesh->translucent = any_translucent(mesh);
+}
+
+// --- Material effects (Phase 3 S11b) ---
+
+// What cannot be drawn is dropped, each reason logged once (debug builds)
+#define FX_DROP(flag, ...) do { \
+    static bool flag; \
+    if (!flag) { flag = true; debugf("mesh_add_material_fx: " __VA_ARGS__); } \
+} while (0)
+
+// Unknown MaterialFx.flags bits or non-zero reserved bytes are almost always
+// a record filled field by field on the stack, as for Material: the 0xFE
+// pattern would also scroll it backwards at -258 units in every rate not set
+#define ASSERT_FX_FIELDS(fx) \
+    assertf(((fx)->flags & ~MATERIAL_FX_FLAGS_KNOWN) == 0 && (fx)->reserved[0] == 0 && (fx)->reserved[1] == 0, \
+            "MaterialFx flags 0x%02x / reserved 0x%02x%02x: build a MaterialFx with MATERIAL_FX_DEF(...) " \
+            "(mesh.h); a field-by-field stack MaterialFx holds 0xFE in every field not set", \
+            (fx)->flags, (fx)->reserved[0], (fx)->reserved[1])
+
+// MATERIAL_FX_RATE() keeps rates within +-MATERIAL_FX_RATE_MAX; a record
+// written otherwise can hold the one value past it
+static int16_t fx_clamp_rate(int16_t r) {
+    return r < -MATERIAL_FX_RATE_MAX ? -MATERIAL_FX_RATE_MAX : r;
+}
+
+// The record as it will draw, from the caller's and the material's; false
+// when the material cannot have effects (untextured). The material loses a
+// cut-out 2-cycle mode cannot keep.
+static bool fx_sanitize(Material *mat, MaterialFx *out, const MaterialFx *in) {
+    ASSERT_FX_FIELDS(in);
+    if (mat->type != MATERIAL_TEXTURED || mat->texture_slot < 0) {
+        FX_DROP(told_flat, "effects on an untextured material: drawn without them (logged once)\n");
+        return false;
+    }
+    *out = *in;
+    if (out->flags & ~MATERIAL_FX_FLAGS_KNOWN) {
+        FX_DROP(told_flags, "unknown MaterialFx.flags 0x%02x dropped (logged once)\n", out->flags);
+        out->flags &= MATERIAL_FX_FLAGS_KNOWN;
+    }
+    out->scroll_s = fx_clamp_rate(out->scroll_s);
+    out->scroll_t = fx_clamp_rate(out->scroll_t);
+    out->detail_scroll_s = fx_clamp_rate(out->detail_scroll_s);
+    out->detail_scroll_t = fx_clamp_rate(out->detail_scroll_t);
+    if (out->detail_slot < -1) out->detail_slot = -1;
+    if ((out->flags & MATERIAL_FX_MIPMAP) && out->detail_slot >= 0) {
+        FX_DROP(told_both, "mipmaps and a detail texture on one material: the detail is dropped (the RDP mode "
+                "API has no combiner for both; logged once)\n");
+        out->detail_slot = -1;
+    }
+    if (out->detail_slot < 0) {
+        out->detail_scale = 0;
+        out->detail_scroll_s = out->detail_scroll_t = 0;
+    } else if (out->detail_scale < MATERIAL_FX_DETAIL_SCALE_MIN || out->detail_scale > MATERIAL_FX_DETAIL_SCALE_MAX) {
+        FX_DROP(told_scale, "detail scale %d clamped to %d..%d (logged once)\n", out->detail_scale,
+                MATERIAL_FX_DETAIL_SCALE_MIN, MATERIAL_FX_DETAIL_SCALE_MAX);
+        out->detail_scale = out->detail_scale < MATERIAL_FX_DETAIL_SCALE_MIN ? MATERIAL_FX_DETAIL_SCALE_MIN
+                                                                            : MATERIAL_FX_DETAIL_SCALE_MAX;
+    }
+    if (mat->alpha_cutout && ((out->flags & MATERIAL_FX_MIPMAP) || out->detail_slot >= 0)) {
+        FX_DROP(told_cutout, "an alpha cut-out with mipmaps or a detail texture: the cut-out is dropped "
+                "(2-cycle mode; logged once)\n");
+        mat->alpha_cutout = false;
+    }
+    out->base_slot = (int8_t)mat->texture_slot;
+    out->shading = mat->shading;
+    out->transparency = mat->transparency;
+    out->reserved[0] = out->reserved[1] = 0;
+    return true;
+}
+
+// The record of material `index` (its bit set in fx_mask), wherever it is now
+static MaterialFx *fx_slot(const Mesh *mesh, int index) {
+    if (!mesh->fx || !(mesh->fx_mask & (1u << index))) return NULL;
+    if (!mesh->finalized) return &mesh->fx[index];
+    // In the block: one record per bit, in material order
+    int k = 0;
+    for (int i = 0; i < index; i++) k += (mesh->fx_mask >> i) & 1;
+    return &mesh->fx[k];
+}
+
+int mesh_add_material_fx(Mesh *mesh, Material mat, const MaterialFx *fx) {
+    ASSERT_MATERIAL_FLAGS(mat);
+    MaterialFx rec;
+    if (!fx || !fx_sanitize(&mat, &rec, fx)) return mesh_add_material(mesh, mat);
+    if (!mesh->finalized && !mesh->fx) {
+        mesh->fx = calloc(MESH_MAX_MATERIALS, sizeof(MaterialFx));
+        assertf(mesh->fx, "mesh_add_material_fx: out of memory");
+        if (!mesh->fx) return mesh_add_material(mesh, mat);     // drawn without its effects
+    }
+    int idx = mesh_add_material(mesh, mat);
+    if (idx < 0) return idx;
+    mesh->fx[idx] = rec;
+    mesh->fx_mask |= (MeshFxMask)(1u << idx);
+    mesh->materials[idx].flags |= MATERIAL_FX;
+    return idx;
+}
+
+bool mesh_set_material_fx(Mesh *mesh, int index, Material mat, const MaterialFx *fx) {
+    ASSERT_MATERIAL_FLAGS(mat);
+    MaterialFx *slot = index >= 0 && index < mesh->material_count ? fx_slot(mesh, index) : NULL;
+    assertf(slot, "mesh_set_material_fx: material %d was not added with mesh_add_material_fx(): no room for "
+            "effects (docs/RENDERING.md, \"Material effects\")", index);
+    if (!slot) return false;
+    MaterialFx rec;
+    if (!fx || !fx_sanitize(&mat, &rec, fx)) {          // drawn plain from now on; the record stays
+        mesh_set_material(mesh, index, mat);
+        return true;
+    }
+    // A changed record: the effects' bind keeps no tiles set from the old one.
+    // The same record again (a material read back and tinted, every frame
+    // perhaps) leaves every effect material's kept tiles alone
+    if (memcmp(slot, &rec, sizeof(rec)) != 0) {
+        *slot = rec;
+        material_fx_records_changed();
+    }
+    mat.flags |= MATERIAL_FX;
+    mesh->materials[index] = mat;
+    if (mesh->draw) {
+        Material drawn = mat;
+        drawn.texture_slot = material_fx_handle(slot);
+        mesh->draw->materials[index] = drawn;
+    }
+    if (mesh->finalized) mesh->translucent = any_translucent(mesh);
+    return true;
+}
+
+const MaterialFx *mesh_material_fx(const Mesh *mesh, int index) {
+    if (index < 0 || index >= mesh->material_count || !(mesh->materials[index].flags & MATERIAL_FX)) return NULL;
+    return fx_slot(mesh, index);
+}
+
+int mesh_material_slot(const Mesh *mesh, int index) {
+    if (index < 0 || index >= mesh->material_count) return -1;
+    const Material *m = &mesh->materials[index];
+    return m->type == MATERIAL_TEXTURED ? m->texture_slot : -1;
 }
 
 int mesh_add_vertex(Mesh *mesh, MeshVertex vert) {
@@ -706,16 +857,23 @@ void mesh_finalize(Mesh *mesh) {
 
     // One allocation at a chosen D-cache colour (above), so everything
     // drawing reads has a fixed colour (D26): the draw header, the face groups
-    // and materials (read per group), then the vertices (16-byte aligned: a
-    // 32-byte vertex spans exactly two lines) and the indices. The per-group
-    // data comes first, so a block too big for the window keeps it at the
-    // window's start. The build arrays (grown by doubling) are freed.
+    // and materials (read per group), the materials' effect records (Phase 3
+    // S11b: read at a bind, none in most meshes), then the vertices (16-byte
+    // aligned: a 32-byte vertex spans exactly two lines) and the indices. The
+    // per-group data comes first, so a block too big for the window keeps it
+    // at the window's start. The build arrays (grown by doubling) are freed.
     size_t vbytes = sizeof(MeshVertex) * (size_t)mesh->vertex_count;
     size_t ibytes = sizeof(uint16_t) * (size_t)mesh->index_count;
+    MaterialFx *fx_build = mesh->fx;
+    mesh->fx = NULL;
     if (vbytes + ibytes > 0) {
         size_t gbytes = sizeof(MeshFaceGroup) * (size_t)mesh->group_count;
         size_t mbytes = sizeof(Material) * (size_t)mesh->material_count;
-        size_t voff = (sizeof(MeshDraw) + gbytes + mbytes + MESH_BLOCK_ALIGN - 1) & ~(size_t)(MESH_BLOCK_ALIGN - 1);
+        int fx_count = 0;
+        for (int i = 0; i < mesh->material_count; i++) fx_count += (mesh->fx_mask >> i) & 1;
+        size_t fbytes = fx_build ? sizeof(MaterialFx) * (size_t)fx_count : 0;
+        size_t voff = (sizeof(MeshDraw) + gbytes + mbytes + fbytes + MESH_BLOCK_ALIGN - 1) &
+                      ~(size_t)(MESH_BLOCK_ALIGN - 1);
         size_t ioff = voff + vbytes;
         void *raw;
         char *data = geometry_alloc(ioff + ibytes, &raw);
@@ -726,6 +884,19 @@ void mesh_finalize(Mesh *mesh) {
             Material *materials = (Material *)((char *)groups + gbytes);
             if (gbytes) memcpy(groups, mesh->groups, gbytes);
             if (mbytes) memcpy(materials, mesh->materials, mbytes);
+            if (fbytes) {
+                material_fx_records_changed();  // a new record may sit where a freed one was
+                // Each effect's record after the materials; its material's
+                // drawn copy names it (Material.texture_slot, material_fx.h)
+                MaterialFx *rec = (MaterialFx *)((char *)materials + mbytes);
+                mesh->fx = rec;
+                for (int i = 0; i < mesh->material_count; i++) {
+                    if (!((mesh->fx_mask >> i) & 1)) continue;
+                    *rec = fx_build[i];
+                    if (materials[i].flags & MATERIAL_FX) materials[i].texture_slot = material_fx_handle(rec);
+                    rec++;
+                }
+            }
             if (vbytes) memcpy(data + voff, mesh->vertices, vbytes);
             if (ibytes) memcpy(data + ioff, mesh->indices, ibytes);
             free(mesh->vertices);
@@ -744,6 +915,13 @@ void mesh_finalize(Mesh *mesh) {
             };
             mesh->draw = d;
         }
+    }
+    free(fx_build);
+    if (!mesh->fx) {
+        // Nothing drawn (no geometry, or no memory for the block): the
+        // materials keep no effects
+        mesh->fx_mask = 0;
+        for (int i = 0; i < mesh->material_count; i++) mesh->materials[i].flags &= (uint8_t)~MATERIAL_FX;
     }
     mesh->finalized = true;
     mesh->translucent = any_translucent(mesh);

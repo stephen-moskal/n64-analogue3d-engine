@@ -1,4 +1,5 @@
 #include "mesh.h"
+#include "mesh_combiners.h"
 #include "texture.h"
 #include "../debug/stats.h"
 #include "../debug/profiler.h"
@@ -213,11 +214,10 @@ static __attribute__((noinline)) bool shade_records_cold(
 // Translucent materials (Phase 3 S8): the opaque combiners' colour, and as
 // alpha the material's opacity from the env colour, times the texel's alpha
 // for textures (a cut-out texel blends to nothing). The shaded ones read
-// shade RGB only: with fog, shade alpha is the fog factor.
-#define COMBINER_FLAT_ALPHA      RDPQ_COMBINER1((0,0,0,PRIM),     (0,0,0,ENV))
-#define COMBINER_SHADE_ALPHA     RDPQ_COMBINER1((0,0,0,SHADE),    (0,0,0,ENV))
-#define COMBINER_TEX_FLAT_ALPHA  RDPQ_COMBINER1((TEX0,0,PRIM,0),  (TEX0,0,ENV,0))
-#define COMBINER_TEX_SHADE_ALPHA RDPQ_COMBINER1((TEX0,0,SHADE,0), (TEX0,0,ENV,0))
+// shade RGB only: with fog, shade alpha is the fog factor. They are
+// COMBINER_*_ALPHA in mesh_combiners.h since Phase 3 S11b, shared with the
+// material effects' bind (texture_fx.c), which sets them back after a detail
+// texture's combiner. (These lines keep the file's later line numbers.)
 
 #if ENGINE_DEBUG
 // Debug check of the draw order (Phase 3 S8), at every translucent group:

@@ -132,13 +132,14 @@ main.c                       [the demo game: the Start menu, the scene manager, 
 │   │   render/particle, render/skybox, ui/ui_hud, render/instance
 │   └── render/mesh_textures [the engine's texture resolver for runtime meshes: MESH_SYSTEM.md]
 ├── scenes/demo_scene        [the Legacy scene, the original demo]
-│   ├── scenes/demo_controls, demo_lod, demo_light_anim, demo_sky, demo_tour (make TOUR=1)
+│   ├── scenes/demo_controls, demo_lod, demo_light_anim, demo_sky, demo_water, demo_tour (make TOUR=1)
 │   ├── render/cube, render/mesh_defs, render/billboard, render/floor, render/shadow, render/particle
 │   ├── ui/ui_hud, ui/textbox ── dialog/dialog (pure: DIALOG.md)
 │   └── physics/physics, audio/audio
 ├── scenes/viewer_scene      [the mesh viewer: VIEWER.md] ── scenes/asset_view (pure), render/mesh_load
 └── scenes/benchmark_scene   [the benchmark: BENCHMARKS.md] ── scenes/bench_kind.h ── bench_mesh, bench_assets,
-                              bench_sky, bench_lod, bench_shade, bench_display, bench_anim, bench_tmem, bench_alpha
+                              bench_sky, bench_lod, bench_shade, bench_display, bench_anim, bench_tmem, bench_alpha,
+                              bench_material
 
 Under every scene's drawing:
 render/mesh       [mesh_draw(): culling, lighting, the vertex cache, submission: RENDERING.md]
@@ -549,7 +550,9 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/render/sky_band.c/h` | The panorama's arithmetic: placement, TMEM pieces, fog and light tint, gradient runs (pure, host-tested) |
 | `src/render/postfx.c/h` | The full-screen blended rectangle the colour grade and the scene fade share |
 | `src/render/postfx_grade.c/h` | Colour grade presets and the frame's grade (pure, host-tested) |
-| `src/render/texture.c/h`, `texture_part.c` | Texture slots, per-scene loading, `texture_bind()` through the TMEM owner, `texture_order_table()`, sheets bound a frame at a time ([TEXTURES.md](TEXTURES.md)) |
+| `src/render/texture.c/h`, `texture_part.c`, `texture_fx.c` | Texture slots, per-scene loading, `texture_bind()` through the TMEM owner, `texture_order_table()`, sheets bound a frame at a time, the bind of materials with effects and of mip chains ([TEXTURES.md](TEXTURES.md), [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b)) |
+| `src/render/material_fx.c/h` | Material effects, the pure part: the effects' clock, scroll phases, tile arithmetic, record handles (host-tested; Phase 3 S11b) |
+| `src/render/mesh_combiners.h` | The combiners and blender the cold mode helpers and the effects' bind share (translucent, detail, the fog pass) |
 | `src/render/tmem.c/h` | The TMEM owner: what TMEM holds across draws, placement, eviction, draw order by texture (pure, host-tested) |
 | `src/render/billboard.c/h` | Billboard system: camera-facing textured quads, static or animated ([BILLBOARDS.md](BILLBOARDS.md)) |
 | `src/render/particle.c/h` | Particle pool, emitters and update (host-tested); public API ([PARTICLES.md](PARTICLES.md)) |
@@ -598,12 +601,12 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/scenes/showcase_view.c/h` | Its pure logic: layout, times of day, views, the tour's sequencing, HUD lines and log rows (host-tested) |
 | `src/scenes/demo_scene.c/h` | The Legacy scene (the original demo): mesh objects, billboards, selection, menu semantics, HUD, dialog |
 | `src/scenes/demo_controls.c/h` | The Legacy scene's actions, default bindings and action names (host-tested) |
-| `src/scenes/demo_lod.c/h`, `demo_light_anim.c/h`, `demo_sky.c/h` | The Legacy scene's LOD chains, animated lights, and panorama and grade options |
+| `src/scenes/demo_lod.c/h`, `demo_light_anim.c/h`, `demo_sky.c/h`, `demo_water.c/h` | The Legacy scene's LOD chains, animated lights, panorama and grade options, and its pond and mipmapped path (material effects, Environ → Water FX) |
 | `src/scenes/demo_tour.c/h` | `make TOUR=1`: scripted screenshot tour (Legacy scene, then the Showcase) |
 | `src/scenes/viewer_scene.c/h` | The mesh viewer, with the Start menu since S12c; the `rom:/meshes/` scan and the measured load Bench = Assets shares ([VIEWER.md](VIEWER.md)) |
 | `src/scenes/asset_view.c/h` | The viewer's pure logic: the file list, fit, block colours, counts, texture slots (host-tested) |
 | `src/scenes/benchmark_scene.c/h` | Benchmark scene: the `BENCH_KINDS` list, stress steps and BENCH CSV rows ([BENCHMARKS.md](BENCHMARKS.md)) |
-| `src/scenes/bench_kind.h`, `bench_*.c` | A benchmark kind in its own file: Mesh, Assets, Sky, LOD, Shade, Display, Anim, TMEM, Alpha |
+| `src/scenes/bench_kind.h`, `bench_*.c` | A benchmark kind in its own file: Mesh, Assets, Sky, LOD, Shade, Display, Anim, TMEM, Alpha, Sprites, Material |
 | `examples/minimal/` | The minimal example game: a game of its own on the engine, without the demo ([GETTING_STARTED.md](GETTING_STARTED.md)) |
 
 ## Documentation Index
