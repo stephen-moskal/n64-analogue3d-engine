@@ -1,0 +1,172 @@
+BENCH_META,build=debug,date=Dec  4 2026 20:38:10,rdram=8388608,benchmark=tmem,steps=16,warmup=60,measure=240,heap_pad=0,layout_pad=0,vi_filter=bilinear,gamma=off
+BENCH_HDR,kind,step,param,frames,fps,avg_ms,p99_ms,low1_fps,cpu_avg_ms,cpu_max_ms,rdp_busy_ms,rdp_busy_pct,tris,tex_uploads,heap_kb
+BENCH_PRESENT_HDR,kind,step,param,presents,vb1,vb2,vb3,vb4plus,late,avg_vblanks,torn,torn_worst_halfline,lag_avg_vblanks,lag_min,lag_max
+BENCH_PROF_HDR,kind,step,param,update_us,draw_us,objects_us,mesh_cull_us,mesh_light_us,mesh_tris_us,audio_us,menu_us,hud_us,dialog_us,input_us,wait_input_us,particle_us,rsp_wait_us,audio_wait_us
+BENCH_RSPSTATE_HDR,kind,step,param,polls,rsp_running,rdp_busy,rdp_behind,starved
+BENCH_INPUT_HDR,kind,step,param,sync,pacing,fresh_pct,read_us,wait_us,wait_max_us,timeouts,auto_skips
+BENCH_TMEM_HDR,kind,step,param,textures,format,ordered,frames,uploads,upload_bytes,hits,misses,objects_us,cpu_avg_ms
+Loaded texture slot 0: rom:/tex16/face_front.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 1: rom:/tex16/face_back.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 2: rom:/tex16/face_top.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 3: rom:/tex16/face_bottom.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 4: rom:/tex16/face_right.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 5: rom:/tex16/face_left.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 6: rom:/tex16/marker.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 7: rom:/tex16/tree.sprite (32x32 FMT_RGBA16)
+Scene loaded: Benchmark (0 objects)
+SCENE,switch,Benchmark,cleanup_us=1774,release_us=0,init_us=45144,tex_freed=32,tex_queued=0,tex_done=16,tex_early=0
+BENCH_LAYOUT,draw_frame=0x807ffd80,pillar_vtx=0x801a4740,pillar_vtx_bytes=1600,pillar_idx=0x801a4d80,pillar_idx_bytes=192,pillar_mesh=0x800e5888,pillar_draw=0x801a4520
+BENCH_LAYOUT,rspq=0xa0197354,rdp_buf0=0xa016c1e0,rdp_buf1=0xa017c200,zbuf=0xa07ca800,fb0=0xa0144940,fb1=0xa00f98c0,fb2=0xa011f100
+BENCH,tmem,0,1,239,60.0,16.67,16.74,59.7,3.26,5.48,1.03,6.2,96,1.0,848
+BENCH_PRESENT,tmem,0,1,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,0,1,117,2744,2347,64,462,1382,64,0,328,0,65,325,8,0,0
+BENCH_RSPSTATE,tmem,0,1,239,0,0,0,0
+BENCH_INPUT,tmem,0,1,auto,throughput,100.0,407,326,382,0,0
+BENCH_TMEM,tmem,0,1,1,rgba16,0,239,1.00,2048,15.00,1.00,2347,3.26
+BENCH,tmem,1,1001,239,60.0,16.67,16.73,59.7,3.30,5.53,1.08,6.5,96,1.0,848
+BENCH_PRESENT,tmem,1,1001,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,1,1001,117,2784,2347,64,463,1381,64,0,367,0,65,325,8,0,0
+BENCH_RSPSTATE,tmem,1,1001,239,0,0,0,0
+BENCH_INPUT,tmem,1,1001,auto,throughput,100.0,407,326,381,0,0
+BENCH_TMEM,tmem,1,1001,1,rgba16,1,239,1.00,2048,15.00,1.00,2347,3.30
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+BENCH,tmem,2,2001,239,60.0,16.67,16.73,59.7,3.27,5.49,1.02,6.1,96,1.0,836
+BENCH_PRESENT,tmem,2,2001,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,2,2001,117,2761,2361,63,461,1384,65,0,329,0,65,324,8,0,0
+BENCH_RSPSTATE,tmem,2,2001,239,0,0,0,0
+BENCH_INPUT,tmem,2,2001,auto,throughput,100.0,407,325,383,0,0
+BENCH_TMEM,tmem,2,2001,1,ci4,0,239,1.00,516,15.00,1.00,2361,3.27
+BENCH,tmem,3,3001,239,60.0,16.67,16.74,59.6,3.30,5.53,1.05,6.3,96,1.0,836
+BENCH_PRESENT,tmem,3,3001,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,3,3001,117,2790,2361,63,462,1384,65,0,358,0,65,324,8,0,0
+BENCH_RSPSTATE,tmem,3,3001,239,0,0,0,0
+BENCH_INPUT,tmem,3,3001,auto,throughput,100.0,407,324,378,0,0
+BENCH_TMEM,tmem,3,3001,1,ci4,1,239,1.00,516,15.00,1.00,2361,3.30
+Loaded texture slot 0: rom:/tex16/face_front.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 1: rom:/tex16/face_back.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 2: rom:/tex16/face_top.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 3: rom:/tex16/face_bottom.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 4: rom:/tex16/face_right.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 5: rom:/tex16/face_left.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 6: rom:/tex16/marker.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 7: rom:/tex16/tree.sprite (32x32 FMT_RGBA16)
+BENCH,tmem,4,2,239,60.0,16.67,16.74,59.7,3.48,5.71,1.04,6.3,96,2.0,848
+BENCH_PRESENT,tmem,4,2,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,4,2,117,2966,2565,66,474,1412,64,0,330,0,65,325,8,0,0
+BENCH_RSPSTATE,tmem,4,2,239,0,0,0,0
+BENCH_INPUT,tmem,4,2,auto,throughput,100.0,407,326,379,0,0
+BENCH_TMEM,tmem,4,2,2,rgba16,0,239,2.00,4096,14.00,2.00,2565,3.48
+BENCH,tmem,5,1002,239,60.0,16.67,16.72,59.7,3.41,5.68,1.08,6.5,96,2.0,848
+BENCH_PRESENT,tmem,5,1002,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,5,1002,117,2899,2459,66,473,1390,64,0,370,0,66,325,8,0,0
+BENCH_RSPSTATE,tmem,5,1002,239,0,0,0,0
+BENCH_INPUT,tmem,5,1002,auto,throughput,100.0,407,326,378,0,0
+BENCH_TMEM,tmem,5,1002,2,rgba16,1,239,2.00,4096,14.00,2.00,2459,3.41
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+BENCH,tmem,6,2002,239,60.0,16.67,16.74,59.7,3.50,5.77,1.03,6.2,96,2.0,836
+BENCH_PRESENT,tmem,6,2002,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,6,2002,117,2984,2583,64,472,1409,64,0,332,0,66,324,8,0,0
+BENCH_RSPSTATE,tmem,6,2002,239,0,0,0,0
+BENCH_INPUT,tmem,6,2002,auto,throughput,100.0,407,325,378,0,0
+BENCH_TMEM,tmem,6,2002,2,ci4,0,239,2.00,1032,14.00,2.00,2583,3.50
+BENCH,tmem,7,3002,239,60.0,16.67,16.74,59.7,3.42,5.69,1.05,6.3,96,2.0,836
+BENCH_PRESENT,tmem,7,3002,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,7,3002,117,2907,2476,63,471,1394,64,0,360,0,65,324,8,0,0
+BENCH_RSPSTATE,tmem,7,3002,239,0,0,0,0
+BENCH_INPUT,tmem,7,3002,auto,throughput,100.0,407,325,382,0,0
+BENCH_TMEM,tmem,7,3002,2,ci4,1,239,2.00,1032,14.00,2.00,2476,3.42
+Loaded texture slot 0: rom:/tex16/face_front.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 1: rom:/tex16/face_back.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 2: rom:/tex16/face_top.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 3: rom:/tex16/face_bottom.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 4: rom:/tex16/face_right.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 5: rom:/tex16/face_left.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 6: rom:/tex16/marker.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 7: rom:/tex16/tree.sprite (32x32 FMT_RGBA16)
+BENCH,tmem,8,4,239,60.0,16.67,16.74,59.6,4.84,7.10,1.18,7.1,96,16.0,848
+BENCH_PRESENT,tmem,8,4,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,8,4,117,4323,3924,91,603,1531,64,0,330,0,65,325,8,0,0
+BENCH_RSPSTATE,tmem,8,4,239,0,0,0,0
+BENCH_INPUT,tmem,8,4,auto,throughput,100.0,407,325,377,0,0
+BENCH_TMEM,tmem,8,4,4,rgba16,0,239,16.00,32768,0.00,16.00,3924,4.84
+BENCH,tmem,9,1004,239,60.0,16.67,16.73,59.7,3.64,5.91,1.11,6.7,96,4.0,848
+BENCH_PRESENT,tmem,9,1004,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,9,1004,117,3131,2683,71,492,1415,63,0,378,0,65,326,8,0,0
+BENCH_RSPSTATE,tmem,9,1004,239,0,0,0,0
+BENCH_INPUT,tmem,9,1004,auto,throughput,100.0,407,326,378,0,0
+BENCH_TMEM,tmem,9,1004,4,rgba16,1,239,4.00,8192,12.00,4.00,2683,3.64
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+BENCH,tmem,10,2004,239,60.0,16.67,16.74,59.6,3.85,6.11,1.04,6.3,96,4.0,836
+BENCH_PRESENT,tmem,10,2004,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,10,2004,117,3335,2925,71,506,1524,64,0,340,0,65,325,8,0,0
+BENCH_RSPSTATE,tmem,10,2004,239,0,0,0,0
+BENCH_INPUT,tmem,10,2004,auto,throughput,100.0,407,325,371,0,0
+BENCH_TMEM,tmem,10,2004,4,ci4,0,239,4.00,2064,12.00,4.00,2925,3.85
+BENCH,tmem,11,3004,239,60.0,16.67,16.74,59.6,3.65,5.92,1.07,6.4,96,4.0,836
+BENCH_PRESENT,tmem,11,3004,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,11,3004,117,3130,2692,65,493,1415,63,0,368,0,66,325,8,0,0
+BENCH_RSPSTATE,tmem,11,3004,239,0,0,0,0
+BENCH_INPUT,tmem,11,3004,auto,throughput,100.0,407,324,371,0,0
+BENCH_TMEM,tmem,11,3004,4,ci4,1,239,4.00,2064,12.00,4.00,2692,3.65
+Loaded texture slot 0: rom:/tex16/face_front.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 1: rom:/tex16/face_back.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 2: rom:/tex16/face_top.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 3: rom:/tex16/face_bottom.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 4: rom:/tex16/face_right.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 5: rom:/tex16/face_left.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 6: rom:/tex16/marker.sprite (32x32 FMT_RGBA16)
+Loaded texture slot 7: rom:/tex16/tree.sprite (32x32 FMT_RGBA16)
+BENCH,tmem,12,8,239,60.0,16.67,16.73,59.6,4.85,7.12,1.19,7.1,96,16.0,848
+BENCH_PRESENT,tmem,12,8,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,12,8,118,4329,3924,90,604,1529,63,0,335,0,65,326,8,0,0
+BENCH_RSPSTATE,tmem,12,8,239,0,0,0,0
+BENCH_INPUT,tmem,12,8,auto,throughput,100.0,407,325,371,0,0
+BENCH_TMEM,tmem,12,8,8,rgba16,0,239,16.00,32768,0.00,16.00,3924,4.85
+BENCH,tmem,13,1008,239,60.0,16.67,16.73,59.7,4.08,6.34,1.14,6.9,96,8.0,848
+BENCH_PRESENT,tmem,13,1008,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,13,1008,117,3560,3112,77,530,1455,64,0,378,0,65,325,8,0,0
+BENCH_RSPSTATE,tmem,13,1008,239,0,0,0,0
+BENCH_INPUT,tmem,13,1008,auto,throughput,100.0,407,326,372,0,0
+BENCH_TMEM,tmem,13,1008,8,rgba16,1,239,8.00,16384,8.00,8.00,3112,4.08
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+BENCH,tmem,14,2008,239,60.0,16.67,16.74,59.7,4.81,7.05,1.08,6.5,96,16.0,836
+BENCH_PRESENT,tmem,14,2008,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,14,2008,117,4294,3885,71,592,1564,65,0,338,0,65,323,8,0,0
+BENCH_RSPSTATE,tmem,14,2008,239,0,0,0,0
+BENCH_INPUT,tmem,14,2008,auto,throughput,100.0,407,325,371,0,0
+BENCH_TMEM,tmem,14,2008,8,ci4,0,239,16.00,8276,0.00,16.00,3885,4.81
+BENCH,tmem,15,3008,239,60.0,16.67,16.73,59.7,4.05,6.27,1.08,6.5,96,8.0,836
+BENCH_PRESENT,tmem,15,3008,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,tmem,15,3008,117,3538,3100,66,523,1464,65,0,368,0,65,324,8,0,0
+BENCH_RSPSTATE,tmem,15,3008,239,0,0,0,0
+BENCH_INPUT,tmem,15,3008,auto,throughput,100.0,407,325,371,0,0
+BENCH_TMEM,tmem,15,3008,8,ci4,1,239,8.00,4138,8.00,8.00,3100,4.05
+BENCH,END,16,80.0

@@ -1674,3 +1674,32 @@ A throwaway game on the engine (`examples/t0spike`, the local branch `stage/t0`;
 Tiny3D reads a matrix when the RSP runs the command, so one slot per object is overwritten while the earlier frame still needs it: the pictures of the ring-of-1 steps show pillars at two heights. Ares shows the same pattern. The first ring test (64 pillars behind an RDP load) could not fail: the CPU waited in `display_get` while the RSP read the matrices, and it probed the object read first.
 
 **A model from Blender.** A lantern with two Fast64 materials (Blender 5.2.2, Fast64 2.6.1 at `4851cd3`, background mode) → `.glb` → `gltf_to_t3d` → 2,112 bytes, drawn on the console. The first export asserted in libdragon at load (a texture 96 texels wide set to repeat); the rule and two others are in ROADMAP_v2 §8.2.
+
+## Phase 3 · S11b material effects: repeat, scroll, a detail texture, mipmaps (2026-12-04, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+A textured material can repeat and scroll its texture, multiply a detail texture over it and draw its mip levels ([RENDERING.md](RENDERING.md), "Material effects"). Hot-changing in the warm block only (5,664 → 7,488 B); the hot block, the pinned data and the anchors are identical, and Bench = Mesh's golden RDP capture is 24 of 24 in ares. One chain of six ROMs: an anchor of the tree before (`BENCH_KIND="ALL MESH TEXTURES TMEM ALPHA SPRITES"`), the stage with the same kinds and Material, a `LAYOUT_PAD=448` twin (All, Material), Material with a picture per step, the tour, the Showcase tour. Files `2026-12-04-p3-s11b-*`.
+
+- **What was there before: 0 regressions in every kind** against the anchor. Bench = All −2.2 to +0.6 % (64 pillars 14.64 → 14.60 ms); Mesh −0.6 to 0.0 %; Textures −2.4 to −0.6 %; TMEM −3.8 to −0.2 %; Alpha −1.7 to −0.1 %; Sprites −9.9 to 0.0 % (the steps that upload a texture per billboard are 5–10 % cheaper: the bind path's code moved, and that path is known to move with layout).
+- **The Showcase tour:** 60 FPS in all ten views, 8.11–11.12 ms of CPU (8.04–11.08 before), heap 1,056 KB (1,055). **The tour:** `TOUR,18,end`, the Menu Sweep 35 items and 157 options (one new option, Environ → Water FX), ten resets 0 bytes, `tex_early=0` in every scene switch.
+
+**Bench = Material** (16 or 32 boxes of a 32×32 CI4 texture, then a field of 36 ground tiles that fills the screen; object loop µs per frame):
+
+| Step | Objects µs | Per draw against plain | Uploads / frame | RDP busy ms |
+|---|---|---|---|---|
+| 16 boxes plain | 2,370 | — | 1 | 1.06 |
+| 16 boxes repeat / scrolled | 2,670 / 2,663 | +19 / +18 µs | 1 | 1.09 / 1.05 |
+| 16 boxes detail / detail, both scrolling | 2,876 / 2,861 | +32 / +31 µs | 2 | 1.10 / 1.11 |
+| 16 boxes two-layer translucent smooth | 3,391 | | 2 | 1.38 |
+| 32 boxes plain / scrolled / two-layer | 4,502 / 5,065 / 5,396 | +18 / +28 µs | 1 / 1 / 2 | 1.67 / 1.67 / 1.75 |
+| 16 ground boxes without / with mipmaps | 2,752 / 2,815 | +4 µs for the mipmaps | 1 | 1.09 / 1.12 |
+| the same with fog | 3,111 / 3,169 | | 1 | 1.09 / 1.12 |
+| field without mipmaps / mipmapped / with detail | 3,198 / 3,276 / 3,402 | | 1 / 1 / 2 | 3.66 / 4.38 / 4.38 |
+
+- **A scroll costs no upload and nothing beyond the effect path** (+18 µs per draw: the bind's check and the mode bits); a detail texture +31 µs per draw and one more upload a frame. Tiles are set once per material and frame (15 of 16 binds find them set).
+- **2-cycle mode on the RDP:** nothing measurable on small objects; a full screen of ground +0.72 ms (+20 %).
+- **Mipmaps halve the far field's shimmer:** the mean difference between neighbouring pixels in the far band 8.47 → 3.81, the near band unchanged (6.92). The pictures show the moiré of the far ground gone.
+- **The padded twin:** Bench = All's mesh steps +0.9 % (64 pillars 14.60 → 14.73 ms), every step within 0.03 ms otherwise. The Material steps +0.5 to +3.2 % (at most 0.14 ms): above the 2 % of the acceptance on six of eighteen steps. They call libdragon's unpinned mode code at every draw, as the translucent steps do.
+- **The Legacy scene** with the pond (two translucent layers) and the mipmapped path: 60 FPS; about 1.9 ms more CPU in the boot view than before (7.3 → 9.2 ms in the `BOOT` rows).
+- **Heap:** +8.5 KB in the Legacy scene, 0 in the Showcase. A step of about 4 KB that the developer could not place was traced to libdragon's mixer: a voice's sample ring is allocated the first time a sound plays on it ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md)).
+- **Load time:** the Showcase's init 166 → 173 ms (+4 %) with five more files in the ROM's directory.
+- **In ares, not on the console:** the validator over all 18 steps (0 messages), and the fallback check: a material whose texture the TMEM owner cannot place, drawn after a detail material, tripped libdragon's RSP assert before the review's fix and draws plain after it.

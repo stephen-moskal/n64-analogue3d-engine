@@ -1,0 +1,31 @@
+BENCH_META,build=debug,date=Dec  4 2026 20:38:10,rdram=8388608,benchmark=textures,steps=4,warmup=60,measure=240,heap_pad=0,layout_pad=0,vi_filter=bilinear,gamma=off
+BENCH_HDR,kind,step,param,frames,fps,avg_ms,p99_ms,low1_fps,cpu_avg_ms,cpu_max_ms,rdp_busy_ms,rdp_busy_pct,tris,tex_uploads,heap_kb
+BENCH_PRESENT_HDR,kind,step,param,presents,vb1,vb2,vb3,vb4plus,late,avg_vblanks,torn,torn_worst_halfline,lag_avg_vblanks,lag_min,lag_max
+BENCH_PROF_HDR,kind,step,param,update_us,draw_us,objects_us,mesh_cull_us,mesh_light_us,mesh_tris_us,audio_us,menu_us,hud_us,dialog_us,input_us,wait_input_us,particle_us,rsp_wait_us,audio_wait_us
+BENCH_RSPSTATE_HDR,kind,step,param,polls,rsp_running,rdp_busy,rdp_behind,starved
+BENCH_INPUT_HDR,kind,step,param,sync,pacing,fresh_pct,read_us,wait_us,wait_max_us,timeouts,auto_skips
+Scene loaded: Benchmark (0 objects)
+SCENE,switch,Benchmark,cleanup_us=1818,release_us=0,init_us=27930,tex_freed=16,tex_queued=0,tex_done=8,tex_early=0
+BENCH_LAYOUT,draw_frame=0x807ffd80,pillar_vtx=0x801a4740,pillar_vtx_bytes=1600,pillar_idx=0x801a4d80,pillar_idx_bytes=192,pillar_mesh=0x800e5888,pillar_draw=0x801a4520
+BENCH_LAYOUT,rspq=0xa019bd54,rdp_buf0=0xa016c1e0,rdp_buf1=0xa017c200,zbuf=0xa07ca800,fb0=0xa0144940,fb1=0xa00f98c0,fb2=0xa011f100
+BENCH,textures,0,1,239,60.0,16.67,16.74,59.6,3.30,5.55,1.07,6.4,96,1.0,836
+BENCH_PRESENT,textures,0,1,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,textures,0,1,114,2799,2364,63,462,1386,65,0,365,0,65,324,8,0,0
+BENCH_RSPSTATE,textures,0,1,239,0,0,0,0
+BENCH_INPUT,textures,0,1,auto,throughput,100.0,407,325,382,0,0
+BENCH,textures,1,2,239,60.0,16.67,16.75,59.6,3.42,5.66,1.06,6.4,96,2.0,836
+BENCH_PRESENT,textures,1,2,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,textures,1,2,115,2911,2474,63,471,1392,65,0,366,0,65,324,8,0,0
+BENCH_RSPSTATE,textures,1,2,239,0,0,0,0
+BENCH_INPUT,textures,1,2,auto,throughput,100.0,407,325,381,0,0
+BENCH,textures,2,4,239,60.0,16.67,16.72,59.7,3.64,5.86,1.08,6.5,96,4.0,836
+BENCH_PRESENT,textures,2,4,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,textures,2,4,115,3126,2689,65,493,1414,65,0,366,0,65,324,8,0,0
+BENCH_RSPSTATE,textures,2,4,239,0,0,0,0
+BENCH_INPUT,textures,2,4,auto,throughput,100.0,407,324,381,0,0
+BENCH,textures,3,8,239,60.0,16.67,16.74,59.7,4.05,6.29,1.09,6.5,96,8.0,836
+BENCH_PRESENT,textures,3,8,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,textures,3,8,114,3538,3101,66,524,1463,65,0,366,0,65,324,8,0,0
+BENCH_RSPSTATE,textures,3,8,239,0,0,0,0
+BENCH_INPUT,textures,3,8,auto,throughput,100.0,407,325,380,0,0
+BENCH,END,4,20.0

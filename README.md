@@ -33,7 +33,7 @@ The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, 
 
 | | |
 |---|---|
-| ![The Legacy scene: textured cube, pillars, pyramid, sphere and billboard trees with projected shadows under the Clear Day sky, and the debug HUD](docs/images/legacy-scene.png) | ![The Legacy scene under the Sunset preset: purple-to-orange sky, warm light on the pyramid and pillars, long shadows](docs/images/atmosphere-sunset.png) |
+| ![The Legacy scene: textured cube, pillars, pyramid, sphere and billboard trees with projected shadows under the Clear Day sky, a pond of scrolling water and a stone path at the front left, and the debug HUD](docs/images/legacy-scene.png) | ![The Legacy scene under the Sunset preset: purple-to-orange sky, warm light on the pyramid and pillars, long shadows](docs/images/atmosphere-sunset.png) |
 | **Blinn-Phong lighting and projected shadows**: the meshes' silhouettes cast by the sun onto the floor | **Atmosphere presets**: sky, fog, sun and grade change together; a game defines its own presets |
 | ![The Legacy scene at night: torch flames on the pillars light the pillars and the floor tiles around them](docs/images/atmosphere-night-point-lights.png) | ![A dialog text box over the scene with a speaker name plate and typewriter text](docs/images/dialog-box.png) |
 | **Point lights** with torch particles and a floor lit tile by tile | **Dialog**: conversations written in JSON, typewriter reveal, pages, choices, events |
@@ -46,6 +46,8 @@ The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, 
 | **Flat**: one colour per face group or triangle, the cheapest path | **Smooth**: lit per vertex and interpolated by the RDP, chosen per material |
 | ![Benchmark step: glass boxes in four colours among crates, pines and spheres seen through them](docs/images/alpha-glass.png) | ![Benchmark step: stone pillars with coloured glass panes from a Blender mesh between them](docs/images/alpha-glass-panes.png) |
 | **Transparency**: translucent materials, drawn back to front after the opaque objects | **A translucent mesh from Blender** (glass panes) between opaque pillars; a decal material lies on a surface drawn before it, as projected shadows can on the floor |
+| ![Benchmark step: a field of woven ground texture seen at a low angle; the far part breaks into a moiré pattern](docs/images/material-ground-no-mipmaps.png) | ![The same field with mipmaps: the far part is even](docs/images/material-ground-mipmaps.png) |
+| **Without mipmaps** a texture that runs into the distance shimmers | **With mipmaps** (one option of the material) the far ground is calm: half the pixel-to-pixel contrast, for 0.7 ms more RDP time over a full screen |
 
 **Material effects** ([RENDERING.md](docs/RENDERING.md#material-effects-phase-3-s11b)): a texture can repeat and scroll with no reload (the Legacy scene's pond: two layers of water sliding over each other, a detail texture multiplied over the base) and draw its mip levels where it runs into the distance (the stone path beside it), each per material, from C or a mesh file.
 

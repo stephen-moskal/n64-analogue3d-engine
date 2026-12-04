@@ -476,7 +476,7 @@ Gotchas:
 - **One clock for every scroll,** reset to 0 by every `scene_init()`; pause it with `material_fx_time_pause(true)` while your game's world is paused, or the water keeps flowing behind a pause screen.
 - **Slow scrolls step:** the RDP places a texture in quarter texels, so under about 15 texels per second the steps show on a texture magnified to several pixels per texel. Use a larger texture at a lower texel density, or accept the stepping.
 - **Changing a rate at run time** (`mesh_set_material_fx()`) jumps the texture to where the new rate puts it at the clock's time.
-- A scroll costs nothing per frame beyond the effect path's ~25 µs per draw (Bench = Material): the texture stays resident, only its tile origin moves.
+- A scroll costs nothing per frame beyond the effect path's ~18 µs per draw (Bench = Material, on the console): the texture stays resident, only its tile origin moves.
 
 ---
 
@@ -500,7 +500,7 @@ Gotchas:
 - **Not with mipmaps** (libdragon's mode API has no combiner for both: the detail is dropped and logged), **not with an alpha cut-out** (dropped).
 - **Both textures must be ones the TMEM owner places** (not built with `--texparms`, not RGBA32, not a sheet larger than TMEM): such a detail is left out, such a base is drawn plain without any effect, as `texture_bind()` draws it; each logged once.
 - **TMEM:** the base and the detail stay resident as a pair. Two 32×32 RGBA16 textures fill TMEM, so every other texture drawn between two such draws costs a reload; two CI4 ones take 1 KB and two palette blocks.
-- Each draw of a detail material costs ~42 µs more than a plain one (its combiner is set at each draw), so prefer one larger mesh to many small ones.
+- Each draw of a detail material costs ~31 µs more than a plain one (its combiner is set at each draw), so prefer one larger mesh to many small ones.
 
 ---
 

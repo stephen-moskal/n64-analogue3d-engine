@@ -640,7 +640,7 @@ Every step of Bench = Material was drawn with the RDP validator on in ares, in t
 - The detail and the base must fit TMEM together (two 32×32 RGBA16 fill it; two CI4 take 1 KB and two palette blocks) and be both colour-indexed or neither.
 - Scroll positions are quarter texels on the RDP; rates ±2047.9 texels per second in 1/16 steps.
 - Texture coordinates stay within the RDP's ±1024 texels, so a repeated texture spans at most 2048 texels of one triangle's range (the ground strip: 128 × 512).
-- **2-cycle mode halves the RDP's pixel rate** for the triangles that use a detail or mipmaps (the RDP's specification). What a full screen of it costs is Bench = Material's field steps' `rdp_busy_ms` column on the console (RDP counters do not run in ares): not yet measured at the time of writing; the S11b sitting fills it in.
+- **2-cycle mode halves the RDP's pixel rate** for the triangles that use a detail or mipmaps (the RDP's specification). Measured on the console with Bench = Material's field steps: a full screen of ground takes the RDP 3.66 ms in 1-cycle mode and 4.38 ms mipmapped or with a detail texture, +0.72 ms (+20 %; less than double because the RDP's time per pixel is not all in the cycle).
 - One clock for every scroll: a game that wants one surface to stop while others move gives it a rate of 0 (`mesh_set_material_fx()`).
 
 ### What you can configure
@@ -679,23 +679,25 @@ BENCH_MATERIAL_HDR,kind,step,param,variant,objects,frames,cpu_avg_ms,rdp_busy_ms
 
 per measured frame: triangles drawn and rejected at the near plane (the field's 0 shows it has no holes), uploads and their bytes, the owner's hits and misses, mode changes, effect binds, binds that found their tiles set, detail combiner switches, the object loop's µs; on the field steps the shimmer measure: the mean luminance difference of neighbouring pixels in the picture's top band (the far ground) and in a band near the bottom, read from the framebuffer the VI shows (debug ROMs).
 
-Measured in ares (debug ROM; times indicative only, the console sitting decides; RDP busy time is console-only):
+Measured on the Analogue 3D (2026-12-04, 3Dos 1.7.0 Unleashed+, debug ROM; [BENCHMARKS.md](BENCHMARKS.md), "Phase 3 · S11b"). Objects µs is the object loop per frame:
 
-| Step | Objects µs | Against its reference | Uploads / frame (bytes) | Far / near contrast |
-|---|---|---|---|---|
-| 16 boxes plain | 4404 | — | 1 (544) | |
-| 16 boxes repeat | 4826 | +26 µs per draw | 1 (544) | |
-| 16 boxes scrolled | 4808 | +25 µs per draw: the scroll itself costs nothing more | 1 (544) | |
-| 16 boxes detail | 5079 | +42 µs per draw | 2 (1086) | |
-| 16 boxes detail, both scrolling | 5045 | as still | 2 (1086) | |
-| 16 boxes two-layer translucent smooth | 6048 | (smooth lighting and the sort) | 2 (1086) | |
-| 32 boxes plain / scrolled / two-layer | 8411 / 9174 / 9586 | +24 / +37 µs per draw | 1 / 1 / 2 | |
-| 16 ground boxes, no mipmaps / mipmapped | 4957 / 5065 | +7 µs per draw | 1 (710) | |
-| 16 ground boxes plain (first level) | 4692 | | 1 (710) | |
-| 16 ground boxes with fog, no mipmaps / mipmapped | 5479 / 5571 | | 1 (710) | |
-| field, no mipmaps / mipmapped / detail | 5670 / 5826 / 5917 | | 1 / 1 / 2 | 8.47 / 6.92, **3.81** / 6.92, 6.42 / 4.94 |
+| Step | Objects µs | Against its reference | Uploads / frame (bytes) | RDP busy ms | Far / near contrast |
+|---|---|---|---|---|---|
+| 16 boxes plain | 2,370 | — | 1 (544) | 1.06 | |
+| 16 boxes repeat | 2,670 | +19 µs per draw | 1 (544) | 1.09 | |
+| 16 boxes scrolled | 2,663 | +18 µs per draw: the scroll itself costs nothing more | 1 (544) | 1.05 | |
+| 16 boxes detail | 2,876 | +32 µs per draw | 2 (1,086) | 1.10 | |
+| 16 boxes detail, both scrolling | 2,861 | +31 µs per draw | 2 (1,086) | 1.11 | |
+| 16 boxes two-layer translucent smooth | 3,391 | (smooth lighting and the sort) | 2 (1,086) | 1.38 | |
+| 32 boxes plain / scrolled / two-layer | 4,502 / 5,065 / 5,396 | +18 / +28 µs per draw | 1 / 1 / 2 | 1.67 / 1.67 / 1.75 | |
+| 16 ground boxes, no mipmaps / mipmapped | 2,752 / 2,815 | +4 µs per draw | 1 (710) | 1.09 / 1.12 | |
+| 16 ground boxes plain (first level) | 2,559 | | 1 (710) | 1.11 | |
+| 16 ground boxes with fog, no mipmaps / mipmapped | 3,111 / 3,169 | | 1 (710) | 1.09 / 1.12 | |
+| field, no mipmaps / mipmapped / detail | 3,198 / 3,276 / 3,402 | | 1 / 1 / 2 | 3.66 / **4.38** / 4.38 | 8.47 / 6.92, **3.81** / 6.92, 6.42 / 4.94 |
 
-The first draw of an effect material in a frame sets its tiles (the cold tile setup); every later draw of it (the other 15 boxes) finds them set (`fx_tiles_kept` 15 of 16) and pays the bind's check and the mode bits that `mesh_draw()` resets per draw: +24–26 µs per draw for repeat or scroll, +42 µs with a detail texture (its combiner is set again at each draw). Console figures, the RDP's busy time for the 2-cycle field and the shimmer at the TV: the S11b sitting ([BENCHMARKS.md](BENCHMARKS.md)).
+The emulator gave the same uploads, tile reuse and contrast figures and about 1.4 times the times (ares: +25 µs per draw for a scroll, +42 µs with a detail texture).
+
+The first draw of an effect material in a frame sets its tiles (the cold tile setup); every later draw of it (the other 15 boxes) finds them set (`fx_tiles_kept` 15 of 16) and pays the bind's check and the mode bits that `mesh_draw()` resets per draw: +18–19 µs per draw for repeat or scroll, +31 µs with a detail texture (its combiner is set again at each draw), +4 µs for mipmaps over the same texture without them. On the RDP a small object costs the same in 2-cycle mode (+0.03 ms for 16 boxes), and a full screen of mipmapped or detailed ground +0.72 ms (3.66 → 4.38 ms, +20 %). The steps move +0.5 to +3.2 % in a `LAYOUT_PAD=448` build (at most 0.14 ms), like the translucent steps: the mode calls they make are libdragon's unpinned code.
 
 **What a game pays without effects.** Code: `texture_bind()` reaches the effects' bind, so every game links it: about 9 KB more text than before S11b (the minimal example game: text +8,960 B, ROM 384 → 400 KB, static RAM 588 → 596 KB). Time: one clock advance per frame in `scene_update()` and one compare per `texture_bind()` (a slot number against `TEX_MAX_SLOTS`); Bench = Mesh's golden RDP captures are unchanged, all 24 steps.
 

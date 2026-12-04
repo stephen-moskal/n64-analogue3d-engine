@@ -79,7 +79,7 @@ Per-frame counters written with `STATS_INC(field)`, `STATS_ADD(field, n)` and `S
 
 ## Memory (`memstats.c/h`)
 
-RDRAM size and Expansion Pak flag, heap total/used/peak (`sys_get_heap_stats`), **heap delta** since boot or Reset Peaks (leak indicator: Reset Scene ×N should return to 0; Debug → Reset Soak automates the check), framebuffer and Z-buffer sizes, and the **stack high-water mark**: the 64 KiB stack at the top of RDRAM is painted at startup (interrupts disabled) and scanned every 30 frames.
+RDRAM size and Expansion Pak flag, heap total/used/peak (`sys_get_heap_stats`), **heap delta** since boot or Reset Peaks (leak indicator: Reset Scene ×N should return to 0; Debug → Reset Soak automates the check; a step of about 4 KB that comes once and does not repeat is a sound voice playing for the first time: libdragon's mixer allocates each channel's sample ring then and keeps it, [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md)), framebuffer and Z-buffer sizes, and the **stack high-water mark**: the 64 KiB stack at the top of RDRAM is painted at startup (interrupts disabled) and scanned every 30 frames.
 
 ## Frame time (`frametime.c/h`)
 

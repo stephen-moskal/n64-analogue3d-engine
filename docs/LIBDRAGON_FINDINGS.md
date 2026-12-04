@@ -16,6 +16,8 @@ What this project found in libdragon itself while building the engine: behaviour
 | 6 | The validator counts a one-row copy-mode strip one row short | `src/rdpq/rdpq_debug.c` (the copy-mode texel check) | "draw primitive accesses texel … outside of the tile in COPY mode" on a correct blit | Layer blits are split so no one-row last strip is sent | D42 |
 | 7 | A font's render mode is set inside a recorded block the CPU-side mode tracking does not see | `src/rdpq/rdpq_font.c`, `rdpq_mode.c` | Text printed after fill- or copy-mode drawing is invisible | `text_draw()` sets standard mode before every print | (S5) |
 | 8 | `RSP_WAIT_LOOP` checks the clock before it checks the RSP | `include/rsp.h:554-557` | "wait loop timed out" reported for an idle RSP after a long interrupt | The RDP capture waits without a time limit before `rspq_wait()` | (P3 S1) |
+| 9 | A triangle marks only its one tile as in use | `src/rdpq/rdpq_tri.c:426-434` | The validator reports "tile 1 might be busy, SYNC_TILE is missing" when a detail or mipmap tile is changed | The effects' bind marks the other tiles itself | (S11b) |
+| 10 | A deferred call's flags are never initialised | `src/rspq/rspq.c:1767-1774` | `rspq_call_deferred()` may wait for the RDP or not, by what the heap held | Not affected: the engine only defers with the RDP wait | (S11b review) |
 
 ## 1. The RDP validator tears the picture (D18)
 
@@ -110,6 +112,24 @@ So against the filtered modes four fifths of the picture move one way by half a 
 
 **Suggested fix (untested).** Test the wait's own condition once more after the deadline has passed, before reporting.
 
+## 9. A triangle marks only one tile as in use
+
+**What happens.** rdpq inserts the RDP's `SYNC_TILE` before a tile is changed only if it knows the tile may be in use. `rdpq_triangle()` marks the triangle format's one tile (`AUTOSYNC_TILE(fmt->tex_tile)`, `src/rdpq/rdpq_tri.c:426-434`; the source says so itself: "FIXME: this can be using multiple tiles depending on color combiner and texture effects such as detail and sharpen"). A material that samples TILE1 (a detail texture) or TILE1 and up (mipmap levels) leaves those tiles unmarked, so the next change of one of them is sent without `SYNC_TILE`, and the validator reports "tile 1 might be busy, SYNC_TILE is missing". On hardware a tile changed while triangles that use it are still in the pipeline can draw them with the new settings.
+
+**Reproduce.** With the validator on: draw triangles in 2-cycle mode with a combiner that reads TEX1, then change TILE1 (`rdpq_set_tile()` or an upload to it) and draw again. In this engine: Bench = Material's detail steps with `texture_tiles_in_use()` disabled.
+
+**In the engine.** The material effects' bind marks the tiles above TILE0 itself after it sets them, through libdragon's internal `__rdpq_autosync_use()` (`src/render/texture_fx.c`; the symbol has an external definition, `src/rdpq/rdpq.c:596`, and libdragon's GL and magma code use it the same way). Tiny3D declares the same internal symbol ([ROADMAP_v2.md](ROADMAP_v2.md) §8.2).
+
+**Suggested fix (untested).** Mark the tiles the current mode can sample: TILE1 when the combiner reads TEX1, the level count when mipmapping is on.
+
+## 10. A deferred call's flags are not initialised
+
+**What happens.** `__rspq_call_deferred()` allocates the call with `malloc()`, sets `func`, `arg`, `next` and `sync`, and then only ORs a bit in: `if (waitrdp) call->flags |= RSPQ_DCF_WAITRDP;` (`src/rspq/rspq.c:1767-1774`). `flags` is never set to 0, so for `rspq_call_deferred()` (no RDP wait) the bit is whatever the heap block held, and the poll loop tests it (`rspq.c:1724-1731`): the call may be held back until the RDP is idle although it was not asked to. Read in the source (the stage review of S11b); not reproduced.
+
+**In the engine.** Not affected: `engine_call_after_rdp()` and the texture slots defer through `rdpq_call_deferred()`, which asks for the RDP wait, so the bit is set whatever was there.
+
+**Suggested fix.** `call->flags = waitrdp ? RSPQ_DCF_WAITRDP : 0;`
+
 ## By design, but worth knowing
 
 Not defects: limits and rules of the library that cost this project time. Each is explained where the engine meets it.
@@ -123,6 +143,9 @@ Not defects: limits and rules of the library that cost this project time. Each i
 - **The outlined built-in fonts leave the alpha bit clear when drawn offscreen** (they blend with coverage in place of the alpha test), so a blit of cached text skips them: text cached in a `UiLayer` needs a plain monochrome font ([UI.md](UI.md#fonts-for-cached-text)).
 - **VI registers are written after every vblank handler has run**: a handler that reads the hardware register sees the previous frame's value; `vi_read()` returns libdragon's copy, the value about to be shown (D36, [HARDWARE.md](HARDWARE.md), [DISPLAY.md](DISPLAY.md#how-a-change-reaches-the-vi)).
 - **`libdragon`'s own RSP profiler cannot be used at this pin**: with `RSPQ_PROFILE=1` the audio mixer's RSP code overflows DMEM by 8 bytes ([PROFILING.md](PROFILING.md)).
+- **In 2-cycle mode a lone blender formula goes into the second pass** (`include/rsp_rdpq.inc:498-510`: the first pass becomes a pass-through). Fog alone on an opaque 2-cycle material is then computed in the second pass, which takes its fog factor from the next pixel (the validator warns, `rdpq_debug.c:1129-1130`). The material effects' bind adds a pass-through second pass so that fog stays in the first ([RENDERING.md](RENDERING.md), "Material effects"); libdragon then selects its transparent Z mode for that material, which is the same picture while RDP anti-aliasing is off.
+- **Interpolated mipmaps do not work with a two-pass combiner**: libdragon's RSP code asserts (`RDPQ_ASSERT_MIPMAP_COMB2`, `include/rsp_rdpq.inc:357-359`). A material has mipmaps or a detail texture, not both, and `rdpq_sprite_upload()` of a sprite with mip levels turns interpolation on by itself: set the plain combiner first.
+- **The mixer allocates a channel's sample ring the first time a sound plays on it and keeps it** (`src/audio/mixer.c:1080-1088`, `malloc_uncached`): 4,080 bytes per voice for the demo's 22 kHz VADPCM effects, up to about 33 KB once all eight voices have played. The heap therefore steps up by about 4 KB at moments that depend on timing: not a leak (found with an allocation trace in S11b; [PROFILING.md](PROFILING.md)).
 - **Fixed upstream already:** the RSP crash in `rspq_highpri_sync` (D28, a race between the mixer's high-priority work and a buffer switch) is fixed by libdragon `7c57c409d`, which the pin includes.
 
 ## After a libdragon upgrade
@@ -139,5 +162,7 @@ Go through the findings again; an upgrade may fix one, and a workaround that is 
 | 6 (D42) | Bench = UI under the validator with the split in `ui_blit.c` disabled: 9 errors at step 50 | the split can go |
 | 7 (text mode) | menu rows after reopening the menu with `text_draw()`'s mode call removed | the call can go (it costs one mode command per print) |
 | 8 (wait loop) | Debug → RDP Log → Capture with the capture's own wait removed | the extra wait can go |
+| 9 (tiles in use) | the link: `__rdpq_autosync_use` is an internal symbol the engine declares itself (`texture_fx.c`), and a rename fails the build; the `FIXME` in `rdpq_tri.c`; Bench = Material under the validator with `texture_tiles_in_use()` disabled | the marking can go |
+| 10 (deferred flags) | read `__rspq_call_deferred()` | nothing to change in the engine |
 
 Also after an upgrade: `libdragon make clean` (asset formats), the layout checkers (`hot_text.py`, `hot_data.py`: they name libdragon symbols and sections), the golden RDP capture, and a full benchmark baseline ([WORKFLOW.md](WORKFLOW.md), [HARDWARE.md](HARDWARE.md)).
