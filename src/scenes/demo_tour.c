@@ -7,6 +7,7 @@
 #include "../debug/remote.h"
 #include "../debug/testbed.h"
 #include "benchmark_scene.h"
+#include "viewer_scene.h"
 
 #if defined(ENGINE_TOUR) && ENGINE_TOUR          // make TOUR=1 only
 
@@ -119,6 +120,17 @@ static void menu_sweep(void) {
     debug_menu_set_item(DBG_ITEM_MENU_SWEEP, 1);
 }
 
+// The mesh viewer on two meshes made in Blender: the arch (flat planes, the
+// largest geometry block) and the relic (textured faces in a smooth frame)
+static void viewer_arch(void) {
+    debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_VIEWER);
+    viewer_scene_request("arch");
+}
+
+static void viewer_relic(void) {
+    viewer_scene_request("relic_cube");
+}
+
 // The tour ends where the game boots
 static void showcase_end(void) {
     debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_SHOWCASE);
@@ -140,12 +152,14 @@ static const struct {
     {"frame",          5.0f, frame_page},
     {"input",          5.0f, input_page},
     {"dialog",         7.0f, dialog},
-    {"benchmark",     35.0f, benchmark},     // the 64-pillar step runs ~25-30 s in
+    {"benchmark",     29.0f, benchmark},     // the 64-pillar step runs 26-31 s in: the stop's picture shows it
     {"showcase",       8.0f, showcase},      // the fade, then the courtyard
     {"showcase_menu",  5.0f, showcase_menu},
     {"showcase_soak", 20.0f, showcase_soak},
     {"legacy_again",   5.0f, legacy_again},
     {"menu_sweep",    10.0f, menu_sweep},    // about 50 s: it ends with the sweep
+    {"viewer_arch",    6.0f, viewer_arch},
+    {"viewer_relic",   5.0f, viewer_relic},
     {"showcase_end",   6.0f, showcase_end},
     {"end",            1.0f, done},
 };

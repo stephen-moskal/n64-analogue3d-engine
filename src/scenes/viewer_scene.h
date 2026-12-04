@@ -59,4 +59,10 @@ const AssetSlot *viewer_load_mesh(const char *name, const char *tex_row);
 // Frees the loaded mesh and its sprites (the same way); harmless when none
 void viewer_free_mesh(void);
 
+// Asks the viewer to show the entry of this name (a built-in shape's name or
+// a mesh file's, with or without ".mesh") at its next update; an unknown name
+// changes nothing. For scripted runs (the screenshot tour): a player steps
+// through the list with D-Left / D-Right. The string must stay valid until then.
+void viewer_scene_request(const char *name);
+
 #endif

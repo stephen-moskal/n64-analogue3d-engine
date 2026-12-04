@@ -329,6 +329,26 @@ static void release_loaded(void) {
     shown = NULL;
 }
 
+static const char *requested;      // viewer_scene_request(): shown at the next update
+
+void viewer_scene_request(const char *name) { requested = name; }
+
+static void select_entry(Scene *scene, int index);
+
+// The requested entry, if the list has it: a name matches with or without its extension
+static void show_requested(Scene *scene) {
+    const char *want = requested;
+    requested = NULL;
+    size_t len = strlen(want);
+    for (int i = 0; i < entry_count(); i++) {
+        const char *name = entry_name(i);
+        if (strncmp(name, want, len) == 0 && (name[len] == '\0' || name[len] == '.')) {
+            if (i != sel) select_entry(scene, i);
+            return;
+        }
+    }
+}
+
 static void select_entry(Scene *scene, int index) {
     release_loaded();
     int n = entry_count();
@@ -492,6 +512,7 @@ static void viewer_update(Scene *scene, float dt) {
     }
     game_menu_apply_system();
     if (spin) yaw = fmodf(yaw + SPIN_SPEED * dt, 6.2831853f);
+    if (requested) show_requested(scene);
     if (menu_open) return;
 
     int step = action_pressed(0, VACT_NEXT) - action_pressed(0, VACT_PREV);

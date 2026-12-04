@@ -1,50 +1,157 @@
 # N64 Dev Engine
 
-A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/DragonMinded/libdragon): rendering, scenes, input, audio, UI, physics and the tools to measure them, written to be built on. The long-term goal is an action-RPG engine (souls-like combat, tactics-style battles) that stays general enough for other genres. The engine and its demo game share one tree, but a game of your own builds without the demo: **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)** builds the minimal example game (`examples/minimal/`, `make GAME=examples/minimal`), reads it with you and starts your own from a copy; [docs/INDEX.md](docs/INDEX.md#engine-or-game-the-source-tree) says which files are the engine and which the demo, and what a game of its own cannot do yet.
+A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/DragonMinded/libdragon): rendering, scenes, input, audio, UI, physics and the tools to measure them. It is written to be built on: a game lives in its own directory, supplies its own data (options, sounds, textures, meshes, fonts) and draws through the engine without having to know the console's caches. The long-term goal is an action-RPG engine (souls-like combat, tactics-style battles) that stays general enough for other genres.
 
-**Verified on real hardware** (Analogue 3D via SummerCart64) and the ares emulator. Developed on Windows 11 and macOS. Every stage of the [roadmap](docs/ROADMAP_v2.md) is measured on the Analogue 3D before it is committed ([BENCHMARKS.md](docs/BENCHMARKS.md)).
+**Verified on real hardware.** Every stage of the [roadmap](docs/ROADMAP_v2.md) is measured on an Analogue 3D (through a SummerCart64) before it is committed ([BENCHMARKS.md](docs/BENCHMARKS.md)); the ares emulator is the development loop. Developed on Windows 11 and macOS.
 
 ![The showcase courtyard by day, the scene the game boots into: the relic cube on a round pedestal between stone columns, an arch behind it, barrels, a crate and pines, snow-capped mountains on the horizon](docs/images/showcase-hero.png)
 
-The game boots into the **Showcase** (above, the console's own framebuffer). The original demo scene, with every option of the Start menu in effect, is one menu choice away: Start → Debug → Scene = **Legacy**.
+The **Showcase**, the scene the game boots into: 22 props made in Blender around the relic cube, at 60 FPS on the console.
 
-![The Legacy scene: textured cube, pillars, pyramid, sphere and billboard trees with projected shadows under the Clear Day sky, and the debug HUD](docs/images/demo-scene.png)
+**New here?** [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) builds a small game of your own on the engine and reads its source with you ([Start your own game](#start-your-own-game) below). [docs/INDEX.md](docs/INDEX.md) finds the page for a task.
 
-## In Pictures
+**About the pictures.** Every picture on this page is the console's own 320×240 framebuffer, sent over USB by a debug ROM while it runs unattended (`tools/a3d_run.ps1`, `tools/a3d_shots.ps1`), and enlarged three times with sharp pixels (`tools/png_scale.py`). The numbers on screen are the Analogue 3D's.
 
-All captured in ares from the scripted screenshot tour (`make TOUR=1`, [DEBUGGING.md](docs/DEBUGGING.md#screenshot-tour)), which runs in the Legacy scene. Timings on screen are ares's, not the console's: ares runs this engine's CPU work about 1.7–1.8 times slower than the Analogue 3D ([BENCHMARKS.md](docs/BENCHMARKS.md#phase-3--s15-the-showcase-scene-and-the-waves-final-tree-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S15").
+## What It Does
 
-| | |
-|---|---|
-| ![The Start menu's Settings tab in the Debug style, cursor on the Latency option](docs/images/menu-settings.png) | ![The Lighting tab in the Classic style, with options an atmosphere preset owns greyed out](docs/images/menu-classic-lighting.png) |
-| **Start menu**: six tabs of options built from one table, live apply with cancel/revert, D-pad or stick with auto-repeat | **UI styles**: Debug, Classic and Minimal restyle the menu, HUD and text box live |
-| ![Sunset atmosphere preset: purple-to-orange sky gradient, fog and projected shadows](docs/images/atmosphere-sunset.png) | ![Night preset with point lights: torch flames on the pillars light the pillars and floor tiles](docs/images/atmosphere-night-point-lights.png) |
-| **Atmosphere**: 7 presets with sky gradients, fog and linked lighting | **Point lights**: torch particles and per-tile floor lighting at night |
-| ![Dialog text box with a speaker name plate and typewriter text](docs/images/dialog-box.png) | ![Benchmark scene drawing 48 flat-shaded pillars](docs/images/benchmark-objects.png) |
-| **Dialog**: conversations written in JSON, typewriter reveal, pages and choices | **Benchmark scene**: 22 kinds of stress steps plus All, CSV rows over USB |
-| ![Profiler overlay page: CPU time per engine stage with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
-| **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, including input lag |
-| ![Input overlay page: four controller ports with live button squares and sticks, each player's context stack](docs/images/overlay-input.png) | |
-| **Input page**: all four ports live, controller-read timing, measured input lag, each player's context stack | |
+### A scene made in Blender
 
-### The showcase scene, from the console
-
-The scene the game boots into: a courtyard of meshes made in Blender around the cube, now a relic in a bronze frame. Start opens the Start menu in it. These four pictures are the Analogue 3D's own framebuffer, sent over USB by the scene's measured tour (`make SHOWCASE=1`, [SHOWCASE.md](docs/SHOWCASE.md)); the numbers on screen are the console's.
+Meshes are modelled in Blender, exported as JSON, checked and packed at build time and loaded from the ROM at run time (`mesh_load()`). A mesh can carry a chain of levels of detail, and each material chooses flat or smooth (Gouraud) shading, a texture, transparency. Around the scene: a 360-degree horizon panorama over the sky gradient, colour grades, fog, up to four animated point lights, and particles that play a sprite sheet.
 
 | | |
 |---|---|
-| ![The showcase courtyard by day: the relic cube on a round pedestal between stone columns, an arch behind it, barrels, a crate and pines, snow-capped mountains on the horizon](docs/images/showcase-hero.png) | ![Close view of the relic cube: the classic red grid face set in a smooth-shaded bronze frame, on the pedestal](docs/images/showcase-relic.png) |
-| **Day**: 22 props with levels of detail, Gouraud-shaded stone, the horizon panorama; 10.0 ms of CPU at 60 FPS | **The relic**: the demo's cube faces in a bevelled bronze frame, turning on its pedestal |
-| ![The courtyard seen through the arch at sunset under a warm colour grade](docs/images/showcase-gate-sunset.png) | ![The relic at night: torch flames, a blue wisp of light, the mountains dark against the sky](docs/images/showcase-relic-night.png) |
-| **Sunset** through the gate: the Sunset preset with its grade, torches lit | **Night**: four animated point lights (the relic's pulse, two torches, an orbiting wisp) |
+| ![Close view of the relic cube: the red grid face set in a smooth-shaded bronze frame on the stone pedestal, columns and pines behind](docs/images/showcase-relic.png) | ![The courtyard seen through the stone arch at sunset: an orange sky with the mountain panorama, a warm colour grade over the scene](docs/images/showcase-gate-sunset.png) |
+| **Smooth shading and textures**: the relic's bronze frame is lit per vertex, its faces are textured, the pedestal is flat-shaded stone | **Sky panorama and colour grade**: the Sunset preset through the gate, with its grade and the horizon band turning with the camera |
+| ![The courtyard at dusk under a purple sky: two torches burn with flame sprites either side of the relic](docs/images/showcase-torches-dusk.png) | ![The relic at night: torch flames in the foreground, the relic lit from within, dark mountains against the sky](docs/images/showcase-relic-night.png) |
+| **Animated sprites on particles**: the torches burn with a flame sprite sheet, each particle showing the frame of its age | **Animated point lights**: the relic's pulse, two flickering torches and an orbiting wisp light the stone at night |
+| ![The courtyard from above with levels of detail tinted: distant pines and columns drawn in flat green and blue where a lower level is in use](docs/images/showcase-lod-tint.png) | ![The Start menu open over the Showcase on its Debug tab: Overlay, Profiler, RDP Check, Scene and Bench items](docs/images/showcase-menu.png) |
+| **Levels of detail**: every level past the first tinted, chosen by distance over size with hysteresis | **The Start menu** over the running scene: options a scene does not apply are greyed out |
+
+### Lighting, shadows and atmosphere
+
+The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, where every option of the Start menu applies: sun direction and colour, ambient, point lights, blob or projected shadows, seven atmosphere presets with fog and sky, three cameras, physics, object editing.
+
+| | |
+|---|---|
+| ![The Legacy scene: textured cube, pillars, pyramid, sphere and billboard trees with projected shadows under the Clear Day sky, and the debug HUD](docs/images/legacy-scene.png) | ![The Legacy scene under the Sunset preset: purple-to-orange sky, warm light on the pyramid and pillars, long shadows](docs/images/atmosphere-sunset.png) |
+| **Blinn-Phong lighting and projected shadows**: the meshes' silhouettes cast by the sun onto the floor | **Atmosphere presets**: sky, fog, sun and grade change together; a game defines its own presets |
+| ![The Legacy scene at night: torch flames on the pillars light the pillars and the floor tiles around them](docs/images/atmosphere-night-point-lights.png) | ![A dialog text box over the scene with a speaker name plate and typewriter text](docs/images/dialog-box.png) |
+| **Point lights** with torch particles and a floor lit tile by tile | **Dialog**: conversations written in JSON, typewriter reveal, pages, choices, events |
+
+### Materials: smooth shading, glass, decals
+
+| | |
+|---|---|
+| ![Benchmark step: 64 red spheres with flat shading, each facet one colour](docs/images/shade-flat.png) | ![The same 64 spheres with smooth shading: round, with highlights](docs/images/shade-smooth.png) |
+| **Flat**: one colour per face group or triangle, the cheapest path | **Smooth**: lit per vertex and interpolated by the RDP, chosen per material |
+| ![Benchmark step: glass boxes in four colours among crates, pines and spheres seen through them](docs/images/alpha-glass.png) | ![Benchmark step: stone pillars with coloured glass panes from a Blender mesh between them](docs/images/alpha-glass-panes.png) |
+| **Transparency**: translucent materials, drawn back to front after the opaque objects | **A translucent mesh from Blender** (glass panes) between opaque pillars; a decal material lies on a surface drawn before it, as projected shadows can on the floor |
+
+### Animated sprites
+
+Sprite sheets are described in JSON (clips, frame times, events) and played by a small deterministic player. A billboard shows a player's frame; an emitter's particles each show the frame of their age.
+
+| | |
+|---|---|
+| ![Benchmark step: rows of animated billboards from four sprite sheets: blue crystals, flames, sparkles and numbered tiles](docs/images/sprites-billboards.png) | ![Benchmark step: four emitters of large textured particles, each a flame frame](docs/images/sprites-particles.png) |
+| **64 animated billboards of four sheets**: four texture uploads a frame, and each billboard costs what a static one costs (85–108 µs) | **Textured particles**: 23 µs each against 14 µs for a flat one, tinted and faded like flat particles |
+
+### Menus and text
+
+| | |
+|---|---|
+| ![The Start menu's Settings tab in the Debug style over the Legacy scene, cursor on the Latency option](docs/images/menu-settings.png) | ![The Lighting tab in the Classic style: a blue panel with Sun Dir, Sun Color, Brightness, Ambient, Shadows and Shading options](docs/images/menu-classic-lighting.png) |
+| **A Start menu from a table**: a game lists its options once (label, choices, values); live apply, cancel and revert, remappable controls | **UI styles**: Debug, Classic and Minimal restyle the menu, HUD and text box live |
+
+### Tools for the developer
+
+| | |
+|---|---|
+| ![Profiler overlay page: CPU time per engine stage in milliseconds with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
+| **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, late frames, measured input lag |
+| ![Input overlay page: four controller ports with live buttons and sticks, read timing, each player's context stack](docs/images/overlay-input.png) | ![Benchmark step: 64 flat-shaded pillars in a grid, the step label at the bottom](docs/images/benchmark-objects.png) |
+| **Input page**: four ports live, controller-read timing, each player's action contexts | **Benchmark scene**: 22 kinds of measured stress steps, CSV rows over USB, compared between builds by a script |
+| ![Mesh viewer showing the stone arch from Blender with its vertex, triangle and group counts, load time, heap, geometry block and draw time](docs/images/viewer-arch.png) | ![Mesh viewer showing the relic cube: a textured face in a smooth bronze frame, with its counts and costs](docs/images/viewer-relic.png) |
+| **Mesh viewer**: look at a mesh before it goes into a scene: counts, load time, heap, cache placement, draw time | **Every runtime mesh in the ROM**, with its textures resolved by the engine |
+
+Also: a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 8,616 host unit checks; CI that builds both ROMs and the example game, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
+
+## Start Your Own Game
+
+A game is a directory: its own `main.c`, scenes and `assets/`, built against the engine with `make GAME=<dir>` into its own ROM. The demo's scenes, assets, menu and sounds are not in it. [examples/minimal/](examples/minimal/) is such a game in about 170 lines of C, built by CI on every change:
+
+![The minimal example game on the console: a pyramid and four pillars casting shadows on the checkered floor, with the line "A: stop  Start: menu"](docs/images/minimal-game.png)
+
+```c examples/minimal/minimal_scene.c
+static void minimal_init(Scene *scene) {
+    mesh_defs_init();                   // the built-in shapes: pillar, platform, pyramid, sphere
+    pyramid = scene_add_object(scene, &SCENE_OBJECT(
+        .position = {0.0f, FLOOR_Y + 80.0f, 0.0f}, .scale = {60.0f, 80.0f, 60.0f},
+        .mesh = mesh_defs_get_pyramid(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    for (int i = 0; i < PILLARS; i++) {
+        float x = (i - (PILLARS - 1) * 0.5f) * PILLAR_GAP;
+        scene_add_object(scene, &SCENE_OBJECT(
+            .position = {x, FLOOR_Y + 100.0f, -200.0f}, .scale = {25.0f, 100.0f, 25.0f},
+            .mesh = mesh_defs_get_pillar(), .flags = SCENE_OBJ_CASTS_SHADOW));
+    }
+    scene->lighting.shadow.mode = SHADOW_PROJECTED;   // the meshes' silhouettes, cast by the sun
+    floor_shadow_decal(&scene->lighting);             // lying on the floor
+    spinning = true;
+
+    action_context_init(&controls, "Minimal", 0, CTX_CONSUME, bindings, ARRAY_LEN(bindings));
+    action_push_context(0, &controls);  // player 1's buttons while the scene runs
+    menu_driver_begin(NULL, 0);         // the Start menu: every option applies here
+}
+```
+
+```c examples/minimal/minimal_scene.c
+static void minimal_draw(Scene *scene) {
+    floor_draw(scene_view_camera(), scene_view_light());   // the scene's objects draw after this
+    scene_draw_shadows(scene);                             // on the floor, under the objects
+}
+```
+
+That is the whole of its setup and its drawing: the engine draws scene objects that have a mesh, casts the shadows of those that carry the flag, and owns the cache-pinned loops, so the game writes none. On the console it runs at 60 FPS with 2.8 ms of CPU a frame, in a 384 KB ROM.
+
+```powershell
+libdragon make GAME=examples/minimal     # -> minimal-debug.z64
+```
+
+What a game supplies, and what it gets for it:
+
+| The game supplies | The engine does |
+|---|---|
+| `engine_init_ex(&ENGINE_CONFIG(...))` | Brings the hardware up with or without audio, with the fonts you choose, your title, your boot display mode |
+| Scenes with `on_init` / `on_update` / `on_draw` | Runs the frame loop, steps physics, draws objects and shadows, resets engine state between scenes |
+| A table of options, a sound bank, textures, meshes, sprite sheets, dialog, fonts, atmosphere presets | Builds the Start menu from the table, plays the bank, loads and binds textures, draws the rest |
+| Action bindings per player | Reads four controllers at the lowest-latency point of the frame and measures the lag |
+| Nothing for speed | Pins the render path in the CPU caches and checks the layout in CI, for the game's ROM too |
+
+[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) walks through the example and starts your game from a copy; [docs/EXTENDING.md](docs/EXTENDING.md) has a recipe for each thing you will add; [docs/CONFIG.md](docs/CONFIG.md) lists every limit and option and whether it is safe to change.
+
+## Measured on the Console
+
+Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark reference), debug build, 2026-12-04. Sources and method: [BENCHMARKS.md](docs/BENCHMARKS.md).
+
+| | |
+|---|---|
+| 64 flat-shaded pillars (about 1,000 triangles drawn) | 14.7 ms of CPU, 60 FPS |
+| 32 pillars | 7.9 ms |
+| A drawn triangle | about 9 µs flat, 13.5–19 µs smooth |
+| The Showcase, ten views | 8.0–11.1 ms, 60 FPS in every view |
+| An animated billboard / a static one | 85–108 µs / 89–92 µs |
+| A particle, flat / textured | 14 µs / 23 µs |
+| Controller read to screen | 2 vblanks by default in a light scene, 1 with low-latency pacing |
+| The minimal example game (five objects with projected shadows) | 2.8 ms |
+| ROM, release | 640 KB (budget 4 MB); static RAM 852 KB (budget 1 MB) |
 
 ## Engine Subsystems
 
 | Subsystem | Description | Docs |
 |-----------|-------------|------|
-| **Engine core** | Hardware bring-up and the frame loop; each frame recorded into a queue and handed to the RSP whole; frame pacing (throughput or low latency), 30/60 FPS cap, presented-frame and input-lag tracking | [ENGINE.md](docs/ENGINE.md) |
+| **Engine core** | Hardware bring-up configured by the game (`EngineConfig`: audio, fonts, title, boot display) and the frame loop; each frame recorded into a queue and handed to the RSP whole; frame pacing (throughput or low latency), 30/60 FPS cap, presented-frame and input-lag tracking | [ENGINE.md](docs/ENGINE.md) |
 | **Display options** | VI filter (Off, Bilinear, AA, AA+Dedither) and gamma (Off, On, On+Dither), changed at run time at a frame boundary; 320×240, 16-bit, triple-buffered | [DISPLAY.md](docs/DISPLAY.md) |
-| **Rendering** | Software 3D transforms (a vertex cache: each visible face group's vertices transformed once) + hardware RDP rasterization, Z-buffer; flat or smooth (Gouraud) shading per material; render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
+| **Rendering** | Software 3D transforms (a vertex cache: each visible face group's vertices transformed once) + hardware RDP rasterization, Z-buffer; flat or smooth (Gouraud) shading, transparency and decals per material; the per-object draw loops owned by the engine (scene objects, instance tables); render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
 | **Mesh System** | Mesh builder, shape library (cube, pillar, platform, pyramid, sphere), runtime meshes loaded from the ROM (`mesh_load()`: exported from Blender as JSON, built into MSH1 files at build time), geometry placed at fixed D-cache colours | [MESH_SYSTEM.md](docs/MESH_SYSTEM.md), [BLENDER_MCP.md](docs/BLENDER_MCP.md) |
 | **Levels of detail** | Chains of up to four meshes per object, chosen by distance over size with hysteresis, in the scene's update | [LOD.md](docs/LOD.md) |
 | **Camera** | Orbital/fixed/follow camera, perspective projection, collision, frustum culling | [CAMERA.md](docs/CAMERA.md) |
@@ -60,7 +167,7 @@ The scene the game boots into: a courtyard of meshes made in Blender around the 
 | **Physics** | Semi-fixed timestep, gravity, bounce, impulse, ground detection, resting contact, kinematic bodies | [PHYSICS.md](docs/PHYSICS.md) |
 | **Audio** | Crossfading music, 8 prioritised SFX voices, positional sound, master/music/SFX volumes | [AUDIO.md](docs/AUDIO.md) |
 | **Collision** | Sphere and AABB colliders, raycasting, layers, camera pushout | [COLLISION.md](docs/COLLISION.md) |
-| **Scene** | Objects that own their collider and physics body, flags, update/draw callbacks, transitions, soft reset | [SCENE_SYSTEM.md](docs/SCENE_SYSTEM.md) |
+| **Scene** | Objects that own their collider and physics body, flags, update/draw callbacks (or a mesh the engine draws), transitions, soft reset; engine state (fog, sky, grade, panorama, floor colours ...) reset for each scene unless it inherits it | [SCENE_SYSTEM.md](docs/SCENE_SYSTEM.md) |
 | **Input & Actions** | 4 players on any port; layered action contexts (consume, modal); buttons, chords, stick directions and analog axes with deadzones and curves; repeat, held time, rumble, hot-plug; input read at the lowest-latency point of the frame and measured | [INPUT.md](docs/INPUT.md) |
 | **UI** | Three styles, cached text layers, HUD panels, tabbed menu (model + view), text box; the Start-menu driver every menu scene uses (`src/ui/menu_driver.c`: the game passes its menu and its sounds) | [UI.md](docs/UI.md), [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Settings** | Options from a game's own table: choices and values side by side, typed accessors, change tracking, remappable controls; the engine's own options (frame rate, latency, display, volumes) in one call (the demo's table is `src/scenes/game_settings.c`) | [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
@@ -71,7 +178,7 @@ The scene the game boots into: a courtyard of meshes made in Blender around the 
 
 The ROM holds four scenes; Start → Debug → **Scene** switches between them (Showcase / Benchmark / Viewer / Legacy). The Showcase, the Legacy scene and the viewer offer the Start menu; the benchmark has none and comes back to the Showcase when it ends.
 
-- **Showcase** ([SHOWCASE.md](docs/SHOWCASE.md)), the scene the game boots into: a shrine courtyard of 22 props made in Blender, with levels of detail, smooth-shaded stone and bronze, the relic cube turning over its pedestal, four times of day (Day, Sunset, Dusk, Night), each an atmosphere preset with its colour grade from Sunset on, four animated point lights, torch flames and sparkles, the sky panorama, ten named views and a measured auto tour. 60 FPS on the console in every view, 8.1–10.8 ms of CPU.
+- **Showcase** ([SHOWCASE.md](docs/SHOWCASE.md)), the scene the game boots into: a shrine courtyard of 22 props made in Blender, with levels of detail, smooth-shaded stone and bronze, the relic cube turning over its pedestal, four times of day (Day, Sunset, Dusk, Night), each an atmosphere preset with its colour grade from Sunset on, four animated point lights, torch flames from an animated sprite sheet and sparkles, the sky panorama, ten named views and a measured auto tour. 60 FPS on the console in every view, 8.0–11.1 ms of CPU.
 - **Legacy** (the original demo, `src/scenes/demo_scene.c`): the scene where every option of the Start menu applies.
   - Textured rotating cube, pillars, pyramid, platform, a sphere and four boulders with levels of detail, billboard trees, a spinning crystal (an animated billboard) whose glint plays on its events
   - Orbital, fixed and follow cameras; the analog stick orbits, the C-buttons zoom and shift the view
@@ -208,7 +315,7 @@ n64-analogue3d-engine/
 │                              # blender_mesh_export.py; bench_compare.py, bench_slots.py, bench_split.py;
 │                              # hot_text.py, hot_data.py, hot_game.py (the demo's part), hot_map.py, stack_map.py,
 │                              # rom_budget.py, check_boundary.sh, doc_snippets.py, linkcheck.py;
-│                              # ares_run.ps1, a3d_run.ps1, a3d_shots.ps1, usb_capture.ps1, ...
+│                              # ares_run.ps1, a3d_run.ps1, a3d_shots.ps1, png_scale.py, usb_capture.ps1, ...
 ├── assets/                    # The demo's source PNGs (+ .mksprite flags), WAVs, dialog JSON, meshes/ (mesh JSON),
 │                              # anim/ (sprite-sheet JSON), blender/ (.blend sources); fonts/: the engine's UI fonts,
 │                              # in every game's ROM; converted at build time
@@ -216,7 +323,7 @@ n64-analogue3d-engine/
 ├── libdragon/                 # libdragon submodule (preview branch, pinned)
 ├── docs/                      # Engine documentation (list below)
 │   ├── benchmarks/            # Committed benchmark captures (CSV)
-│   └── images/                # Screenshots
+│   └── images/                # Screenshots: console framebuffer pictures, enlarged 3x (tools/png_scale.py)
 ├── .github/workflows/build.yml # CI: both ROMs, host tests, budgets, cache-layout checks
 ├── .libdragon/config.json     # libdragon CLI: Docker image + submodule vendoring
 ├── .vscode/tasks.json         # Build / run / upload / debug tasks (per-OS)
@@ -246,7 +353,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 - **Lighting**: CPU-side Blinn-Phong with a configurable sun, ambient and 4 point lights; flat (once per face group, per triangle on curved surfaces) or smooth (per vertex, interpolated by the RDP) per material; blob and projected shadows
 - **Atmosphere**: Hybrid fog (hardware RDP + CPU), sky gradients with a 360-degree panorama band, 7 presets with linked lighting hints, colour grades
 - **Input**: controllers read at every vblank; the frame acts on the read of the vblank it starts at, 2 vblanks from read to screen by default in a light scene (1 with low-latency pacing), measured for every frame ([ENGINE.md](docs/ENGINE.md#input-and-latency-s9))
-- **Performance**: CPU-bound; 64 flat 32-triangle pillars (~1,000 triangles drawn) hold 60 FPS on the Analogue 3D with 14.6 ms of CPU per frame, 32 need 7.8 ms, and the triangle loop takes about 9 µs per drawn triangle; the Showcase runs at 60 FPS with 8.1–10.8 ms of CPU (3Dos 1.7.0 with the Unleashed+ overclock, the project's benchmark reference since 2026-12; [BENCHMARKS.md](docs/BENCHMARKS.md))
+- **Performance**: CPU-bound; 64 flat 32-triangle pillars (~1,000 triangles drawn) hold 60 FPS on the Analogue 3D with 14.7 ms of CPU per frame, 32 need 7.9 ms, and the triangle loop takes about 9 µs per drawn triangle; the Showcase runs at 60 FPS with 8.0–11.1 ms of CPU (3Dos 1.7.0 with the Unleashed+ overclock, the project's benchmark reference since 2026-12; [BENCHMARKS.md](docs/BENCHMARKS.md))
 - **Footprint** (2026-12-04, Phase 3 S7b, with D47's anchored data): ROM 917,504 bytes (debug) / 655,360 bytes (release), 852 KB of static code and data in release; the minimal example game 393,216 bytes of release ROM and 588 KB of static RAM. CI fails a release ROM over 4 MB or over 1 MB of static code and data (`tools/rom_budget.py`)
 
 ### Critical Hardware Rule
@@ -277,7 +384,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Showcase](docs/SHOWCASE.md) | The scene the game boots into: courtyard, times of day, measured tour, cost |
 | [Particles](docs/PARTICLES.md) | Emitters, effect definitions, the batch renderer |
 | [Billboards](docs/BILLBOARDS.md) | Camera-facing textured quads |
-| [Animated Sprites](docs/SPRITE_ANIM.md) | Sprite sheets and their player (drawn from stage S7b on) |
+| [Animated Sprites](docs/SPRITE_ANIM.md) | Sprite sheets, their player, and drawing them on billboards and particles |
 | [Texture System](docs/TEXTURES.md) | Asset pipeline, formats (RGBA16, CI4), sprite slots, the TMEM owner, draw order by texture |
 | [Audio](docs/AUDIO.md) | Sound module, sound bank, encodings, poll point and measured cost |
 | [Camera System](docs/CAMERA.md) | Orbital camera, coordinate system, math library, frustum culling |
@@ -306,7 +413,7 @@ See [ROADMAP_v2.md](docs/ROADMAP_v2.md) for the full plan with per-feature test 
 | 0 — Environment & baseline | Windows 11 workflow reproducible, ROM verified on ares + Analogue 3D (done 2026-09-12) |
 | 1 — Tooling & benchmarking | Per-phase profiler, unified stats, memory/frame-time overlays, RDP validator + capture, benchmark scene + CSV, CI (done 2026-09-23) |
 | 2 — Engine hardening | Leaks, renderer correctness, hot paths, mesh memory, UI core and dialog, engine core and frame pacing, cache-pinned render path, scene-owned physics, settings table, input, particle blending, physics on hardware (done 2026-09-25: every benchmark step 7–55 % less CPU, no leaks, input lag 3 → 2 vblanks) |
-| 3 — Graphics features (CPU path), in progress | **Done:** measurement, the frame queue, the vertex cache and the mesh draw header (S0–S3: 64 pillars 34 → 60 FPS since the phase began); benchmark kinds from one list and hygiene (S12a, S12b); runtime meshes from Blender and the mesh viewer (S4); Gouraud shading (S5), the sky panorama and colour grades (S9), LOD and animated lights (S10), the Showcase (S15), and the layout defect D37 fixed; the game booting into the Showcase; the TMEM owner and CI4 textures (S6), display options (S11a), sprite animation logic (S7a); transparency and decals (S8), hygiene (S12c: defects, the Start menu in the mesh viewer, mesh memory) and the developer documentation (Wave 4); the engine/game boundary from the 2026-12-03 audit (Wave 5, §7.8: a game-supplied option table, sound bank, textures, presets and fonts, `EngineConfig`, `make GAME=<dir>` and the minimal example game, engine state reset per scene, engine-owned draw loops). **Next:** the sprite renderer (S7b, animated billboards and particles), the documentation passes, material effects (S11b), a PGO spike (S13, optional), the phase exit (S14) |
+| 3 — Graphics features (CPU path), in progress | **Done:** measurement, the frame queue, the vertex cache and the mesh draw header (S0–S3: 64 pillars 34 → 60 FPS since the phase began); benchmark kinds from one list and hygiene (S12a, S12b); runtime meshes from Blender and the mesh viewer (S4); Gouraud shading (S5), the sky panorama and colour grades (S9), LOD and animated lights (S10), the Showcase (S15), and the layout defect D37 fixed; the game booting into the Showcase; the TMEM owner and CI4 textures (S6), display options (S11a), sprite animation logic (S7a); transparency and decals (S8), hygiene (S12c: defects, the Start menu in the mesh viewer, mesh memory) and the developer documentation (Wave 4); the engine/game boundary from the 2026-12-03 audit (Wave 5, §7.8: a game-supplied option table, sound bank, textures, presets and fonts, `EngineConfig`, `make GAME=<dir>` and the minimal example game, engine state reset per scene, engine-owned draw loops). then the documentation audit, anchored data (D47: the libraries' static data and the heap at fixed cache positions) and the sprite renderer (S7b: animated billboards and textured particles). **Next:** material effects (S11b), a PGO spike (S13, optional), the phase exit (S14) |
 | 4 — Milestone 1: Tiny3D | Tiny3D RSP rendering, Blender/Fast64 → GLTF → ROM pipeline, 64+ objects at 60 FPS |
 | 5 — Milestone 2: Animation | Skeletal animation, character controller, state machine, entity pattern, FFT grid track |
 | 6 — Milestone 3: Game framework | Souls-like arena, turn-based battle system, save/load, AI |

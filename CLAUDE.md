@@ -15,7 +15,7 @@ libdragon make BENCH=1            # engine-debug-bench.z64: boots straight into 
 libdragon make BENCH=1 BENCH_KIND="ALL MESH"   # several kinds after one reset; a BENCH_PLAYLIST,END row ends the run
 libdragon make BENCH=1 BENCH_KIND=MESH BENCH_RDPLOG=1   # + one RDP capture per step: golden captures (docs/DEBUGGING.md)
 libdragon make BENCH=1 BENCH_KIND=SKY BENCH_SHOTS=1     # + one picture of the screen per step, sent to the PC (SC64; docs/DEBUGGING.md)
-libdragon make TOUR=1             # engine-debug-tour.z64: scripted screenshot tour of the Legacy scene, the Showcase and its menu, Reset Soak, Menu Sweep (README images)
+libdragon make TOUR=1             # engine-debug-tour.z64: scripted screenshot tour: the Legacy scene, the benchmark, the Showcase and its menu, Reset Soak, Menu Sweep, the mesh viewer (ends TOUR,18,end; README images)
 libdragon make GAME=examples/minimal   # another game on the engine: minimal-debug.z64, built under build/games/minimal/ (docs/GETTING_STARTED.md)
 libdragon make SHOWCASE=1         # engine-debug-showcase.z64: boots into the showcase scene and runs its measured tour (SHOW rows, pictures)
 libdragon make clean              # the variants' build folders and the generated filesystem/ assets (build/'s logs, pictures and CSVs stay)
@@ -153,7 +153,8 @@ tools/                     bench_compare.py (--prof), bench_slots.py, hot_text.p
                            without addresses: hot-neutral or hot-changing), stack_map.py, rdp_log_to_hex.py, rom_budget.py,
                            bench_split.py (a playlist log into one CSV per kind), linkcheck.py, ci_build.sh, check_boundary.sh (no game symbol or game asset path in an engine directory), doc_snippets.py (quoted doc blocks are slices of their file), wt.sh (build a worktree),
                            ares_run.ps1, usb_capture.ps1, a3d_run.ps1 (a chain of ROMs on the
-                           console, unattended), a3d_shots.ps1 (names the pictures a run sent), rspq_profile.ps1,
+                           console, unattended), a3d_shots.ps1 (names the pictures a run sent), png_scale.py (enlarges a picture N times with sharp pixels:
+                           the README's images are console pictures at 3x, docs/DEBUGGING.md "Screenshot tour"), rspq_profile.ps1,
                            gen_placeholder_audio.py, dialog_build.py (dialog JSON -> .dlg, run by the Makefile),
                            disasm.sh (one function's disassembly: check what the compiler made of a hot loop),
                            mesh_build.py (mesh JSON -> MSH1 .mesh, the mesh rules; run by the Makefile),

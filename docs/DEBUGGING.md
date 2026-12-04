@@ -78,15 +78,17 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 | night | 21–26 | the Night preset with point lights (torches) |
 | profiler / frame / input | 26–41 | the three overlay pages, 5 s each (HUD off for the Profiler page) |
 | dialog | 41–48 | the demo conversation's first page |
-| benchmark | 48–83 | Bench = Objects (8 to 64 pillars) |
-| showcase | 83–91 | Scene = Showcase from the Debug tab: the benchmark is cut short, the courtyard fades in |
-| showcase_menu | 91–96 | the Start menu in the Showcase, on the Debug tab |
-| showcase_soak | 96–116 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
-| legacy_again | 116–121 | Scene = Legacy again: the scene that offers every option |
-| menu_sweep | 121–~170 | Menu Sweep: every option of every tab applied once (`SWEEP` rows, ending in `SWEEP,END,items=<n>,options=<n>`); the stop ends with the sweep |
-| showcase_end | ~170–176 | Scene = Showcase: the tour ends where the game boots |
+| benchmark | 48–77 | Bench = Objects (8 to 64 pillars); the stop ends, and its picture is taken, in the 64-pillar step |
+| showcase | 77–85 | Scene = Showcase from the Debug tab: the benchmark is cut short, the courtyard fades in |
+| showcase_menu | 85–90 | the Start menu in the Showcase, on the Debug tab |
+| showcase_soak | 90–110 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
+| legacy_again | 110–115 | Scene = Legacy again: the scene that offers every option |
+| menu_sweep | 115–~164 | Menu Sweep: every option of every tab applied once (`SWEEP` rows, ending in `SWEEP,END,items=<n>,options=<n>`); the stop ends with the sweep |
+| viewer_arch | ~164–170 | Scene = Viewer on the arch, a mesh made in Blender, with its counts, load time, heap and draw time |
+| viewer_relic | ~170–175 | the viewer on the relic cube: textured faces in a smooth-shaded frame |
+| showcase_end | ~175–181 | Scene = Showcase: the tour ends where the game boots |
 
-The README images are ares window captures taken in the middle of each state and cropped to the picture. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `debug_menu_set_item`, `debug_menu_game_item_set_value`), so it also checks that those paths still reach the scene.
+The README's pictures are the console's own framebuffer: the tour ROM, `make SHOWCASE=1` and `make BENCH=1 BENCH_KIND="..." BENCH_SHOTS=1` send one picture per stop, view or step over USB ("Pictures of the screen", below); `tools\a3d_shots.ps1` names them and `libdragon exec python3 tools/png_scale.py <in.png> docs/images/<name>.png` enlarges each three times with sharp pixels (320×240 → 960×720), so they are readable on a modern display without a browser's smoothing. The minimal example game sends none: its picture came from a scratch copy with one `remote_screenshot()` call. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `debug_menu_set_item`, `debug_menu_game_item_set_value`), so it also checks that those paths still reach the scene.
 
 **Showcase tour.** `libdragon make SHOWCASE=1` builds `engine-debug-showcase.z64`, which boots into the Showcase scene ([SHOWCASE.md](SHOWCASE.md)) and runs its auto tour once: it holds the first view until 15 s after reset (`SHOW_SETTLE` rows, D32), then shows each of its ten named views for one second, measures 240 frames and prints one `SHOW,<index>,<name>,…` row (columns in `SHOW_HDR`; a `SHOW_DETAIL` row splits the triangles and the CPU time), then sends a picture of the view labelled with its name (`remote_screenshot`). `SHOW,END,<views>` ends the run; the scene then stays interactive. On the console: `tools\a3d_run.ps1 -Roms engine-debug-showcase.z64 -Until "^SHOW,END"`, then `tools\a3d_shots.ps1` names the pictures. Z in the scene runs the same tour by hand, looping.
 
