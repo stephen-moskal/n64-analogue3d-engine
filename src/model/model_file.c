@@ -58,7 +58,7 @@ struct ModelData {
 // release build keeps no string of it)
 enum {
     FAIL_NONE, FAIL_NO_FILE, FAIL_VERSION, FAIL_NOT_T3DM, FAIL_TEXTURE, FAIL_SKELETON, FAIL_MATERIALS, FAIL_HEAP,
-    FAIL_SCROLL_INDEX, FAIL_SCROLL_NO_TEXTURE, FAIL_SCROLL_VERTEX_FX, FAIL_SCROLL_CLAMPED,
+    FAIL_SCROLL_INDEX, FAIL_SCROLL_NO_TEXTURE, FAIL_SCROLL_VERTEX_FX, FAIL_SCROLL_CLAMPED, FAIL_COUNT
 };
 #if ENGINE_DEBUG
 static const char *const FAIL_WHY[] = {
@@ -71,8 +71,25 @@ static const char *const FAIL_WHY[] = {
     [FAIL_SCROLL_CLAMPED] = "a scrolled side must repeat (Clamp off, a power of two)",
 };
 #endif
-#define LOG_LOAD(path, fail) \
-    ENGINE_LOG("model_load: %s: %s: an empty model (draws nothing)\n", (path), FAIL_WHY[fail])
+
+// A refused load is logged once per reason, naming the first file refused for
+// it, as the module's other refusals are (model_refuse): a game that tries a
+// missing file again every scene does not fill the log. `texture`: the
+// texture the ROM does not hold (FAIL_TEXTURE), else NULL
+static void log_load(const char *path, int fail, const char *texture) {
+#if ENGINE_DEBUG
+    static bool logged[FAIL_COUNT];
+    if (fail <= FAIL_NONE || fail >= FAIL_COUNT || logged[fail]) return;
+    logged[fail] = true;
+    if (texture) ENGINE_LOG("model_load: %s: texture %s is not in the ROM\n", path, texture);
+    ENGINE_LOG("model_load: %s: %s: an empty model (draws nothing; logged once for this reason)\n", path,
+               FAIL_WHY[fail]);
+#else
+    (void)path;
+    (void)fail;
+    (void)texture;
+#endif
+}
 
 static bool file_exists(const char *path, uint32_t *bytes) {
     struct stat st;
@@ -93,12 +110,10 @@ static ModelFileCheck check_header(const char *path) {
 }
 
 // A material's texture that the ROM does not hold would assert in
-// sprite_load() when its block is recorded
-static bool missing_texture(const char *model, const T3DMaterialTexture *tex) {
-    if (!tex->texPath || tex->texReference || file_exists(tex->texPath, NULL)) return false;
-    ENGINE_LOG("model_load: %s: texture %s is not in the ROM\n", model, tex->texPath);
-    (void)model;
-    return true;
+// sprite_load() when its block is recorded: its path, or NULL
+static const char *missing_texture(const T3DMaterialTexture *tex) {
+    if (!tex->texPath || tex->texReference || file_exists(tex->texPath, NULL)) return NULL;
+    return tex->texPath;
 }
 
 static color_t not_color(color_t c) {
@@ -148,13 +163,14 @@ static void free_data(void *p) {
 }
 
 bool model_load(Model *m, const char *path) {
-    if (m->data) model_free(m);
-    *m = (Model){0};
-    // Recording blocks asserts while a frame records, and so would Tiny3D's start
+    // Recording blocks asserts while a frame records, and so would Tiny3D's
+    // start: refused before m is touched, so a model m holds stays loaded
     if (engine_frame_recording_inline()) {
         model_refuse(MODEL_WHY_RECORDING);
         return false;
     }
+    if (m->data) model_free(m);
+    *m = (Model){0};
     if (!model_start()) return false;
     uint32_t bytes = 0;
     int fail = FAIL_NONE;
@@ -165,20 +181,23 @@ bool model_load(Model *m, const char *path) {
         if (hc != MODEL_FILE_OK) fail = hc == MODEL_FILE_VERSION ? FAIL_VERSION : FAIL_NOT_T3DM;
     }
     if (fail) {
-        LOG_LOAD(path, fail);
+        log_load(path, fail, NULL);
         return false;
     }
     T3DModel *t = t3d_model_load(path);
 
     // Count what the module keeps per part and material, and refuse what it cannot draw
     int parts = 0, mats = 0;
+    const char *absent = NULL;      // a texture the ROM does not hold (its path is in t)
     for (uint32_t i = 0; i < t->chunkCount && !fail; i++) {
         const char type = t->chunkOffsets[i].type;
         const T3DMaterial *mat = (const T3DMaterial *)((const char *)t + (t->chunkOffsets[i].offset & 0x00FFFFFF));
         if (type == T3D_CHUNK_TYPE_OBJECT) {
             parts++;
         } else if (type == T3D_CHUNK_TYPE_MATERIAL) {
-            if (missing_texture(path, &mat->textureA) || missing_texture(path, &mat->textureB)) fail = FAIL_TEXTURE;
+            absent = missing_texture(&mat->textureA);
+            if (!absent) absent = missing_texture(&mat->textureB);
+            if (absent) fail = FAIL_TEXTURE;
             mats++;
         } else if (type == T3D_CHUNK_TYPE_SKELETON || type == T3D_CHUNK_TYPE_ANIM) {
             fail = FAIL_SKELETON;
@@ -192,9 +211,10 @@ bool model_load(Model *m, const char *path) {
         if (!d) fail = FAIL_HEAP;
     }
     if (fail) {
-        // Nothing of it has been recorded: back to the heap at once
+        // Nothing of it has been recorded: back to the heap at once (after
+        // the log, which reads the texture's path from it)
+        log_load(path, fail, absent);
         t3d_model_free(t);
-        LOG_LOAD(path, fail);
         return false;
     }
     memset(d, 0, table);

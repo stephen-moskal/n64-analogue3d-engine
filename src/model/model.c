@@ -127,6 +127,10 @@ void model_frame_sync(void) {
         p->vertices_last = p->vertices;
         p->draws_last = p->draws;
         p->triangles = p->vertices = p->draws = 0;
+        // The ring still counts the frame that ends here: it turns below
+        p->matrices_last = ring_mem ? ring.used : 0;
+        p->passes_last = ring_mem ? ring.passes : 0;
+        p->frame_pass = false;
         p->frame++;
         frame_seen = true;
         frame_serial = serial;
@@ -353,6 +357,10 @@ bool model_pass_begin_ex(const Camera *cam, const LightConfig *light, const Mode
     model_pass_state.drawflags = T3D_FLAG_SHADED | T3D_FLAG_DEPTH | cull;
     t3d_state_set_drawflags((enum T3DDrawFlags)model_pass_state.drawflags);
     model_pass_state.open = true;
+    // What a model object's own pass later in the frame repeats (model_object.c)
+    model_pass_state.frame_pass = true;
+    model_pass_state.frame_unlit = light == NULL;
+    model_pass_state.frame_opts = o;
     return true;
 }
 
@@ -368,8 +376,10 @@ void model_stats(ModelStats *out) {
         .heap_bytes     = ring_mem ? (uint32_t)(sizeof(T3DMat4FP) * MODEL_RING_DEPTH *
                                                 (MODEL_FRAME_MATRICES + VIEW_MATRICES * MODEL_PASSES_PER_FRAME)) : 0,
         .matrices       = ring_mem ? ring.used : 0,
+        .matrices_last  = p->matrices_last,
         .matrices_peak  = matrices_peak,
         .passes         = ring_mem ? ring.passes : 0,
+        .passes_last    = p->passes_last,
         .refused        = refused,
         .unended        = unended,
         .triangles      = p->triangles,

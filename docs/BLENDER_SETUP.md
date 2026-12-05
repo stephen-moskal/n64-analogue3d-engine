@@ -41,7 +41,7 @@ What it makes, in a collection "T3D template":
 | `t3d_opaque_textured` on `sample_opaque_textured` | opaque, Texture 0 a 32×32 CI4 texture repeating on both axes, × the lit vertex colour |
 | `t3d_opaque_vcol` on `sample_opaque_vcol` | opaque, the lit vertex colour (`Col`, a warm gradient on the sample) |
 | `t3d_cutout` on `sample_cutout` | a CI4 texture with transparent texels, alpha-compared at the blend colour's alpha 0.5 |
-| `t3d_translucent` on `sample_translucent` | blended by the primitive colour's alpha, 0.5. **Not yet drawn correctly** (it writes Z and is not sorted; T4, T5a): the material carries a custom property `t3d_note` that says so, and the checker warns |
+| `t3d_translucent` on `sample_translucent` | blended by the primitive colour's alpha, 0.5. Drawn without Z writes by `model_draw_translucent()` after every opaque surface ([MODELS.md](MODELS.md#8-translucent-parts)), not yet sorted against other translucent objects (T5a): the material carries a custom property `t3d_note` that says so, and the checker warns |
 | `note` | a text object with the conventions |
 
 Every material is 1-cycle, fog off, back faces culled, bilinear, with every field Tiny3D's importer reads set explicitly (the tile fields with Autoprop off). With `--assets`, the two sample textures (`t3d_template_stone.png`, `t3d_template_grille.png`, 16 colours) and their sidecars (`--format CI4`) are written into a game's assets folder when they are not there, so the samples export and build as they are; without it they are images in Blender's memory, to replace with your game's PNGs before exporting. The functions are a module: `examples/t3d/assets/blender/lantern.py` builds the example's lantern with `make_material()`.
@@ -89,7 +89,7 @@ Each of these was met in T0 or T3 and is handled by the template, the export scr
 |---|---|---|
 | Fast64 reports an error in a glTF hook with a popup | Blender in background mode crashes (no window to show it in) | the export script catches the hooks' errors, prints them and fails the export |
 | Blender stores a property only once it has been set; Autoprop sets the tile fields only in Fast64's panel | a fresh material exported in background mode had no tile fields at all (T3's test); Tiny3D's importer aborts on the missing `mask` | the export script stores every field the importer reads; the checker refuses a file without them |
-| Fast64's presets are 2-cycle with fog | half the fill rate, and fog the engine does not bridge yet | the template's materials; the budget's `cycle2_materials`, `fog_materials` |
+| Fast64's presets are 2-cycle with fog | half the fill rate, and a fog switch the engine does not read (the module's pass fogs every material by the scene's fog, [MODELS.md](MODELS.md#6-the-fog-bridge)) | the template's materials; the budget's `cycle2_materials`, `fog_materials`; the checker warns at fog on |
 | In 1-cycle mode the importer still reads cycle 2's render-mode preset | a cut-out or decal bit from cycle 2 changes an opaque material | the checker requires both cycles to name the same surface |
 | Fast64 has 18 cycle-2 presets, the importer's table 17 | "Opaque (No AA, No ZBuf)" in cycle 2 reads past the importer's table | refused |
 | Texture format left at Fast64's default (RGBA16) | Fast64's TMEM check uses the wrong format and its popup crashes a background export (T0); the preview differs from the console | the export script sets the sprite's format; the checker compares them |
@@ -100,6 +100,6 @@ Each of these was met in T0 or T3 and is handled by the template, the export scr
 | Blender 5 exports Fast64's material as `f3d_mat.001` in some files | — | the importer and the checker both read it |
 | Fast64's cut-out presets leave Blend Color's alpha at 1.0, with Set Blend Color off | the importer reads Blend Color whenever its switch is stored, on or off, so the cut-out threshold is 255: only fully opaque texels are drawn | the export script sets 0.5 when Set Blend Color is off; the checker warns at 255 |
 | A CI texture and a non-CI texture in one material | each upload sets the RDP's palette mode for its own format, the second wins: one texture is drawn through the wrong mode | the checker refuses it (`texture-pair`) |
-| Translucent materials | Tiny3D draws them with Z writes on, unsorted (until T4, T5a) | the checker warns; the template's translucent material is marked |
+| Translucent materials | Tiny3D's importer leaves them writing Z ([TINY3D_FINDINGS.md](TINY3D_FINDINGS.md), R3), and nothing sorts them | the module records them with Z writes off and draws them with `model_draw_translucent()` (T4); sorting is T5a's; the checker warns where to draw them; the template's translucent material is marked |
 | Fast64 installed from GitHub's zip | its folder is `fast64-<commit>`, not `fast64` | the scripts find Fast64 by its add-on name |
 | Custom properties exported for the scene | Fast64's scene settings hold absolute paths of the machine that exported (`f3d_lib_dir`) | the export script strips them |

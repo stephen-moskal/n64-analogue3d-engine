@@ -21,7 +21,7 @@ The CPU handles game logic, 3D math (transforms, projection, lighting, culling),
 - **Memory:** 4KB instruction, 4KB data (DMEM)
 - **Architecture:** Vector processor (8x 16-bit SIMD)
 
-The RSP runs microcode for vertex transformation and audio mixing. The engine does its vertex transforms on the CPU; RSP-accelerated rendering through Tiny3D is planned for Phase 4 as a second, optional render path beside the CPU one ([ROADMAP_v2.md](ROADMAP_v2.md) §8; not built yet).
+The RSP runs microcode for vertex transformation and audio mixing. The engine's own render path does its vertex transforms on the CPU; since Phase 4, Tiny3D is a second, optional render path that transforms and lights on the RSP, switched on per game at build time and drawn in the same frame as the CPU path through the module `src/model/` ([RENDER_PATHS.md](RENDER_PATHS.md), [MODELS.md](MODELS.md), [ROADMAP_v2.md](ROADMAP_v2.md) §8).
 
 #### RDP (Reality Display Processor)
 - **Purpose:** Rasterization, texturing, blending

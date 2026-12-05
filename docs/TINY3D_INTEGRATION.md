@@ -4,9 +4,9 @@
 
 - The plan with every stage's acceptance: [ROADMAP_v2.md](ROADMAP_v2.md) §8.
 - The measurements: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T0".
-- The developer's guide: [RENDER_PATHS.md](RENDER_PATHS.md) ("which path, and how"; sections 1 and 4 are written, the others arrive with their stages). What a ROM links from others: [THIRD_PARTY.md](THIRD_PARTY.md).
+- The developer's guide: [RENDER_PATHS.md](RENDER_PATHS.md) ("which path, and how"; sections 2 and 8 are completed with T5), and for models [MODELS.md](MODELS.md). What a ROM links from others: [THIRD_PARTY.md](THIRD_PARTY.md).
 
-**Status on 2026-12-05:** the spike (T0), the build integration (T1), the asset pipeline (T3) and the measurement stage (T2) are done and verified on the Analogue 3D. A game can switch Tiny3D on, draw geometry it builds in C and models authored in Blender in the same frame as the CPU path, and read all three clocks of a frame ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide, [ASSET_PIPELINE.md](ASSET_PIPELINE.md) the route from Blender; `examples/t3d` shows both). T2's sitting found that libdragon starts the RDP 2 to 5 ms late in every frame. The change that avoids it (T2b) raised the ceilings and then hung the RDP once on the console, so it is an opt-in experiment; scenes are budgeted without it. The model API is next.
+**Status on 2026-12-05:** the spike (T0), the build integration (T1), the asset pipeline (T3) and the measurement stage (T2) are done and verified on the Analogue 3D. A game can switch Tiny3D on, draw geometry it builds in C and models authored in Blender in the same frame as the CPU path, and read all three clocks of a frame ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide, [ASSET_PIPELINE.md](ASSET_PIPELINE.md) the route from Blender; `examples/t3d` shows both). T2's sitting found that libdragon starts the RDP 2 to 5 ms late in every frame. The change that avoids it (T2b) raised the ceilings and then hung the RDP once on the console, so it is an opt-in experiment; scenes are budgeted without it. The model API (T4) is built, verified in ares and reviewed, and the review's fixes are applied: models load safely, draw with the scene's camera, sun, point lights and fog, draw their translucent parts apart, scroll their textures and ride on scene objects ([MODELS.md](MODELS.md)). Its console sitting is pending.
 
 ## The stages
 
@@ -17,9 +17,9 @@
 | T2 · Measurement | RSP time per frame (the RSP span: overlay, CSV rows, every benchmark step, `engine_rsp_span()`), Bench = T3D (48 steps: both paths, a ceiling series, lights, passes, seven fill classes) | ✔ verified on the console 2026-12-05: Tiny3D needs 13 % of the CPU path's CPU time for 64 pillars; 96 pillars hold 60 FPS; a screen of fill costs the RDP 1.4 to 2.5 ms by class |
 | T2b · The hold released | libdragon holds a frame's RDP commands until the RSP's first buffer switch; one block after the Z clear ends that | an experiment, off by default (`make HOLD_RELEASE=1`): it took 128 pillars from 53 to 60 FPS. The RDP hang seen in its tour was D48, a defect of the normal build (a `SYNC_FULL` inside a frame, [ENGINE.md](ENGINE.md#after-a-sync_full-inside-a-frame-d48)), fixed 2026-12-05; the release itself still needs a soak before it can become the default |
 | T3 · Asset pipeline | Blender + Fast64 → `.glb` → `.t3dm` in the build, `tools/model_check.py` (23 rules, a budget file per game), `tools/blender_model_export.py`, a template script | ✔ verified on the console 2026-12-05: a lantern from Blender drawn in the example at 60 FPS, nothing leaking into the objects beside it |
-| T4 · Model API | `model_load` / `model_free`, a scene object that draws a model, light and fog bridges | planned |
+| T4 · Model API | `model_load` / `model_free`, a scene object that draws a model, light and fog bridges | built, verified in ares (Reset Soak 0 bytes, the RDP validator clean, the fog and point-light bridges side by side with the CPU path) and reviewed; the review's fixes applied 2026-12-05; **the console sitting is pending** |
 | T5a, T5b | Many and large models (instances, LOD, culling by a BVH); shadows and colliders from models | planned |
-| E0–E3 · Showcase 2 | A large environment at 60 FPS: concept and budget sheet (approved by the owner before modelling), grey-box, art, exit | planned |
+| E0–E3 · Showcase 2 | A large environment at 60 FPS: concept and budget sheet (approved by the owner before modelling), grey-box, art, exit | E0 approved by the owner 2026-12-05 ([SHOWCASE2.md](SHOWCASE2.md)); a first grey-box measurement on the console 2026-12-05 ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · E1"); the rest planned |
 
 ## What the spike proved
 
@@ -32,11 +32,11 @@ All on the Analogue 3D (3Dos 1.7.0, Unleashed+), with Tiny3D `main` at `2f509c4`
 - **The RDP becomes the limit.** It is busy 8.4 ms for those 64 pillars on either path; 128 pillars need 3 ms of CPU and still drop to 53.5 FPS. RDP anti-aliasing adds half again.
 - **A model from Blender works**: a lantern with two Fast64 materials, exported as `.glb`, converted by Tiny3D's `gltf_to_t3d` unchanged.
 
-Answered since by T2: the RSP needs about 2.3 ms for 32 sun-lit pillars (1,024 triangles), four point lights double that, and a frame's cost beside the CPU is the RSP's time before the RDP gets its first command plus the RDP's busy time. Not answered yet: how the two paths' lighting looks side by side, and behaviour at the near plane (T4).
+Answered since by T2: the RSP needs about 2.3 ms for 32 sun-lit pillars (1,024 triangles), four point lights double that, and a frame's cost beside the CPU is the RSP's time before the RDP gets its first command plus the RDP's busy time. By T4, in ares: the same fog fraction at the same depth on both paths, and Tiny3D's point-light falloff fitted to the CPU path's ([MODELS.md](MODELS.md) sections 6 and 7); the console's pictures come with its sitting. Not measured yet: the two paths at full light side by side, and behaviour at the near plane.
 
 ## How the two paths share a frame
 
-These are the rules the spike established. The module `src/model/` (T1) implements them; its names are provisional until T4.
+These are the rules the spike established. The module `src/model/` implements them (T1), and its model API (T4) applies them to models.
 
 | Rule | Why |
 |---|---|
@@ -57,7 +57,7 @@ Since T1:
 - **The switch** is `make T3D=1` for any game (its own build folder and ROM name, e.g. `engine-debug-t3d.z64`, so a twin without Tiny3D can sit beside it), or `GAME_T3D := 1` in a game's `game.mk` for a game that draws with it. Only then are `src/model/` and Tiny3D compiled and linked; `examples/minimal` builds without them.
 - **Placement.** The engine pins its render code and data to fixed cache positions, and a library linked in the middle would move everything behind it. Tiny3D and the module are therefore linked last in every section. A build that switches Tiny3D on and never calls it is byte-identical to its twin. With the module linked, the pinned code and data and the hot map are unchanged and the only code that moves is a group of cold maths-library functions (`tools/layout_twin.py` checks it in CI); on the console that build benchmarks within ±0.2 % of its twin.
 - **Cost of using it:** 32 KB of static RAM and 16 KB of ROM in the demo, 26.1 KB of heap for a scene that draws with it (its matrix ring and camera matrices, freed when the scene ends) and 1 KB for the run. Tiny3D's particle program is linked only if a game calls it.
-- **The example** `examples/t3d` is one scene with the engine floor, a CPU-path pillar and a Tiny3D shape built in C; the guide quotes it, and CI checks that the quotes are the file's code.
+- **The example** `examples/t3d` is one scene with the engine floor, a CPU-path pillar, a Tiny3D shape built in C and two models from Blender drawn through the model API (a lantern, and a water pane with a translucent, scrolling part); the guides quote it, and CI checks that the quotes are the file's code.
 
 ## Assets
 
@@ -67,7 +67,7 @@ A model for Tiny3D is authored in Blender with [Fast64](https://github.com/Fast-
 2. Every tile field of a Fast64 material must be set explicitly: Blender stores only properties that were set, and the importer reads some without defaults.
 3. The material's texture format must be the sprite's; left at the default, Fast64's own texture-memory check fails the export.
 
-Not yet possible through this route, and what that means for the second showcase's art: a texture cannot scroll (the importer does not read Fast64's UV scroll, and a recorded block cannot change tile settings); translucent materials still write depth and are not sorted; baked vertex colours are multiplied by the scene's light unless the scenery is drawn in an unlit pass of its own; fog is not bridged yet. These go to the model API (T4, T5a).
+What the route could not do at T3, and what the model API (T4) made of it: a texture scrolls from code (`model_set_scroll()`, a per-draw offset Tiny3D adds to the coordinates; the importer still does not read Fast64's UV scroll); translucent materials draw without depth writes after everything opaque (`model_draw_translucent()`), not yet sorted against each other (T5a); baked vertex colours show as authored in an unlit pass (`NULL` as the light); fog is bridged, the same fraction at the same depth as the CPU path. Still not possible: shadows and colliders from a model (T5b), skinned and animated models (Phase 5).
 
 ## Limits to plan around
 
@@ -81,7 +81,7 @@ Not yet possible through this route, and what that means for the second showcase
 
 Each stage is developed by an agent in its own git worktree against a written brief, reviewed by a second agent that did not write it, integrated as one commit, and accepted only after an unattended chain of ROMs on the Analogue 3D that starts with an anchor of the tree before. A stage's commit carries its docs, its README change and its roadmap row. Through the whole phase the CPU path must stay what it is: the same pinned layout, bit-identical RDP output for plain materials (a golden capture of 24 benchmark steps), and benchmarks within ±1 % in a build that links Tiny3D.
 
-**Next:** the cost table in the guide from T2's console figures, with the second showcase's concept and budget sheet put to the owner for approval before any modelling.
+**Next:** T4's console sitting (the model API against the build before it, the bridges' pictures on the console), then T5a and T5b (many and large models; shadows and colliders from models) beside the second showcase's grey-box.
 
 ## Where things are
 

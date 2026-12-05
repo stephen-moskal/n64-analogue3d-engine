@@ -9,8 +9,9 @@ importer reads set:
     t3d_opaque_textured   opaque, a CI4 texture repeating on both axes, lit
     t3d_opaque_vcol       opaque, the vertex colours ("Col"), lit
     t3d_cutout            a CI4 texture with transparent texels, alpha-compared
-    t3d_translucent       blended, the primitive colour's alpha (0.5): NOT YET DRAWN
-                          CORRECTLY (it writes Z and is not sorted; T4/T5a fix it)
+    t3d_translucent       blended, the primitive colour's alpha (0.5): drawn without
+                          Z writes by model_draw_translucent(), after every opaque
+                          surface; not sorted against other translucent objects (T5a)
 
 and a note object. Fast64 must be installed and enabled (docs/BLENDER_SETUP.md).
 
@@ -218,12 +219,14 @@ def make_material(kind, name, obj, image=None):
     mat = _create_f3d_material(obj, preset)
     mat.name = name
     if kind == "translucent":
-        # Not yet drawn correctly: Tiny3D draws it with Z writes on and unsorted (T4, T5a)
-        mat["t3d_note"] = "translucent: not yet drawn correctly (Z writes, no sorting): T4/T5a"
+        # Where it must be drawn: the module draws it without Z writes, but only
+        # model_draw_translucent() after everything opaque shows what is behind it
+        mat["t3d_note"] = ("translucent: draw with model_draw_translucent() after every opaque surface "
+                           "(no Z writes); not sorted against other translucent objects until T5a")
     f3d = mat.f3d_mat
     rdp = f3d.rdp_settings
     rdp.g_mdsft_cycletype = "G_CYC_1CYCLE"          # 2-cycle halves the RDP's fill rate
-    rdp.g_fog = False                                # the module's fog bridge comes with T4
+    rdp.g_fog = False                                # not read: the module's pass decides fog
     rdp.g_cull_back = True
     rdp.g_cull_front = False
     rdp.g_tex_gen = False
@@ -327,7 +330,7 @@ NOTE = (
     "Model at the origin, +Z up (the engine's +Y)\n"
     "Materials: t3d_opaque_textured, t3d_opaque_vcol,\n"
     "t3d_cutout, t3d_translucent (1-cycle, fog off)\n"
-    "t3d_translucent: not yet drawn correctly (T4)\n"
+    "t3d_translucent: model_draw_translucent(), last\n"
     "Textures: PNGs in <game>/assets/ (top level)\n"
     "with a .mksprite sidecar (--format CI4)\n"
     "Export: tools/blender_model_export.py" % MODEL_SCALE_DEFAULT

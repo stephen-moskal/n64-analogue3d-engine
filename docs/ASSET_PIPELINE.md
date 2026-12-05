@@ -194,7 +194,7 @@ Each rule exists because breaking it asserts, crashes or misdraws on the console
 | `combiner` | a combiner input Fast64 does not write | `combiner1.A is 12, not a colour-combiner input Fast64 writes` | set the combiner again in Fast64 |
 | `cycle-type` | Copy or Fill | `Cycle Type is Fill: copy and fill modes are for rectangles, never triangles (fill mode crashes the console)` | 1 Cycle |
 | `render-mode` | Advanced on; a preset the engine does not support (Intersecting, Add, No Op, Cloud, Terrain, Overlay, No ZBuf); cycle 2 naming another surface than cycle 1 in 1-cycle mode; a 2-cycle material whose cycle 1 is not Fog Shade, Fog Primitive or Pass | `in 1-cycle mode Render Mode cycle 2 ('Cutout') must name the same surface as cycle 1 ('Opaque'): Tiny3D's importer takes the Z mode and alpha compare of both cycles` | the presets of [4](#materials) |
-| `fog` | fog on with a combiner that reads Shade Alpha (fog on alone: a warning) | `Fog is on and the alpha combiner reads Shade Alpha: with fog the shade alpha holds the fog factor` | fog off |
+| `fog` | fog on with a combiner that reads Shade Alpha (fog on alone: a warning that the switch is not read, the pass decides) | `Fog is on and the alpha combiner reads Shade Alpha: with fog the shade alpha holds the fog factor` | the alpha from elsewhere; or fog off and the model drawn in a pass with `.fog = false` |
 | `texture-missing` | the combiner uses a texture with no image; Texture 1 used without Texture 0 (the importer scales coordinates by Texture 0's size); an image name that is not a PNG under the assets folder; a name two PNGs share anywhere under it; a PNG that is not at the top of the assets folder (the importer would name `rom:/models/x.sprite`, which is not built); a `.PNG` (or other case) extension, which neither the importer nor the build sees; a texture reference; after the importer, a texture path that is not the built sprite | `Texture 0 Stone Texture is not a PNG in examples/t3d/assets: Tiny3D's importer finds a texture by its image's name, which must be the file's name ("stone.png")` | save the PNG at the top of the assets folder, name the image as the file |
 | `texture-unused` | an image in a texture slot the combiner does not use | `Texture 1 has an image (i4.png) the combiner does not use: Tiny3D's importer loads it anyway` | remove the image |
 | `texture-format` | Fast64's Format is not the sprite's; a sidecar without `--format` (or AUTO); `--detail` | `Texture 0 Format is RGBA16 in Fast64, but stone.png becomes a CI4 sprite (stone.mksprite)` | set Format (the script does) or change the sidecar |
@@ -264,10 +264,11 @@ The engine's model API does it ([MODELS.md](MODELS.md), the whole guide); `examp
     model_load(&pane, EXAMPLE_PANE_PATH);
 ```
 
-In the Tiny3D pass, with a matrix: one of its own for a model that never moves (`model_matrix_alloc()`, written once), or this frame's slot from `model_frame_matrix()` when it moves. Afterwards the pass's state is back, so a model may be drawn anywhere in the pass:
+In the Tiny3D pass, with a matrix: one of its own for a model that never moves (`model_matrix_alloc()`, written once), or this frame's slot from `model_frame_matrix()` when it moves. Afterwards the pass's RDP mode and draw flags are back (not the colours a material set: [MODELS.md](MODELS.md#4-drawing)), so a model may be drawn anywhere in the pass:
 
 ```c examples/t3d/example_model.c
-    // In the pass; the pass's state is back after it, so more Tiny3D drawing may follow
+    // In the pass; its RDP mode and draw flags are the pass's again after it, so
+    // more Tiny3D drawing may follow (it sets the colours it reads: MODELS.md, 4)
     model_draw(&lantern, lantern_matrix);
 ```
 
@@ -286,10 +287,10 @@ A game's files include `model/model.h` only: no Tiny3D header is needed to hold 
 ## 10. Limits and what is not supported yet
 
 - **No skinned meshes, armatures, shape keys or animations** (Phase 5): the export and the checker refuse them.
-- **Fog comes from the pass** (T4): the scene's fog fogs every material of a fogged pass; Fast64's fog switch is not read ([MODELS.md](MODELS.md#6-the-fog-bridge)).
+- **Fog comes from the pass** (T4): the scene's fog fogs every material of a fogged pass, unshaded ones included (their triangles are sent shaded then); Fast64's fog switch is not read ([MODELS.md](MODELS.md#6-the-fog-bridge)).
 - **Translucent materials** draw without Z writes through `model_draw_translucent()` (T4), after every opaque surface; they are not sorted back to front against other models or the CPU path's translucent objects until T5a. The checker warns for each (where to draw it); a budget of `translucent_materials: 0` refuses them.
 - **No shadows or colliders** from a model (T5b).
-- **A model and the pass's state:** since T4 `model_draw()` restores the pass's RDP mode, combiner, draw flags and vertex effect after the model; a model drawn with Tiny3D's own `t3d_model_draw()` still leaves its last material's state set.
+- **A model and the pass's state:** since T4 `model_draw()` restores the pass's RDP mode with its combiner, Tiny3D's draw flags and its vertex effect after the model, but not the prim, env and blend colours its materials set (libdragon's mode stack does not hold them; [MODELS.md](MODELS.md#4-drawing)); a model drawn with Tiny3D's own `t3d_model_draw()` still leaves all of its last material's state set.
 - **Texture references** (Fast64's "Use Texture Reference", a texture chosen at run time) are refused: the engine has no callback for them yet.
 - **Two textures in a material**: both non-CI, or one CI file in both slots (a CI with a non-CI texture, or two different CI textures, is refused); Texture 0 always (Texture 1 alone is refused); no detail textures; a mipmapped texture only alone and in 1-cycle mode.
 - **Tiny3D's lighting** is diffuse per vertex (ambient and sun from the engine, [RENDER_PATHS.md](RENDER_PATHS.md#1-the-two-paths-in-one-table)), no specular highlight: bake light into `Col` for a look that does not depend on the scene's sun, and draw such a model in a pass with `NULL` as its light (unlit) so the colours are shown as baked.

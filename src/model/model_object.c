@@ -71,11 +71,16 @@ void model_object_draw(SceneObject *obj, const Camera *cam, const LightConfig *l
     // What the scene's pass did not draw, in a pass of its own (or in the pass
     // a custom draw left open around the call): the whole model, or after the
     // batch its translucent parts (the engine calls an object flagged
-    // SCENE_OBJ_TRANSLUCENT after every opaque one, back to front)
+    // SCENE_OBJ_TRANSLUCENT after every opaque one, back to front). Its own
+    // pass repeats the options of the frame's last pass and whether that was
+    // unlit, so an object looks as the scene's pass drew it; the defaults when
+    // the frame has begun none
     const bool own = !model_pass_state.open;
     if (own) {
         if (!batched) model_refuse(MODEL_WHY_PASS_ALONE);
-        if (!model_pass_begin(cam, light)) return;
+        const ModelPassState *p = &model_pass_state;
+        const ModelPassOpts opts = p->frame_pass ? p->frame_opts : MODEL_PASS_OPTS_DEFAULT;
+        if (!model_pass_begin_ex(cam, (p->frame_pass && p->frame_unlit) ? NULL : light, &opts)) return;
     }
     T3DMat4FP *slot = model_frame_matrix();
     if (slot) {

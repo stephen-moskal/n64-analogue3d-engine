@@ -135,7 +135,10 @@ bool model_pass_begin(const Camera *cam, const LightConfig *light);
 //   - the lights: light's ambient and sun, and (opts->point_lights) its point
 //     lights through the calibrated falloff of model_calc.h; light == NULL is
 //     an unlit pass: no light and a white ambient, the vertex colours as
-//     authored (baked light);
+//     authored (baked light). Tiny3D's colours stop at 255 per channel: a sun
+//     whose colour times intensity passes 1 is clamped there (the CPU path
+//     is not), and a point light's view-space position stops at +-8,191
+//     units and its size at 4,096 (docs/MODELS.md, "The light bridge");
 //   - the fog: on when opts->fog and the scene's fog (atmosphere_get_fog()) is
 //     enabled, with its colour and range, so that a Tiny3D vertex and a
 //     CPU-path vertex at the same depth get the same fog; off otherwise. Every
@@ -197,6 +200,10 @@ void       model_matrix_free(T3DMat4FP *matrix);
 // A model loaded from a .t3dm file. Hold it by value (static storage or the
 // scene's own memory); a game needs no Tiny3D header for it. A zeroed Model
 // (or one whose load failed) is empty: it draws nothing and frees nothing.
+// Start from MODEL_EMPTY or static storage: model_load() frees what the Model
+// holds first, and a local or malloc'd Model left uninitialised hands it a
+// garbage pointer to free later. Do not copy a loaded Model: both copies point
+// at one ModelData, and freeing both frees it twice.
 typedef struct ModelData ModelData;     // the module's: the file, its blocks, the part table
 typedef struct {
     ModelData *data;                    // NULL: empty
@@ -211,18 +218,26 @@ typedef struct {
     uint32_t   file_bytes;
 } Model;
 
+// An empty Model, for one that is not in static storage:
+//   Model m = MODEL_EMPTY;   or   *heap_model = MODEL_EMPTY;
+#define MODEL_EMPTY ((Model){0})
+
 // Loads `path` (rom:/models/<name>.t3dm) into m: the file, every texture its
 // materials use (Tiny3D loads a texture at a material's first draw, which
 // cannot happen while a frame records), and the draw recorded into blocks:
 // one per material (its whole state) and one per part (its vertex loads and
-// triangles). Update code only (on_init), after model_start(). False, leaving
-// m empty and logging why, when the file is missing, is not a .t3dm of the
-// version Tiny3D reads, names a texture the ROM does not hold, has more than
-// MODEL_MAX_MATERIALS materials or a skeleton (Phase 5), when Tiny3D cannot
-// start or a frame records, or when the heap is out before the file loads.
-// (Tiny3D's own loader asserts on a file it cannot allocate.) Costs the
-// file's size, the blocks (a few hundred bytes per part and material) and the
-// textures (shared with other models through Tiny3D's texture cache).
+// triangles). Update code only (on_init), after model_start(). What m held is
+// freed first. False, leaving m empty, when the file is missing, is not a
+// .t3dm of the version Tiny3D reads, names a texture the ROM does not hold,
+// has more than MODEL_MAX_MATERIALS materials or a skeleton (Phase 5), when
+// Tiny3D cannot start, or when the heap is out before the file loads; debug
+// builds log each reason once, with the first file it refused. While a frame
+// records it refuses before touching m (logged once): a model m holds stays
+// loaded. (Tiny3D's own loader asserts on a file it cannot allocate.) Costs
+// the file's size, the blocks (about 680 bytes each in the example's pane: one
+// per part and one per material, so a model of many small parts takes more
+// for its blocks than for its file) and the textures (shared with other
+// models through Tiny3D's texture cache).
 bool model_load(Model *m, const char *path);
 
 // Frees m once the frames that may still draw it have run: everything it
@@ -233,10 +248,18 @@ void model_free(Model *m);
 
 // Draws m's opaque parts (every part without a translucent material) with
 // `matrix`, in a pass: a model matrix the game keeps (model_matrix_alloc())
-// or this frame's slot (model_frame_matrix()); NULL draws nothing. Afterwards
-// the RDP mode, the combiner, Tiny3D's draw flags and vertex effect are what
-// the pass set, whatever m's materials did. Outside a pass it draws nothing
-// (logged once). Counted in model_stats().
+// or this frame's slot (model_frame_matrix()); NULL draws nothing. The RSP
+// reads the matrix from RDRAM when it runs the draw: one of the game's own
+// making lies in uncached memory, as those two do, or is written back from
+// the data cache (data_cache_hit_writeback()) before the frame ends.
+// Afterwards these are what the pass set, whatever m's materials did: the RDP
+// mode with its combiner (rdpq's mode stack: pushed before, popped after),
+// Tiny3D's draw flags and its vertex effect. Not restored, because the mode
+// stack does not hold them: the prim, env and blend colours (a material sets
+// them; a cut-out's alpha compare writes its threshold into the blend colour)
+// and the fog colour (only the pass sets it), and the tiles. Tiny3D drawing of
+// the game's own after a model sets the colours it reads. Outside a pass it
+// draws nothing (logged once). Counted in model_stats().
 void model_draw(const Model *m, const T3DMat4FP *matrix);
 
 // Draws m's translucent parts: blended, Z read without Z write, so what is
@@ -292,9 +315,11 @@ int  model_material_find(const Model *m, const char *name);
 // and no tile change. False (nothing changes; logged) for an index out of
 // range, a material without a texture, one with a vertex effect of its own
 // (Fast64's texture generation), or a side that does not repeat (clamped, or
-// not a power of two). A scrolled material's texture coordinates must stay
-// within +-(1,024 - the texture's size) texels: Tiny3D's sum saturates at
-// +-1,024 texels.
+// not a power of two). The offset runs over one repeat of the texture: its
+// size times 2^shift (Tiny3D's tile shift, libdragon's scale_log), twice that
+// along a mirrored side (model_scroll_period()). A scrolled material's texture
+// coordinates must stay within +-(1,024 - one repeat) texels: Tiny3D's sum
+// saturates at +-1,024 texels.
 bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_second);
 
 // --- Scene objects that draw a model ---
@@ -313,14 +338,24 @@ bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_se
 //     its own: the translucent parts of a batched object, the whole model of
 //     an object no batch drew. A pass costs what RENDER_PATHS.md section 3
 //     says and counts against MODEL_PASSES_PER_FRAME: flag the objects with
-//     translucent parts and keep them few (instance tables: T5a).
+//     translucent parts and keep them few (instance tables: T5a). That pass
+//     takes the options of the frame's last pass begun before it, and is
+//     unlit when that pass was (light NULL), so the translucent parts of an
+//     unlit, unfogged or dithered scene look like its pass; in a frame that
+//     has begun no pass, the defaults and the scene's light.
 #define MODEL_OBJECT(model)  .on_draw = model_object_draw, .data = (void *)(model)
 
 // The on_draw callback (scene.h's signature)
 void model_object_draw(SceneObject *obj, const Camera *cam, const LightConfig *light);
 
 // In a pass: draws the opaque parts of the scene's visible model objects;
-// returns how many objects it drew
+// returns how many objects it drew. All or nothing: it takes one slot per
+// object in one call, and when fewer are left of the frame's
+// MODEL_FRAME_MATRICES (the ring slots the frame's other draws took count) it
+// draws none (returns 0; logged once). The engine's call of each object then
+// tries a pass of its own per object (a pass and a slot each), so few if any
+// are drawn: keep MODEL_FRAME_MATRICES above the frame's moving objects plus
+// its model objects.
 int  model_draw_objects(const Scene *scene);
 
 // --- State, for overlays and logs ---
@@ -328,9 +363,13 @@ int  model_draw_objects(const Scene *scene);
 typedef struct {
     bool     running;          // Tiny3D has started (it stays up)
     uint32_t heap_bytes;       // the scene's ring and camera matrices (0 after model_release)
+    // In update code the frame's draw has not run yet: the current frame's
+    // counts hold only what the update took (usually 0); read the _last fields
     uint16_t matrices;         // slots the current frame has taken
+    uint16_t matrices_last;    // ... the frame before
     uint16_t matrices_peak;    // the most one frame has taken since model_start() allocated the ring
     uint16_t passes;           // passes the current frame has begun
+    uint16_t passes_last;      // ... the frame before
     uint32_t refused;          // model_frame_matrix() NULLs and model_pass_begin() falses since the start
     uint32_t unended;          // passes the game left open (ended by the module) since the start
     // What model_draw*() submitted to Tiny3D (triangles before culling, vertices

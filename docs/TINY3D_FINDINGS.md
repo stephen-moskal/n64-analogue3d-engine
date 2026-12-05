@@ -13,10 +13,10 @@ What this project found in [Tiny3D](https://github.com/HailToDodongo/tiny3d) and
 |---|---|---|---|---|
 | R1 | `t3d_viewport_set_projection_matrix()` on a viewport whose camera matrix was never set divides 0 by 0 | `t3d.c:735-741` → `t3dmath.c:66-78` (`t3d_mat4_to_frustum` normalises planes of a zero matrix) | An FPU exception on the console and in ares | The module writes the projection matrix into the viewport directly and then sets the view matrix (`src/model/model.c`) |
 | R2 | Two textures of one material are uploaded one after the other, and each upload sets the TLUT mode from its own sprite | `t3dmodel.c:402-405` with libdragon's `rdpq_sprite.c:25` | A material that mixes a palettised (CI) texture with a non-CI one draws one of them wrong: the second texture's mode wins | `tools/model_check.py` refuses the mix (rule `texture-pair`) |
-| R3 | A translucent material still writes Z | the importer's mode mask has no Z-update bit (`materialParser.cpp:279`), and a frame's mode sets Z read and write | Translucent surfaces hide what is drawn after them | The checker warns at every translucent material, and a game's budget can refuse them (`translucent_materials: 0`); a proper translucent pass comes with the model API (T4, T5a) |
+| R3 | A translucent material still writes Z | the importer's mode mask has no Z-update bit (`materialParser.cpp:279`), and a frame's mode sets Z read and write | Translucent surfaces hide what is drawn after them | Since T4 the module records a translucent material's block with Z writes off and draws such parts with `model_draw_translucent()`, after everything opaque ([MODELS.md](MODELS.md#8-translucent-parts)); sorting them is T5a's. The checker warns at every translucent material (where to draw it), and a game's budget can refuse them (`translucent_materials: 0`) |
 | R4 | `T3D_FLAG_NO_LIGHT` is declared and read nowhere | `t3d.h:65` (no other use in `src/`) | Setting the flag does not switch lighting off | "Unlit" in the module is no lights and a white ambient colour |
 | R5 | The library is built without `NDEBUG` | `Makefile:28-29` (the `-DNDEBUG` line is commented out) | Tiny3D's asserts stay in a game's release build (577 bytes of strings in the demo, plus the checks) | Accepted and documented ([RENDER_PATHS.md](RENDER_PATHS.md)) |
-| R6 | `t3d_model_load()` asserts on a file that is missing or of another version | `t3dmodel.c:190-192` | A missing model stops the game at load | Until the model API (T4) offers a load that fails safely, the build guarantees the file exists |
+| R6 | `t3d_model_load()` asserts on a file that is missing or of another version | `t3dmodel.c:190-192` | A missing model stops the game at load | `model_load()` (T4) checks the file, its header and its textures before calling it and leaves an empty model instead (logged). A file Tiny3D cannot allocate still asserts |
 | R7 | Tiny3D declares a libdragon-internal function itself | `t3d.c:16` (`extern void __rdpq_autosync_use(uint32_t)`, marked a temporary hack) | Nothing today; a libdragon that renames it breaks the link | The engine depends on the same symbol ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 9): one item on both upgrade checklists |
 
 By design, but worth knowing:
@@ -28,6 +28,8 @@ By design, but worth knowing:
 - **Tiny3D's Makefile links its objects into one relocatable object** (`ld -r`) named `libt3d.a`, whose single `.data` section holds all three RSP programs. `tools/t3d_build.sh` repacks the objects as a real archive, so a game links only what it calls.
 - **A vertex load takes 1 to 70 vertices** (`T3D_VERTEX_CACHE_SIZE`); larger geometry is split into several loads.
 - **Lighting is per vertex and diffuse only**: an ambient colour and up to seven directional or point lights, no specular highlight.
+- **A light's colour is 8 bits per channel**, so a light brighter than white cannot be given (the engine's sun runs to intensity 2); `t3d_light_set_exposure()` scales the lit colour before its clamp ([MODELS.md](MODELS.md#7-the-light-bridge)).
+- **A point light's position and size are clamped** (`t3d.c:288-301`): the position, taken into view space, is stored in 16 bits at a quarter of a unit, so ±8,191 units from the camera per axis; the size is clamped to 4,096 units (`size / 0x2000` to 0.5). A light beyond either lights as if it stood at the clamp.
 - **Clipping happens at the near plane with clamped depth**, where the engine's CPU path rejects triangles behind it: the paths can differ where geometry crosses the near plane.
 
 ## The model importer (`tools/gltf_importer/`)
@@ -67,6 +69,7 @@ Around the importer, not in it:
 | R2, R3 | read `set_texture` / `t3d_model_draw_material` and the importer's mode mask; if fixed, relax the checker's rules and update [ASSET_PIPELINE.md](ASSET_PIPELINE.md) |
 | R4, R5, R6 | grep `T3D_FLAG_NO_LIGHT`, the Makefile's `NDEBUG` line, the asserts in `t3d_model_load()` |
 | R7 | the link fails if libdragon renames `__rdpq_autosync_use` |
+| The point light's clamps and the light colour's 8 bits | read `t3d_light_set_point()` and `t3d_light_set_ambient()`; update [MODELS.md](MODELS.md#7-the-light-bridge)'s limits |
 | I1–I14 | `tools/model_check.py --selftest` models the importer's behaviour: read each rule's importer lines again, and re-export the example's model |
 | The layout | `tools/layout_twin.py` in CI (a build with Tiny3D linked against its twin); the console twin of [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · T1" |
 | The frame-queue rules | the example's self-check ROM (`make GAME=examples/t3d TOUR=1`) on the console: resets, the validator, late frames |

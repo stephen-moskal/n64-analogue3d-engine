@@ -575,14 +575,17 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
         info["class"] = "decal"
 
     if info["fog"]:
-        rep.warn("fog", "%s: Fog is on (Geometry Mode > Fog): the engine's fog bridge to Tiny3D comes with "
-                 "stage T4, so the material draws unfogged until then; and Tiny3D's fog takes the shade "
-                 "alpha" % where)
+        rep.warn("fog", "%s: Fog is on (Geometry Mode > Fog), and the engine does not read it: the module's "
+                 "pass fogs every material by the scene's fog, with this switch on or off, unshaded "
+                 "materials included (sent shaded then), and a pass with .fog = false fogs none "
+                 "(docs/MODELS.md, 'The fog bridge'). Turn Fog off; in a fogged pass Tiny3D's fog takes "
+                 "the shade alpha" % where)
         for key, cc in (("combiner1", cc1), ("combiner2", cc2)):
             if (key == "combiner1" or two) and _uses_shade_alpha(cc):
                 rep.error("fog", "%s: Fog is on and the alpha combiner reads Shade Alpha: with fog the shade "
-                          "alpha holds the fog factor, not the vertex alpha. Turn Fog off, or take the alpha "
-                          "from elsewhere" % where)
+                          "alpha holds the fog factor, not the vertex alpha. Take the alpha from elsewhere, or "
+                          "turn Fog off and draw the model in a pass with .fog = false (a fogged pass fogs it "
+                          "whatever this switch says)" % where)
                 return None
 
     # Textures: the importer loads Texture 0 and Texture 1 (whichever has an image)
@@ -1494,6 +1497,12 @@ def _selftest(tmp, verbose):
     c2 = run("cutout_255", make_model([cut255]), None)
     if not any("[cutout]" in w for w in c2.warnings):
         failures.append("cutout_255: no warning")
+    # Fog on alone: a warning that the switch is not read (the pass decides), no error
+    fogw = _f3d(False)
+    fogw["rdp_settings"]["g_fog"] = 1
+    fw = run("fog_warn", make_model([{"name": "mist", "extras": {"f3d_mat": fogw}}]), None)
+    if not any("[fog]" in w and "does not read it" in w for w in fw.warnings):
+        failures.append("fog_warn: no warning, or the old one: %s" % fw.warnings)
 
     # The total budget over two models
     total = check_total([os.path.join(models, "good.glb"), os.path.join(models, "vcol.glb")], assets, tmp)

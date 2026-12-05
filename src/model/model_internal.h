@@ -12,9 +12,16 @@ typedef struct {
     bool     fog;               // the open pass's blender reads the shade alpha (the fog bridge)
     uint32_t drawflags;         // the Tiny3D draw flags it set (restored after every model)
     uint32_t frame;             // counts the frames model_frame_sync() has seen: tells frames apart
+    // The frame's last pass begun, for a model object that opens a pass of its
+    // own after it (model_object.c): its options and whether it was unlit.
+    // Cleared when a new frame begins
+    bool          frame_pass;   // the current frame has begun a pass
+    bool          frame_unlit;  // its light was NULL
+    ModelPassOpts frame_opts;
     // What model_draw*() submitted: this frame so far, and the frame before
     uint32_t triangles, vertices, draws;
     uint32_t triangles_last, vertices_last, draws_last;
+    uint16_t matrices_last, passes_last;    // the ring's counts of the frame before
 } ModelPassState;
 
 extern ModelPassState model_pass_state;

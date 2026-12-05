@@ -39,7 +39,8 @@ void example_models_load(Scene *scene) {
 }
 
 void example_models_draw(void) {
-    // In the pass; the pass's state is back after it, so more Tiny3D drawing may follow
+    // In the pass; its RDP mode and draw flags are the pass's again after it, so
+    // more Tiny3D drawing may follow (it sets the colours it reads: MODELS.md, 4)
     model_draw(&lantern, lantern_matrix);
 }
 

@@ -45,6 +45,8 @@ static int heap_used(void) {
     return hs.used;
 }
 
+// Called from the frame callback, before the frame's draw: the module's
+// counts are the frame before's (the _last fields)
 static void row(const char *what) {
     FrameTimeStats ft;
     frametime_get(&ft, engine_frame_budget_ms());
@@ -52,9 +54,10 @@ static void row(const char *what) {
     model_stats(&ms);
     debugf("T3D_EXAMPLE,%s,t=%.0f,fps=%.1f,late=%d,torn=%d,cpu_ms=%.2f,t3d=%d,matrices=%u,peak=%u,passes=%u,"
            "refused=%lu,model_heap=%lu,tris=%lu,verts=%lu,draws=%lu,heap=%d\n", what, (double)elapsed,
-           (double)ft.fps, ft.late, ft.torn, (double)ft.cpu_avg_ms, ms.running, ms.matrices, ms.matrices_peak,
-           ms.passes, (unsigned long)ms.refused, (unsigned long)ms.heap_bytes, (unsigned long)ms.triangles_last,
-           (unsigned long)ms.vertices_last, (unsigned long)ms.draws_last, heap_used());
+           (double)ft.fps, ft.late, ft.torn, (double)ft.cpu_avg_ms, ms.running, ms.matrices_last,
+           ms.matrices_peak, ms.passes_last, (unsigned long)ms.refused, (unsigned long)ms.heap_bytes,
+           (unsigned long)ms.triangles_last, (unsigned long)ms.vertices_last, (unsigned long)ms.draws_last,
+           heap_used());
 }
 
 #if ENGINE_TOUR
