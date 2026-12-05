@@ -18,6 +18,8 @@ What this project found in libdragon itself while building the engine: behaviour
 | 8 | `RSP_WAIT_LOOP` checks the clock before it checks the RSP | `include/rsp.h:554-557` | "wait loop timed out" reported for an idle RSP after a long interrupt | The RDP capture waits without a time limit before `rspq_wait()` | (P3 S1) |
 | 9 | A triangle marks only its one tile as in use | `src/rdpq/rdpq_tri.c:426-434` | The validator reports "tile 1 might be busy, SYNC_TILE is missing" when a detail or mipmap tile is changed | The effects' bind marks the other tiles itself | (S11b) |
 | 10 | A deferred call's flags are never initialised | `src/rspq/rspq.c:1767-1774` | `rspq_call_deferred()` may wait for the RDP or not, by what the heap held | Not affected: the engine only defers with the RDP wait | (S11b review) |
+| 11 | The SYNC_FULL hold ends at the RSP's next buffer switch or SYNC_FULL, not when the RDP has finished | `include/rsp_queue.inc:856`, `:895-900`; `src/rdpq/rsp_rdpq.S:553-601` | The RDP can sit idle with a frame's commands held back; a frame's first command (the Z clear's fence) waits out the RDP's work on the frame before | The frame queue; the RSP span and the three-clock budget account for it | (P4 T2) |
+| 12 | Registering an interrupt handler is not safe against that interrupt | `src/interrupt.c:146-157`, `:476-479` | A handler registered while its interrupt can fire may run a broken list once | The engine registers its SP handler with interrupts off | (P4 T2 review) |
 
 ## 1. The RDP validator tears the picture (D18)
 
@@ -130,6 +132,27 @@ So against the filtered modes four fifths of the picture move one way by half a 
 
 **Suggested fix.** `call->flags = waitrdp ? RSPQ_DCF_WAITRDP : 0;`
 
+## 11. What ends the SYNC_FULL hold
+
+**What happens.** After `RDPQCmd_SyncFull` sends a `SYNC_FULL` (the end of every frame, and every `rdpq_fence()`), the RSP sets `RDPQ_SYNCFULL_ONGOING` and keeps running. It keeps writing the following RDP commands into the RDP's RDRAM buffer, but it no longer writes `DP_END`, so the RDP sees none of them. The DP interrupt does not end the hold: its handler only clears the signal `SIG_RDPSYNCFULL` (`src/rdpq/rdpq.c:443`). The held commands are handed over only at one of two points:
+
+- **the RSP's next RDP buffer switch** (`RSPQCmd_RdpSetBuffer`, `include/rsp_queue.inc:856`): the current 64 KB dynamic buffer is full (not necessarily the frame's first 64 KB), or a block with RDP commands of its own runs. Before switching, the RSP spins until the RDP is idle;
+- **the next `SYNC_FULL`** (`src/rdpq/rsp_rdpq.S:553-601`), which first waits until `SIG_RDPSYNCFULL` and `SIG_SYNCPOINT` are clear, that is, until the CPU has taken the previous one's DP interrupt and any pending syncpoint. `rdpq_fence()` is such a `SYNC_FULL` plus a wait for the RDP to go idle (`RDPQCmd_RdpWaitIdle`, `rsp_rdpq.S:500-512`); `rdpq_clear_z()` and `rspq_wait()` use it.
+
+The append path (`RSPQCmd_RdpAppendBuffer`, `rsp_queue.inc:895-900`), libdragon's triangle code (`rsp_rdpq_tri.inc:506`, `:524-535`) and Tiny3D's (`rspq_triangle.rspl:472`, `:517-521`) all skip `DP_END` while the flag is set. The fence's wait loops do not check for a high-priority request, so an audio mix job queued meanwhile waits until the RDP has finished the frame before.
+
+**What it means here.** The earlier wording in this project ("the RSP sends no further RDP command until the RDP has finished that frame") was wrong in both directions: the RSP does go on, and the RDP's finishing releases nothing. Every scene frame starts with `rdpq_clear_z()` (`src/scene/scene.c`), whose fence ends the previous frame's hold only after the RDP has finished that frame and then starts a new hold over the frame's own draws. So the RSP never prepares frame N+1's draws while the RDP draws frame N; within a frame the two overlap only after the first release; and a frame whose RDP commands fit one buffer reaches the RDP only at its own end. Read in the source by the T2 stage and its reviewer; how long the wait at a frame's start is on the console is measured by Bench = T3D ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T2").
+
+**No public way around it.** libdragon's other Z clear, through the RDP (`__rdpq_clear_z()`'s fallback, `src/rdpq/rdpq_attach.c`), attaches the Z-buffer as the colour image and ends with `rdpq_detach()`, which sends a `SYNC_FULL` itself. Bench = T3D's experiment clears Z with public rdpq calls of its own.
+
+## 12. Registering an interrupt handler is not atomic
+
+**What happens.** `register_SP_handler()` (and its siblings; `src/interrupt.c:476-479`) calls `__register_callback` (`:146-157`), which links the new node in at the head of the list before it sets the node's `next` and `callback`, with interrupts enabled. An SP interrupt in that window calls through an unset pointer, or, if the memory happens to be zero, runs a list that ends at the new node and skips libdragon's own `rspq_sp_interrupt`: the syncpoint signal then stays set and the RSP waits at the next syncpoint for ever. New handlers go to the front of the list, so one registered after rspq's runs before it. Read in the source (the T2 stage's review); not reproduced.
+
+**In the engine.** The RSP span's handler is registered once, with interrupts disabled (`src/engine/rsp_span.c`), as libdragon does for its own VI handler list (`src/vi.c:772`).
+
+**Suggested fix.** Fill the node in before linking it, or disable interrupts inside `__register_callback`.
+
 ## By design, but worth knowing
 
 Not defects: limits and rules of the library that cost this project time. Each is explained where the engine meets it.
@@ -137,7 +160,7 @@ Not defects: limits and rules of the library that cost this project time. Each i
 - **A mixer channel is limited to the output rate unless raised**, and release builds do not check: a faster sound asserts `frequency … exceeds configured limit` in a debug build when it starts. Opus is always 48 kHz. `snd_init()` raises each channel group's limit to its fastest sound (D30, [AUDIO.md](AUDIO.md)).
 - **Compressed `.wav64` audio seeks only to skip points**, and there are none unless `audioconv64 --wav-seek` adds them: muted music restarts from the top ([AUDIO.md](AUDIO.md)).
 - **Any `.wav64` use links the Opus and ULC decoders** (about 40 KB); decoding Opus needs the full decoder (about 94 KB more RAM), which the engine makes opt-in (`make SND_OPUS=1`).
-- **After every `SYNC_FULL` the RSP sends no RDP command until the RDP has finished the frame** (a workaround for an RDP hardware bug). The CPU stalls on it unless the frame is recorded into a queue first: the engine's frame queue (D38, [ENGINE.md](ENGINE.md), [HARDWARE.md](HARDWARE.md)).
+- **After every `SYNC_FULL` the RDP is handed nothing until the RSP's next buffer switch or next `SYNC_FULL`** (a workaround for an RDP hardware bug; the exact rule is finding 11). The CPU stalls on it unless the frame is recorded into a queue first: the engine's frame queue (D38, [ENGINE.md](ENGINE.md), [HARDWARE.md](HARDWARE.md)).
 - **While an rspq queue records**, `rspq_wait()`, syncpoints, deferred calls, `rspq_block_begin()` and `rspq_overlay_register()` assert; `rspq_block_run()` is allowed ([ENGINE.md](ENGINE.md)).
 - **`rdpq_tex_upload_sub()` keeps tile coordinates in the whole image's space**, and tile coordinates stop at 1023: an image wider than 1024 texels asserts. The sky's 1280-texel panorama loads its pieces by hand ([SKY.md](SKY.md)).
 - **The outlined built-in fonts leave the alpha bit clear when drawn offscreen** (they blend with coverage in place of the alpha test), so a blit of cached text skips them: text cached in a `UiLayer` needs a plain monochrome font ([UI.md](UI.md#fonts-for-cached-text)).
@@ -146,6 +169,10 @@ Not defects: limits and rules of the library that cost this project time. Each i
 - **In 2-cycle mode a lone blender formula goes into the second pass** (`include/rsp_rdpq.inc:498-510`: the first pass becomes a pass-through). Fog alone on an opaque 2-cycle material is then computed in the second pass, which takes its fog factor from the next pixel (the validator warns, `rdpq_debug.c:1129-1130`). The material effects' bind adds a pass-through second pass so that fog stays in the first ([RENDERING.md](RENDERING.md), "Material effects"); libdragon then selects its transparent Z mode for that material, which is the same picture while RDP anti-aliasing is off.
 - **Interpolated mipmaps do not work with a two-pass combiner**: libdragon's RSP code asserts (`RDPQ_ASSERT_MIPMAP_COMB2`, `include/rsp_rdpq.inc:357-359`). A material has mipmaps or a detail texture, not both, and `rdpq_sprite_upload()` of a sprite with mip levels turns interpolation on by itself: set the plain combiner first.
 - **The mixer allocates a channel's sample ring the first time a sound plays on it and keeps it** (`src/audio/mixer.c:1080-1088`, `malloc_uncached`): 4,080 bytes per voice for the demo's 22 kHz VADPCM effects, up to about 33 KB once all eight voices have played. The heap therefore steps up by about 4 KB at moments that depend on timing: not a leak (found with an allocation trace in S11b; [PROFILING.md](PROFILING.md)).
+- **`rspq_queue_run()` does not flush, and a running RSP reads ahead**: the call is written without waking the RSP (`src/rspq/rspq.c:1589-1616`), but an RSP that is still running fetches its commands again at every call, jump and return, so it can run commands the CPU wrote since it last woke, including a frame's first command before the CPU has finished submitting the frame. The RSP span's bookkeeping is keyed by syncpoint id for that reason.
+- **No public call says which syncpoint an SP interrupt belongs to**: the engine's handler reads libdragon's internal counter `__rspq_syncpoints_done[0]` (`rspq.c:404`), a third internal name on the upgrade checklist.
+- **With the validator on, the RSP raises an interrupt at every RDP buffer switch and waits for the CPU to acknowledge it** (`rsp_queue.inc:858-875`, `rspq.c:522-525`): another reason frame timing under the validator means nothing (finding 1).
+- **`timer_init()` is reference-counted** (`src/timer.c`), and the joypad code already holds a reference: pair every `timer_init()` with a `timer_close()`.
 - **Fixed upstream already:** the RSP crash in `rspq_highpri_sync` (D28, a race between the mixer's high-priority work and a buffer switch) is fixed by libdragon `7c57c409d`, which the pin includes.
 
 ## After a libdragon upgrade
@@ -164,5 +191,7 @@ Go through the findings again; an upgrade may fix one, and a workaround that is 
 | 8 (wait loop) | Debug → RDP Log → Capture with the capture's own wait removed | the extra wait can go |
 | 9 (tiles in use) | the link: `__rdpq_autosync_use` is an internal symbol the engine declares itself (`texture_fx.c`), and a rename fails the build; the `FIXME` in `rdpq_tri.c`; Bench = Material under the validator with `texture_tiles_in_use()` disabled | the marking can go |
 | 10 (deferred flags) | read `__rspq_call_deferred()` | nothing to change in the engine |
+| 11 (the hold) | read `RDPQCmd_SyncFull`, `RSPQCmd_RdpSetBuffer` and the triangle code's `DP_END` writes; Bench = T3D's fence steps on the console (`rsp_start_wait_ms`, the RDP-clear steps) | rewrite RENDER_PATHS.md section 3's frame model and HARDWARE.md |
+| 12 (handler list) | read `__register_callback`; the link fails if `__rspq_syncpoints_done` is renamed | the interrupt-off wrapper can go |
 
 Also after an upgrade: `libdragon make clean` (asset formats), the layout checkers (`hot_text.py`, `hot_data.py`: they name libdragon symbols and sections), the golden RDP capture, and a full benchmark baseline ([WORKFLOW.md](WORKFLOW.md), [HARDWARE.md](HARDWARE.md)).

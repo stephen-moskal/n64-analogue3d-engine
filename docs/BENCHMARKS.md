@@ -1766,3 +1766,41 @@ The asset pipeline ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)) changes no engine co
 - **60 FPS, 0 late frames; 2.64 ms of CPU a frame** (2.61 ms before the model: T1); ten resets 0 bytes; the validator on for 300 frames: 0 errors. The cube, drawn before the model in the same pass, keeps its flat colours, and no stone texel shows on the pillar or the floor: no state leaks between them.
 - **Heap:** 4,448 bytes for the model, its texture and its recorded block (ares, the stage's probe).
 - **An unattended run of the T1 example** (the ROM left on the console between sittings): 5,850 s, 586 rows, every one at 60.0 FPS with 0 late and 0 torn frames, the heap constant at 834,568 bytes.
+
+## Phase 4 · T2 the RSP's clock and Bench = T3D (2026-12-05, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The RSP span ([PROFILING.md](PROFILING.md)) and the benchmark that puts both render paths and every fill class in one ROM ([RENDER_PATHS.md](RENDER_PATHS.md) section 3). One chain with one build date: an anchor of the tree before, the stage (`BENCH_KIND="ALL AUDIO UI"`), its `LAYOUT_PAD=448` twin, Bench = T3D with a picture per step; then one more ROM, an experiment (below). Files `2026-12-05-p4-t2-*`.
+
+**The gate.** Against the anchor: 0 regressions in All, Audio (0 gaps) and UI. Every step is slower by 0.04 to 0.07 ms, the texture steps by 0.10 to 0.17 ms: the instrument and the 1.3 KB by which it moves cold code. Inside one ROM the two marks cost 0.03 ms a frame (1.95 → 1.98 ms at 64 Tiny3D pillars). The padded twin: 0 to +4 % (at most 0.04 ms). The acceptance asked for at most 0.05 ms: met for the marks, not for every step of the ROM-to-ROM comparison.
+
+**Both paths, 64 pillars, the sampler off:** the CPU path 14.73 ms of CPU a frame, Tiny3D 1.98 ms: 13 % (the limit is 25 %). Per Tiny3D object: 15 µs with the rotation builder, 7.5 µs with scale and translation, 4.4 µs with a static matrix, 26 µs without a recorded block. The 4 kHz sampler costs the CPU path 2.7 ms a frame (17.43 against 14.73 ms) and Tiny3D 0.16 ms: CPU figures come from the sampler-off steps.
+
+**The RSP span is the RDP's busy time plus the time to the first release**, in every step:
+
+| Step | Span ms | RDP busy ms | Span − RDP | FPS | Late of 240 |
+|---|---|---|---|---|---|
+| CPU path, 64 pillars | 13.67 | 8.55 | 5.1 | 60.0 | 0 |
+| Tiny3D 32 / 64 / 96 pillars, sun | 6.49 / 11.02 / 15.02 | 4.25 / 8.48 / 12.48 | 2.2 / 2.5 / 2.5 | 60.0 | 0 |
+| Tiny3D 128 / 192 / 256 pillars | 18.72 / 23.61 / 26.08 | 15.97 / 20.57 / 22.92 | 2.8 / 3.0 / 3.2 | 53.1 / 42.3 / 38.3 | 31 / 100 / 135 |
+| 64 pillars unlit / sun / sun + 4 point lights / 7 lights | 10.93 / 11.02 / 13.67 / 14.80 | 8.47 / 8.48 / 8.48 / 8.48 | 2.5 / 2.5 / 5.2 / 6.3 | 60.0 | 0 |
+| 64 pillars, RDP anti-aliasing | 15.23 | 12.67 | 2.6 | 60.0 | 0 |
+| 64 pillars, 4 point lights + anti-aliasing (T0's case) | 18.00 | 12.62 | 5.4 | 55.4 | 20 |
+| 4 full-screen layers, flat | 7.83 | 7.63 | 0.2 | 60.0 | 0 |
+
+The wait at the frame's start, which the review expected to be the large part, is 0.23 ms in every step, and clearing Z through the RDP in place of libdragon's fence changes nothing (10.98 against 11.02 ms at 64 pillars; 53.5 against 53.1 FPS at 128). The sampler shows where the time goes: for 2.3 to 2.7 ms of every frame the RSP runs with the RDP idle (5.3 ms with four point lights), then the RDP is busy until the span ends. libdragon holds a frame's RDP commands back until the RSP's first buffer switch ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 11): the RDP starts each frame that much late, and the frame's cost on that side is the time to the first release plus the RDP's work. T0's dropped frames are 5.4 + 12.6 ms against a 16.7 ms frame.
+
+**The experiment: ending the hold at the frame's start.** A temporary build (not committed) runs a block that holds one RDP command right after the Z clear, which makes the RSP switch buffers and so releases the hold at once:
+
+| Step | Span ms | FPS | Late of 240 |
+|---|---|---|---|
+| CPU path, 64 pillars | 13.67 → 8.77 | 60.0 | 0 |
+| Tiny3D 64 / 96 pillars | 11.02 → 8.76, 15.02 → 12.74 | 60.0 | 0 |
+| Tiny3D 128 pillars | 18.72 → 16.37 | 53.1 → 60.0 | 31 → 0 |
+| Tiny3D 192 / 256 pillars | 23.61 → 21.28, 26.08 → 23.69 | 42.3 → 46.9, 38.3 → 42.2 | 100 → 66, 135 → 101 |
+| 64 pillars, sun + 4 point lights / 7 lights | 13.67 → 9.69, 14.80 → 11.39 | 60.0 | 0 |
+| 64 pillars, 4 point lights + anti-aliasing | 18.00 → 13.03 | 55.4 → 60.0 | 20 → 0 |
+| the fill steps, the steps that clear Z through the RDP (not patched) | unchanged | | |
+
+RDP busy time and CPU time are unchanged; the RSP and the RDP then overlap from the frame's first command. The ceiling moves from 96 to 128 Tiny3D pillars, and the CPU path's frames reach the screen 4.9 ms sooner. It becomes stage T2b; the cost table of RENDER_PATHS section 3 is filled from the sitting after it.
+
+**Fill, per full screen** (RDP busy, the slope over 1, 2 and 4 layers; the empty frame with sky and HUD is about 0.4 ms): flat or textured with Z 1.80 ms, with fog 1.81, cut-out 1.44, blended 2.39, RDP anti-aliasing 2.48, 2-cycle (detail) 2.52. **Triangle setup on the RDP:** the same pixels as 2 or as 2,048 triangles: 1.87 against 7.77 ms, about 2.9 µs per triangle. **Passes:** the same 64 objects in 1, 4 or 16 Tiny3D passes: 8.22, 9.89 and 13.50 ms of CPU, 0.35 to 0.56 ms for each further pass with the texture uploads it forces.
