@@ -155,6 +155,33 @@ Every view ran at 60.0 FPS with no frame late, in all six builds. What the numbe
 
 What the pictures show still missing: the roof has no underside (from below one sees the sky), the relic is not on its pedestal (it is the CPU path's), there is no fog and no sky panorama yet.
 
+## Skipping what is not seen, and plainer pines far away (2026-12-05)
+
+The measuring game now draws the art pass the way the finished scene will: the model is exported as 68 objects, one per kind and region of the valley, with the pines and lanterns a second time in a plainer version (a pine 16 triangles instead of 64, a lantern 20 instead of 60). Per frame the CPU skips the objects outside the view, picks the plainer version beyond 26 units (pines) or 14 (lanterns), and draws what is left material by material. This is a sketch of stage T5a, written by hand in `examples/valley/valley_scene.c`.
+
+![The stairs on the console](images/showcase2-art2-console-stairs.png)
+
+| View | Drawn uncut: span ms | Culled: span | Culled, with levels of detail: span / RDP / triangles sent | ... and anti-aliased: span |
+|---|---|---|---|---|
+| mouth | 12.05 | 12.05 | 8.66 / 7.04 / 3,154 | 11.73 |
+| gate | 11.11 | 11.07 | 8.59 / 6.76 / 3,700 | 11.19 |
+| lanterns | 8.69 | 6.77 | 6.02 / 5.22 / 2,425 | 8.14 |
+| stairs | 10.83 | 10.45 | 8.38 / 6.01 / 3,684 | 10.81 |
+| terrace_back | 9.47 | 8.09 | 6.75 / 5.12 / 2,754 | 8.40 |
+| pines | 8.51 | 6.15 | 5.88 / 4.91 / 1,514 | 8.14 |
+| shrine_ahead | 8.64 | 6.70 | 6.46 / 5.56 / 1,806 | 8.87 |
+| relic | 10.94 | 9.26 | 9.25 / 8.03 / 1,875 | 13.13 |
+| overlook | **14.33** | 14.30 | **11.08** / 9.70 / 3,384 | 15.54 |
+| ridges | 8.12 | 4.50 | 4.51 / 4.02 / 926 | 6.21 |
+
+60.0 FPS and no frame late in every view of all four builds; the full-detail scene is 5,522 triangles. (Three views stand elsewhere than in the tables above, and the shrine has gained its ceiling.)
+
+- **Every view is inside the 13.3 ms rule now**, the overlook with 2.2 ms to spare and most views with 4 to 7 ms. The CPU's share rose from 0.95 to about 1.1 ms for the 68 visibility tests and the per-object draws.
+- **Culling helps the views that look at a part of the valley** (the ridges 8.1 to 4.5 ms); **levels of detail help the views that see far** (the overlook 14.3 to 11.1 ms, the mouth 12.1 to 8.7).
+- **With anti-aliasing every view still runs at 60 FPS without a late frame**, eight of ten inside the rule; the overlook (15.5 ms) and the relic's close view (13.1 ms) are over it.
+
+**What is left to spend.** At the overlook about 2 ms, elsewhere 4 to 7 ms: on more detail close to the camera, on a third level of detail to buy room at the overlook, on anti-aliasing where a view affords it, and on the CPU path's layers (the relic, the flames, particles, the sky panorama), which have 12 ms of CPU time to themselves.
+
 ## Which path draws what
 
 | Drawn by | What | Why |

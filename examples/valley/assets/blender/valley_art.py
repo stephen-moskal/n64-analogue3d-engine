@@ -179,7 +179,20 @@ def ground_z(x, y):
 
 
 def build_parts():
-    p = {k: Part(k) for k in ("terrain", "walls", "stairs", "gate", "lanterns", "shrine", "pines", "rocks", "ridges")}
+    # A part per kind and region ("terrain_1l": the middle terrace's left third),
+    # so that the game can skip what the camera does not see; pines and lanterns
+    # also as a second, plainer level of detail ("pines_1l_lod1") for the distance
+    class Parts(dict):
+        def __missing__(self, name):
+            self[name] = Part(name)
+            return self[name]
+    p = Parts()
+
+    def band_of(y):
+        return 0 if y < 33.7 else (1 if y < 59.7 else 2)
+
+    def region(x, y):
+        return "%d%s" % (band_of(y), "l" if x < -8 else ("r" if x > 8 else "c"))
 
     # --- terrain: a sheet per level, columns 2 units wide near the path, the
     #     path's columns in the dirt material; vertices shared (smooth)
@@ -197,15 +210,15 @@ def build_parts():
                 pts = [(x0, y0, ground_z(x0, y0 + 0.01)), (x1, y0, ground_z(x1, y0 + 0.01)),
                        (x1, y1, ground_z(x1, y1 - 0.01)), (x0, y1, ground_z(x0, y1 - 0.01))]
                 path = -2 <= x0 and x1 <= 2
-                p["terrain"].face(pts, "dirt" if path else "grass",
+                p["terrain_" + region((x0 + x1) / 2, (y0 + y1) / 2)].face(pts, "dirt" if path else "grass",
                                   uv=[(q[0] / (4.0 if path else 8.0), (q[1] - 36.0) / (4.0 if path else 8.0)) for q in pts], smooth=True)
 
     # --- walls with cap stones, left and right of each flight
     for n in (1, 2):
         y0, z, zb = LEVELS[n][0], LEVELS[n][2], LEVELS[n - 1][2]
         for x0, x1 in ((-HALF_W, -2.6), (2.6, HALF_W)):
-            p["walls"].box((x0, y0 - 0.6, zb - 0.3), (x1, y0, z), "stone")
-            p["walls"].box((x0, y0 - 0.75, z), (x1, y0 + 0.1, z + 0.22), "stone", tile=2.0, bottom=True, tint=(1.08, 1.08, 1.08))
+            p["walls_%d" % n].box((x0, y0 - 0.6, zb - 0.3), (x1, y0, z), "stone")
+            p["walls_%d" % n].box((x0, y0 - 0.75, z), (x1, y0 + 0.1, z + 0.22), "stone", tile=2.0, bottom=True, tint=(1.08, 1.08, 1.08))
 
     # --- stairs: twelve steps a flight, cheeks with caps
     for n in (1, 2):
@@ -214,10 +227,10 @@ def build_parts():
         run, rise = (y_top - y_bot) / 12, (z_top - z_bot) / 12
         for s in range(12):
             ya, za = y_bot + s * run, z_bot + s * rise
-            p["stairs"].face([(-2, ya, za), (2, ya, za), (2, ya, za + rise), (-2, ya, za + rise)], "stone", tile=2.0, tint=(0.82, 0.82, 0.84))
-            p["stairs"].face([(-2, ya, za + rise), (2, ya, za + rise), (2, ya + run, za + rise), (-2, ya + run, za + rise)], "stone", tile=2.0)
+            p["stairs_%d" % n].face([(-2, ya, za), (2, ya, za), (2, ya, za + rise), (-2, ya, za + rise)], "stone", tile=2.0, tint=(0.82, 0.82, 0.84))
+            p["stairs_%d" % n].face([(-2, ya, za + rise), (2, ya, za + rise), (2, ya + run, za + rise), (-2, ya + run, za + rise)], "stone", tile=2.0)
         for x0, x1 in ((-2.6, -2.0), (2.0, 2.6)):
-            p["stairs"].box((x0, y_bot, z_bot - 0.3), (x1, y_top, z_top + 0.45), "stone")
+            p["stairs_%d" % n].box((x0, y_bot, z_bot - 0.3), (x1, y_top, z_top + 0.45), "stone")
 
     # --- the gate: tapered posts on stone feet, a tie beam, a lintel with upturned ends
     gy = 8.0
@@ -247,7 +260,17 @@ def build_parts():
 
     # --- sixteen stone lanterns: foot, shaft, table, a lit box, a roof, a finial
     for x, y, z in LANTERNS:
-        L = p["lanterns"]
+        L = p["lanterns_%d" % band_of(y)]
+        L1 = p["lanterns_%d_lod1" % band_of(y)]
+        L1.tube((x, y, z), 0.30, 0.14, 1.1, 4, "stone", tile=1.0, cap=False, turn=math.pi / 4)
+        box1 = [(x - 0.23, y - 0.23), (x + 0.23, y - 0.23), (x + 0.23, y + 0.23), (x - 0.23, y + 0.23)]
+        eave1 = [(x - 0.52, y - 0.52), (x + 0.52, y - 0.52), (x + 0.52, y + 0.52), (x - 0.52, y + 0.52)]
+        for i in range(4):
+            j = (i + 1) % 4
+            L1.face([(box1[i][0], box1[i][1], z + 1.1), (box1[j][0], box1[j][1], z + 1.1),
+                     (box1[j][0], box1[j][1], z + 1.5), (box1[i][0], box1[i][1], z + 1.5)], "paper",
+                    uv=[(0.0, 0.0), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5)], glow=1.0)
+            L1.face([(eave1[i][0], eave1[i][1], z + 1.5), (eave1[j][0], eave1[j][1], z + 1.5), (x, y, z + 1.9)], "stone", tile=1.0)
         L.box((x - 0.36, y - 0.36, z), (x + 0.36, y + 0.36, z + 0.16), "stone", tile=1.0)
         L.tube((x, y, z + 0.16), 0.17, 0.13, 0.84, 6, "stone", tile=1.0, cap=False)
         L.box((x - 0.32, y - 0.32, z + 1.0), (x + 0.32, y + 0.32, z + 1.1), "stone", tile=1.0, bottom=True)
@@ -294,13 +317,17 @@ def build_parts():
                     v0, v1 = rw / rows, (rw + 1) / rows
                     quad = [point(side, u0, v1), point(side, u1, v1), point(side, u1, v0), point(side, u0, v0)]
                     S.face(quad, "roof", uv=[(u0 * 3, v1 * 2), (u1 * 3, v1 * 2), (u1 * 3, v0 * 2), (u0 * 3, v0 * 2)], smooth=True)
-            # the eave's underside, one dark strip per side
-            e0, e1 = point(side, -1, 1.0), point(side, 1, 1.0)
-            i0, i1 = point(side, -1, 0.72), point(side, 1, 0.72)
-            S.face([(e1[0], e1[1], e1[2] - 0.06), (e0[0], e0[1], e0[2] - 0.06), (i0[0], i0[1], z_out - 0.1), (i1[0], i1[1], z_out - 0.1)],
-                   "wood", tile=2.0, tint=(0.45, 0.45, 0.5))
     roof_tier(2.6, 7.4, 11.3, 9.9, 0.9, 4, 3)
     roof_tier(0.25, 3.4, 13.4, 11.4, 0.6, 4, 2)
+    # The ceiling, seen from below: a panel between the beams and a ring out to the eaves
+    dark = (0.42, 0.42, 0.48)
+    c, e = 3.9, 7.3
+    S.face([(-c, sy + c, 10.0), (c, sy + c, 10.0), (c, sy - c, 10.0), (-c, sy - c, 10.0)], "wood", tile=2.0, tint=dark)
+    ring_in = [(-c, sy - c, 10.0), (c, sy - c, 10.0), (c, sy + c, 10.0), (-c, sy + c, 10.0)]
+    ring_out = [(-e, sy - e, 9.95), (e, sy - e, 9.95), (e, sy + e, 9.95), (-e, sy + e, 9.95)]
+    for i in range(4):
+        j = (i + 1) % 4
+        S.face([ring_out[j], ring_out[i], ring_in[i], ring_in[j]], "wood", tile=2.0, tint=dark)
     S.tube((0.0, sy, 13.3), 0.22, 0.05, 0.9, 6, "wood", tile=1.0)
     S.box((-0.7, sy - 0.7, 6.5), (0.7, sy + 0.7, 7.4), "stone", tile=1.0)
 
@@ -315,7 +342,17 @@ def build_parts():
             turn = random.uniform(0, 6.28)
             z = ground_z(x, y) - 0.1
             pines.append((x, y, z, h))
-            P = p["pines"]
+            P = p["pines_" + region(x, y)]
+            P1 = p["pines_" + region(x, y) + "_lod1"]
+            P1.tube((x, y, z), 0.24, 0.16, h * 0.3, 3, "bark", tile=1.5, cap=False)
+            for k in range(2):
+                zb1 = z + h * (0.22 + 0.30 * k)
+                rad1 = h * (0.34 - 0.12 * k)
+                top1 = z + h * (0.72 + 0.28 * k)
+                ring1 = [(x + rad1 * math.cos(turn + 2 * math.pi * s / 5), y + rad1 * math.sin(turn + 2 * math.pi * s / 5), zb1) for s in range(5)]
+                for s in range(5):
+                    P1.face([ring1[s], ring1[(s + 1) % 5], (x, y, top1)], "pine",
+                            uv=[(s / 2.5, 0.0), ((s + 1) / 2.5, 0.0), ((s + 0.5) / 2.5, 2.0)], smooth=True, tint=(0.8, 0.85, 0.78))
             P.tube((x, y, z), 0.26, 0.16, h * 0.34, 5, "bark", tile=1.5, cap=False)
             for k in range(3):
                 zb = z + h * (0.22 + 0.24 * k)
@@ -345,7 +382,7 @@ def build_parts():
         ring = [(x + r * (0.8 + 0.4 * random.random()) * math.cos(turn + 2 * math.pi * s / 5),
                  y + r * (0.8 + 0.4 * random.random()) * math.sin(turn + 2 * math.pi * s / 5), z + hh * 0.25 * random.random()) for s in range(5)]
         for s in range(5):
-            p["rocks"].face([ring[s], ring[(s + 1) % 5], (x + 0.1 * r, y, z + hh)], "stone", tile=1.5, smooth=True, tint=(0.9, 0.9, 0.95))
+            p["rocks_" + region(x, y)].face([ring[s], ring[(s + 1) % 5], (x + 0.1 * r, y, z + hh)], "stone", tile=1.5, smooth=True, tint=(0.9, 0.9, 0.95))
 
     # --- two ridges, in vertex colours alone: haze at the foot, dusk blue above
     for n, (y, zmax, w, col) in enumerate(((104.0, 26.0, 78.0, (0.30, 0.30, 0.44)), (124.0, 38.0, 100.0, (0.38, 0.34, 0.50)))):
@@ -384,7 +421,8 @@ def baked_colour(pos, normal, tint, glow, part_name, pines):
             facing = max(0.25, normal.dot(d / max(dist, 1e-6)))
             light += LAMP * (1.35 * facing / (1.0 + (dist / 1.6) ** 2))
     shade = 1.0
-    if part_name == "terrain":
+    kind = part_name.split("_")[0]
+    if kind == "terrain":
         for px, py, _, h in pines:                          # a soft shadow under each pine
             d2 = (pos.x - px) ** 2 + (pos.y - py) ** 2
             if d2 < (h * 0.45) ** 2:
@@ -395,10 +433,10 @@ def baked_colour(pos, normal, tint, glow, part_name, pines):
                 shade = min(shade, 0.66 + 0.34 * gap / 2.5)
         if abs(pos.x) < 7.6 and abs(pos.y - SHRINE_Y) < 7.6 and pos.z > 5.0:
             shade = min(shade, 0.7)                         # under the shrine's roof
-    elif part_name in ("lanterns", "gate", "shrine", "walls", "stairs", "rocks"):
+    elif kind in ("lanterns", "gate", "shrine", "walls", "stairs", "rocks"):
         height = pos.z - ground_z(pos.x, pos.y)
         shade = 0.74 + 0.26 * min(1.0, max(0.0, height) / 1.2)       # darker where it meets the ground
-        if part_name == "shrine" and pos.z < 10.2 and abs(pos.x) < 5.0:
+        if kind == "shrine" and pos.z < 10.2 and abs(pos.x) < 5.0:
             shade *= 0.8                                    # in the roof's shade
     c = [min(1.0, max(0.0, tint[i] * light[i] * shade)) for i in range(3)]
     return c
@@ -433,7 +471,6 @@ def build_valley():
 
         # Per-corner data before welding (welding keeps corners, merges positions)
         uv = me.uv_layers.new(name="UVMap")
-        col = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
         names = []
         for poly in me.polygons:
             poly.use_smooth = part.smooth[poly.index]
@@ -449,6 +486,8 @@ def build_valley():
         bm.free()
         me.update()
         assert len(me.polygons) == len(part.faces), "%s: the weld removed faces" % part.name
+        # The colour layer only now: a layer made before the weld is a dead reference after it
+        col = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
 
         # Faces keep their order through the weld: light each corner
         normals = [n.vector.copy() for n in me.corner_normals]

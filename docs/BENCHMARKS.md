@@ -1892,3 +1892,20 @@ The second showcase's valley ([SHOWCASE2.md](SHOWCASE2.md)) as one Tiny3D model 
 | ridges | 0.74 | 8.40 | 3.59 | 60.0 / 9.86 / 5.16 |
 
 60.0 FPS and 0 late frames in all ten views without anti-aliasing; the overlook is over the 13.3 ms rule. The span less the RDP's time, the RSP's own share when everything is drawn, is 3.3 to 4.8 ms in every view.
+
+**Culling by object and two levels of detail, a sketch of T5a in the measuring game** (the art pass exported as 68 objects by kind and region, pines and lanterns with a plainer twin; per frame a sphere test per object against the frustum, the twin by distance, the visible objects drawn material by material from per-object and per-material blocks; three views moved and the shrine's ceiling added, so the uncut column is measured again; files `2026-12-05-p4-e1-valley-art2-{uncut,cull,cull-lod,cull-lod-aa}-debug-a3d.csv`; heap 1,021 KB):
+
+| View | Uncut: CPU / span / RDP | Culled: span / triangles sent | Culled + levels: CPU / span / RDP / triangles | + anti-aliasing: span / RDP |
+|---|---|---|---|---|
+| mouth | 0.98 / 12.05 / 8.35 | 12.05 / 5,522 | 1.12 / 8.66 / 7.04 / 3,154 | 11.73 / 10.56 |
+| gate | 0.94 / 11.11 / 7.63 | 11.07 / 5,492 | 1.08 / 8.59 / 6.76 / 3,700 | 11.19 / 10.24 |
+| lanterns | 0.95 / 8.69 / 5.65 | 6.77 / 3,193 | 1.02 / 6.02 / 5.22 / 2,425 | 8.14 / 7.73 |
+| stairs | 0.94 / 10.83 / 6.88 | 10.45 / 5,140 | 1.06 / 8.38 / 6.01 / 3,684 | 10.81 / 9.08 |
+| terrace_back | 0.96 / 9.47 / 5.75 | 8.09 / 3,666 | 1.04 / 6.75 / 5.12 / 2,754 | 8.40 / 7.57 |
+| pines | 0.94 / 8.51 / 5.20 | 6.15 / 2,110 | 0.96 / 5.88 / 4.91 / 1,514 | 8.14 / 7.23 |
+| shrine_ahead | 0.97 / 8.64 / 5.58 | 6.70 / 2,094 | 1.00 / 6.46 / 5.56 / 1,806 | 8.87 / 8.32 |
+| relic | 0.94 / 10.94 / 8.08 | 9.26 / 1,875 | 0.97 / 9.25 / 8.03 / 1,875 | 13.13 / 11.95 |
+| overlook | 0.95 / 14.33 / 11.04 | 14.30 / 5,512 | 1.09 / 11.08 / 9.70 / 3,384 | 15.54 / 14.67 |
+| ridges | 0.94 / 8.12 / 4.02 | 4.50 / 926 | 0.95 / 4.51 / 4.02 / 926 | 6.21 / 5.73 |
+
+60.0 FPS and 0 late frames in every view of all four builds. Drawing through 50 per-object blocks instead of one block costs nothing measurable (the uncut column against the one-block run above); the culling and the per-object draws cost the CPU 0.1 to 0.2 ms.
