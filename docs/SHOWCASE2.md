@@ -87,6 +87,41 @@ The heap estimate puts the scene near 1,000 KB in all, under the 1,536 KB budget
 
 **Light.** The sun and the ambient light, through Tiny3D, and nothing else at run time: a point light costs the RSP far more per vertex than the sun (four of them raise the time before the RDP starts from 2.5 to 5.2 ms). The lanterns' glow on the ground and the shrine's on its posts are baked into vertex colours. Fog is on in every view; it costs the RDP the same as plain texturing.
 
+## The first measurement on the console (2026-12-05)
+
+The valley as blocks is a real Tiny3D model now (`examples/valley`: 1,776 triangles in ten parts and one vertex-coloured material, built by `examples/valley/assets/blender/valley.py` through the asset pipeline of [ASSET_PIPELINE.md](ASSET_PIPELINE.md)). A small measuring game draws **all of it, uncut**, from each of the tour's ten views and logs the frame's three clocks ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · E1"). No culling by chunk, no levels of detail, no textures, no fog yet (those come with stages T4 and T5a).
+
+![The valley as blocks on the console: the mouth](images/showcase2-blocks-console-mouth.png)
+
+*The console's own picture (enlarged three times), the vertex colours as authored: 60 FPS.*
+
+![The valley as blocks on the console: the overlook](images/showcase2-blocks-console-overlook.png)
+
+| View | CPU ms | RSP span ms | RDP busy ms | With RDP anti-aliasing: span / RDP |
+|---|---|---|---|---|
+| mouth | 0.79 | 5.39 | 4.61 | 7.39 / 7.00 |
+| gate | 0.74 | 5.45 | 5.11 | 7.79 / 7.46 |
+| lanterns | 0.76 | 4.47 | 4.14 | 6.17 / 5.91 |
+| stairs | 0.75 | **6.91** | 5.44 | **9.26** / 8.11 |
+| terrace_back | 0.77 | 3.71 | 3.17 | 4.98 / 4.59 |
+| pines | 0.75 | 4.37 | 3.66 | 5.71 / 5.24 |
+| shrine_ahead | 0.77 | 5.26 | 4.14 | 6.53 / 5.91 |
+| relic | 0.75 | 5.71 | 4.44 | 7.11 / 6.43 |
+| overlook | 0.76 | 5.95 | 5.59 | 8.60 / 8.27 |
+| ridges | 0.75 | 4.82 | 2.85 | 5.83 / 3.92 |
+
+Every view ran at 60.0 FPS with no frame late, in all six builds. What the numbers say:
+
+- **The frame is half empty.** The worst view (the stairs, whose side walls fill the screen) takes 6.9 ms beside the CPU, of the 13.3 ms the rule allows; the overlook, feared as the worst case, 6.0 ms. The budget sheet above was too careful by about a factor of two: Tiny3D drops the triangles that face away or lie outside the picture before the RDP sees them, and the time the RSP works alone before the RDP starts is 0.3 to 2.0 ms here, not 2.5.
+- **The CPU has almost nothing to do**: 0.75 ms a frame for the whole valley. More than 12 ms remain for the CPU path's layers and for a game's logic.
+- **The hold release changes nothing here** (the same figures to 0.01 ms with it on): a model's recorded block carries RDP commands of its own, which ends libdragon's hold as soon as it runs. The experiment matters for scenes the CPU path draws, not for this one.
+- **Dithering is free** (+0.02 ms): the art uses it.
+- **RDP anti-aliasing costs 1.0 to 2.7 ms** (the overlook +48 % of RDP time) and still fits at this amount of geometry: the worst view 9.3 ms.
+- **Lighting by the sun costs 0.1 ms** against unlit: baked or lit is a question of looks, not of time.
+- **The RSP sets the limit of drawing uncut.** In the ridges view almost nothing reaches the RDP (2.9 ms), yet the RSP needs 4.8 ms: it transforms all 4,068 vertices of the model whatever the camera sees (about 1.2 µs a vertex, lit). Three times the geometry drawn uncut would take the RSP about 14 ms: culling by chunk (stage T5a) is what lets the valley grow, and vertices shared between smooth faces cost less than the blocks' 2.3 vertices per triangle.
+
+**What this frees.** At 60 FPS with the 20 % margin the valley can carry about twice the blocks' geometry drawn uncut, and three times or more once chunks outside the view are skipped: 5,000 to 6,000 triangles in the scene instead of the 2,000 drawn that the sheet allowed, with dithering on, and anti-aliasing as a choice to make on the finished scene (it costs about half as much again in RDP time). The limits in the tables above stay as the floor; the art is built against these measurements.
+
 ## Which path draws what
 
 | Drawn by | What | Why |

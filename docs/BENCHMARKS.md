@@ -1851,3 +1851,27 @@ So: not the hold release, not the layer render as such, not a stall, fog, a paus
 **What the wait costs.** Bench = All of the fixed tree against its twin without the wait (`RDP_SETTLE=0`), one after the other: 0 regressions, 60.0 FPS in all 28 steps of both, CPU time equal to within 0.02 ms (64 pillars 14.67 ms in both), RDP busy equal to 0.01 ms, and the RSP span +0.4 µs on average (−4 to +4 µs by step, the instrument's noise). Files `2026-12-05-p4-d48-fix-all-…` and `…-nosettle-all-…`.
 
 **What it changes elsewhere.** T2b's tour hang was this defect, so the hold release has no known fault of its own; it stays an opt-in experiment because two clean tours are not a soak. The tour ROM is 12 s longer and ends with `TOUR,19,end`.
+
+## Phase 4 · E1 the valley as blocks, drawn uncut (2026-12-05, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The second showcase's valley ([SHOWCASE2.md](SHOWCASE2.md)) as one Tiny3D model of blocks: 1,776 triangles, 4,068 vertices, 10 objects in 65 vertex loads, one vertex-coloured 1-cycle material, 75.7 KB as a `.t3dm`. `examples/valley` loads it by hand (as `examples/t3d` does), draws the whole model from each of the tour's ten views (15 s of settling, then per view 60 frames shown and 240 measured) and prints a `VALLEY` row per view: FPS, late frames, CPU average and maximum, the RSP span's average and maximum, RDP busy. Six ROMs in one chain; files `2026-12-05-p4-e1-valley-blocks-{base,rel,dither,aa,unlit,reldither}-debug-a3d.csv`. Heap with the scene loaded: 870 KB.
+
+| View | CPU ms | Span ms | RDP ms | Hold release on: span | Dithering: span | Anti-aliasing: span / RDP | Unlit: span |
+|---|---|---|---|---|---|---|---|
+| mouth | 0.79 | 5.39 | 4.61 | 5.39 | 5.41 | 7.39 / 7.00 | 5.24 |
+| gate | 0.74 | 5.45 | 5.11 | 5.45 | 5.48 | 7.79 / 7.46 | 5.45 |
+| lanterns | 0.76 | 4.47 | 4.14 | 4.47 | 4.49 | 6.17 / 5.91 | 4.43 |
+| stairs | 0.75 | 6.91 | 5.44 | 6.90 | 6.92 | 9.26 / 8.11 | 6.78 |
+| terrace_back | 0.77 | 3.71 | 3.17 | 3.71 | 3.73 | 4.98 / 4.59 | 3.56 |
+| pines | 0.75 | 4.37 | 3.66 | 4.36 | 4.40 | 5.71 / 5.24 | 4.29 |
+| shrine_ahead | 0.77 | 5.26 | 4.14 | 5.27 | 5.29 | 6.53 / 5.91 | 5.11 |
+| relic | 0.75 | 5.71 | 4.44 | 5.70 | 5.73 | 7.11 / 6.43 | 5.55 |
+| overlook | 0.76 | 5.95 | 5.59 | 5.96 | 5.98 | 8.60 / 8.27 | 5.95 |
+| ridges | 0.75 | 4.82 | 2.85 | 4.83 | 4.85 | 5.83 / 3.92 | 4.68 |
+
+60.0 FPS and 0 late frames in every view of every build; the RDP's time is the same to 0.01 ms in all builds but the anti-aliased one.
+
+- **The worst view takes 6.9 ms beside the CPU, of 13.3.** The CPU's own work is 0.75 ms.
+- **The hold release makes no difference** when the frame's drawing is a model's recorded block: the block has RDP commands of its own, so the hold ends when it runs. The time the RSP works before the RDP has anything is the span less the RDP's time: 0.3 to 2.0 ms here.
+- **Dithering +0.02 ms; lighting by the sun +0.1 ms against unlit; anti-aliasing +1.0 to +2.7 ms** of RDP time (the overlook +48 %).
+- **The RSP's cost of drawing uncut:** the ridges view, where little reaches the RDP, still has a span of 4.8 ms: about 1.2 µs for each of the model's 4,068 vertices, lit, with their triangles' tests. Chunks outside the view have to be skipped on the CPU for the scene to grow (T5a).
