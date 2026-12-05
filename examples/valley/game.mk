@@ -1,31 +1,16 @@
-# The valley grey-box's build settings (the Makefile, "The game"): one scene
-# that measures the second showcase's valley as blocks (docs/SHOWCASE2.md).
-# Its model is assets/models/valley.glb (assets/blender/valley.py), built into
-# rom:/models/valley.t3dm; its ROMs are valley-debug.z64 and valley.z64.
-# Its models: valley_art (the art pass, the default) and valley (the blocks:
-# VALLEY_BLOCKS=1). VALLEY_CULL=0, VALLEY_LOD=0, VALLEY_AA=1, VALLEY_DITHER=1 and VALLEY_UNLIT=0/1 on the make line build the
-# variants valley_scene.c describes (a clean build each: they are not in the
-# options stamp).
+# The valley's build settings (the Makefile, "The game"): the second showcase's
+# shrine valley as a Tiny3D model, to walk through and to measure
+# (docs/SHOWCASE2.md). Its models are assets/models/valley_art.glb (the art
+# pass; assets/blender/valley_art.py, which also writes valley_ground.inc) and
+# valley.glb (the blocks of the first measurement: VALLEY_BLOCKS=1), built into
+# rom:/models/; the relic is the CPU path's (assets/meshes/relic_cube.json and
+# its six face sprites, copies of the demo's). ROMs: valley-debug.z64, valley.z64.
 
-GAME_TITLE ?= Valley Greybox
+GAME_TITLE ?= Valley
 
 GAME_T3D := 1
 
-ifeq ($(VALLEY_BLOCKS),1)
-CFLAGS += -DVALLEY_BLOCKS=1
-endif
-ifeq ($(VALLEY_AA),1)
-CFLAGS += -DVALLEY_AA=1
-endif
-ifeq ($(VALLEY_DITHER),1)
-CFLAGS += -DVALLEY_DITHER=1
-endif
-ifneq ($(VALLEY_CULL),)
-CFLAGS += -DVALLEY_CULL=$(VALLEY_CULL)
-endif
-ifneq ($(VALLEY_LOD),)
-CFLAGS += -DVALLEY_LOD=$(VALLEY_LOD)
-endif
-ifneq ($(VALLEY_UNLIT),)
-CFLAGS += -DVALLEY_UNLIT=$(VALLEY_UNLIT)
-endif
+# The options' build-time defaults and the measuring switch (valley.h); not in
+# the options stamp: touch valley_scene.c and main.c, or build clean, after changing one
+VALLEY_FLAGS := BLOCKS MEASURE AA DITHER CULL LOD LIT
+CFLAGS += $(foreach f,$(VALLEY_FLAGS),$(if $(VALLEY_$(f)),-DVALLEY_$(f)=$(VALLEY_$(f))))

@@ -26,14 +26,22 @@
 // heights on a one-unit grid, and the round things in the way): walls, the
 // stairs' cheeks and the steep upper slopes stop it, the stairs do not.
 //
-// Options (compile-time, on the make line; game.mk): VALLEY_BLOCKS 1 draws
-// the blocks of the first measurement (valley.glb, lit by the pass);
-// VALLEY_CULL 0 and VALLEY_LOD 0 switch the culling and the levels off;
-// VALLEY_AA 1 draws with RDP anti-aliasing, VALLEY_DITHER 1 with colour
-// dithering; VALLEY_UNLIT 0/1 chooses the pass's light or the vertex colours
-// as authored (the art's light is baked: unlit by default).
+// The Start menu (Start) holds the scene's options: the time of day (the sky,
+// the relic's light, and the scenery's too when Scenery Light is "Time of
+// day": the pass then lights the scenery with the sun instead of showing its
+// baked dusk as authored), anti-aliasing, dithering, the culling and the
+// levels of detail, the debug text, the frame rate; and the engine's Debug
+// tab (overlay pages, the RDP validator, Reset Soak). D-Left sends a picture
+// of the screen to the PC.
+//
+// Build options (the make line; valley.h, game.mk): VALLEY_MEASURE 1 measures
+// the tour's ten views first (VALLEY rows, a picture each); VALLEY_BLOCKS 1
+// draws the blocks of the first measurement; VALLEY_AA, VALLEY_DITHER,
+// VALLEY_CULL, VALLEY_LOD and VALLEY_LIT set the options' defaults, so a
+// measuring ROM measures what its name says.
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include <libdragon.h>
 #include <t3d/t3d.h>
@@ -46,31 +54,14 @@
 #include "render/mesh_load.h"
 #include "render/mesh_textures.h"
 #include "input/input.h"
+#include "ui/menu_driver.h"
+#include "ui/settings.h"
 #include "render/postfx_grade.h"
 #include "ui/text.h"
 #include "debug/engine_debug.h"
 #include "debug/frametime.h"
 #include "debug/profiler.h"
 #include "debug/remote.h"
-
-#ifndef VALLEY_AA
-#define VALLEY_AA 0
-#endif
-#ifndef VALLEY_DITHER
-#define VALLEY_DITHER 0
-#endif
-#ifndef VALLEY_BLOCKS
-#define VALLEY_BLOCKS 0
-#endif
-#ifndef VALLEY_UNLIT
-#define VALLEY_UNLIT (!VALLEY_BLOCKS)
-#endif
-#ifndef VALLEY_CULL
-#define VALLEY_CULL 1
-#endif
-#ifndef VALLEY_LOD
-#define VALLEY_LOD 1
-#endif
 
 #define MODEL_PATH   (VALLEY_BLOCKS ? "rom:/models/valley.t3dm" : "rom:/models/valley_art.t3dm")
 #define UNIT         64.0f              // engine units per Blender unit (MODEL_SCALE)
@@ -116,6 +107,7 @@ static const View views[] = {
     {"relic",        { 0.9f, 64.6f,  7.9f}, { 0.0f, 73.0f,  8.1f}},
     {"overlook",     { 9.0f, 92.0f, 15.0f}, {-1.0f, 34.0f,  1.0f}},
     {"ridges",       { 0.0f, 78.0f,  9.0f}, { 0.0f, 124.0f, 16.0f}},
+    {"hillside",     { 8.6f, 47.5f,  4.7f}, {34.0f, 60.0f,  9.0f}},
 };
 #define VIEW_COUNT ((int)(sizeof(views) / sizeof(views[0])))
 
@@ -154,6 +146,10 @@ static Mode         mode;
 static vec3_t       eye;                // the walker's or flyer's eye, engine units
 static float        yaw, pitch;         // yaw 0 looks up the valley
 static float        free_log;
+static bool         opt_cull, opt_lod;  // the options the object loop reads
+
+static const ActionBinding bindings[] = { BIND(ACT_MENU, BTN_START) };
+static ActionContext controls;
 static int     view, view_frames;
 static float   elapsed;
 static bool    measuring, done;
@@ -266,6 +262,17 @@ static void walk_step(float dx, float dz) {
             nz = oz + ddz * r / d;
         }
     }
+    for (int i = 0; i < (int)(sizeof(ground_box) / sizeof(ground_box[0])); i++) {
+        // The box grown by the walker's radius; engine z is Blender's -y
+        const float x0 = ground_box[i].x0 - BODY_RADIUS, x1 = ground_box[i].x1 + BODY_RADIUS;
+        const float z0 = -(float)ground_box[i].y1 - BODY_RADIUS, z1 = -(float)ground_box[i].y0 + BODY_RADIUS;
+        if (nx <= x0 || nx >= x1 || nz <= z0 || nz >= z1) continue;
+        const float left = nx - x0, right = x1 - nx, near = nz - z0, far = z1 - nz;
+        if (left <= right && left <= near && left <= far) nx = x0;          // out by the nearest face
+        else if (right <= near && right <= far)           nx = x1;
+        else if (near <= far)                             nz = z0;
+        else                                              nz = z1;
+    }
     const float x_min = (GROUND_X0 + 1) * UNIT, x_max = (GROUND_X0 + GROUND_W - 2) * UNIT;
     const float z_min = -(GROUND_Y0 + GROUND_H - 2) * UNIT, z_max = -(GROUND_Y0 + 1) * UNIT;
     eye.x = nx < x_min ? x_min : nx > x_max ? x_max : nx;
@@ -313,17 +320,30 @@ static void free_camera(Scene *scene, float dt) {
     camera_set_fixed(&scene->camera, eye, at);
 }
 
-static void valley_init(Scene *scene) {
-    // Dusk: the engine's sky gradient and sun; no grade pass (1.6 ms of RDP)
-    scene_apply_atmosphere(scene, &atmosphere_presets[ATMOSPHERE_DUSK]);
+// The Time of Day option: the engine's preset for the sky, the sun and the
+// relic's light; no grade pass (1.6 ms of RDP), no fog on the CPU path (it
+// would fall on the relic alone until T4 bridges it to the scenery)
+static void apply_time(Scene *scene) {
+    scene_apply_atmosphere(scene, &atmosphere_presets[settings_int(OPT_TIME)]);
     grade_set(GRADE_OFF);
-    atmosphere_set_fog_enabled(false);  // the CPU path's fog would fall on the relic alone until T4 bridges it
-    // The preset's dusk is darker than the light baked into the scenery: lift
-    // what the CPU path draws (the relic) to match it
-    scene->lighting.ambient[0] = 0.62f;
-    scene->lighting.ambient[1] = 0.60f;
-    scene->lighting.ambient[2] = 0.78f;
-    scene->lighting.sun_intensity = 1.1f;
+    atmosphere_set_fog_enabled(false);
+    if (!settings_bool(OPT_LIGHT)) {
+        // The scenery shows its baked dusk, which is brighter than the dusk
+        // preset: lift what the CPU path draws (the relic) to match it
+        scene->lighting.ambient[0] = 0.62f;
+        scene->lighting.ambient[1] = 0.60f;
+        scene->lighting.ambient[2] = 0.78f;
+        scene->lighting.sun_intensity = 1.1f;
+    }
+}
+
+static void valley_init(Scene *scene) {
+    action_context_init(&controls, "Valley", 0, CTX_CONSUME, bindings, 1);
+    action_push_context(0, &controls);
+    menu_driver_begin(NULL, 0);         // every option counts as changed: the first update applies them
+    apply_time(scene);
+    opt_cull = settings_bool(OPT_CULL);
+    opt_lod = settings_bool(OPT_LOD);
     scene->camera.near_plane = 32.0f;
     scene->camera.far_plane  = 9000.0f; // the far ridge is 8,000 units from the mouth
     scene->camera.dirty = true;
@@ -353,16 +373,17 @@ static void valley_init(Scene *scene) {
     relic_object = scene_add_object(scene, &SCENE_OBJECT(
         .mesh = &relic, .position = to_engine(relic_at), .scale = {RELIC_SCALE, RELIC_SCALE, RELIC_SCALE}));
     relic_time = 0.0f;
-    mode = MODE_TOUR;
 
     heap_stats_t hs;
     sys_get_heap_stats(&hs);
-    debugf("VALLEY_META,model=%s,objects=%d,materials=%d,cull=%d,lod=%d,aa=%d,dither=%d,unlit=%d,hold_release=%d,heap=%d\n",
+    debugf("VALLEY_META,model=%s,objects=%d,materials=%d,cull=%d,lod=%d,aa=%d,dither=%d,lit=%d,hold_release=%d,heap=%d\n",
            VALLEY_BLOCKS ? "blocks" : "art", valley ? valley->objects : 0, valley ? valley->materials : 0,
-           VALLEY_CULL, VALLEY_LOD, VALLEY_AA, VALLEY_DITHER, VALLEY_UNLIT, engine_hold_release_enabled(), hs.used);
+           settings_bool(OPT_CULL), settings_bool(OPT_LOD), settings_bool(OPT_AA), settings_bool(OPT_DITHER),
+           settings_bool(OPT_LIGHT), engine_hold_release_enabled(), hs.used);
     debugf("VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms,objects,triangles\n");
     elapsed = 0.0f;
-    done = false;
+    done = !VALLEY_MEASURE;             // without a measurement: straight to the views going round
+    mode = done ? MODE_ROUND : MODE_TOUR;
     show_view(scene, 0);
 }
 
@@ -374,8 +395,15 @@ static void valley_update(Scene *scene, float dt) {
         o->rotation.y = relic_time * 0.7f;
         o->position.y = relic_at[2] * UNIT + sinf(relic_time * 1.3f) * 6.0f;
     }
+    const bool menu_open = menu_driver_update(ACT_MENU, true);
+    engine_options_apply(&valley_engine_options);
+    if (settings_take(OPT_TIME) | settings_take(OPT_LIGHT)) apply_time(scene);
+    opt_cull = settings_bool(OPT_CULL);
+    opt_lod = settings_bool(OPT_LOD);
     if (done) {
         const PadState *pad = input_pad(0);
+        if (menu_open) return;          // the menu has the controller
+        if (pad->pressed & PAD_BIT(BTN_D_LEFT)) remote_screenshot("valley");
         if (mode == MODE_ROUND) {       // each view for four seconds, until the controller is touched
             if (pad_touched(pad)) {
                 mode = MODE_WALK;
@@ -443,13 +471,13 @@ static void valley_draw_objects(const Valley *v, const Camera *cam) {
         const Object *ob = &v->object[i];
         show[i] = false;
         bool far = false;
-        if (ob->lod_distance > 0.0f && VALLEY_LOD) {
+        if (ob->lod_distance > 0.0f && opt_lod) {
             const float dx = ob->centre.x - cam->position.x, dy = ob->centre.y - cam->position.y,
                         dz = ob->centre.z - cam->position.z;
             far = dx * dx + dy * dy + dz * dz > ob->lod_distance * ob->lod_distance;
         }
         if (far != (ob->lod != 0)) continue;                 // the other twin's turn
-        if (VALLEY_CULL && !camera_sphere_visible(cam, &ob->centre, ob->radius)) continue;
+        if (opt_cull && !camera_sphere_visible(cam, &ob->centre, ob->radius)) continue;
         show[i] = true;
         objects++;
         triangles += ob->triangles;
@@ -469,13 +497,9 @@ static void valley_draw_objects(const Valley *v, const Camera *cam) {
 static void valley_draw(Scene *scene) {
     (void)scene;
     if (!valley) return;
-    if (model_pass_begin(scene_view_camera(), VALLEY_UNLIT ? NULL : scene_view_light())) {
-#if VALLEY_AA
-        rdpq_mode_antialias(AA_STANDARD);
-#endif
-#if VALLEY_DITHER
-        rdpq_mode_dithering(DITHER_SQUARE_SQUARE);
-#endif
+    if (model_pass_begin(scene_view_camera(), settings_bool(OPT_LIGHT) ? scene_view_light() : NULL)) {
+        if (settings_bool(OPT_AA)) rdpq_mode_antialias(AA_STANDARD);
+        if (settings_bool(OPT_DITHER)) rdpq_mode_dithering(DITHER_SQUARE_SQUARE);
         t3d_matrix_push(valley->identity);
         if (valley->whole) {
             rspq_block_run(valley->whole);
@@ -491,9 +515,23 @@ static void valley_draw(Scene *scene) {
 
 static void valley_post_draw(Scene *scene) {
     (void)scene;
-    TextBoxConfig line = { .x = 16, .y = 22, .font_id = FONT_UI_MONO, .color = RGBA32(0xFF, 0xFF, 0xFF, 0xFF) };
-    text_draw(&line, mode == MODE_WALK ? "Walk   A: fly   B: views" :
-                     mode == MODE_FLY  ? "Fly   L/R: down/up   A: walk   B: views" : views[view].name);
+    if (settings_bool(OPT_DEBUG_TEXT) && !menu_driver_is_open()) {
+        TextBoxConfig line = { .x = 16, .y = 22, .font_id = FONT_UI_MONO, .color = RGBA32(0xFF, 0xFF, 0xFF, 0xFF) };
+        text_draw(&line, mode == MODE_WALK ? "Walk   A: fly   B: views   Start: menu" :
+                         mode == MODE_FLY  ? "Fly   L/R: down/up   A: walk   B: views" : views[view].name);
+        // The frame's three clocks, and what was drawn
+        FrameTimeStats ft;
+        frametime_get(&ft, engine_frame_budget_ms());
+        RspSpanStats span;
+        engine_rsp_span(&span);
+        char stats[64];
+        snprintf(stats, sizeof(stats), "%2.0f FPS  cpu %.1f  rsp %.1f  rdp %.1f  %d obj %d tri", (double)ft.fps,
+                 (double)ft.cpu_avg_ms, (double)span.avg_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
+                 drawn_objects, drawn_triangles);
+        line.y = 226;
+        text_draw(&line, stats);
+    }
+    menu_driver_draw();
 }
 
 // After the RDP: frames still queued replay the blocks and read the matrix
@@ -509,6 +547,8 @@ static void valley_free(void *ptr) {
 
 static void valley_cleanup(Scene *scene) {
     (void)scene;
+    menu_driver_end();
+    action_pop_context(0, &controls);
     if (valley) engine_call_after_rdp(valley_free, valley);
     valley = NULL;
     model_release();

@@ -198,8 +198,18 @@ The measuring game now draws the art pass the way the finished scene will: the m
 | Z | run |
 | A | walk or fly (flying: L and R go down and up) |
 | B | back to the views going round |
+| Start | the menu: the scene's options and the engine's Debug tab |
+| D-Left | a picture of the screen, sent to the PC |
 
 Walking follows the ground: `valley_art.py` writes the valley's heights on a one-unit grid, with the stairs as ramps, and the round things in the way (the 36 trunks, the lanterns, the gate's and the shrine's posts, the pedestal, the rocks) into `examples/valley/valley_ground.inc`. The walker is stopped by anything steeper than about 38 degrees (the walls, the stairs' cheeks, the upper slopes), slides along it, and is pushed around the obstacles; the stairs carry it up. While someone walks, the game logs where they are and what the frame costs there every two seconds (`VALLEY_FREE` rows).
+
+**The Start menu** (added after the owner's first walk): Time of Day (Dusk, Day, Sunset, Night: the sky and the relic's light), Scenery Light ("Baked dusk", the vertex colours as authored, or "Time of day", the pass lighting the scenery with that time's sun), Anti-Aliasing, Dithering, Culling, Detail Levels, Debug Text (a line with the frame's three clocks and what was drawn), Frame Rate; and the engine's Debug tab with its overlay pages, the RDP validator and Reset Soak. The scenery's baked light is one time of day, dusk: with "Time of day" the sun of another hour is multiplied onto it, which shows the hour but is not that hour's bake. Baked light for more than one hour is art still to make.
+
+**Found on that walk and fixed:** the hillsides did not step up with the terraces (beside each stone wall the slope ended in a gap one could see through: there is a grassy bank now), the valley ended at open edges (the ground now rises behind the shrine and in front of the mouth, and reaches further up the sides), and the stairs' cheeks stopped nobody (walls thinner than the height table's one-unit grid are boxes in the walker's way now).
+
+![The hillside's bank, on the console](images/showcase2-art3-console-hillside.png)
+
+*With the debug text on. The measuring ROM (`VALLEY_MEASURE=1`) with all of this in: eleven views at 60 FPS, the overlook 12.0 ms beside the CPU.*
 
 This is a camera that walks, not a character: there is nobody to see, no jumping, no physics. A character with its own collision against the ground belongs to Phase 5; what this adds to the engine's list is a height-field ground for it to stand on, of which the table above is the sketch.
 
