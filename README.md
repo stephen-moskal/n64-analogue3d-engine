@@ -418,6 +418,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Levels of Detail](docs/LOD.md) | LOD chains, distance selection with hysteresis, chains from files |
 | [Mesh Viewer](docs/VIEWER.md) | Looking at a mesh before it goes into a scene: counts, load cost, draw time |
 | [Showcase](docs/SHOWCASE.md) | The scene the game boots into: courtyard, times of day, measured tour, cost |
+| [Showcase 2 (concept)](docs/SHOWCASE2.md) | The proposal for Phase 4's large environment, a shrine valley on Tiny3D: landmarks, the tour, the budget of a frame, grey-box pictures. Not built yet |
 | [Particles](docs/PARTICLES.md) | Emitters, effect definitions, the batch renderer |
 | [Billboards](docs/BILLBOARDS.md) | Camera-facing textured quads |
 | [Animated Sprites](docs/SPRITE_ANIM.md) | Sprite sheets, their player, and drawing them on billboards and particles |

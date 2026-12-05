@@ -141,6 +141,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [SCENE_SYSTEM.md](SCENE_SYSTEM.md) | scenes: definition, lifecycle, objects with colliders and bodies, flags, the scene manager, transitions, soft reset |
 | [SETUP.md](SETUP.md) | setting up Windows 11 or macOS: Docker, the libdragon CLI, ares, SummerCart64 and its driver, line endings, the Tiny3D submodule |
 | [SHOWCASE.md](SHOWCASE.md) | the scene the game boots into: the courtyard, times of day, controls, the measured tour, its cost |
+| [SHOWCASE2.md](SHOWCASE2.md) | the concept of the second showcase (Phase 4 E0, awaiting approval): the shrine valley, its tour, the budget of a frame from the console's cost table, grey-box pictures |
 | [SKY.md](SKY.md) | the sky panorama band, its image contract, the colour grade presets, the bloom verdict, Bench = Sky |
 | [SPRITE_ANIM.md](SPRITE_ANIM.md) | sprite sheets and the animation player: source format, ANM1, loading, timing; drawing a sheet (`AnimTexture`, animated billboards, textured particles, Bench = Sprites) |
 | [TEXTURES.md](TEXTURES.md) | textures: formats (RGBA16, CI4), the asset pipeline, slots, the TMEM owner and residency (mip chains, two-texture pairs), draw order by texture |
