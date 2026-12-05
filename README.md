@@ -27,6 +27,15 @@ Meshes are modelled in Blender, exported as JSON, checked and packed at build ti
 | ![The courtyard from above with levels of detail tinted: distant pines and columns drawn in flat green and blue where a lower level is in use](docs/images/showcase-lod-tint.png) | ![The Start menu open over the Showcase on its Debug tab: Overlay, Profiler, RDP Check, Scene and Bench items](docs/images/showcase-menu.png) |
 | **Levels of detail**: every level past the first tinted, chosen by distance over size with hysteresis | **The Start menu** over the running scene: options a scene does not apply are greyed out |
 
+### The shrine valley: a large environment on the second render path
+
+In builds with Tiny3D (`libdragon make T3D=1`) the demo has a fifth scene, the **Valley** (Start → Debug → Scene = Valley; [SHOWCASE2.md](docs/SHOWCASE2.md)): a valley of 6,800 triangles made in Blender, drawn by Tiny3D on the RSP, with the relic of the Showcase turning under the shrine's roof on the CPU path, in one frame. Each frame the scene skips the parts outside the view, picks plainer pines and lanterns far away, and draws the rest through the engine's model API ([MODELS.md](docs/MODELS.md)). It can be walked and flown through, it has the same Start menu and Debug tab as every scene, and every view runs at 60 FPS on the console with 3,000 to 4,000 triangles on screen.
+
+| | |
+|---|---|
+| ![The valley from its gate at dusk: stone lanterns either side of a dirt path that leads to stairs and a red gate, pines and green hillsides, the HUD showing 60 FPS](docs/images/valley-scene-gate.png) | ![The shrine's blue tiled roof from above, the valley running down to the gate between pine-covered slopes, the HUD showing 60 FPS](docs/images/valley-scene-overlook.png) |
+| **From the gate**: 4,128 triangles, 60 FPS; the CPU needs 2.3 ms, the RSP and the RDP 9.7 ms | **The overlook**, the heaviest view: 3,812 triangles after culling, 12.0 ms beside the CPU |
+
 ### Lighting, shadows and atmosphere
 
 The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, where every option of the Start menu applies: sun direction and colour, ambient, point lights, blob or projected shadows, seven atmosphere presets with fog and sky, three cameras, physics, object editing.
@@ -142,7 +151,8 @@ A game switches Tiny3D on at build time, and one scene may draw with both paths 
 ```powershell
 git submodule update --init external/tiny3d   # Tiny3D, if the clone was made without --recurse-submodules
 libdragon make GAME=examples/t3d              # -> t3d-debug.z64: the example (GAME_T3D := 1 in its game.mk)
-libdragon make T3D=1                          # -> engine-debug-t3d.z64: any game with Tiny3D switched on
+libdragon make T3D=1                          # -> engine-debug-t3d.z64: any game with Tiny3D switched on; the demo gains its Valley scene
+libdragon make T3D=1 VALLEY=1                 # -> engine-debug-valley-t3d.z64: boots into the valley, measures its views, then switches through the scenes
 ```
 
 ![The Tiny3D example on the console: a stone lantern modelled in Blender and a shaded cube, both drawn by Tiny3D, beside a pillar drawn by the CPU path, over the engine's checkered floor](docs/images/t3d-example.png)
@@ -203,9 +213,10 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 
 ## The Scenes in the ROM
 
-The ROM holds four scenes; Start → Debug → **Scene** switches between them (Showcase / Benchmark / Viewer / Legacy). The Showcase, the Legacy scene and the viewer offer the Start menu; the benchmark has none and comes back to the Showcase when it ends.
+The ROM holds four scenes, five in a build with Tiny3D (`make T3D=1`); Start → Debug → **Scene** switches between them (Showcase / Benchmark / Viewer / Legacy / Valley). The Showcase, the Legacy scene, the viewer and the valley offer the Start menu; the benchmark has none and comes back to the Showcase when it ends.
 
 - **Showcase** ([SHOWCASE.md](docs/SHOWCASE.md)), the scene the game boots into: a shrine courtyard of 22 props made in Blender, with levels of detail, smooth-shaded stone and bronze, the relic cube turning over its pedestal, four times of day (Day, Sunset, Dusk, Night), each an atmosphere preset with its colour grade from Sunset on, four animated point lights, torch flames from an animated sprite sheet and sparkles, the sky panorama, ten named views and a measured auto tour. 60 FPS on the console in every view, 8.0–11.1 ms of CPU.
+- **Valley** ([SHOWCASE2.md](docs/SHOWCASE2.md), builds with Tiny3D): the shrine valley, a large environment drawn by Tiny3D with the relic on the CPU path. The stick walks and turns, C-Left / C-Right sidestep, C-Up / C-Down look, Z runs, A changes between walking and flying (L / R: down and up), B shows its eleven views in turn. Environ → Preset is its time of day; Environ → Valley Light, Anti-Alias and Dither are its own options.
 - **Legacy** (the original demo, `src/scenes/demo_scene.c`): the scene where every option of the Start menu applies.
   - Textured rotating cube, pillars, pyramid, platform, a sphere and four boulders with levels of detail, billboard trees, a spinning crystal (an animated billboard) whose glint plays on its events, a pond whose two layers of water scroll over each other and a mipmapped stone path running into the distance (Environ → Water FX)
   - Orbital, fixed and follow cameras; the analog stick orbits, the C-buttons zoom and shift the view
@@ -327,6 +338,7 @@ n64-analogue3d-engine/
 │   │                          # (the engine state every scene starts from)
 │   ├── scenes/                # The demo game's scenes:
 │   │   ├── showcase_scene.c/h, showcase_view.c/h      # the Showcase and its pure logic
+│   │   ├── valley_scene.c/h, valley_ground.inc        # the Valley (Tiny3D builds): a large model culled by part, a walking camera
 │   │   ├── demo_scene.c/h + demo_controls, demo_lod,  # the Legacy scene, its controls, LOD, animated lights,
 │   │   │   demo_light_anim, demo_sky, demo_water,     #   sky options, the pond and path (material effects),
 │   │   │   demo_tour                                  #   and the screenshot tour (make TOUR=1)
@@ -421,7 +433,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Levels of Detail](docs/LOD.md) | LOD chains, distance selection with hysteresis, chains from files |
 | [Mesh Viewer](docs/VIEWER.md) | Looking at a mesh before it goes into a scene: counts, load cost, draw time |
 | [Showcase](docs/SHOWCASE.md) | The scene the game boots into: courtyard, times of day, measured tour, cost |
-| [Showcase 2 (concept)](docs/SHOWCASE2.md) | The approved concept of Phase 4's large environment, a shrine valley on Tiny3D: landmarks, the tour, the budget of a frame, grey-box pictures. Not built yet |
+| [Showcase 2: the shrine valley](docs/SHOWCASE2.md) | Phase 4's large environment on Tiny3D: the concept and its budget, the measurements on the console from blocks to the art pass, culling and levels of detail, and the valley as a scene of the demo (its menu, controls and costs) |
 | [Particles](docs/PARTICLES.md) | Emitters, effect definitions, the batch renderer |
 | [Billboards](docs/BILLBOARDS.md) | Camera-facing textured quads |
 | [Animated Sprites](docs/SPRITE_ANIM.md) | Sprite sheets, their player, and drawing them on billboards and particles |

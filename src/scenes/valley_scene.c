@@ -513,7 +513,7 @@ static void valley_init(Scene *scene) {
     scene->camera.dirty = true;
 
     // The valley, by Tiny3D: a failed load leaves an empty model, which draws nothing
-    valley = (Model){0};
+    valley = MODEL_EMPTY;
     valley_matrix = NULL;
     part_count = 0;
     if (model_start()) {
