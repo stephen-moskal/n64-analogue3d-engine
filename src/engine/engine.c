@@ -162,6 +162,27 @@ EnginePacing engine_pacing(void) { return pacing; }
 
 surface_t *engine_zbuf(void) { return zbuf; }
 
+// The hold released at the frame's start (engine.h). The block holds one RDP
+// command, so running it makes the RSP switch RDP buffers, which is what ends
+// libdragon's hold; SYNC_PIPE changes no RDP state
+#if ENGINE_HOLD_RELEASE
+static rspq_block_t *hold_release_block;
+static bool          hold_release_on = true;
+#endif
+void engine_clear_z(uint16_t z) {
+    rdpq_clear_z(z);
+#if ENGINE_HOLD_RELEASE
+    if (hold_release_on && hold_release_block) rspq_block_run(hold_release_block);
+#endif
+}
+#if ENGINE_HOLD_RELEASE
+void engine_set_hold_release(bool on) { hold_release_on = on; }
+bool engine_hold_release(void) { return hold_release_on; }
+#else
+void engine_set_hold_release(bool on) { (void)on; }
+bool engine_hold_release(void) { return false; }
+#endif
+
 const surface_t *engine_current_fb;     // exported for engine_framebuffer_inline() (engine.h)
 const surface_t *engine_framebuffer(void) { return engine_current_fb; }
 
@@ -429,6 +450,12 @@ void engine_init_ex(const EngineConfig *config) {
     atmosphere_init();
 
     zbuf = display_get_zbuf();
+#if ENGINE_HOLD_RELEASE
+    // The hold-release block (engine_clear_z): recorded once, kept for the run
+    rspq_block_begin();
+    rdpq_sync_pipe();
+    hold_release_block = rspq_block_end();
+#endif
     // Last: its SP handler's list entry is the boot's last allocation, so the
     // boot's heap blocks lie where they did without it (rsp_span.h)
     rsp_span_init();

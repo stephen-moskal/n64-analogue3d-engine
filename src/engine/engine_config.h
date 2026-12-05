@@ -13,6 +13,15 @@
 #define ENGINE_SCREEN_H     240
 #define ENGINE_FB_COUNT     3
 
+// 1: engine_clear_z() ends libdragon's hold on the frame's RDP commands right
+// after the Z clear, so the RDP starts with the frame's first draw command
+// and not 2-5 ms later (engine.h, docs/ENGINE.md "The hold released").
+// 0 compiles it out: the frame is then what it was before Phase 4 T2b.
+// -D in CFLAGS (a game's game.mk) and a clean build; docs/CONFIG.md
+#ifndef ENGINE_HOLD_RELEASE
+#define ENGINE_HOLD_RELEASE 1
+#endif
+
 // Largest frame time handed to update code (s): a long stall (loading, a
 // breakpoint) must not make physics take one huge step
 #define ENGINE_MAX_DT       0.1f

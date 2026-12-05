@@ -9,6 +9,7 @@
 #include "../render/instance.h"
 #include "../render/material_fx.h"
 #include "../engine/engine_config.h"
+#include "../engine/engine.h"
 #include "../engine/frame_queue.h"
 #include "../engine/hot.h"
 #include "../debug/engine_debug.h"
@@ -195,7 +196,7 @@ void scene_draw(Scene *scene) {
     } else {
         rdpq_clear(scene->bg_color);
     }
-    rdpq_clear_z(ZBUF_MAX);
+    engine_clear_z(ZBUF_MAX);   // the Z clear, then the hold released (engine.h)
 
     // Scene-level draw (main rendering)
     if (scene->on_draw) {
