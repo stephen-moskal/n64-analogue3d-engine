@@ -1,16 +1,16 @@
 """The shrine valley, first art pass, for the Tiny3D path (docs/SHOWCASE2.md).
 
-Shaped and textured models in place of the blocks of valley.py, with the dusk's
+Shaped and textured models (the blocks they replaced are in the history), with the dusk's
 light baked into vertex colours: a cool ambient, a low warm sun, and a pool of
 lantern light around each of the sixteen lanterns. Drawn unlit (the colours as
 authored), so what Blender shows is what the console shows. Everything is made
 by this script, the eight textures included (16-colour PNGs with their
 .mksprite sidecars, written to the game's assets folder when they are missing).
 
-    blender --background --factory-startup --python examples/valley/assets/blender/valley_art.py \\
+    blender --background --factory-startup --python assets/blender/valley_art.py \\
         -- --save build/valley_art.blend
     blender --background --factory-startup build/valley_art.blend --python tools/blender_model_export.py \\
-        -- --out examples/valley/assets/models/valley_art.glb --collection valley
+        -- --out assets/models/valley_art.glb --collection valley
 
 (Fast64 installed and enabled, BLENDER_USER_SCRIPTS and BLENDER_USER_CONFIG set
 for a batch run: docs/BLENDER_SETUP.md.) Run from Blender's window (Text editor,
@@ -31,7 +31,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.normpath(os.path.join(HERE, ".."))
-sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "assets", "blender")))
+sys.path.insert(0, HERE)
 import model_template as tpl     # noqa: E402 (the template's materials and PNG writer)
 
 HALF_W = 24.0
@@ -441,7 +441,7 @@ def walk_z(x, y):
 
 
 def write_ground(pines, rocks):
-    """examples/valley/valley_ground.inc: the heights on a one-unit grid, the round
+    """src/scenes/valley_ground.inc: the heights on a one-unit grid, the round
     obstacles (trunks, lanterns, posts, the pedestal, rocks) and the walls too thin
     for the grid (the stairs' cheeks), in engine units."""
     w, h = GROUND_X1 - GROUND_X0 + 1, GROUND_Y1 - GROUND_Y0 + 1
@@ -470,7 +470,7 @@ def write_ground(pines, rocks):
         for x0, x1 in ((-2.6, -2.0), (2.0, 2.6)):
             out.append("    {%d, %d, %d, %d}," % (round(x0 * 64), round(y_bot * 64), round(x1 * 64), round(y_top * 64)))
     out.append("};")
-    path = os.path.normpath(os.path.join(ASSETS, "..", "valley_ground.inc"))
+    path = os.path.normpath(os.path.join(ASSETS, "..", "src", "scenes", "valley_ground.inc"))
     with open(path, "w", newline="\n") as fh:
         fh.write("\n".join(out) + "\n")
     print("VALLEY_ART,ground,%dx%d,obstacles=%d,%s" % (w, h, len(obstacles), path))

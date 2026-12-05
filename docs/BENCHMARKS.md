@@ -1909,3 +1909,26 @@ The second showcase's valley ([SHOWCASE2.md](SHOWCASE2.md)) as one Tiny3D model 
 | ridges | 0.94 / 8.12 / 4.02 | 4.50 / 926 | 0.95 / 4.51 / 4.02 / 926 | 6.21 / 5.73 |
 
 60.0 FPS and 0 late frames in every view of all four builds. Drawing through 50 per-object blocks instead of one block costs nothing measurable (the uncut column against the one-block run above); the culling and the per-object draws cost the CPU 0.1 to 0.2 ms.
+
+### The valley as a scene of the demo, on the model API (2026-12-05)
+
+`engine-debug-valley-t3d.z64` (`make T3D=1 VALLEY=1`, the tree after T4's review fixes): the demo boots into its Valley scene, which draws the art pass through `model_load()` and `model_draw_part_list()` and measures its eleven views (60 frames settled, 240 measured each; anti-aliasing off, dithering on, baked light, the HUD on). Record: `docs/benchmarks/2026-12-05-p4-e1-valley-demo-scene-a3d.txt`.
+
+| View | FPS | Late | CPU ms | CPU max ms | RSP span ms | RSP span max ms | RDP ms | Parts | Triangles |
+|---|---|---|---|---|---|---|---|---|---|
+| mouth | 60.0 | 0 | 2.32 | 4.90 | 9.88 | 9.93 | 8.34 | 50 | 3,582 |
+| gate | 60.0 | 0 | 2.29 | 5.22 | 9.69 | 9.88 | 8.06 | 49 | 4,128 |
+| lanterns | 60.0 | 0 | 1.41 | 4.37 | 6.48 | 6.54 | 6.05 | 28 | 2,761 |
+| stairs | 60.0 | 0 | 2.26 | 5.21 | 8.79 | 9.80 | 7.50 | 41 | 4,112 |
+| terrace_back | 60.0 | 0 | 1.41 | 4.40 | 7.20 | 7.23 | 6.12 | 29 | 2,994 |
+| pines | 60.0 | 0 | 1.37 | 4.34 | 6.40 | 6.61 | 5.50 | 16 | 1,800 |
+| shrine_ahead | 60.0 | 0 | 2.17 | 5.13 | 7.46 | 8.01 | 7.23 | 20 | 1,994 |
+| relic | 60.0 | 0 | 2.10 | 4.95 | 9.47 | 10.46 | 9.32 | 16 | 2,058 |
+| overlook | 60.0 | 0 | 2.29 | 5.24 | 11.97 | 12.21 | 10.87 | 48 | 3,812 |
+| ridges | 60.0 | 0 | 1.33 | 4.27 | 6.15 | 6.23 | 6.02 | 10 | 1,114 |
+| hillside | 60.0 | 0 | 1.36 | 4.33 | 5.37 | 5.66 | 4.97 | 15 | 1,511 |
+
+- **The API costs nothing over the hand-written loop**: the overlook's 11.97 ms is the measuring game's 12.0 ms, and every view is at 60 FPS with no frame shown late. Both clocks stay under the budget's 13.3 ms.
+- **The CPU's 1.3 to 2.3 ms** is the measuring game's 1.1 to 2.7 ms: the HUD's two cached panels in place of two printed lines, the Start menu's driver, the relic.
+- **Heap**: the scene holds 271 KB (the model's file 194 KB, its 77 blocks, the module's ring, the relic and its six textures); 1,060 KB are in use while it runs, of the 1,536 KB budget.
+- **Not measured yet**: the scene-switch soak that follows the views in this build (`VALLEY_SWITCH` rows), and Bench = All of the Tiny3D build against its twin with the valley's code in it.

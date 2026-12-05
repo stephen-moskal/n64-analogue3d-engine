@@ -124,7 +124,7 @@ Every view ran at 60.0 FPS with no frame late, in all six builds. What the numbe
 
 ## The first art pass (2026-12-05)
 
-`examples/valley/assets/blender/valley_art.py` replaces the blocks with shaped, textured models: 5,528 triangles in nine materials, eight of them textured with 16-colour textures the script generates (grass and stone 64×64, the others 32×32 to 32×64), and the dusk's light baked into vertex colours: a cool ambient, a low warm sun, a pool of light around each of the sixteen lanterns, soft shade under the pines, the walls and the shrine's roof. The model is drawn unlit and dithered, still whole and uncut, by the same measuring game.
+`valley_art.py` (now `assets/blender/valley_art.py`) replaces the blocks with shaped, textured models: 5,528 triangles in nine materials, eight of them textured with 16-colour textures the script generates (grass and stone 64×64, the others 32×32 to 32×64), and the dusk's light baked into vertex colours: a cool ambient, a low warm sun, a pool of light around each of the sixteen lanterns, soft shade under the pines, the walls and the shrine's roof. The model is drawn unlit and dithered, still whole and uncut, by the same measuring game.
 
 ![The art pass on the console: the mouth](images/showcase2-art1-console-mouth.png)
 
@@ -201,7 +201,7 @@ The measuring game now draws the art pass the way the finished scene will: the m
 | Start | the menu: the scene's options and the engine's Debug tab |
 | D-Left | a picture of the screen, sent to the PC |
 
-Walking follows the ground: `valley_art.py` writes the valley's heights on a one-unit grid, with the stairs as ramps, and the round things in the way (the 36 trunks, the lanterns, the gate's and the shrine's posts, the pedestal, the rocks) into `examples/valley/valley_ground.inc`. The walker is stopped by anything steeper than about 38 degrees (the walls, the stairs' cheeks, the upper slopes), slides along it, and is pushed around the obstacles; the stairs carry it up. While someone walks, the game logs where they are and what the frame costs there every two seconds (`VALLEY_FREE` rows).
+Walking follows the ground: `valley_art.py` writes the valley's heights on a one-unit grid, with the stairs as ramps, and the round things in the way (the 36 trunks, the lanterns, the gate's and the shrine's posts, the pedestal, the rocks) into `valley_ground.inc` (now `src/scenes/valley_ground.inc`). The walker is stopped by anything steeper than about 38 degrees (the walls, the stairs' cheeks, the upper slopes), slides along it, and is pushed around the obstacles; the stairs carry it up. While someone walks, the game logs where they are and what the frame costs there every two seconds (`VALLEY_FREE` rows).
 
 **The Start menu** (added after the owner's first walk): Time of Day (Dusk, Day, Sunset, Night: the sky and the relic's light), Scenery Light ("Baked dusk", the vertex colours as authored, or "Time of day", the pass lighting the scenery with that time's sun), Anti-Aliasing, Dithering, Culling, Detail Levels, Debug Text (a line with the frame's three clocks and what was drawn), Frame Rate; and the engine's Debug tab with its overlay pages, the RDP validator and Reset Soak. The scenery's baked light is one time of day, dusk: with "Time of day" the sun of another hour is multiplied onto it, which shows the hour but is not that hour's bake. Baked light for more than one hour is art still to make.
 
@@ -212,6 +212,49 @@ Walking follows the ground: `valley_art.py` writes the valley's heights on a one
 *With the debug text on. The measuring ROM (`VALLEY_MEASURE=1`) with all of this in: eleven views at 60 FPS, the overlook 12.0 ms beside the CPU.*
 
 This is a camera that walks, not a character: there is nobody to see, no jumping, no physics. A character with its own collision against the ground belongs to Phase 5; what this adds to the engine's list is a height-field ground for it to stand on, of which the table above is the sketch.
+
+## A scene of the demo (2026-12-05)
+
+The valley is no longer a game of its own. It is the demo's fifth scene, `src/scenes/valley_scene.c`, reached like the others: **Start → Debug → Scene = Valley**, with the usual fade, and back the same way to the Showcase, the Benchmark, the Viewer or the Legacy scene. It exists in builds with Tiny3D (`libdragon make T3D=1` → `engine-debug-t3d.z64`); a build without Tiny3D is the demo as it was, without the scene, its option rows or its code. The measuring game of the sections above (`examples/valley`) is retired; its model, textures, Blender script and ground table moved into the demo (`assets/models/valley_art.glb`, `assets/valley_*.png`, `assets/blender/valley_art.py`, `src/scenes/valley_ground.inc`).
+
+**It is written on the engine's API**, not by hand: the model is loaded with `model_load()`, and each frame the scene culls its 68 parts by their bounds, picks each pine grove's and lantern row's level of detail, and hands the list to `model_draw_part_list()`, which sets a material only when it changes ([MODELS.md](MODELS.md)). The scene's own code for the model is the part table and that loop, about sixty lines.
+
+**The same menu as every scene.** Start opens the game's Start menu with its six tabs; the options the valley does not apply are greyed out, as in the Showcase:
+
+| Tab → option | In the valley |
+|---|---|
+| Settings → Debug Text | the HUD: the time of day, the mode, the parts and triangles drawn, and the frame's three clocks (FPS, CPU, RSP, RDP) |
+| Settings → LOD | the plainer pines and lanterns far away, on or off |
+| Settings → Frame Rate, UI Style, Latency, Rumble, VI Filter, Gamma; the Sound tab | the system options, as everywhere |
+| Settings → Reset Scene | the scene again from its start |
+| Environ → Preset | the time of day: the sky, the sun and the relic's light. "Custom" is the valley's own dusk |
+| Environ → Valley Light | "Baked": the scenery as authored in Blender. "Sun": the pass lights it with the time of day's sun |
+| Environ → Anti-Alias, Dither | the Tiny3D pass's RDP mode (anti-aliasing costs 1 to 2.7 ms of RDP time, dithering nothing) |
+| Debug | the engine's tab, all of it: the overlay pages (D-Up cycles them: Stats, Profiler, Memory, Frame, RSP, Input), the profiler switch, the RDP validator, the CSV dump, Reset Soak, Menu Sweep, and Scene |
+
+The three Environ rows are new and exist in builds with Tiny3D only; the Legacy scene greys them out.
+
+**Controls** are actions of the scene's own context, so the Input overlay page names them: the stick moves and turns, C-Left / C-Right sidestep, C-Up / C-Down look, Z runs, A changes between walking and flying (flying, L and R go down and up), B shows the eleven views one after another until the controller is touched, D-Left sends a picture to the PC (debug ROMs on a SummerCart64). The scene starts walking at the valley's mouth.
+
+**Measured on the console** (Analogue 3D, 3Dos 1.7.0, Unleashed+; `make T3D=1 VALLEY=1`, which boots into the valley and measures the views; anti-aliasing off, dithering on, baked light, debug text on):
+
+| View | FPS | Late | CPU ms | RSP span ms | RDP ms | Parts | Triangles |
+|---|---|---|---|---|---|---|---|
+| mouth | 60.0 | 0 | 2.32 | 9.88 | 8.34 | 50 | 3,582 |
+| gate | 60.0 | 0 | 2.29 | 9.69 | 8.06 | 49 | 4,128 |
+| lanterns | 60.0 | 0 | 1.41 | 6.48 | 6.05 | 28 | 2,761 |
+| stairs | 60.0 | 0 | 2.26 | 8.79 | 7.50 | 41 | 4,112 |
+| terrace_back | 60.0 | 0 | 1.41 | 7.20 | 6.12 | 29 | 2,994 |
+| pines | 60.0 | 0 | 1.37 | 6.40 | 5.50 | 16 | 1,800 |
+| shrine_ahead | 60.0 | 0 | 2.17 | 7.46 | 7.23 | 20 | 1,994 |
+| relic | 60.0 | 0 | 2.10 | 9.47 | 9.32 | 16 | 2,058 |
+| overlook | 60.0 | 0 | 2.29 | 11.97 | 10.87 | 48 | 3,812 |
+| ridges | 60.0 | 0 | 1.33 | 6.15 | 6.02 | 10 | 1,114 |
+| hillside | 60.0 | 0 | 1.36 | 5.37 | 4.97 | 15 | 1,511 |
+
+Every view is at 60 FPS with no frame shown late; the heaviest, the overlook, takes 11.97 ms beside the CPU, what the hand-written loop took (12.0 ms): the engine's API costs nothing over it. The scene holds 271 KB of heap (the model file is 194 KB of it; the rest is its blocks, the module's matrix ring and the relic), 1,060 KB in use while it runs. Record: `docs/benchmarks/2026-12-05-p4-e1-valley-demo-scene-a3d.txt`.
+
+**The switch soak.** After its views the measuring build switches through the game's scenes with the valley between each two (Legacy, Valley, Showcase, Valley, Viewer, Valley), three times round, and prints a `VALLEY_SWITCH` row with the heap at every stop: the unattended test that a Tiny3D scene comes and goes among CPU-path scenes without a leak or a hang. It is built and in CI; its first console run is still to do.
 
 ## Which path draws what
 

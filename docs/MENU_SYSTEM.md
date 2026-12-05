@@ -286,7 +286,7 @@ The benchmark scene has no menu (Start aborts the run). Every scene with the men
 
 Game code addresses options by their id (`SettingId`: the demo's `SETTING_*`, `game_settings.h`), never by tab and item number, and the Debug tab's items by `DebugMenuItem` or the handle its registration returned. Values live in the game's menu, so they survive scene switches and Reset Scene.
 
-**Capacity:** all 6 tabs are used; Settings 12 of 12 items (full since Phase 3 S11a), Sound 3, Lighting 12 (full), Environ 9 (Water FX since Phase 3 S11b), Controls 11 (one per remappable demo action) and Debug 12 of 12. The demo's table checks the limits at compile time (static asserts in `game_settings.c`), the engine again at boot (`settings_init()` asserts). A seventh tab needs `MENU_MAX_TABS` raised ([CONFIG.md](CONFIG.md)).
+**Capacity:** all 6 tabs are used; Settings 12 of 12 items (full since Phase 3 S11a), Sound 3, Lighting 12 (full), Environ 9 (Water FX since Phase 3 S11b; 12, full, in builds with Tiny3D, which add the valley scene's Valley Light, Anti-Alias and Dither), Controls 11 (one per remappable demo action) and Debug 12 of 12. The demo's table checks the limits at compile time (static asserts in `game_settings.c`), the engine again at boot (`settings_init()` asserts). A seventh tab needs `MENU_MAX_TABS` raised ([CONFIG.md](CONFIG.md)).
 
 ## Settings
 

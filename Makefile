@@ -23,7 +23,10 @@
 # Tiny3D, the second render path (any game; docs/RENDER_PATHS.md):
 #   make T3D=1            compiles src/model/ and links Tiny3D (external/tiny3d, built by
 #                         tools/t3d_build.sh) -> engine-debug-t3d.z64 (own build dir:
-#                         build/debug-t3d), beside the build without it
+#                         build/debug-t3d), beside the build without it; the demo then
+#                         has its Tiny3D scene, the shrine valley (Debug > Scene = Valley)
+#   make T3D=1 VALLEY=1   ... that boots into the valley and measures its views (VALLEY
+#                         rows, pictures; docs/SHOWCASE2.md) -> engine-debug-valley-t3d.z64
 #   GAME_T3D := 1         in a game's game.mk: the game draws with Tiny3D, always on
 #                         (make GAME=examples/t3d -> t3d-debug.z64)
 #   make T3D=1 T3D_KEEP=1 ... and the module's functions linked though no code calls
@@ -71,6 +74,10 @@ TOUR_SUFFIX := $(if $(filter 1,$(TOUR)),-tour,)
 # views (SHOW rows) and sends a picture of it (src/scenes/showcase_scene.c).
 # Own directory and ROM too.
 SHOWCASE_SUFFIX := $(if $(filter 1,$(SHOWCASE)),-showcase,)
+# VALLEY=1 (with T3D=1): boots into the shrine valley, which measures each of
+# its views first (VALLEY rows, a picture of each; src/scenes/valley_scene.c).
+# Own directory and ROM too.
+VALLEY_SUFFIX := $(if $(filter 1,$(VALLEY)),-valley,)
 # T3D=1: Tiny3D switched on from the command line (the build switch below,
 # "Tiny3D"). Own directory and ROM too, so that the same game's builds with
 # and without it exist side by side (a twin comparison needs both ROMs);
@@ -78,7 +85,7 @@ SHOWCASE_SUFFIX := $(if $(filter 1,$(SHOWCASE)),-showcase,)
 T3D ?= 0
 T3D_KEEP ?= 0
 T3D_SUFFIX := $(if $(filter 1,$(T3D)),-t3d$(if $(filter 1,$(T3D_KEEP)),keep),)
-VARIANT_SUFFIX := $(BENCH_SUFFIX)$(TOUR_SUFFIX)$(SHOWCASE_SUFFIX)$(T3D_SUFFIX)
+VARIANT_SUFFIX := $(BENCH_SUFFIX)$(TOUR_SUFFIX)$(SHOWCASE_SUFFIX)$(VALLEY_SUFFIX)$(T3D_SUFFIX)
 
 SOURCE_DIR = src
 
@@ -233,6 +240,9 @@ T3D_LIB := build/t3d/libt3d.a
 T3D_CFLAGS := -I$(T3D_DIR)/src
 endif
 CFLAGS += -DENGINE_T3D=$(T3D_ON)
+ifeq ($(VALLEY)$(T3D_ON),10)
+$(error VALLEY=1 boots into the valley, which is drawn with Tiny3D: add T3D=1)
+endif
 # T3D_KEEP=1 (with T3D=1): the module's public functions (src/model/model.h)
 # are roots of the link, so what they reach of Tiny3D is linked as in a game
 # that calls them. A measurement build: the layout check needs a twin that
@@ -289,6 +299,7 @@ CFLAGS  += -DENGINE_DEBUG=1 -DENGINE_PROFILE=1
 endif
 CFLAGS  += -DENGINE_TOUR=$(if $(filter 1,$(TOUR)),1,0)
 CFLAGS  += -DENGINE_SHOWCASE=$(if $(filter 1,$(SHOWCASE)),1,0)
+CFLAGS  += -DENGINE_VALLEY=$(if $(filter 1,$(VALLEY)),1,0)
 
 N64_ROM_TITLE    = "$(GAME_TITLE)"
 N64_ROM_SAVETYPE = $(GAME_SAVETYPE)

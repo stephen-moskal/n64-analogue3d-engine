@@ -554,6 +554,10 @@ static void demo_init(Scene *scene) {
     // option
     menu_driver_begin(NULL, 0);
     debug_menu_game_item_set_disabled(game_menu_dialog, false);   // Debug > Dialog: this scene's
+#if ENGINE_T3D
+    // ... but the valley's three (builds with Tiny3D): greyed out here
+    for (int s = SETTING_VALLEY_LIGHT; s <= SETTING_MODEL_DITHER; s++) settings_set_disabled((SettingId)s, true);
+#endif
 
     // Controls: every player's context from the defaults; the Controls tab's
     // bindings reach player 1's with the options (menu_driver_begin above)
@@ -1258,6 +1262,9 @@ static void demo_cleanup(Scene *scene) {
     // Closes a Start menu still open (as Cancel), takes the UI context of a
     // menu or dialog off every stack and frees the menu's text cache
     menu_driver_end();
+#if ENGINE_T3D
+    for (int s = SETTING_VALLEY_LIGHT; s <= SETTING_MODEL_DITHER; s++) settings_set_disabled((SettingId)s, false);
+#endif
     debug_menu_game_item_set_value(game_menu_dialog, 0);       // an unconsumed "Talk!" goes with the scene
     debug_menu_game_item_set_disabled(game_menu_dialog, true); // Debug > Dialog is this scene's
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &demo_ctx[p]);

@@ -41,7 +41,7 @@ python3 tools/sheet_halve.py --selftest
 python3 tools/png_scale.py --selftest
 python3 tools/layout_twin.py --selftest
 python3 tools/model_check.py --selftest      # every rule of the Tiny3D model check, a bad .glb per rule
-python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py
+python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py assets/blender/valley_art.py
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame without the wait after it (D48)
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
@@ -84,8 +84,10 @@ echo "::endgroup::"
 # the gltf_to_t3d importer; nothing installed), then
 #   - the minimal game with T3D=1: Tiny3D on and never called, so the same
 #     image as its debug ROM above (layout_twin.py --identical, below);
-#   - the demo with T3D=1: its mesh viewer lists models, so it calls the
-#     module (a build of its own, compared like the next);
+#   - the demo with T3D=1: its Tiny3D scene, the shrine valley, and its mesh
+#     viewer's model list call the module (a build of its own, compared like
+#     the next), and its measuring build (VALLEY=1: the views' rows and the
+#     scene-switch soak a console sitting runs);
 #   - the demo with T3D=1 T3D_KEEP=1: the whole module linked as in a game
 #     that draws with Tiny3D, the twin the layout check compares (debug) and
 #     the static RAM the budget counts (release);
@@ -100,6 +102,10 @@ t_t3d=$SECONDS
 bash tools/t3d_build.sh all
 build_rom GAME=$MINIMAL BUILD=debug T3D=1
 build_rom BUILD=debug T3D=1
+# The valley's model, built from the committed .glb without Blender, inside
+# the demo's budget (assets/models/budget.json)
+test -s build/t3d-fs/models/valley_art.t3dm
+build_rom BUILD=debug T3D=1 VALLEY=1
 build_rom BUILD=debug T3D=1 T3D_KEEP=1
 build_rom BUILD=release T3D=1 T3D_KEEP=1
 build_rom GAME=$T3D_EXAMPLE BUILD=debug
@@ -109,7 +115,7 @@ build_rom GAME=$T3D_EXAMPLE BUILD=release
 test -s build/games/t3d/t3d-fs/models/lantern.t3dm && test -s build/games/t3d/t3d-fs/models/pane.t3dm
 build_rom BENCH=1 BENCH_KIND=T3D T3D=1
 build_rom BENCH=1 BENCH_KIND=ALL T3D=1 T3D_KEEP=1
-echo "Tiny3D: the library, the importer, the example's models and eight ROMs in $((SECONDS - t_t3d)) s"
+echo "Tiny3D: the library, the importer, the models and nine ROMs in $((SECONDS - t_t3d)) s"
 echo "::endgroup::"
 
 echo "::group::Engine/game boundary (objects)"

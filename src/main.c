@@ -2,7 +2,8 @@
 // The engine core (src/engine/engine.c) brings the hardware up and runs the
 // frame loop. The game boots into the Showcase and comes back to it when a
 // benchmark ends; the other scenes (the mesh viewer, the original demo as
-// the Legacy scene) are chosen with Debug > Scene.
+// the Legacy scene, and in builds with Tiny3D the shrine valley) are chosen
+// with Debug > Scene.
 
 #include <libdragon.h>
 #include <stdio.h>
@@ -18,6 +19,7 @@
 #include "scenes/benchmark_scene.h"
 #include "scenes/viewer_scene.h"
 #include "scenes/showcase_scene.h"
+#include "scenes/valley_scene.h"
 #include "scenes/game_sounds.h"
 #include "scenes/game_menu.h"
 #include "debug/debug_menu.h"
@@ -75,6 +77,35 @@ static bool boot_playlist_next(void) {
 }
 #endif
 
+#if ENGINE_T3D && defined(ENGINE_VALLEY) && ENGINE_VALLEY
+// make T3D=1 VALLEY=1, once the valley has measured its views: the game's
+// scenes one after another through the Debug tab's Scene item, the valley
+// between each two, three times round. A VALLEY_SWITCH row per stop holds the
+// scene that ran and the heap in use as it ends: every round's figures equal
+// the first's when nothing leaks (but for the mixer's one 4 KB ring, CLAUDE.md)
+#define VALLEY_SWITCH_ROUNDS 3
+#define VALLEY_SWITCH_HOLD_S 4.0f
+static void valley_switch_soak(float dt) {
+    static const GameScene order[] = {
+        GAME_SCENE_LEGACY, GAME_SCENE_VALLEY, GAME_SCENE_SHOWCASE, GAME_SCENE_VALLEY,
+        GAME_SCENE_VIEWER, GAME_SCENE_VALLEY,
+    };
+    static int step;
+    static float held;
+    const int total = VALLEY_SWITCH_ROUNDS * (int)ARRAY_LEN(order);
+    if (step > total || !valley_scene_tour_done() || scene_manager_is_transitioning(&scene_mgr)) return;
+    held += dt;
+    if (held < VALLEY_SWITCH_HOLD_S) return;
+    held = 0.0f;
+    heap_stats_t hs;
+    sys_get_heap_stats(&hs);
+    debugf("VALLEY_SWITCH,%d,%s,heap=%d\n", step, scene_manager_current(&scene_mgr)->name, hs.used);
+    if (step < total) debug_menu_set_item(DBG_ITEM_SCENE, order[step % ARRAY_LEN(order)]);
+    else debugf("VALLEY_SWITCH,END,%d\n", total);
+    step++;
+}
+#endif
+
 // The scene the game boots into and comes back to
 static void go_home(void) {
     debug_menu_set_active_scene(GAME_SCENE_SHOWCASE);
@@ -89,6 +120,9 @@ static void app_frame(float dt) {
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
     demo_tour_frame();                    // make TOUR=1: the scripted screenshot tour
 #endif
+#if ENGINE_T3D && defined(ENGINE_VALLEY) && ENGINE_VALLEY
+    valley_switch_soak(dt);
+#endif
     int req_scene = debug_consume_scene_request();    // a GameScene, -1: none
     if (req_scene >= 0) {
 #if defined(ENGINE_BOOT_BENCHMARK) && ENGINE_BOOT_BENCHMARK
@@ -102,6 +136,10 @@ static void app_frame(float dt) {
             next = viewer_scene_get();
         } else if (req_scene == GAME_SCENE_LEGACY) {
             next = demo_scene_get();
+#if ENGINE_T3D
+        } else if (req_scene == GAME_SCENE_VALLEY) {
+            next = valley_scene_get();
+#endif
         }
         scene_manager_switch(&scene_mgr, next, TRANSITION_FADE_BLACK, 3.0f);
     }
@@ -148,6 +186,12 @@ int main(void) {
     // options and menu its first stops show (scenes/demo_tour.c)
     debug_menu_set_active_scene(GAME_SCENE_LEGACY);
     scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);
+#elif ENGINE_T3D && defined(ENGINE_VALLEY) && ENGINE_VALLEY
+    // make T3D=1 VALLEY=1: the valley measures its views once after the boot
+    // settle (VALLEY rows, a picture of each; docs/SHOWCASE2.md), then goes on
+    valley_scene_boot_tour();
+    debug_menu_set_active_scene(GAME_SCENE_VALLEY);
+    scene_manager_switch(&scene_mgr, valley_scene_get(), TRANSITION_CUT, 0);
 #else
 #if defined(ENGINE_SHOWCASE) && ENGINE_SHOWCASE
     // make SHOWCASE=1: the Showcase's tour runs once after the boot settle,

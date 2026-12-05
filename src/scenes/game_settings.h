@@ -68,6 +68,12 @@ enum {
     SETTING_PANORAMA,           // bool: the sky's panorama band (demo_sky.c)
     SETTING_GRADE,              // int: GradeId, GRADE_AUTO = the atmosphere preset's
     SETTING_MATERIAL_FX,        // int: DemoWaterMode, the pond's and the path's effects (demo_water.c)
+#if ENGINE_T3D
+    // The valley's (valley_scene.c): rows of builds with Tiny3D only (make T3D=1)
+    SETTING_VALLEY_LIGHT,       // bool: its scenery lit by the sun (off: its baked light)
+    SETTING_MODEL_AA,           // bool: RDP anti-aliasing in its Tiny3D pass
+    SETTING_MODEL_DITHER,       // bool: RDP dithering in its Tiny3D pass
+#endif
     // Controls tab: one row per remappable demo action, in its order, built
     // by the engine from game_settings_table.controls; int: PadButton
     SETTING_BINDING_FIRST,

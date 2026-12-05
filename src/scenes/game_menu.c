@@ -13,7 +13,12 @@
 DebugGameItem game_menu_bench  = -1;
 DebugGameItem game_menu_dialog = -1;
 
-static const char *const scene_names[] = {"Showcase", "Benchmark", "Viewer", "Legacy"};   // GameScene
+static const char *const scene_names[] = {                                               // GameScene
+    "Showcase", "Benchmark", "Viewer", "Legacy",
+#if ENGINE_T3D
+    "Valley",
+#endif
+};
 _Static_assert(ARRAY_LEN(scene_names) == GAME_SCENE_COUNT, "scene_names must match GameScene");
 
 #define BENCH_LABEL(id, name, label, ops, desc) label,

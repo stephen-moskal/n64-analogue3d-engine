@@ -28,12 +28,16 @@
 
 // The scenes of Debug > Scene, in its order: the first is the scene the game
 // boots into and comes back to (main.c). Legacy is the original demo
-// (demo_scene.c)
+// (demo_scene.c). The Valley is drawn with Tiny3D: the item offers it in
+// builds that have Tiny3D (make T3D=1), and only there
 typedef enum {
     GAME_SCENE_SHOWCASE,
     GAME_SCENE_BENCHMARK,
     GAME_SCENE_VIEWER,
     GAME_SCENE_LEGACY,
+#if ENGINE_T3D
+    GAME_SCENE_VALLEY,
+#endif
     GAME_SCENE_COUNT
 } GameScene;
 

@@ -193,6 +193,14 @@ static const char *const material_fx_names[] = {"On", "No Mips", "Still", "Off"}
 static const int material_fx_values[] = {DEMO_WATER_ON, DEMO_WATER_NO_MIPMAPS, DEMO_WATER_STILL, DEMO_WATER_OFF};
 CHOICE_TABLE(material_fx_names, material_fx_values);
 
+#if ENGINE_T3D
+// The valley's scenery (valley_scene.c): its light as baked in Blender, or
+// the time of day's sun on its vertex colours
+static const char *const valley_light_names[] = {"Baked", "Sun"};
+static const bool valley_light_values[] = {false, true};
+CHOICE_TABLE(valley_light_names, valley_light_values);
+#endif
+
 // --- Controls tab: the engine builds one row per remappable demo action ---
 
 // The buttons an action can be bound to, in the order a row cycles through
@@ -262,6 +270,11 @@ static const SettingDef defs[SETTING_BINDING_FIRST] = {
     [SETTING_PANORAMA]        = { E, "Panorama",     CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },
     [SETTING_GRADE]           = { E, "Grade",        CHOICES(grade_names),      1, VALUES(SETTING_TYPE_INT, grade_values) },   // Off (opt-in; Auto: the preset's)
     [SETTING_MATERIAL_FX]     = { E, "Water FX",     CHOICES(material_fx_names), 0, VALUES(SETTING_TYPE_INT, material_fx_values) },  // On
+#if ENGINE_T3D
+    [SETTING_VALLEY_LIGHT]    = { E, "Valley Light", CHOICES(valley_light_names), 0, VALUES(SETTING_TYPE_BOOL, valley_light_values) },  // Baked
+    [SETTING_MODEL_AA]        = { E, "Anti-Alias",   CHOICES(off_on),           0, VALUES(SETTING_TYPE_BOOL, off_on_values) },
+    [SETTING_MODEL_DITHER]    = { E, "Dither",       CHOICES(on_off),           0, VALUES(SETTING_TYPE_BOOL, on_off_values) },  // On
+#endif
 };
 
 #undef G
