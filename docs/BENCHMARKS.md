@@ -1757,3 +1757,11 @@ What linking Tiny3D costs a game that does not draw with it, and the example tha
 - **A build that switches Tiny3D on and never calls it** (`T3D=1` alone) links nothing of it: its stripped ELF, symbols and filesystem are byte-identical to its twin (CI), so it was not run.
 - **What the linked twin moves** (`tools/layout_twin.py`, debug and release): the hot map, pinned code, pinned data and the three anchors are unchanged; the sections after `.text` move by whole 8 KB steps and keep their cache colours; 25 symbols of 18 cold libm members land in another order. Static RAM 868 → 900 KB, ROM 656 → 672 KB.
 - **The example** (the floor, a CPU-path pillar, a Tiny3D cube; its picture is in the README): 60 FPS, 0 late; 2.2–2.6 ms of CPU a frame outside the reset test; ten resets 0 bytes; the validator on for 300 frames: 0 errors (32 warnings in the frame it joined); 26,112 B of heap for the scene's matrix ring and camera matrices. The row that spans the picture transfer and the resets shows 57.3 FPS and one torn flip, as those do.
+
+## Phase 4 · T3 a model from Blender in the example (2026-12-05, debug build, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The asset pipeline ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)) changes no engine code, so its console check is the example game with a model that went through the whole chain: a lantern authored in Blender 5.2.2 with Fast64 2.6.1 (72 triangles, 152 vertices, two materials, one CI4 texture; `.t3dm` 3,290 bytes), drawn by Tiny3D between the CPU-path pillar and the Tiny3D cube. File `2026-12-05-p4-t3-example-debug-a3d.csv`.
+
+- **60 FPS, 0 late frames; 2.64 ms of CPU a frame** (2.61 ms before the model: T1); ten resets 0 bytes; the validator on for 300 frames: 0 errors. The cube, drawn before the model in the same pass, keeps its flat colours, and no stone texel shows on the pillar or the floor: no state leaks between them.
+- **Heap:** 4,448 bytes for the model, its texture and its recorded block (ares, the stage's probe).
+- **An unattended run of the T1 example** (the ROM left on the console between sittings): 5,850 s, 586 rows, every one at 60.0 FPS with 0 late and 0 torn frames, the heap constant at 834,568 bytes.

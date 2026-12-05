@@ -6,7 +6,7 @@
 - The measurements: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T0".
 - The developer's guide: [RENDER_PATHS.md](RENDER_PATHS.md) ("which path, and how"; sections 1 and 4 are written, the others arrive with their stages). What a ROM links from others: [THIRD_PARTY.md](THIRD_PARTY.md).
 
-**Status on 2026-12-05:** the spike (T0) and the build integration (T1) are done and verified on the Analogue 3D. A game can switch Tiny3D on today and draw geometry it builds in C, in the same frame as the CPU path ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide; `examples/t3d` the example). Models from files, the cost table and the model API are the next stages.
+**Status on 2026-12-05:** the spike (T0), the build integration (T1) and the asset pipeline (T3) are done and verified on the Analogue 3D. A game can switch Tiny3D on, draw geometry it builds in C and models authored in Blender, in the same frame as the CPU path ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide, [ASSET_PIPELINE.md](ASSET_PIPELINE.md) the route from Blender; `examples/t3d` shows both). The measurement stage (T2) is built and in review; the model API is next.
 
 ## The stages
 
@@ -15,7 +15,7 @@
 | T0 · Spike | A throwaway game that draws with Tiny3D inside the engine's frame queue, to answer eleven questions before anything is designed | ✔ passed on the console 2026-12-04: go, no libdragon upgrade needed |
 | T1 · Build integration | Tiny3D as a pinned submodule, `make T3D=1` / `GAME_T3D := 1`, the module `src/model/` (start, a pass, per-frame matrices), the example game `examples/t3d`, CI, the guide's first sections | ✔ verified on the console 2026-12-05: a build with the module linked benchmarks within ±0.2 % of its twin (the empty scene +0.01 ms, as the twin's own repeat); the example at 60 FPS |
 | T2 · Measurement | RSP time per frame, Bench = T3D, the cost table (geometry, lights, fill classes) | planned |
-| T3 · Asset pipeline | Blender + Fast64 → `.glb` → `.t3dm` in the build, `tools/model_check.py` with a budget per game | planned (one model went through by hand in T0) |
+| T3 · Asset pipeline | Blender + Fast64 → `.glb` → `.t3dm` in the build, `tools/model_check.py` (23 rules, a budget file per game), `tools/blender_model_export.py`, a template script | ✔ verified on the console 2026-12-05: a lantern from Blender drawn in the example at 60 FPS, nothing leaking into the objects beside it |
 | T4 · Model API | `model_load` / `model_free`, a scene object that draws a model, light and fog bridges | planned |
 | T5a, T5b | Many and large models (instances, LOD, culling by a BVH); shadows and colliders from models | planned |
 | E0–E3 · Showcase 2 | A large environment at 60 FPS: concept and budget sheet (approved by the owner before modelling), grey-box, art, exit | planned |
@@ -60,11 +60,13 @@ Since T1:
 
 ## Assets
 
-A model for Tiny3D is authored in Blender with [Fast64](https://github.com/Fast-64/fast64) materials, exported as glTF binary with custom properties, and converted to `.t3dm` by Tiny3D's importer. One model has gone this way, by hand, with Blender 5.2.2 and Fast64 2.6.1. Stage T3 puts the conversion into the build (Blender never runs in the build: the `.glb` is the committed source) and adds a checker. Three rules it will enforce came out of that first model:
+A model for Tiny3D is authored in Blender with [Fast64](https://github.com/Fast-64/fast64) materials, exported as glTF binary with custom properties, and converted to `.t3dm` by Tiny3D's importer. Since T3 the conversion is part of the build ([ASSET_PIPELINE.md](ASSET_PIPELINE.md); Blender never runs in the build: the `.glb` is the committed source), and `tools/model_check.py` refuses at build time what would crash or misdraw on the console: 23 rules, each with a message that names the Blender setting to change, and a budget file per game. One Blender unit is 64 engine units. Tested with Blender 5.2.2 and Fast64 2.6.1 ([BLENDER_SETUP.md](BLENDER_SETUP.md)). The first three rules came out of the spike's hand-made model:
 
 1. A texture may repeat or mirror only along a side that is a power of two; libdragon asserts at load otherwise (this stopped a console run once).
 2. Every tile field of a Fast64 material must be set explicitly: Blender stores only properties that were set, and the importer reads some without defaults.
 3. The material's texture format must be the sprite's; left at the default, Fast64's own texture-memory check fails the export.
+
+Not yet possible through this route, and what that means for the second showcase's art: a texture cannot scroll (the importer does not read Fast64's UV scroll, and a recorded block cannot change tile settings); translucent materials still write depth and are not sorted; baked vertex colours are multiplied by the scene's light unless the scenery is drawn in an unlit pass of its own; fog is not bridged yet. These go to the model API (T4, T5a).
 
 ## Limits to plan around
 
@@ -78,7 +80,7 @@ A model for Tiny3D is authored in Blender with [Fast64](https://github.com/Fast-
 
 Each stage is developed by an agent in its own git worktree against a written brief, reviewed by a second agent that did not write it, integrated as one commit, and accepted only after an unattended chain of ROMs on the Analogue 3D that starts with an anchor of the tree before. A stage's commit carries its docs, its README change and its roadmap row. Through the whole phase the CPU path must stay what it is: the same pinned layout, bit-identical RDP output for plain materials (a golden capture of 24 benchmark steps), and benchmarks within ±1 % in a build that links Tiny3D.
 
-**Next:** T2 (measurement) and T3 (assets) in parallel, with the second showcase's concept and budget sheet put to the owner for approval before any modelling.
+**Next:** T2's review, integration and console sitting (the cost table), with the second showcase's concept and budget sheet put to the owner for approval before any modelling.
 
 ## Where things are
 
@@ -89,5 +91,6 @@ Each stage is developed by an agent in its own git worktree against a written br
 | The spike's code (`examples/t0spike`, with the Blender export script) | the local branch `stage/t0`; a throwaway, never merged |
 | The guide, the example, the module | [RENDER_PATHS.md](RENDER_PATHS.md); `examples/t3d/`; `src/model/` |
 | T1's measurements | [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · T1"; `docs/benchmarks/2026-12-05-p4-t1-*` |
+| The asset route, the checker's rules, Blender and Fast64 setup | [ASSET_PIPELINE.md](ASSET_PIPELINE.md); [BLENDER_SETUP.md](BLENDER_SETUP.md); `tools/model_check.py`, `tools/blender_model_export.py`, `assets/blender/model_template.py` |
 | What libdragon itself does that the integration works around | [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md) |
 | What Tiny3D and its importer do that the engine and the asset checker work around | [TINY3D_FINDINGS.md](TINY3D_FINDINGS.md) |

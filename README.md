@@ -145,9 +145,9 @@ libdragon make GAME=examples/t3d              # -> t3d-debug.z64: the example (G
 libdragon make T3D=1                          # -> engine-debug-t3d.z64: any game with Tiny3D switched on
 ```
 
-![The Tiny3D example on the console: a shaded cube drawn by Tiny3D floats beside a pillar drawn by the CPU path, over the engine's checkered floor](docs/images/t3d-example.png)
+![The Tiny3D example on the console: a stone lantern modelled in Blender and a shaded cube, both drawn by Tiny3D, beside a pillar drawn by the CPU path, over the engine's checkered floor](docs/images/t3d-example.png)
 
-*`examples/t3d` on the Analogue 3D: the cube is drawn by Tiny3D on the RSP, the pillar and the floor by the CPU path, in one frame and one Z-buffer.*
+*`examples/t3d` on the Analogue 3D: the lantern (Blender + Fast64 → glTF → the build) and the cube are drawn by Tiny3D on the RSP, the pillar and the floor by the CPU path, in one frame and one Z-buffer.*
 
 **Models from Blender** (T3): a model made with [Fast64](https://github.com/Fast-64/fast64) materials is exported as a `.glb` into the game's assets (`tools/blender_model_export.py`, from the template `assets/blender/model_template.py`), and the build checks it (`tools/model_check.py`: every mistake that would crash or misdraw on the console, with the Blender setting to change, and a budget per game) and turns it into a Tiny3D model, `rom:/models/<name>.t3dm`, without Blender ([docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md), [docs/BLENDER_SETUP.md](docs/BLENDER_SETUP.md)).
 
