@@ -169,9 +169,13 @@ def _planar(pts, tile):
     return [((Vector(p) - a).dot(t) / tile, (Vector(p) - a).dot(bt) / tile) for p in pts]
 
 
-def ground_z(x, y):
-    """The terrain's height: the level of its terrace, the slopes, a little unevenness."""
-    level = 0.0 if y < 33.7 else (3.0 if y < 59.7 else 6.0)
+def ground_z(x, y, side=0.0):
+    """The terrain's height: the level of its terrace, the slopes, a little unevenness.
+    `side` (-1 or +1) says which side of a terrace's edge the point belongs to when it
+    lies on one; the unevenness always goes by the exact point, so two faces that
+    share an edge get the same height along it (else hairline gaps show between them)."""
+    ly = y + side * 0.01
+    level = 0.0 if ly < 33.7 else (3.0 if ly < 59.7 else 6.0)
     ax = abs(x)
     slope = 0.0 if ax <= HALF_W else ((ax - HALF_W) * 4.0 / 6.0 if ax < 30 else 4.0 + (ax - 30.0) * 7.0 / 8.0 if ax < 38 else 11.0 + (ax - 38.0) * 0.4)
     rough = 0.0 if ax < 3.0 else 0.22 * (_noise(x + 64, y + 64, 8, 256, 21) - 0.5) * min(1.0, (ax - 3.0) / 3.0)
@@ -210,8 +214,8 @@ def build_parts():
         for j in range(len(ys) - 1):
             for i in range(len(xs) - 1):
                 x0, x1, y0, y1 = xs[i], xs[i + 1], ys[j], ys[j + 1]
-                pts = [(x0, y0, ground_z(x0, y0 + 0.01)), (x1, y0, ground_z(x1, y0 + 0.01)),
-                       (x1, y1, ground_z(x1, y1 - 0.01)), (x0, y1, ground_z(x0, y1 - 0.01))]
+                pts = [(x0, y0, ground_z(x0, y0, 1)), (x1, y0, ground_z(x1, y0, 1)),
+                       (x1, y1, ground_z(x1, y1, -1)), (x0, y1, ground_z(x0, y1, -1))]
                 path = -2 <= x0 and x1 <= 2
                 p["terrain_" + region((x0 + x1) / 2, (y0 + y1) / 2)].face(pts, "dirt" if path else "grass",
                                   uv=[(q[0] / (4.0 if path else 8.0), (q[1] - 36.0) / (4.0 if path else 8.0)) for q in pts], smooth=True)
@@ -224,8 +228,8 @@ def build_parts():
             x0, x1 = xs[i], xs[i + 1]
             if -HALF_W <= x0 and x1 <= HALF_W:
                 continue                                    # the stone wall's stretch
-            pts = [(x0, y_lo, ground_z(x0, y_lo - 0.01)), (x1, y_lo, ground_z(x1, y_lo - 0.01)),
-                   (x1, y_hi, ground_z(x1, y_hi + 0.01)), (x0, y_hi, ground_z(x0, y_hi + 0.01))]
+            pts = [(x0, y_lo, ground_z(x0, y_lo, -1)), (x1, y_lo, ground_z(x1, y_lo, -1)),
+                   (x1, y_hi, ground_z(x1, y_hi, 1)), (x0, y_hi, ground_z(x0, y_hi, 1))]
             p["terrain_" + region((x0 + x1) / 2, y_hi + 1.0)].face(
                 pts, "grass", uv=[(q[0] / 8.0, q[2] / 8.0) for q in pts], tint=(0.78, 0.78, 0.76))
 
