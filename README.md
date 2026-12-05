@@ -403,6 +403,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Third-Party Code](docs/THIRD_PARTY.md) | What a ROM links from others and on what terms, what a distributed ROM must carry |
 | [Render Paths](docs/RENDER_PATHS.md) | The CPU path and Tiny3D: what each costs, switching Tiny3D on, the module `src/model/` and its example, the frame's order, per-frame matrices, the two asset pipelines |
 | [Asset Pipeline](docs/ASSET_PIPELINE.md) | Tiny3D models from Blender: Fast64 → `.glb` → `.t3dm`, the checker's rules and messages, the budget file, the unit scale, drawing a model before T4 |
+| [Models](docs/MODELS.md) | Tiny3D models in a scene: loading that fails safely, drawing whole or by part, translucent parts, the pass's options, the fog and light bridges, scrolling textures, scene objects, costs |
 | [Blender Setup](docs/BLENDER_SETUP.md) | Blender and Fast64 for Tiny3D models: tested versions, installing Fast64, the template, the export script, the traps |
 | [Development Roadmap v2](docs/ROADMAP_v2.md) | Phased plan: tooling & benchmarking, engine hardening, graphics features, Tiny3D, animation, game framework; the defect register; the developer-usability audit (§7.8) |
 | [Roadmap v1](docs/ROADMAP.md) | Delivery record for Features 1–10 |

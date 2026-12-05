@@ -1,10 +1,11 @@
-// The Tiny3D example's one scene (docs/RENDER_PATHS.md): a cube built in C
-// and drawn by Tiny3D, spinning above the engine's floor beside a pillar the
-// CPU path draws, a lantern modelled in Blender and drawn by Tiny3D
-// (example_model.c, docs/ASSET_PIPELINE.md), and a line of text. Each frame
-// draws the Tiny3D pass first (scene_draw() has drawn the sky and cleared Z
-// before on_draw), then the CPU path: the floor here, the pillar (a scene
-// object) after on_draw.
+// The Tiny3D example's one scene (docs/RENDER_PATHS.md, docs/MODELS.md): a cube
+// built in C and drawn by Tiny3D, spinning above the engine's floor beside a
+// pillar the CPU path draws, models from Blender drawn by Tiny3D
+// (example_model.c: a lantern with a matrix of its own, a second lantern and a
+// water pane as scene objects), and a line of text. Each frame draws the
+// Tiny3D pass first (scene_draw() has drawn the sky and cleared Z before
+// on_draw), then the CPU path: the floor here, the pillar (a scene object)
+// after on_draw, then the pane's translucent water.
 
 #include "example.h"
 #include "engine/engine.h"
@@ -72,9 +73,9 @@ static void example_init(Scene *scene) {
         t3d_quad_draw_unindexed(0, CUBE_FACES);
         cube_block = rspq_block_end();
     }
-    // The lantern, a model from Blender (assets/models/lantern.glb, which the
-    // build turns into rom:/models/lantern.t3dm), loaded by hand until T4
-    if (model_start()) example_model_load();
+    // The models from Blender (assets/models/*.glb, which the build turns into
+    // rom:/models/*.t3dm) and the scene objects that draw them
+    example_models_load(scene);
     spin = 0.0f;
 
     action_context_init(&controls, "Tiny3D", 0, CTX_CONSUME, bindings, ARRAY_LEN(bindings));
@@ -90,11 +91,12 @@ static void example_update(Scene *scene, float dt) {
 }
 
 static void example_draw(Scene *scene) {
-    (void)scene;
-    // Tiny3D first. The cube's matrix changes every frame, so it comes from
-    // this frame's slots: the RSP reads it when it runs the draw, frames later
-    if (cube_block && model_pass_begin(scene_view_camera(), scene_view_light())) {
-        T3DMat4FP *m = model_frame_matrix();
+    // Tiny3D first: the scene's camera and light (its sun, its point lights
+    // and its fog bridged)
+    if (model_pass_begin(scene_view_camera(), scene_view_light())) {
+        // The cube's matrix changes every frame, so it comes from this frame's
+        // slots: the RSP reads it when it runs the draw, frames later
+        T3DMat4FP *m = cube_block ? model_frame_matrix() : NULL;
         if (m) {
             const float scale[3] = {CUBE_SIZE / CUBE_HALF, CUBE_SIZE / CUBE_HALF, CUBE_SIZE / CUBE_HALF};
             const float rot[3]   = {spin * 0.5f, spin, 0.0f};
@@ -104,17 +106,20 @@ static void example_draw(Scene *scene) {
             rspq_block_run(cube_block);
             t3d_matrix_pop(1);
         }
-        example_model_draw();           // the lantern, last in the pass
+        example_models_draw();          // the lantern
+        model_draw_objects(scene);      // the opaque parts of the scene's model objects
+        example_check_draw();           // debug builds: the self-check's drawing
         model_pass_end();
     }
-    // Then the CPU path: the floor, and after on_draw the scene's objects
+    // Then the CPU path: the floor, and after on_draw the scene's objects (the
+    // pillar, then the pane's water: translucent, after everything opaque)
     floor_draw(scene_view_camera(), scene_view_light());
 }
 
 static void example_post_draw(Scene *scene) {
     (void)scene;
     TextBoxConfig line = { .x = 16, .y = 24, .font_id = FONT_UI_MONO, .color = RGBA32(0xFF, 0xFF, 0xFF, 0xFF) };
-    text_draw(&line, "Tiny3D cube + lantern, CPU pillar   Start: menu");
+    text_draw(&line, "Tiny3D cube + models, CPU pillar   Start: menu");
     menu_driver_draw();
 }
 
@@ -126,12 +131,13 @@ static void example_cleanup(Scene *scene) {
     menu_driver_end();
     action_pop_context(0, &controls);
     // Frames still queued run the block and read the vertices: both go back
-    // to the heap once the RDP is past them, then the module's frame matrices
+    // to the heap once the RDP is past them, then the models and the
+    // module's frame matrices
     if (cube_block) engine_call_after_rdp(free_block, cube_block);
     if (cube_verts) engine_call_after_rdp(free_verts, cube_verts);
     cube_block = NULL;
     cube_verts = NULL;
-    example_model_free();
+    example_models_free();
     model_release();
     mesh_defs_cleanup();
 }

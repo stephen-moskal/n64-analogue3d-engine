@@ -29,6 +29,9 @@
 #include "../engine/engine.h"
 #include "../engine/engine_config.h"
 #include "../engine/util.h"
+#if ENGINE_T3D
+#include "../model/model.h"         // Tiny3D builds: rom:/models/*.t3dm after the meshes (Phase 4 T4)
+#endif
 
 // ------------------------------------------------------------------------
 // Runtime meshes from the ROM (shared with Bench = Assets)
@@ -241,9 +244,26 @@ static int      hl_title, hl_presets, hl_geom, hl_mat, hl_load, hl_block, hl_per
 static float    hud_fps;
 static uint32_t hud_fps_ticks;
 
-static int entry_count(void) { return BUILTIN_COUNT + files.count; }
+#if ENGINE_T3D
+// Tiny3D models (docs/MODELS.md), listed after the meshes: one loaded at a
+// time, drawn by the module's pass, lit by the light preset (C-Right: unlit)
+static AssetList        model_files;        // the .t3dm files in rom:/models/, sorted
+static Model            model_shown;        // the model of the entry shown (empty otherwise)
+static bool             model_selected;     // the entry shown is a model
+static bool             model_unlit;        // C-Right on a model: the unlit pass (baked colours)
+static AssetModelCounts model_counts;
+static const T3DMat4FP *model_matrix;       // this frame's: the translucent pass after the floor uses it too
+#define MODEL_ENTRIES   model_files.count
+#else
+#define MODEL_ENTRIES   0
+#endif
+
+static int entry_count(void) { return BUILTIN_COUNT + files.count + MODEL_ENTRIES; }
 
 static const char *entry_name(int i) {
+#if ENGINE_T3D
+    if (i >= BUILTIN_COUNT + files.count) return model_files.names[i - BUILTIN_COUNT - files.count];
+#endif
     return i < BUILTIN_COUNT ? builtins[i].name : files.names[i - BUILTIN_COUNT];
 }
 
@@ -327,6 +347,10 @@ static void release_loaded(void) {
     draw_frames = 0;
     viewer_free_mesh();
     shown = NULL;
+#if ENGINE_T3D
+    model_free(&model_shown);               // after the frames that still draw it
+    model_selected = false;
+#endif
 }
 
 static const char *requested;      // viewer_scene_request(): shown at the next update
@@ -349,10 +373,60 @@ static void show_requested(Scene *scene) {
     }
 }
 
+#if ENGINE_T3D
+// The model of entry `sel`: loaded with its time and heap, fitted to the view
+// as a mesh is (its box's bounding sphere), logged as a VIEWER_MODEL row
+static void select_model(Scene *scene) {
+    const char *name = entry_name(sel);
+    char path[sizeof(ASSET_MODEL_DIR) + ASSET_NAME_MAX + 1];
+    snprintf(path, sizeof(path), "%s/%s", ASSET_MODEL_DIR, name);
+    const int heap0 = heap_used();
+    const uint32_t t0 = TICKS_READ();
+    const bool ok = model_load(&model_shown, path);         // false: logged, an empty model
+    const uint32_t ticks = (uint32_t)TICKS_DISTANCE(t0, TICKS_READ());
+    model_selected = true;
+    shown = NULL;
+    load = (AssetLoad){
+        .status = ok ? MESH_LOAD_OK : MESH_LOAD_IO, .file_bytes = ok ? (int)model_shown.file_bytes : -1,
+        .heap_bytes = heap_used() - heap0, .load_us = (uint32_t)((uint64_t)ticks * 1000000u / TICKS_PER_SECOND),
+    };
+    const Model *m = &model_shown;
+    model_counts = (AssetModelCounts){
+        .parts = m->parts, .translucent = m->translucent_parts, .materials = m->materials,
+        .textures = m->textures, .triangles = (long)m->triangles, .vertices = (long)m->vertices,
+    };
+    memcpy(model_counts.min, m->bounds.min, sizeof(model_counts.min));
+    memcpy(model_counts.max, m->bounds.max, sizeof(model_counts.max));
+    counts = (AssetCounts){0};
+    block = (AssetBlock){0};
+    float c[3];
+    model_box_center(&m->bounds, c);
+    fit = asset_fit((vec3_t){c[0], c[1], c[2]}, sqrtf(model_box_radius2(&m->bounds)), m->bounds.min[1],
+                    VIEWER_RADIUS, FLOOR_Y);
+    scene->camera.target = asset_fit_target(&fit);
+    scene->camera.target.y -= VIEWER_AIM_DROP;
+    scene->camera.dirty = true;
+    draw_us_avg = 0.0f;
+    draw_frames = 0;
+    hud_changed = true;
+    debugf("VIEWER_MODEL,%d,%s,%s,%d,%d,%d,%lu,%lu,%d,%lu,%d,%d,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f\n", sel, name,
+           ok ? "ok" : "failed", m->parts, m->translucent_parts, m->materials, (unsigned long)m->triangles,
+           (unsigned long)m->vertices, m->textures, (unsigned long)load.load_us, load.heap_bytes, load.file_bytes,
+           (double)m->bounds.min[0], (double)m->bounds.max[0], (double)m->bounds.min[1], (double)m->bounds.max[1],
+           (double)m->bounds.min[2], (double)m->bounds.max[2]);
+}
+#endif
+
 static void select_entry(Scene *scene, int index) {
     release_loaded();
     int n = entry_count();
     sel = n > 0 ? ((index % n) + n) % n : 0;
+#if ENGINE_T3D
+    if (sel >= BUILTIN_COUNT + files.count) {
+        select_model(scene);
+        return;
+    }
+#endif
     if (sel < BUILTIN_COUNT) {
         shown = builtins[sel].get();
         load = (AssetLoad){.status = MESH_LOAD_OK, .file_bytes = -1, .heap_bytes = -1};
@@ -435,25 +509,47 @@ static void hud_update(void) {
     hud_changed = false;
     char line[UI_SLOT_TEXT];
     if (top_due) {
+#if ENGINE_T3D
+        char model_name[ASSET_NAME_MAX];
+        if (model_selected) asset_model_title_name(model_name, sizeof(model_name), entry_name(sel));
+        asset_hud_title(line, sizeof(line), sel + 1, entry_count(), builtin,
+                        model_selected ? model_name : entry_name(sel));
+#else
         asset_hud_title(line, sizeof(line), sel + 1, entry_count(), builtin, entry_name(sel));
+#endif
         hud_panel_set(&hud_top, hl_title, st->hud_title, line);
         hud_panel_setf(&hud_top, hl_presets, st->hud_text, "LIGHT %s  ATM %s%s",
                        light_presets[light_idx].name, atmos_name(), spin ? "  SPIN" : "");
     }
     if (!bot_due) return;
-    bool ok = load.status == MESH_LOAD_OK && shown;
-    asset_hud_geometry(line, sizeof(line), &counts);
-    hud_panel_set(&hud_bot, hl_geom, st->hud_text, line);
-    bool warn = asset_hud_materials(line, sizeof(line), &counts, builtin, ok,
-                                    mesh_load_status_name(load.status), load.tex_missing, load.tex_size,
-                                    all_flat());
-    hud_panel_set(&hud_bot, hl_mat, warn ? st->gauge_warn : st->hud_text, line);
-    // HEAP: what the load kept, its sprites included (the log rows split the two)
-    asset_hud_load(line, sizeof(line), load.load_us,
-                   builtin ? -1 : load.heap_bytes + load.tex_bytes, load.file_bytes);
-    hud_panel_set(&hud_bot, hl_load, st->hud_text, line);
-    warn = asset_hud_block(line, sizeof(line), &block);
-    hud_panel_set(&hud_bot, hl_block, warn ? st->gauge_warn : st->hud_text, line);
+#if ENGINE_T3D
+    if (model_selected) {
+        // A model's counts, its pass (lit or unlit), its load, its box
+        asset_hud_model(line, sizeof(line), &model_counts);
+        hud_panel_set(&hud_bot, hl_geom, st->hud_text, line);
+        bool bad = asset_hud_model_status(line, sizeof(line), &model_counts, model_shown.data != NULL, model_unlit);
+        hud_panel_set(&hud_bot, hl_mat, bad ? st->gauge_warn : st->hud_text, line);
+        asset_hud_load(line, sizeof(line), load.load_us, load.heap_bytes, load.file_bytes);
+        hud_panel_set(&hud_bot, hl_load, st->hud_text, line);
+        asset_hud_box(line, sizeof(line), &model_counts);
+        hud_panel_set(&hud_bot, hl_block, st->hud_text, line);
+    } else
+#endif
+    {
+        bool ok = load.status == MESH_LOAD_OK && shown;
+        asset_hud_geometry(line, sizeof(line), &counts);
+        hud_panel_set(&hud_bot, hl_geom, st->hud_text, line);
+        bool warn = asset_hud_materials(line, sizeof(line), &counts, builtin, ok,
+                                        mesh_load_status_name(load.status), load.tex_missing, load.tex_size,
+                                        all_flat());
+        hud_panel_set(&hud_bot, hl_mat, warn ? st->gauge_warn : st->hud_text, line);
+        // HEAP: what the load kept, its sprites included (the log rows split the two)
+        asset_hud_load(line, sizeof(line), load.load_us,
+                       builtin ? -1 : load.heap_bytes + load.tex_bytes, load.file_bytes);
+        hud_panel_set(&hud_bot, hl_load, st->hud_text, line);
+        warn = asset_hud_block(line, sizeof(line), &block);
+        hud_panel_set(&hud_bot, hl_block, warn ? st->gauge_warn : st->hud_text, line);
+    }
     // FPS (smoothed over half a second) and CPU, as the demo shows them
     uint32_t now = TICKS_READ();
     if (hud_fps_ticks == 0 || TICKS_DISTANCE(hud_fps_ticks, now) > (int32_t)(TICKS_PER_SECOND / 2)) {
@@ -492,6 +588,19 @@ static void viewer_init(Scene *scene) {
     debugf("VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,"
            "planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,"
            "tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading\n");
+#if ENGINE_T3D
+    // The models, and Tiny3D started for them here, outside a recorded frame
+    asset_list_clear(&model_files);
+    dir_t md;
+    for (int r = dir_findfirst(ASSET_MODEL_DIR, &md); r == 0; r = dir_findnext(ASSET_MODEL_DIR, &md)) {
+        if (md.d_type == DT_REG) asset_list_add_model(&model_files, md.d_name);
+    }
+    if (model_files.count) model_start();
+    debugf("VIEWER_MODEL_LIST,%d,%d,%s\n", model_files.count, model_files.dropped,
+           model_files.count ? ASSET_MODEL_DIR : "none");
+    debugf("VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,"
+           "file_bytes,min_x,max_x,min_y,max_y,min_z,max_z\n");
+#endif
 
     hud_fps = 0.0f;
     hud_fps_ticks = 0;
@@ -533,10 +642,14 @@ static void viewer_update(Scene *scene, float dt) {
     }
     if (action_pressed(0, VACT_RESET)) reset_view(scene);
     if (action_pressed(0, VACT_SHADING)) {
-        // Smooth materials as authored or all flat: the draw time restarts
-        // with the shading, and the log gets the one it leaves
+        // Smooth materials as authored or all flat (a model: lit or unlit):
+        // the draw time restarts with the shading, and the log gets the one it leaves
         log_draw_time();
         draw_frames = 0;
+#if ENGINE_T3D
+        if (model_selected) model_unlit = !model_unlit;
+        else
+#endif
         mesh_set_shading_override(all_flat() ? MESH_SHADING_MATERIAL : MESH_SHADING_FLAT);
         hud_changed = true;
     }
@@ -547,11 +660,56 @@ static void viewer_update(Scene *scene, float dt) {
     if (zoom) camera_zoom(&scene->camera, zoom * ZOOM_SPEED * dt);
 }
 
+#if ENGINE_T3D
+// The model shown, turning like a mesh: its opaque parts in a pass before the
+// floor; its translucent parts after the floor (translucent_pass), so the
+// floor behind them shows through (docs/MODELS.md, "Translucent parts")
+static float model_draw_us;
+
+static void model_pass(const Camera *cam, const LightConfig *L, bool translucent) {
+    if (!model_shown.data || (translucent && (!model_shown.translucent_parts || !model_matrix))) return;
+    if (!model_pass_begin_ex(cam, model_unlit ? NULL : L, NULL)) return;
+    const uint32_t t0 = TICKS_READ();
+    if (translucent) {
+        model_draw_translucent(&model_shown, model_matrix);
+    } else {
+        const vec3_t scale = {fit.scale, fit.scale, fit.scale}, rot = {0.0f, yaw, 0.0f};
+        const vec3_t pos = asset_fit_position(&fit, yaw);
+        model_matrix = model_draw_srt(&model_shown, &scale, &rot, &pos);
+        model_draw_us = 0.0f;
+    }
+    model_draw_us += (float)TICKS_DISTANCE(t0, TICKS_READ()) * 1e6f / TICKS_PER_SECOND;
+    model_pass_end();
+}
+#endif
+
 static void viewer_draw(Scene *scene) {
     (void)scene;
     const Camera *cam = scene_view_camera();
     const LightConfig *L = scene_view_light();
 
+#if ENGINE_T3D
+    if (model_selected) {
+        model_matrix = NULL;
+        {
+            PROF_BEGIN(PROF_OBJECTS);
+            model_pass(cam, L, false);
+            PROF_END(PROF_OBJECTS);
+        }
+        PROF_BEGIN(PROF_FLOOR);
+        floor_draw(cam, L);
+        PROF_END(PROF_FLOOR);
+        {
+            PROF_BEGIN(PROF_OBJECTS);
+            model_pass(cam, L, true);
+            PROF_END(PROF_OBJECTS);
+        }
+        if (!model_shown.data) return;
+        draw_us_avg = draw_frames ? draw_us_avg + (model_draw_us - draw_us_avg) / DRAW_AVG_FRAMES : model_draw_us;
+        draw_frames++;
+        return;
+    }
+#endif
     PROF_BEGIN(PROF_FLOOR);
     floor_draw(cam, L);
     PROF_END(PROF_FLOOR);
@@ -602,6 +760,9 @@ static void viewer_cleanup(Scene *scene) {
     (void)scene;
     menu_driver_end();                          // an open menu closes as Cancel
     release_loaded();
+#if ENGINE_T3D
+    if (model_files.count) model_release();     // the module's ring, after the model (release_loaded)
+#endif
     cube_cleanup();
     mesh_defs_cleanup();
     hud_free();

@@ -96,7 +96,27 @@ static void test_limits(void) {
     CHECK(model_ring_take(&r) == 0);                        // depth 1: the next frame reuses it
 }
 
+// n slots in one call (model_frame_matrices): consecutive, from the frame's
+// segment, all or none
+static void test_take_n(void) {
+    ModelRing r;
+    model_ring_init(&r, DEPTH, SLOTS);
+    CHECK(model_ring_take_n(&r, 1) == -1);                  // no frame seen yet
+    model_ring_frame(&r, 1, 0x1000);
+    model_ring_frame(&r, 2, 0x2000);                        // segment 1
+    CHECK(model_ring_take_n(&r, 3) == SLOTS);               // its first three
+    CHECK(model_ring_take_n(&r, 2) == -1);                  // one left: none taken ...
+    CHECK(r.used == 3);
+    CHECK(model_ring_take_n(&r, 1) == SLOTS + 3);           // ... so the last one is still there
+    CHECK(model_ring_take_n(&r, 1) == -1);
+    model_ring_frame(&r, 3, 0x3000);
+    CHECK(model_ring_take_n(&r, 0) == -1 && model_ring_take_n(&r, -2) == -1 && r.used == 0);
+    CHECK(model_ring_take_n(&r, SLOTS) == 2 * SLOTS);       // a whole frame at once
+    CHECK(model_ring_take(&r) == -1);
+}
+
 void run_model_ring_tests(void) {
+    RUN_TEST(test_take_n);
     RUN_TEST(test_one_frame);
     RUN_TEST(test_segments);
     RUN_TEST(test_identity);

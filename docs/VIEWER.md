@@ -17,6 +17,8 @@ The mesh shown, the light preset, the atmosphere and the turntable survive a sof
 1. The built-in shapes: `pillar`, `platform`, `pyramid`, `sphere` (`mesh_defs`), `cube` (textured, the six face sprites, declared by the scene in slots 0–5). They are built when the viewer starts and freed when it ends.
 2. Every regular file whose name ends in `.mesh` in `rom:/meshes/`, sorted by name (byte order), scanned each time the viewer starts. At most 32 (`ASSET_LIST_MAX`); a name of 48 bytes or more, or a file past the 32 first in name order, is left out and counted in the `VIEWER_LIST` row. With the meshes of Phase 3 S4 that is 13 entries: the five built-ins, then `arch`, `barrel`, `crate`, `pillar`, `platform`, `pyramid`, `rock`, `sphere`. Phase 3 S10 adds `boulder` and the LOD levels `barrel_lod1/2`, `boulder_lod1/2`, `sphere_lod1/2` ([LOD.md](LOD.md)), each its own entry, so a level can be looked at alone: 20 entries. Phase 3 S11b adds `fx_ground` and `fx_pond`, the material effects' meshes ([RENDERING.md](RENDERING.md#material-effects-phase-3-s11b)): the pond's water scrolls in the viewer too (the effects' clock runs in every scene), and its detail texture takes a second slot of 8–15.
 
+3. **Builds with Tiny3D on** (`make T3D=1`, a game with `GAME_T3D := 1`; Phase 4 T4): every regular file whose name ends in `.t3dm` in `rom:/models/`, after the meshes, sorted the same way and capped the same way (`VIEWER_MODEL_LIST` row). The viewer starts Tiny3D for them (`model_start()`) when there is one, and a selected model is loaded with `model_load()` ([MODELS.md](MODELS.md)), fitted to the view like a mesh (its box's bounding sphere), and drawn by a Tiny3D pass before the floor; its translucent parts in a second pass after the floor, so the floor shows through them. The light preset and the atmosphere reach it through the module's bridges (sun, point lights, fog); C-Right toggles the pass between lit and unlit (the vertex colours as authored) instead of the meshes' shading. A model has no shadow (T5b). The demo ships no model: a game's `<assets>/models/*.glb` appear here in its Tiny3D build. A build without Tiny3D lists no models and is the build it was.
+
 D-Left / D-Right step through the list and wrap around. A file is loaded when it is selected and freed when another is: one loaded mesh at a time. Each load starts with `mesh_placement_reset()`, so a loaded mesh is placed exactly as the first mesh of a scene would be (its block starts at the window's first colour, `ENGINE_GEOMETRY_COLOUR_LO`), and then calls `mesh_load()`.
 
 A file that does not load (missing, a bad file, over a limit: the loader's `MeshLoadStatus`) leaves the viewer running: the HUD shows `LOAD FAILED: <status>` in the warning colour (a file with one byte changed: `LOAD FAILED: crc`) and nothing is drawn but the floor.
@@ -34,7 +36,7 @@ A file that does not load (missing, a bad file, over a limit: the loader's `Mesh
 | Z | next atmosphere: Off, then the seven presets |
 | A | turntable on / off (on at first) |
 | B | reset the view (and the turntable's angle) |
-| C-Right | shading: smooth materials as authored, or all flat (the shading override, Phase 3 S5) |
+| C-Right | shading: smooth materials as authored, or all flat (the shading override, Phase 3 S5); a model (Tiny3D builds): its pass lit or unlit |
 | Start | the Start menu (above) |
 
 Player 1 drives the viewer; any player's Start opens the Start menu, and that player drives the menu. The bindings are a context of the viewer's own ("Viewer", consuming, pushed for every player in `on_init` and popped in `on_cleanup`; [INPUT.md](INPUT.md)); D-Up and D-Down stay free for the engine's debug context below it. While the viewer runs, the Input overlay page names its actions; the demo's names come back when it is left.
@@ -77,6 +79,8 @@ Bottom panel (values of the S4 meshes in ares):
 | `DRAW 657 us  FPS 60  CPU 5.0 ms` | the CPU time of the mesh's `mesh_draw()` call (recording it, not the RDP's time), an exponential average over ~16 frames that restarts when the mesh changes or the shading is toggled; the frame rate; the CPU time per frame, as the demo shows it |
 | `D:mesh L/R:light Z:atm   A:spin B:view St:menu` | the controls (C-Right, the shading, has no room on the line) |
 
+A model (Tiny3D builds) shows instead of the geometry, materials and block lines: `P:2 T:38 V:76 M:2 X:1` (parts, triangles, vertices transformed, materials, translucent parts), `Tiny3D  TEX:2  LIT` (textures; `UNLIT` after C-Right; `LOAD FAILED (see the log)` in the warning colour when the load was refused, the module logging why), `BOX 96x154x18 Y0..154` (the model's box: its size, its height range). The load line's `HEAP` is everything the load kept (the file, the blocks, the part table, the textures it loaded first); `DRAW` is the CPU time of the model's draws (both passes). The example's pane in ares: `P:2 T:38 V:76 M:2 X:1`, `LOAD 7781us HEAP 6280B FILE 1937B`, `DRAW 116 us` [ares, T4, its timings indicative].
+
 Every line fits a cached UI slot (39 characters) at the largest values it can show: 5-digit load times, heap and file sizes, a mesh at the builder's limits (`tests/host/test_asset_view.c`). The panels are cached text ([UI.md](UI.md)), sized from `engine_config.h`, refreshed about six times a second and at once when the mesh or a preset changes. The built-in shapes are placed one after another when the viewer starts, so their block colours differ from where they sit in other scenes (the pyramid follows the platform at 0x09D0); a loaded file always starts at 0x0520.
 
 The S4 meshes in ares (validator on; draw times only indicative, measure on the console):
@@ -98,6 +102,9 @@ VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,
 VIEWER,<index>,<name>,<status>,...           one per selection; name builtin:<shape> for the built-ins
 VIEWER_DRAW,<index>,<name>,<frames>,<draw_us>,<all_flat|material> when a mesh shown for at least 60 frames is left, or the shading toggled
 VIEWER_TEX,<name>,<result>,<sprite_w>,<sprite_h>,<mesh_w>,<mesh_h>,<slot>   one per texture request
+VIEWER_MODEL_LIST,<files>,<dropped>,<dir or none>                       Tiny3D builds
+VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,file_bytes,min_x,max_x,min_y,max_y,min_z,max_z
+VIEWER_MODEL,<index>,<name>,<ok|failed>,...   one per model selected (Tiny3D builds)
 ```
 
 - `heap` and `file_bytes` are −1 for the built-ins, `file_bytes` −1 also for a file that is not in the ROM (status `io`); `heap` leaves the sprites out (`tex_heap`).

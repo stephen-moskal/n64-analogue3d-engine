@@ -1,9 +1,9 @@
 # The Tiny3D example's build settings (the Makefile, "The game"). Its sources
-# are the .c files here, its assets the lantern (assets/models/lantern.glb,
-# built into rom:/models/lantern.t3dm, docs/ASSET_PIPELINE.md) and its texture
-# (assets/lantern_stone.png), beside the engine's two UI fonts, and its ROMs
-# are t3d-debug.z64 and t3d.z64. Its models are in the engine's units at the
-# default MODEL_SCALE (64 per Blender unit)
+# are the .c files here, its assets two models (assets/models/lantern.glb and
+# pane.glb, built into rom:/models/*.t3dm, docs/ASSET_PIPELINE.md) and their
+# textures (assets/lantern_stone.png, pane_water.png), beside the engine's two
+# UI fonts, and its ROMs are t3d-debug.z64 and t3d.z64. Its models are in the
+# engine's units at the default MODEL_SCALE (64 per Blender unit)
 
 GAME_TITLE ?= Tiny3D Example
 

@@ -45,6 +45,11 @@ bool model_ring_frame(ModelRing *r, uint32_t serial, uintptr_t fb);
 // - 1, or -1 when the frame has taken per_frame slots (or no frame was seen)
 int model_ring_take(ModelRing *r);
 
+// n >= 1 consecutive slots of the current frame (Phase 4 T4: an instance
+// loop's matrices in one call): the first one's index, or -1, taking none,
+// when fewer than n are left (or n < 1, or no frame was seen)
+int model_ring_take_n(ModelRing *r, int n);
+
 // Counts a pass of the current frame: its index (0, 1, ...), or -1 when the
 // frame has begun max passes already (or no frame was seen)
 int model_ring_begin_pass(ModelRing *r, int max);

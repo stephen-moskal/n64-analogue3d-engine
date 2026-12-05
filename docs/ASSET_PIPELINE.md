@@ -4,9 +4,9 @@ A model for the Tiny3D render path ([RENDER_PATHS.md](RENDER_PATHS.md)) is made 
 
 This page is the pipeline end to end: what to do in Blender, the export, where files go, what the build does, every rule of the checker with its message and its fix, the budget file, the unit scale, the limits. Setting Blender and Fast64 up, the template and the export script's traps: [BLENDER_SETUP.md](BLENDER_SETUP.md). How this pipeline compares with the CPU path's (JSON → `.mesh`): [RENDER_PATHS.md](RENDER_PATHS.md#7-asset-pipelines).
 
-**Status (Phase 4 T3):** the build rule, the checker with a budget per game, the export script and the template, and one model through the whole chain: the lantern of `examples/t3d`, drawn by hand-written loading code (`examples/t3d/example_model.c`) until stage T4 brings the model API (`model_load()`, a scene object that draws a model). Tested with Blender 5.2.2 and Fast64 2.6.1, against Tiny3D's importer at the pinned `2f509c4`.
+**Status (Phase 4 T3):** the build rule, the checker with a budget per game, the export script and the template, and one model through the whole chain: the lantern of `examples/t3d`, and since T4 a second model, a water pane with a translucent, scrolling part, both loaded and drawn through the model API (`model_load()`, `model_draw()`, scene objects: [MODELS.md](MODELS.md)). Tested with Blender 5.2.2 and Fast64 2.6.1, against Tiny3D's importer at the pinned `2f509c4`.
 
-**Contents:** [1. The chain](#1-the-chain) · [2. Quick start](#2-quick-start) · [3. Units and axes](#3-units-and-axes) · [4. In Blender](#4-in-blender) · [5. Exporting](#5-exporting) · [6. What the build does](#6-what-the-build-does) · [7. The checker's rules](#7-the-checkers-rules) · [8. The budget file](#8-the-budget-file) · [9. Drawing a model before T4](#9-drawing-a-model-before-t4) · [10. Limits and what is not supported yet](#10-limits-and-what-is-not-supported-yet) · [11. Troubleshooting](#11-troubleshooting)
+**Contents:** [1. The chain](#1-the-chain) · [2. Quick start](#2-quick-start) · [3. Units and axes](#3-units-and-axes) · [4. In Blender](#4-in-blender) · [5. Exporting](#5-exporting) · [6. What the build does](#6-what-the-build-does) · [7. The checker's rules](#7-the-checkers-rules) · [8. The budget file](#8-the-budget-file) · [9. Drawing a model](#9-drawing-a-model) · [10. Limits and what is not supported yet](#10-limits-and-what-is-not-supported-yet) · [11. Troubleshooting](#11-troubleshooting)
 
 ---
 
@@ -96,14 +96,14 @@ A material must be Fast64's (an F3D material: Material properties → Create F3D
 |---|---|---|---|
 | opaque | Opaque, Opaque (No AA), Background | `t3d_opaque_textured` (a CI4 texture × the lit vertex colour), `t3d_opaque_vcol` (the lit vertex colour) | writes colour and Z |
 | cutout | Cutout | `t3d_cutout` (texels whose alpha is below the blend colour's alpha are not drawn) | alpha compare against Blend Color's alpha (the template's 0.5, 127) |
-| translucent | Transparent, Transparent (No AA) | `t3d_translucent` (the primitive colour's alpha, 0.5) | **not yet drawn correctly** (T4, T5a): it blends with what is behind it, but writes Z (the importer's material leaves Z update to the pass, which writes it), so what is drawn behind it afterwards is hidden; Tiny3D draws a model's translucent objects after its opaque ones, not back to front against other models. The checker warns for each such material ([10](#10-limits-and-what-is-not-supported-yet)) |
+| translucent | Transparent, Transparent (No AA) | `t3d_translucent` (the primitive colour's alpha, 0.5) | blends with what is behind it, Z read without Z write, drawn by `model_draw_translucent()` or a scene object flagged `SCENE_OBJ_TRANSLUCENT`, after every opaque surface ([MODELS.md](MODELS.md#8-translucent-parts)); not sorted against other translucent objects until T5a. The checker warns for each such material (where to draw it) |
 | decal | Opaque Decal, Transparent Decal (and No AA) | — | drawn only where it lies on a surface drawn before it |
 
 and these settings:
 
 - **Cycle Type 1 Cycle** (the template's). 2 Cycle works (its first cycle is Fog Shade, Fog Primitive or Pass, the second the surface), but the RDP fills at half the rate; Fast64's homebrew presets (Shaded Texture, Shaded Solid, Unlit Texture ...) are 2-cycle with fog, the template's materials are not. Copy and Fill are refused (they are for rectangles; fill mode crashes the console with triangles).
 - **Set Render Mode on, Advanced off**, a preset in both cycles that names the same surface: Tiny3D's importer reads the Z mode and alpha compare of both cycles even in 1-cycle mode. With Set Render Mode off it takes the surface from Fast64's draw layer (a warning).
-- **Fog off** until stage T4 bridges the engine's fog to Tiny3D (a warning). With fog on, the shade alpha holds the fog factor: a combiner that reads Shade Alpha is refused.
+- **Fog off** in the material (a warning when on): since T4 the module's pass fogs every material by the scene's fog ([MODELS.md](MODELS.md#6-the-fog-bridge)) and does not read Fast64's fog switch. With fog, the shade alpha holds the fog factor: a combiner that reads Shade Alpha is refused when the material's fog is on, and draws wrong in a fogged pass (draw it with the pass option `.fog = false`).
 - **Texture filter** Bilinear (the template's) or Point; **Cull Back** on (the default).
 - **Lighting** is the engine's: the module's pass lights every vertex with the scene's ambient and sun ([RENDER_PATHS.md](RENDER_PATHS.md#the-modules-api-srcmodelmodelh); `NULL` as the light: unlit), whatever Fast64's Lighting setting says. Fast64's Lighting off only changes its preview (the vertex colours instead of the normals).
 
@@ -208,7 +208,7 @@ Each rule exists because breaking it asserts, crashes or misdraws on the console
 | `skin`, `animation` | an armature or skinned vertices; animations; shape keys | `the file holds 1 skin(s) (an armature): skinned models and skeletal animation come with Phase 5` | export the meshes without them |
 | `budget` | a limit of the budget file; a budget file with an unknown key | `model lantern: triangles 120 is over the budget's 100 (the game's budget file)` | simplify, or raise the budget |
 
-Warnings (the build goes on): `translucent` for every translucent material (not yet drawn correctly, [10](#10-limits-and-what-is-not-supported-yet)), `cutout` for a cut-out whose threshold is 255 (only fully opaque texels drawn), `fog` for fog on, `render-mode` for a surface taken from Fast64's draw layer.
+Warnings (the build goes on): `translucent` for every translucent material (where to draw its parts: [MODELS.md](MODELS.md#8-translucent-parts)), `cutout` for a cut-out whose threshold is 255 (only fully opaque texels drawn), `fog` for fog on, `render-mode` for a surface taken from Fast64's draw layer.
 
 What the importer does with each mistake, checked against `gltf_to_t3d` at the pin (T3): a missing tile field aborts it on an assertion of its JSON library; a missing RDP setting throws (`type must be number, but is null`); a material without Fast64 data throws ("Material has no fast64 data!"); an image name it cannot find prints `Error loading texture` and writes the model anyway, with a path such as `rom:/models/Stone Texture`, which asserts in `sprite_load()` on the console; wrapping along a 96-texel side, two CI textures or a CI with a non-CI texture, TMEM overflow and the render-mode mismatches build silently and fail or misdraw on the console.
 
@@ -228,7 +228,8 @@ What the importer does with each mistake, checked against `gltf_to_t3d` at the p
     "fog_materials": 0
   },
   "models": {
-    "lantern": { "triangles": 100, "parts": 4 }
+    "lantern": { "triangles": 100, "parts": 4 },
+    "pane": { "triangles": 60, "parts": 4, "translucent_materials": 1 }
   },
   "total": {
     "triangles": 400,
@@ -254,48 +255,46 @@ What the importer does with each mistake, checked against `gltf_to_t3d` at the p
 
 The budget's triangle counts are the file's, not what a frame draws: a scene budget in RDP time per material class is T2's cost table ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); this file is where its counts are enforced. v1's triangle budgets per object, until T2 replaces them: environment prop 20–50, architectural 30–80, large prop 100–200.
 
-## 9. Drawing a model before T4
+## 9. Drawing a model
 
-Loading and drawing a model is stage T4's API. Until then a game does it with Tiny3D's own calls, under the frame queue's rules ([RENDER_PATHS.md](RENDER_PATHS.md#rules-the-frame-queue-sets)); `examples/t3d/example_model.c` is the whole of it. Load in `on_init`, after `model_start()`: the file, then its commands recorded into a block, which loads its textures now rather than in the first frame that draws it.
-
-```c examples/t3d/example_model.c
-    lantern = t3d_model_load(LANTERN_PATH);
-    rspq_block_begin();
-    t3d_model_draw(lantern);
-    lantern->userBlock = rspq_block_end();
-```
-
-Draw inside the Tiny3D pass, last (a model leaves the RDP mode and Tiny3D's draw flags as its last material set them), with a matrix: a static one in memory of its own, as here, or one from `model_frame_matrix()` when it moves:
+The engine's model API does it ([MODELS.md](MODELS.md), the whole guide); `examples/t3d/example_model.c` is everything the example writes for its models. In `on_init`, after `model_start()`: load, which also loads the textures and records the draw into blocks, and leaves an empty model that draws nothing when the file is missing (logged):
 
 ```c examples/t3d/example_model.c
-    t3d_matrix_push(lantern_matrix);
-    rspq_block_run(lantern->userBlock);
-    t3d_matrix_pop(1);
+    model_load(&lantern, EXAMPLE_LANTERN_PATH);
+    model_load(&pane, EXAMPLE_PANE_PATH);
 ```
 
-Free it after the frames that still replay its block (`t3d_model_free()` frees the block and the textures with it):
+In the Tiny3D pass, with a matrix: one of its own for a model that never moves (`model_matrix_alloc()`, written once), or this frame's slot from `model_frame_matrix()` when it moves. Afterwards the pass's state is back, so a model may be drawn anywhere in the pass:
 
 ```c examples/t3d/example_model.c
-    if (lantern) engine_call_after_rdp(free_model, lantern);
-    if (lantern_matrix) engine_call_after_rdp(free_matrix, lantern_matrix);
+    // In the pass; the pass's state is back after it, so more Tiny3D drawing may follow
+    model_draw(&lantern, lantern_matrix);
 ```
 
-`t3d_model_load()` asserts when the file is missing (libdragon's `asset_load()`): a game loads only models its build packs. The model's file is included with `<t3d/t3dmodel.h>`, which a game's own files may include (Tiny3D's include path reaches them; engine directories never).
+Free it after the frames that still draw it (`model_free()` defers through `engine_call_after_rdp()`):
 
-**Measured (ares, T3, the example's debug build):** the lantern (72 triangles, 3,290-byte file, one 32×32 CI4 texture) takes 4,448 bytes of heap with its texture, its block and its matrix (5,216 the first time: Tiny3D's texture cache allocates its table); ten scene resets return 0 bytes; the example runs at 60 FPS with 0 late frames and the RDP validator reports no error. On the console: to be measured (the T3 sitting).
+```c examples/t3d/example_model.c
+    model_free(&lantern);
+    model_free(&pane);
+    model_matrix_free(lantern_matrix);
+```
+
+A game's files include `model/model.h` only: no Tiny3D header is needed to hold or draw a `Model`. A scene object draws a model with `MODEL_OBJECT(&model)` in its `SCENE_OBJECT(...)`; translucent parts, scrolling textures, parts and bounds: [MODELS.md](MODELS.md).
+
+**Measured (ares, T3 by hand; T4 through the API):** the lantern (72 triangles, 3,290-byte file, one 32×32 CI4 texture) took 4,448 bytes of heap with its texture, its block and its matrix by hand (T3); the pane (38 triangles, 1,937-byte file) takes 4,752 bytes through the API with its textures already loaded by another model, 6,280 with both of its textures; ten loads and frees return 0 bytes; the example runs at 60 FPS with 0 late frames and no RDP validator error. On the console: to be measured.
 
 ## 10. Limits and what is not supported yet
 
 - **No skinned meshes, armatures, shape keys or animations** (Phase 5): the export and the checker refuse them.
-- **No fog bridge** (T4): a material with fog on draws unfogged; leave fog off.
-- **Translucent materials are not yet drawn correctly** (T4, T5a): they write Z, because the importer's material does not touch Z update and the pass writes Z, so whatever is drawn behind them afterwards is hidden; and they are drawn after a model's opaque objects but not sorted back to front against other models or the CPU path's translucent objects. The checker warns for each; a budget of `translucent_materials: 0` refuses them. Until then: only where nothing is drawn behind them after them, or a cut-out.
+- **Fog comes from the pass** (T4): the scene's fog fogs every material of a fogged pass; Fast64's fog switch is not read ([MODELS.md](MODELS.md#6-the-fog-bridge)).
+- **Translucent materials** draw without Z writes through `model_draw_translucent()` (T4), after every opaque surface; they are not sorted back to front against other models or the CPU path's translucent objects until T5a. The checker warns for each (where to draw it); a budget of `translucent_materials: 0` refuses them.
 - **No shadows or colliders** from a model (T5b).
-- **One model, one pass's state:** a model's materials set the RDP mode, the combiner and Tiny3D's draw flags as they go, and leave the last one set; draw models last in a pass, or set the state again after them (T4's API will).
+- **A model and the pass's state:** since T4 `model_draw()` restores the pass's RDP mode, combiner, draw flags and vertex effect after the model; a model drawn with Tiny3D's own `t3d_model_draw()` still leaves its last material's state set.
 - **Texture references** (Fast64's "Use Texture Reference", a texture chosen at run time) are refused: the engine has no callback for them yet.
 - **Two textures in a material**: both non-CI, or one CI file in both slots (a CI with a non-CI texture, or two different CI textures, is refused); Texture 0 always (Texture 1 alone is refused); no detail textures; a mipmapped texture only alone and in 1-cycle mode.
 - **Tiny3D's lighting** is diffuse per vertex (ambient and sun from the engine, [RENDER_PATHS.md](RENDER_PATHS.md#1-the-two-paths-in-one-table)), no specular highlight: bake light into `Col` for a look that does not depend on the scene's sun, and draw such a model in a pass with `NULL` as its light (unlit) so the colours are shown as baked.
 - **The importer's order of objects** within one material class follows their names (an unstable sort): give objects that overlap in screen space distinct names if their order matters.
-- **What was not tested:** cut-out and translucent materials on the console, mip levels, two textures in one material, a texture coordinate animation (Fast64's UV scroll is not read by the importer: scroll textures from code, T4), models over 1,000 triangles.
+- **What was not tested:** cut-out and translucent materials on the console, mip levels, two textures in one material, a texture coordinate animation (Fast64's UV scroll is not read by the importer: scroll textures from code with `model_set_scroll()`, verified in ares), models over 1,000 triangles.
 
 ## 11. Troubleshooting
 
@@ -307,7 +306,7 @@ Free it after the frames that still replay its block (`t3d_model_free()` frees t
 | the model draws in the wrong place | its origin is Blender's world origin ([3](#3-units-and-axes)); `--origin object` exports around the first object's origin |
 | the model is 64 times too large or too small | it is drawn with a scale: the file is already in world units, draw it at scale 1 (or the CPU-path twin at 64) |
 | a texture shows another texture's colours | Tiny3D drawing outside a `model_pass_begin()` / `model_pass_end()` pair ([RENDER_PATHS.md](RENDER_PATHS.md#8-limits-costs-troubleshooting)); in a `.t3dm` the checker did not see (built by hand), two textures of a material whose formats the checker refuses together (`texture-pair`) |
-| objects behind a translucent part disappear | translucent materials write Z until T4/T5a (the `translucent` warning): draw what is behind first, or use a cut-out |
+| objects behind a translucent part disappear | it was drawn as opaque or before them: draw its parts with `model_draw_translucent()`, after every opaque surface, or flag its scene object `SCENE_OBJ_TRANSLUCENT` ([MODELS.md](MODELS.md#8-translucent-parts)) |
 | the console stops at `sprite_load` or `asset_load` | a model file or sprite the ROM does not hold: a model drawn by a build without Tiny3D, or a texture path the checker did not see (report it) |
 | vertex colours come out white | the colour attribute is not named `Col`, or the `.glb` was exported by hand with images off (Blender then skips the vertex colours): export with the script |
 
@@ -319,6 +318,7 @@ Free it after the frames that still replay its block (`t3d_model_free()` frees t
 | [tools/blender_model_export.py](../tools/blender_model_export.py) | Blender → `.glb`, with the fixes and the checks (runs inside Blender) |
 | [assets/blender/model_template.py](../assets/blender/model_template.py) | the template scene and its four materials (runs inside Blender) |
 | [examples/t3d/assets/blender/lantern.py](../examples/t3d/assets/blender/lantern.py) | the example's model, built from the template's materials |
-| [examples/t3d/example_model.c](../examples/t3d/example_model.c) | loading and drawing it, by hand until T4 |
+| [examples/t3d/example_model.c](../examples/t3d/example_model.c) | loading and drawing the example's models through the model API |
+| [examples/t3d/assets/blender/pane.py](../examples/t3d/assets/blender/pane.py) | the example's second model, a water pane with a translucent, scrolling part |
 | [Makefile](../Makefile) | "Tiny3D models": the rule, the staging, `MODEL_SCALE` |
 | `external/tiny3d/tools/gltf_importer/` | Tiny3D's importer (MIT; built by `tools/t3d_build.sh importer`) |

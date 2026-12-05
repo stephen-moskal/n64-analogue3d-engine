@@ -212,7 +212,7 @@ What switching it on does (the Makefile, "Tiny3D"):
 
 ### The example: one scene, both paths
 
-`examples/t3d/` is a game as small as the minimal example: a cube built in C and drawn by Tiny3D, spinning above the engine's floor beside a pillar the CPU path draws, a lantern modelled in Blender and drawn by Tiny3D (since T3: its file and its loading code are [section 7](#7-asset-pipelines)), and a line of text. Four calls of the module do it.
+`examples/t3d/` is a game as small as the minimal example: a cube built in C and drawn by Tiny3D, spinning above the engine's floor beside a pillar the CPU path draws, models made in Blender and drawn by Tiny3D through the model API (a lantern, and a water pane with a translucent, scrolling part: [MODELS.md](MODELS.md); their files are [section 7](#7-asset-pipelines)), and a line of text.
 
 The cube is Tiny3D vertices in uncached memory (the RSP reads them at every draw), and its commands are recorded once, in `on_init`, after `model_start()` has started Tiny3D:
 
@@ -227,15 +227,16 @@ The cube is Tiny3D vertices in uncached memory (the RSP reads them at every draw
     }
 ```
 
-Each frame draws the Tiny3D pass first, then the CPU path:
+Each frame draws the Tiny3D pass first, then the CPU path. In the pass: the cube with this frame's matrix, the lantern with its own, and the opaque parts of the scene's model objects ([MODELS.md](MODELS.md)):
 
 ```c examples/t3d/example_scene.c
 static void example_draw(Scene *scene) {
-    (void)scene;
-    // Tiny3D first. The cube's matrix changes every frame, so it comes from
-    // this frame's slots: the RSP reads it when it runs the draw, frames later
-    if (cube_block && model_pass_begin(scene_view_camera(), scene_view_light())) {
-        T3DMat4FP *m = model_frame_matrix();
+    // Tiny3D first: the scene's camera and light (its sun, its point lights
+    // and its fog bridged)
+    if (model_pass_begin(scene_view_camera(), scene_view_light())) {
+        // The cube's matrix changes every frame, so it comes from this frame's
+        // slots: the RSP reads it when it runs the draw, frames later
+        T3DMat4FP *m = cube_block ? model_frame_matrix() : NULL;
         if (m) {
             const float scale[3] = {CUBE_SIZE / CUBE_HALF, CUBE_SIZE / CUBE_HALF, CUBE_SIZE / CUBE_HALF};
             const float rot[3]   = {spin * 0.5f, spin, 0.0f};
@@ -245,10 +246,13 @@ static void example_draw(Scene *scene) {
             rspq_block_run(cube_block);
             t3d_matrix_pop(1);
         }
-        example_model_draw();           // the lantern, last in the pass
+        example_models_draw();          // the lantern
+        model_draw_objects(scene);      // the opaque parts of the scene's model objects
+        example_check_draw();           // debug builds: the self-check's drawing
         model_pass_end();
     }
-    // Then the CPU path: the floor, and after on_draw the scene's objects
+    // Then the CPU path: the floor, and after on_draw the scene's objects (the
+    // pillar, then the pane's water: translucent, after everything opaque)
     floor_draw(scene_view_camera(), scene_view_light());
 }
 ```
@@ -257,16 +261,17 @@ And everything the frames still queued may read goes back to the heap after them
 
 ```c examples/t3d/example_scene.c
     // Frames still queued run the block and read the vertices: both go back
-    // to the heap once the RDP is past them, then the module's frame matrices
+    // to the heap once the RDP is past them, then the models and the
+    // module's frame matrices
     if (cube_block) engine_call_after_rdp(free_block, cube_block);
     if (cube_verts) engine_call_after_rdp(free_verts, cube_verts);
     cube_block = NULL;
     cube_verts = NULL;
-    example_model_free();
+    example_models_free();
     model_release();
 ```
 
-Build and run it: `libdragon make GAME=examples/t3d` → `t3d-debug.z64` (`BUILD=release` → `t3d.z64`). The debug build logs a `T3D_EXAMPLE,row,...` row every 10 seconds (frame rate, frames shown late, the module's matrices, passes and heap); `libdragon make GAME=examples/t3d TOUR=1` → `t3d-debug-tour.z64` checks itself unattended: a picture of the screen to the PC (SC64), a Reset Soak (`SOAK,...,delta=`), 300 frames with the RDP validator on, and `T3D_EXAMPLE,END`. In ares (T1): 60 FPS, 0 frames late, `delta=0`, 0 validator errors; on the console: to be run (the T1 sitting).
+Build and run it: `libdragon make GAME=examples/t3d` → `t3d-debug.z64` (`BUILD=release` → `t3d.z64`). The debug build logs a `T3D_EXAMPLE,row,...` row every 10 seconds (frame rate, frames shown late, the module's matrices, passes, heap, and what the models submitted); `libdragon make GAME=examples/t3d TOUR=1` → `t3d-debug-tour.z64` checks itself unattended: a picture of the screen to the PC (SC64), the model API's checks ([MODELS.md](MODELS.md#2-a-whole-example)), two Reset Soaks (`SOAK,...,delta=`), 300 frames with the RDP validator on, and `T3D_EXAMPLE,END`. In ares (T4): 60 FPS, 0 frames late, the second soak `delta=0`, no validator error; on the console: to be run.
 
 ### The module's API (`src/model/model.h`)
 
@@ -326,13 +331,46 @@ The `MODEL_*` limits are `#ifndef` defines in `src/model/model.h`: override them
 
 ## 5. Mixing the paths in one scene
 
-*To come with T4* (frame order, grouping a frame's drawing by path, texture memory and RDP mode, lifetimes, what not to do while the frame records). Section [4](#the-frame-and-why-the-pass-ends-with-tmem_invalidate) has the rules T1 needs.
+A scene draws with both paths in one frame. What decides where each draw goes is the frame's order, the depth buffer both paths share, TMEM and the RDP mode, and what libdragon forbids while a frame records.
+
+**The frame's order** (`scene_draw()`):
+
+| Step | Where | What |
+|---|---|---|
+| 1 | `scene_draw()` | the sky (or the background colour), then the Z clear (`engine_clear_z()`) |
+| 2 | `on_draw`, first | **the Tiny3D pass**: everything opaque Tiny3D draws (`model_draw()`, `model_draw_objects()`, blocks of your own) |
+| 3 | `on_draw`, after the pass | the CPU path's opaque drawing: the floor, shadows, instance tables |
+| 4 | after `on_draw` | the scene's objects: the opaque ones in array order, then those flagged `SCENE_OBJ_TRANSLUCENT` (or with a translucent mesh) back to front; a model object's `on_draw` draws its translucent parts here in a pass of its own ([MODELS.md](MODELS.md#10-scene-objects)) |
+| 5 | `scene_draw()` | the colour grade |
+| 6 | `on_post_draw` | anything translucent that must come after every object (a pass of your own with `model_draw_translucent()`, the grade drawn by the scene then: `grade_set_deferred()`), particles, then the HUD and menus |
+
+**Group by path.** Each pass sets the whole RDP mode and ends by invalidating the TMEM owner, so the CPU path uploads its next texture again: one pass for the scene's opaque Tiny3D drawing, and as few more as translucent parts need ([3](#3-budgeting-a-frame-on-three-clocks): 0.35 to 0.56 ms of CPU per further pass [console, T2]).
+
+**Depth.** Both paths write and test the one Z-buffer with the same depth scale (the pass copies the camera's projection and its near and far planes), so opaque objects of either path hide each other correctly in any order. Translucent parts write no Z on either path: draw them after every opaque surface of the frame, whichever path drew it, or what is drawn behind them later covers them (a Tiny3D translucent part drawn in the opaque pass vanishes over the CPU path's floor).
+
+**TMEM and the RDP mode.** Tiny3D loads TMEM behind the CPU path's TMEM owner: `model_pass_end()` resets the owner ([4](#the-frame-and-why-the-pass-ends-with-tmem_invalidate)). Inside a pass, a model's draw restores the pass's RDP mode, combiner, Tiny3D draw flags and vertex effect after it ([MODELS.md](MODELS.md#4-drawing)), so models and your own Tiny3D blocks draw in any order. The CPU path sets its own mode at every draw.
+
+**Lifetimes and the frame queue.** Start Tiny3D, load models and record blocks in update code (`on_init`): libdragon refuses all three while a frame records, and `model_load()` refuses then. Draw in draw code. Free with `model_free()`, `model_matrix_free()` and `engine_call_after_rdp()` for blocks of your own: frames still queued draw them. A matrix that changes every frame comes from the ring ([4](#per-frame-matrices-the-ring)); a static one from `model_matrix_alloc()`. `model_release()` last in `on_cleanup`.
+
+**What not to do while a frame records:** `model_start()` for the first time, `model_load()`, `rspq_block_begin()`, `rspq_wait()`, freeing anything a queued frame may read, `rdpq_detach()` / `rdpq_fence()` / `rdpq_sync_full()` without the engine's wait (`engine_detach()`, D48).
 
 ---
 
 ## 6. Matching the look
 
-*To come with T4* (lights, fog, baked vertex colour, anti-aliasing on both paths, in pictures side by side). In T1 the pass copies the camera exactly and the sun approximately: Tiny3D lights per vertex without a highlight, so a flat-shaded CPU-path mesh and the same shape on Tiny3D do not look the same.
+A Tiny3D object and a CPU-path object side by side match when the bridges carry the scene's state to Tiny3D and the content is made for both lighting models. Details and measurements: [MODELS.md](MODELS.md) sections 5 to 7.
+
+| | CPU path | Tiny3D through the module | To match |
+|---|---|---|---|
+| **Camera** | the scene's | the same matrices, depth scaled to the same near and far | nothing to do: the same pixels, the same depth [console, T0] |
+| **Sun and ambient** | Blinn-Phong: diffuse per face group (flat) or per vertex (smooth) and a specular highlight | diffuse per vertex, no highlight; about 10 % darker at full light (packed normals, fixed point) [ares, T4] | smooth CPU-path materials without specular look closest; brighten Tiny3D's vertex colours a little |
+| **Point lights** | (1 − (d/r)²)², nothing beyond r | min(1, (s/2d)²) with s = 0.65 r: brighter within 0.38 r, darker from there to 0.75 r, a tail beyond r (11 % at r) [ares, T4] | radii that cover what they should; bake static lights |
+| **Fog** | linear in view depth, per vertex | the same ramp from the same range, per vertex; the same fraction at the same depth to the framebuffer's 5-bit steps [ares, T4] | nothing to do; a material that uses vertex alpha gets the fog amount there (draw it with `.fog = false`) |
+| **Baked light** | vertex colours lit by the scene | `NULL` as the light: the vertex colours as authored | draw baked scenery in its own unlit pass |
+| **Dithering, anti-aliasing** | off | off by default; `MODEL_DITHER_SQUARE`, `MODEL_AA_STANDARD` on request | keep both paths alike, or dither Tiny3D's smooth gradients and turn the VI's de-dither on ([DISPLAY.md](DISPLAY.md)) |
+| **Near plane** | triangles behind it rejected | clipped, depth clamped | keep geometry from crossing the near plane where the paths meet |
+
+Pictures of the same scene with fog and with a point light on both paths: the stage's ares runs (`make GAME=examples/t3d TOUR=1`: the `T3D_BRIDGE` steps); console pictures come with the stage's sitting.
 
 ---
 

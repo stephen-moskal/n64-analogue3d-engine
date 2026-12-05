@@ -1,59 +1,52 @@
-// The example's model from Blender (docs/ASSET_PIPELINE.md): the lantern of
-// assets/models/lantern.glb, which the build turned into
-// rom:/models/lantern.t3dm. Loading and drawing a model is stage T4's model
-// API, which does not exist yet: this file does by hand, with Tiny3D's own
-// calls, what that API will do, and is what it replaces. The frame queue's
-// rules apply as to the cube (docs/RENDER_PATHS.md, "Rules the frame queue
-// sets"): the model's commands are recorded once at load, replayed by each
-// frame's pass, and everything frames may still read is freed after the RDP.
+// The example's models from Blender (docs/MODELS.md, docs/ASSET_PIPELINE.md),
+// which the build turned into rom:/models/*.t3dm: a lantern drawn with a
+// matrix of its own and again as a scene object, and a water pane in a stone
+// frame, a scene object with a translucent, scrolling part. This is all a game
+// writes for its models.
 
-#include <t3d/t3dmodel.h>               // Tiny3D's model files: a game's files may include Tiny3D
 #include "example.h"
-#include "engine/engine.h"
 #include "model/model.h"
 #include "render/floor.h"
 
-#define LANTERN_PATH  "rom:/models/lantern.t3dm"
 #define LANTERN_YAW   0.5f              // radians: turned to show two sides
-// Its position: on the floor between the pillar and the cube. The scale is 1:
-// the file's units are already world units (MODEL_SCALE, 64 per Blender unit)
-static const float lantern_pos[3] = {0.0f, FLOOR_Y, 0.0f};
+#define WATER_FLOW_S  6.0f              // the pane's water, texels per second
+#define WATER_FLOW_T  -3.0f
 
-static T3DModel  *lantern;              // the file; its textures in Tiny3D's cache, its commands in userBlock
-static T3DMat4FP *lantern_matrix;       // never changes: memory of its own, no ring slot
+static Model      lantern, pane;        // empty until loaded, and after a failed load: draw nothing
+static T3DMat4FP *lantern_matrix;       // never changes: a matrix of its own, no ring slot
 
-bool example_model_load(void) {
-    lantern_matrix = malloc_uncached(sizeof(T3DMat4FP));
-    if (!lantern_matrix) return false;
-    const float scale[3] = {1.0f, 1.0f, 1.0f};
-    const float rot[3]   = {0.0f, LANTERN_YAW, 0.0f};
-    t3d_mat4fp_from_srt_euler(lantern_matrix, scale, rot, lantern_pos);
-    // The file, then its commands: recording t3d_model_draw() loads the
-    // textures (sprite_load) now, at load time, not in the first frame that
-    // draws the model; the block becomes the model's, freed with it
-    lantern = t3d_model_load(LANTERN_PATH);
-    rspq_block_begin();
-    t3d_model_draw(lantern);
-    lantern->userBlock = rspq_block_end();
-    return true;
+void example_models_load(Scene *scene) {
+    // The files, their textures and their draws recorded into blocks (on_init,
+    // after model_start()); a missing file is logged and leaves its model empty
+    model_load(&lantern, EXAMPLE_LANTERN_PATH);
+    model_load(&pane, EXAMPLE_PANE_PATH);
+    model_set_scroll(&pane, model_material_find(&pane, "pane_water"), WATER_FLOW_S, WATER_FLOW_T);
+
+    // The lantern on the floor between the pillar and the cube, at scale 1:
+    // the file's units are world units (MODEL_SCALE, 64 per Blender unit)
+    lantern_matrix = model_matrix_alloc();
+    if (lantern_matrix) {
+        model_matrix_srt(lantern_matrix, &(vec3_t){1.0f, 1.0f, 1.0f}, &(vec3_t){0.0f, LANTERN_YAW, 0.0f},
+                         &(vec3_t){0.0f, FLOOR_Y, 0.0f});
+    }
+    // Scene objects: the pass draws their opaque parts (model_draw_objects), the
+    // engine the pane's water after every opaque object (SCENE_OBJ_TRANSLUCENT)
+    scene_add_object(scene, &SCENE_OBJECT(
+        .position = {150.0f, FLOOR_Y, -90.0f}, .rotation = {0.0f, -0.8f, 0.0f}, .scale = {0.8f, 0.8f, 0.8f},
+        MODEL_OBJECT(&lantern)));
+    scene_add_object(scene, &SCENE_OBJECT(
+        .position = {70.0f, FLOOR_Y, 80.0f}, .flags = SCENE_OBJ_TRANSLUCENT, MODEL_OBJECT(&pane)));
 }
 
-void example_model_draw(void) {
-    if (!lantern) return;
-    // Last in the pass: a model leaves Tiny3D's draw flags and the RDP mode
-    // as its last material set them (the next pass sets them again)
-    t3d_matrix_push(lantern_matrix);
-    rspq_block_run(lantern->userBlock);
-    t3d_matrix_pop(1);
+void example_models_draw(void) {
+    // In the pass; the pass's state is back after it, so more Tiny3D drawing may follow
+    model_draw(&lantern, lantern_matrix);
 }
 
-static void free_model(void *model)   { t3d_model_free(model); }     // its block and textures with it
-static void free_matrix(void *matrix) { free_uncached(matrix); }
-
-void example_model_free(void) {
-    // Frames still queued replay the block and read the matrix
-    if (lantern) engine_call_after_rdp(free_model, lantern);
-    if (lantern_matrix) engine_call_after_rdp(free_matrix, lantern_matrix);
-    lantern = NULL;
+void example_models_free(void) {
+    // After the frames still queued, which draw the models with the matrix
+    model_free(&lantern);
+    model_free(&pane);
+    model_matrix_free(lantern_matrix);
     lantern_matrix = NULL;
 }

@@ -7,6 +7,7 @@
 #include "scene/scene.h"
 #include "input/action.h"
 #include "engine/engine_options.h"
+#include "model/model.h"
 
 enum { ACT_MENU = ACTION_GAME_FIRST };
 
@@ -16,15 +17,22 @@ extern const EngineOptionIds example_engine_options;
 
 Scene *example_scene_get(void);
 
-// The lantern, a model from Blender (example_model.c): loaded in on_init after
-// model_start(), drawn last in the Tiny3D pass, freed in on_cleanup. By hand
-// until stage T4's model API
-bool example_model_load(void);
-void example_model_draw(void);
-void example_model_free(void);
+#define EXAMPLE_LANTERN_PATH "rom:/models/lantern.t3dm"
+#define EXAMPLE_PANE_PATH    "rom:/models/pane.t3dm"
 
-// Debug builds: a T3D_EXAMPLE row every 10 s; make TOUR=1 adds a Reset Soak
-// and a run with the RDP validator on, then a T3D_EXAMPLE,END row
+// The models from Blender (example_model.c): loaded in on_init after
+// model_start(), with the scene objects that draw them; the lantern drawn in
+// the Tiny3D pass; all freed in on_cleanup
+void example_models_load(Scene *scene);
+void example_models_draw(void);
+void example_models_free(void);
+
+// Debug builds: a T3D_EXAMPLE row every 10 s; make TOUR=1 adds the model
+// checks (ten loads and frees, a missing file, the fog and point-light
+// bridges), a Reset Soak and a run with the RDP validator on, then a
+// T3D_EXAMPLE,END row. example_check_draw() draws the checks' model in the
+// scene's pass (nothing in other builds)
 void example_check_frame(float dt);
+void example_check_draw(void);
 
 #endif

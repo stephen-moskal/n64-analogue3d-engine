@@ -41,11 +41,11 @@ python3 tools/sheet_halve.py --selftest
 python3 tools/png_scale.py --selftest
 python3 tools/layout_twin.py --selftest
 python3 tools/model_check.py --selftest      # every rule of the Tiny3D model check, a bad .glb per rule
-python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py
+python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame without the wait after it (D48)
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
-python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md README.md   # their quotes are the examples' code
+python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md README.md   # their quotes are the examples' code
 # The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the
 # functions src/model/model.h declares: a function added there and not here
 # would leave the twin without it
@@ -82,11 +82,13 @@ echo "::endgroup::"
 # Tiny3D, the optional second render path (docs/RENDER_PATHS.md): the
 # submodule external/tiny3d built with its own Makefiles (the library and
 # the gltf_to_t3d importer; nothing installed), then
-#   - the demo with T3D=1: Tiny3D on and never called, so the same image as
-#     the debug ROM above (layout_twin.py --identical, below);
-#   - the demo with T3D=1 T3D_KEEP=1: the module linked as in a game that
-#     draws with Tiny3D, the twin the layout check compares (debug) and the
-#     static RAM the budget counts (release);
+#   - the minimal game with T3D=1: Tiny3D on and never called, so the same
+#     image as its debug ROM above (layout_twin.py --identical, below);
+#   - the demo with T3D=1: its mesh viewer lists models, so it calls the
+#     module (a build of its own, compared like the next);
+#   - the demo with T3D=1 T3D_KEEP=1: the whole module linked as in a game
+#     that draws with Tiny3D, the twin the layout check compares (debug) and
+#     the static RAM the budget counts (release);
 #   - the Tiny3D example game, both variants (GAME_T3D := 1 in its game.mk);
 #   - the demo's boot benchmark Bench = T3D (Phase 4 T2: the two paths and the
 #     three clocks, src/scenes/bench_t3d.c), which exists only in that build,
@@ -96,6 +98,7 @@ T3D_EXAMPLE=examples/t3d
 echo "::group::Tiny3D (external/tiny3d) and the builds with it"
 t_t3d=$SECONDS
 bash tools/t3d_build.sh all
+build_rom GAME=$MINIMAL BUILD=debug T3D=1
 build_rom BUILD=debug T3D=1
 build_rom BUILD=debug T3D=1 T3D_KEEP=1
 build_rom BUILD=release T3D=1 T3D_KEEP=1
@@ -103,10 +106,10 @@ build_rom GAME=$T3D_EXAMPLE BUILD=debug
 build_rom GAME=$T3D_EXAMPLE BUILD=release
 # Its model, built from the committed .glb without Blender, inside its budget
 # (examples/t3d/assets/models/budget.json; docs/ASSET_PIPELINE.md)
-test -s build/games/t3d/t3d-fs/models/lantern.t3dm
+test -s build/games/t3d/t3d-fs/models/lantern.t3dm && test -s build/games/t3d/t3d-fs/models/pane.t3dm
 build_rom BENCH=1 BENCH_KIND=T3D T3D=1
 build_rom BENCH=1 BENCH_KIND=ALL T3D=1 T3D_KEEP=1
-echo "Tiny3D: the library, the importer, the example's model and seven ROMs in $((SECONDS - t_t3d)) s"
+echo "Tiny3D: the library, the importer, the example's models and eight ROMs in $((SECONDS - t_t3d)) s"
 echo "::endgroup::"
 
 echo "::group::Engine/game boundary (objects)"
@@ -167,17 +170,19 @@ for elf in build/games/t3d/debug/t3d-debug.elf build/games/t3d/release/t3d.elf; 
     HOT_GAME_FILE=$T3D_EXAMPLE/hot_game.py python3 tools/hot_text.py "$elf"
     HOT_GAME_FILE=$T3D_EXAMPLE/hot_game.py python3 tools/hot_data.py "$elf"
 done
-# Tiny3D on and never called: the same symbols, and with one build date the
-# same loadable bytes (the stripped ELF the ROM packs), symbol file and
-# filesystem; the two ROMs differ only in their table of contents, which
-# names the files (engine-debug... against engine-debug-t3d...)
-python3 tools/layout_twin.py --identical build/debug/engine-debug.elf build/debug-t3d/engine-debug-t3d.elf
+# Tiny3D on and never called (the minimal game): the same symbols, and with
+# one build date the same loadable bytes (the stripped ELF the ROM packs),
+# symbol file and filesystem; the two ROMs differ only in their table of
+# contents, which names the files (minimal-debug... against minimal-debug-t3d...)
+python3 tools/layout_twin.py --identical build/games/minimal/debug/minimal-debug.elf build/games/minimal/debug-t3d/minimal-debug-t3d.elf
 for f in elf.stripped elf.sym dfs; do
-    cmp "build/debug/engine-debug.$f" "build/debug-t3d/engine-debug-t3d.$f"
+    cmp "build/games/minimal/debug/minimal-debug.$f" "build/games/minimal/debug-t3d/minimal-debug-t3d.$f"
 done
-echo "the T3D=1 build's stripped ELF, symbols and filesystem are the plain build's"
+echo "the minimal game's T3D=1 build: its stripped ELF, symbols and filesystem are the plain build's"
 # The module linked: what moves, debug and release (moves outside the pinned
-# and anchored layout are reported, not failed)
+# and anchored layout are reported, not failed). The demo's T3D=1 build (its
+# viewer's model code), then the keep twins
+python3 tools/layout_twin.py build/debug/engine-debug.elf build/debug-t3d/engine-debug-t3d.elf
 python3 tools/layout_twin.py build/debug/engine-debug.elf build/debug-t3dkeep/engine-debug-t3dkeep.elf
 python3 tools/layout_twin.py build/release/engine.elf build/release-t3dkeep/engine-t3dkeep.elf
 if git -C external/tiny3d status --porcelain 2>/dev/null | grep -q .; then

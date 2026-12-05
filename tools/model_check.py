@@ -557,11 +557,11 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
                                                                               "cutout" if som else "opaque"))
     if blend:
         info["class"] = "translucent_decal" if (som & _ZMODE_DECAL) == _ZMODE_DECAL else "translucent"
-        rep.warn("translucent", "%s: translucent, and not yet drawn correctly: Tiny3D draws it with Z writes on "
-                 "(the importer's material does not touch Z update, and the engine's pass writes Z), so what is "
-                 "drawn behind it later is hidden, and it is not sorted against other objects. Fixed with T4/T5a; "
-                 "until then use it only where nothing is drawn behind it after it, or a cut-out. A budget can "
-                 "refuse it: translucent_materials 0" % where)
+        rep.warn("translucent", "%s: translucent: draw its parts with model_draw_translucent() (or as a scene "
+                 "object flagged SCENE_OBJ_TRANSLUCENT), after every opaque surface, CPU path included: the "
+                 "module draws them blended without Z writes, and the order among translucent objects is the "
+                 "game's until T5a sorts them (docs/MODELS.md, 'Translucent parts'). It costs a blended fill. "
+                 "A budget can refuse it: translucent_materials 0" % where)
     elif som & _ALPHA_COMPARE:
         info["class"] = "cutout"
         bc = f3d.get("blend_color") if "set_blend" in f3d else None

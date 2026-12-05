@@ -302,7 +302,7 @@ Drawing them (Phase 3 S7b, [SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase
 
 ### The Tiny3D module (`src/model/model.h`, builds with Tiny3D on)
 
-Compiled only when a build switches Tiny3D on (`T3D`, `GAME_T3D` below; [RENDER_PATHS.md](RENDER_PATHS.md#limits-and-options)). Each is an `#ifndef` define: `-D` in `CFLAGS` (a game's `game.mk`) and a clean build. Provisional until Phase 4 T4.
+Compiled only when a build switches Tiny3D on (`T3D`, `GAME_T3D` below; [RENDER_PATHS.md](RENDER_PATHS.md#limits-and-options)). Each is an `#ifndef` define: `-D` in `CFLAGS` (a game's `game.mk`) and a clean build. The model API and its limits: [MODELS.md](MODELS.md) (Phase 4 T4).
 
 | Limit | Value | Where | What it sizes (memory per unit) | Change |
 |---|---|---|---|---|
@@ -310,6 +310,8 @@ Compiled only when a build switches Tiny3D on (`T3D`, `GAME_T3D` below; [RENDER_
 | `MODEL_RING_DEPTH` | `ENGINE_FB_COUNT` (3) | `src/model/model.h` (`#ifndef`) | frames of matrix slots, and of camera matrices, that exist at once: a frame's slots come back this many frames later | **safe** upwards (one more per frame a game writes its matrices ahead); at least `ENGINE_FB_COUNT` − 1 (a static assert). Lower than the frames in flight, the RSP reads another frame's matrices ([RENDER_PATHS.md](RENDER_PATHS.md#per-frame-matrices-the-ring)) |
 | `MODEL_PASSES_PER_FRAME` | `4` | `src/model/model.h` (`#ifndef`) | `model_pass_begin()` calls per frame: the camera's two matrices (128 B) per pass and frame of the ring, 1,536 B by default. One more returns false (logged once) | **safe** |
 | `MODEL_MATRIX_STACK` | `8` | `src/model/model.h` (`#ifndef`) | levels of Tiny3D's matrix stack (`t3d_matrix_push()`): 64 B each, allocated when Tiny3D starts and kept for the run | **safe**: at least 2 |
+| `MODEL_MAX_MATERIALS` | `64` | `src/model/model.h` (`#ifndef`) | materials one model may have: a material's index is a byte in the module's part table (20 B per material, 12 per part, in the heap of a loaded model). A model with more is refused at load (logged) | **safe**: 1..255 (a static assert) |
+| `MODEL_POINT_SIZE_PER_RADIUS` | `0.65f` | `src/model/model_calc.h` (`#ifndef`) | the light bridge's falloff: a scene point light of radius r reaches Tiny3D with the size 0.65 r, the fit of Tiny3D's inverse-square falloff to the CPU path's ([MODELS.md](MODELS.md#7-the-light-bridge)) | **safe**: higher widens Tiny3D's point lights (and their tail beyond r), lower tightens them; the host test checks that the default is the fit |
 
 ### Tiny3D models (`tools/model_check.py`, a game's `<assets>/models/budget.json`)
 
@@ -339,6 +341,7 @@ A struct a game fills in should do something visible when it is left at its defa
 | `PhysicsBodyDef` | `PHYSICS_BODY_DEF_DEFAULT`, `PHYSICS_BODY_DEF(...)` (`physics.h:33-36`); the presets `PHYSICS_DEF_BALL` / `_HEAVY` / `_FLOATY` | mass 1, restitution 0.3, friction 0.5, damping 0.02, gravity 1, radius 20 | floats (gravity scale 0), radius 0 |
 | `MeshTexturesConfig` | `MESH_TEXTURES_CONFIG_DEFAULT`, `MESH_TEXTURES_CONFIG(...)`, `MESH_TEXTURES_CONFIG_DEFAULT_FIELDS` (`mesh_textures.h`); `mesh_textures_init(&t, NULL)` takes the defaults | `rom:/<name>.sprite`, slots 8–15, rows `MESH_TEX` | NULL strings take their defaults, but slots 0..0: one slot |
 | `AtmospherePreset` | a built-in: `atmosphere_get_preset(id)` | [LIGHTING.md](LIGHTING.md#presets) | fog and sky off, the grade off; its light hint all zero, which `atmosphere_preset_light()` / `scene_apply_atmosphere()` take as "keep the scene's sun and ambient" (not a black scene) |
+| `ModelPassOpts` (Tiny3D builds) | `MODEL_PASS_OPTS_DEFAULT`, `MODEL_PASS_OPTS(...)`, `MODEL_PASS_OPTS_DEFAULT_FIELDS` (`src/model/model_calc.h`); `model_pass_begin_ex(cam, light, NULL)` takes the defaults | the scene's fog and point lights bridged, no dithering, no anti-aliasing, back faces culled ([MODELS.md](MODELS.md#5-the-pass-and-its-options)) | no fog and no point lights, the rest the defaults: a valid pass that ignores the scene's fog and point lights |
 
 No default where zero is already the useful value or there is no struct to fill: `StickConfig` (a zero dead zone is valid, a zero curve is read as 1), `Material` (`MATERIAL_FLAT()` / `MATERIAL_TEX()`, `mesh.h`), colliders (made by `collision_add_*()` from arguments; a `mask` of 0 tests against nothing, `COLLISION_LAYER_ALL` against everything), `LightAnim` (built by its constructors, `light_anim_flicker()` and the rest).
 
@@ -434,6 +437,8 @@ Options a game sets through the API, at any time unless the row says otherwise. 
 | Scene transitions | `scene_manager_switch(&mgr, scene, TRANSITION_FADE_BLACK, speed)` | — | [SCENE_SYSTEM.md](SCENE_SYSTEM.md#transitions) |
 | Menu style | `menu_view_set_style(&view, &ui_style_classic)`, or a `UiStyle` of the game's; the Start menu's: `menu_driver_set_style()` | `ui_style_debug` | [UI.md](UI.md#uistyle), [MENU_SYSTEM.md](MENU_SYSTEM.md#integration-in-this-engine) |
 | Particle blend | `ParticleEmitterDef.blend_mode` per effect | — | [PARTICLES.md](PARTICLES.md#effect-definitions) |
+| Tiny3D pass (Tiny3D builds) | `model_pass_begin_ex(cam, light, &MODEL_PASS_OPTS(.fog = false, .point_lights = false, .dither = MODEL_DITHER_SQUARE, .antialias = MODEL_AA_STANDARD, .cull = MODEL_CULL_NONE))` per pass; `light` `NULL`: unlit (baked vertex colours) | the scene's light, fog and point lights; no dithering or anti-aliasing; back faces culled | per pass, nothing kept between passes ([MODELS.md](MODELS.md#5-the-pass-and-its-options)) |
+| Model texture scroll (Tiny3D builds) | `model_set_scroll(&model, material, s, t)` (texels per second, the effect clock) | still | per model and material, until set again or the model is freed ([MODELS.md](MODELS.md#9-scrolling-textures)) |
 | Debug tools | the Start menu's Debug tab (validator, overlay pages, profiler, captures) | validator off | debug builds; [DEBUGGING.md](DEBUGGING.md), [PROFILING.md](PROFILING.md) |
 
 ## The screen resolution

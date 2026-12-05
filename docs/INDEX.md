@@ -131,6 +131,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [LOD.md](LOD.md) | mesh levels of detail: the distance metric, selection with hysteresis, chains from files, Bench = LOD |
 | [MENU_SYSTEM.md](MENU_SYSTEM.md) | the tabbed menu's API and data model, the settings module (a game's options table), the menu driver (the Start menu in a scene), the system options, the Debug tab's registration |
 | [MESH_SYSTEM.md](MESH_SYSTEM.md) | meshes: materials (and their effect records), the builder, `mesh_draw()`, the shape library, runtime meshes (JSON, MSH1, `mesh_load()`), geometry placement |
+| [MODELS.md](MODELS.md) | Tiny3D models in a scene (Phase 4 T4): `model_load()` that fails safely, drawing whole, by part, opaque and translucent apart, the pass's options (unlit, fog, dithering, anti-aliasing, cull), the fog and point-light bridges with their measured differences, scrolling textures, bounds, scene objects that draw a model, statistics, costs |
 | [PARTICLES.md](PARTICLES.md) | particle effects: definitions, pool and emitters, API, the batch renderer, blend modes, textured particles (a sheet's frames), cost |
 | [PHYSICS.md](PHYSICS.md) | bodies, the semi-fixed timestep, gravity, bounce, resting contact, impulses, presets |
 | [PROFILING.md](PROFILING.md) | the CPU profiler, stats counters, memory, frame time, RDP load, CSV rows |

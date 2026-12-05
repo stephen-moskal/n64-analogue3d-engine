@@ -15,6 +15,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
 #include "../math/vec3.h"
 #include "../render/mesh.h"
 
@@ -127,5 +129,76 @@ void asset_hud_load(char *buf, size_t n, uint32_t load_us, int heap_bytes, int f
 bool asset_hud_block(char *buf, size_t n, const AssetBlock *b);
 // "DRAW 530 us  FPS 60  CPU 4.7 ms"
 void asset_hud_perf(char *buf, size_t n, float draw_us, float fps, float cpu_ms);
+
+// --- Tiny3D models (Phase 4 T4) ---
+// Builds with Tiny3D on list rom:/models/*.t3dm after the meshes and show a
+// model with these lines. Inline, so that a build without Tiny3D, which never
+// calls them, is the build it was (an unused static inline function leaves
+// no code or string behind); the host tests call them (test_model_view.c).
+
+#define ASSET_MODEL_DIR     "rom:/models"
+#define ASSET_MODEL_SUFFIX  ".t3dm"
+
+// A model's counts and box as the viewer shows them: filled from the module's
+// Model, plain numbers here (this file needs no Tiny3D header)
+typedef struct {
+    int   parts, translucent, materials, textures;
+    long  triangles, vertices;
+    float min[3], max[3];               // its box, engine units
+} AssetModelCounts;
+
+// A directory entry ending in ASSET_MODEL_SUFFIX, inserted as
+// asset_list_add() inserts a mesh's name; its name without the suffix, for
+// the HUD's title (asset_hud_title() strips only ".mesh"), is
+// asset_model_title_name()
+static inline bool asset_list_add_model(AssetList *list, const char *name) {
+    const size_t n = strlen(name), s = strlen(ASSET_MODEL_SUFFIX);
+    if (n <= s || strcmp(name + n - s, ASSET_MODEL_SUFFIX) != 0) return false;
+    if (n >= ASSET_NAME_MAX) { list->dropped++; return false; }
+    if (asset_list_find(list, name) >= 0) return true;
+    int at = list->count;
+    while (at > 0 && strcmp(list->names[at - 1], name) > 0) at--;
+    if (list->count == ASSET_LIST_MAX) {
+        list->dropped++;
+        if (at == ASSET_LIST_MAX) return false;
+        list->count--;
+    }
+    memmove(list->names[at + 1], list->names[at], (size_t)(list->count - at) * ASSET_NAME_MAX);
+    strcpy(list->names[at], name);
+    list->count++;
+    return true;
+}
+
+// The name without ASSET_MODEL_SUFFIX into buf (n bytes)
+static inline void asset_model_title_name(char *buf, size_t n, const char *name) {
+    size_t len = strlen(name), s = strlen(ASSET_MODEL_SUFFIX);
+    if (len > s && strcmp(name + len - s, ASSET_MODEL_SUFFIX) == 0) len -= s;
+    snprintf(buf, n, "%.*s", (int)len, name);
+}
+
+// "P:2 T:38 V:76 M:2 X:1": parts, triangles, vertices transformed,
+// materials, translucent parts (the geometry line)
+static inline void asset_hud_model(char *buf, size_t n, const AssetModelCounts *c) {
+    snprintf(buf, n, "P:%d T:%ld V:%ld M:%d X:%d", c->parts, c->triangles, c->vertices, c->materials,
+             c->translucent);
+}
+
+// "Tiny3D  TEX:2  LIT" (UNLIT: the pass without lights, C-Right), or "LOAD
+// FAILED (see the log)", true then: the warning colour (the materials line)
+static inline bool asset_hud_model_status(char *buf, size_t n, const AssetModelCounts *c, bool ok, bool unlit) {
+    if (!ok) {
+        snprintf(buf, n, "LOAD FAILED (see the log)");
+        return true;
+    }
+    snprintf(buf, n, "Tiny3D  TEX:%d  %s", c->textures, unlit ? "UNLIT" : "LIT");
+    return false;
+}
+
+// "BOX 96x154x18 Y0..154": the box's size, its height range (the block line)
+static inline void asset_hud_box(char *buf, size_t n, const AssetModelCounts *c) {
+    snprintf(buf, n, "BOX %.0fx%.0fx%.0f Y%.0f..%.0f", (double)(c->max[0] - c->min[0]),
+             (double)(c->max[1] - c->min[1]), (double)(c->max[2] - c->min[2]), (double)c->min[1],
+             (double)c->max[1]);
+}
 
 #endif

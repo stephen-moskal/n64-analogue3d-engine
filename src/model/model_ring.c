@@ -21,8 +21,14 @@ bool model_ring_frame(ModelRing *r, uint32_t serial, uintptr_t fb) {
 }
 
 int model_ring_take(ModelRing *r) {
-    if (!r->seen || r->used >= r->per_frame) return -1;
-    return r->segment * r->per_frame + r->used++;
+    return model_ring_take_n(r, 1);
+}
+
+int model_ring_take_n(ModelRing *r, int n) {
+    if (!r->seen || n < 1 || n > r->per_frame - r->used) return -1;
+    const int first = r->segment * r->per_frame + r->used;
+    r->used = (uint16_t)(r->used + n);
+    return first;
 }
 
 int model_ring_begin_pass(ModelRing *r, int max) {
