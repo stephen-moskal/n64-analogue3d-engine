@@ -1703,3 +1703,41 @@ A textured material can repeat and scroll its texture, multiply a detail texture
 - **Heap:** +8.5 KB in the Legacy scene, 0 in the Showcase. A step of about 4 KB that the developer could not place was traced to libdragon's mixer: a voice's sample ring is allocated the first time a sound plays on it ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md)).
 - **Load time:** the Showcase's init 166 → 173 ms (+4 %) with five more files in the ROM's directory.
 - **In ares, not on the console:** the validator over all 18 steps (0 messages), and the fallback check: a material whose texture the TMEM owner cannot place, drawn after a detail material, tripped libdragon's RSP assert before the review's fix and draws plain after it.
+
+## Phase 3 · S14 exit (2026-12-04, debug build, Analogue 3D, 3Dos 1.7.0)
+
+The exit build (the tree after S11b) measured in one evening. First, at the owner's hands, two ROMs with the console's **overclock off**; then on **Unleashed+** (the reference mode): every benchmark kind in one playlist ROM, the boot-only kinds, the tour and the Showcase tour, and last the start build of the phase (`9fe0905`, 2026-09-25) as the sitting's anchor. Files `2026-12-04-p3-exit-*`.
+
+**Against the start build, same sitting** (Bench = All; the start build's run equals its run of 2026-12-02, 0 regressions either way):
+
+| Step | Start | Exit | CPU |
+|---|---|---|---|
+| empty scene | 0.98 ms | 0.98 ms | 0 % |
+| 8 / 16 / 24 / 32 pillars | 3.61 / 6.12 / 8.61 / 11.11 ms | 2.76 / 4.46 / 6.14 / 7.83 ms | −24 to −30 % |
+| 48 pillars | 45.5 FPS, 21.91 ms | 60 FPS, 11.26 ms | −49 % |
+| 64 pillars | 34.4 FPS, 29.08 ms | 60 FPS, 14.62 ms | −50 % |
+| lights 0–4 | 6.13–6.68 ms | 4.46–5.02 ms | −25 to −27 % |
+| textures 1–8 | 5.29–5.45 ms | 3.33–4.08 ms | −25 to −37 % |
+| shadows 0 / 1 / 2 | 6.16 / 6.72 / 9.90 ms | 4.49 / 4.84 / 7.26 ms | −27 to −28 % |
+| particles 32–128 | 1.80–3.80 ms | 1.60–3.18 ms | −11 to −16 % |
+| fill rate 1–8 layers | 1.00–1.02 ms | 0.97–0.98 ms | −3 to −4 % |
+
+No step is slower. RDP time is unchanged except the texture steps (1.23 → 1.08 ms: CI4 and residency, S6).
+
+**The other kinds** (each against the last run of the stage that added or last touched it; other sittings, same mode): Audio −0.9 to 0 %, 0 gaps; UI −0.6 to +3.3 %; Assets −1.5 to +0.4 %; Sky 0 to +3.8 %; LOD −1.9 to +1.0 %; Shade −0.5 to +0.3 %; Anim within 0.15 ms; RSP −1.5 to 0 %; Mesh, TMEM, Alpha, Sprites and Material within +1.8 % of the afternoon's S11b run: 0 regressions in every kind. Overload (60 FPS up to 10 ms of added work, then 48.7 / 43.2 / 38.2 / 32.1 FPS), Latency and Layout ran as designed; Display: twelve modes at 60 FPS, 0 late, 0 torn. The Showcase tour: 60 FPS in ten views, 8.09–11.14 ms. The tour: `TOUR,18,end`, Menu Sweep 35 items / 157 options, ten resets 0 bytes.
+
+**With the overclock off** (the owner's setting; the same ROMs, minutes apart):
+
+| Step | Unleashed+ | Overclock off |
+|---|---|---|
+| empty scene | 0.96 ms, RDP 0.42 | 1.40 ms, RDP 1.17 |
+| 32 pillars | 60 FPS, 7.82 ms, RDP 4.33 | 60 FPS, 12.09 ms, RDP 10.53 |
+| 48 pillars | 60 FPS, 11.25 ms | 39.9 FPS, 17.43 ms |
+| 64 pillars | 60 FPS, 14.60 ms, RDP 8.53 | 30.0 FPS, 22.64 ms, RDP 20.17 |
+| 8 fill layers | 60 FPS, RDP 13.46 | 43.7 FPS, RDP 22.47 |
+| Showcase tour, day views | 60 FPS, 8.1–10.4 ms | 55–60 FPS, 12.8–16.3 ms |
+| Showcase tour, sunset to night | 60 FPS, 10.0–11.1 ms | 40–46 FPS, 15.3–17.2 ms |
+
+Every step needs 44–65 % more CPU time and the RDP 1.7–2.8 times as long. libdragon logged six late vblank interrupts in these two runs and none on Unleashed+. This is the record for stock timing that D41 asked for; it is far from September's runs (6–12 % slower than Unleashed+), so September's console was in another mode.
+
+**Heap** (the tour ROM's new `TOUR_HEAP` rows: the heap in use as each stop ends): the Legacy scene after init 1,049,152 B, with the menu open 1,147,368 B; the Showcase after boot 915,664 B, in the tour 1,155,296 B and 1,253,512 B with its menu open (the peak); the mesh viewer 956,176–991,464 B. The exit criterion as written (the Legacy scene under 1,000 KB and within 8 KB of the ledger) is not met; the owner restated it: the tour's peak at most 1,536 KB ([ROADMAP_v2.md](ROADMAP_v2.md) §7.6).

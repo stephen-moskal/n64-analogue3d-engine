@@ -1,0 +1,119 @@
+SCENE,switch,Legacy,cleanup_us=0,release_us=60,init_us=92399,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+TOUR,0,hero,0.3
+TOUR_HEAP,0,hero,1049152
+TOUR,1,menu_settings,6.4
+TOUR_HEAP,1,menu_settings,1147368
+TOUR,2,menu_classic,11.4
+TOUR_HEAP,2,menu_classic,1147368
+TOUR,3,sunset,16.4
+TOUR_HEAP,3,sunset,1049152
+TOUR,4,night,21.4
+TOUR_HEAP,4,night,1049152
+TOUR,5,profiler,26.4
+TOUR_HEAP,5,profiler,1168968
+TOUR,6,frame,31.4
+TOUR_HEAP,6,frame,1168968
+TOUR,7,input,36.5
+TOUR_HEAP,7,input,1168968
+TOUR,8,dialog,41.5
+TOUR_HEAP,8,dialog,1122816
+TOUR,9,benchmark,48.5
+SCENE,switch,Benchmark,cleanup_us=2276,release_us=769,init_us=27713,tex_freed=13,tex_queued=0,tex_done=13,tex_early=0
+TOUR_HEAP,9,benchmark,1061416
+TOUR,10,showcase,77.5
+SHOW_HEAP,init,enter=830376,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,switch,Showcase,cleanup_us=3049,release_us=10036,init_us=163100,tex_freed=21,tex_queued=8,tex_done=21,tex_early=0
+TOUR_HEAP,10,showcase,1155296
+TOUR,11,showcase_menu,85.5
+TOUR_HEAP,11,showcase_menu,1253512
+TOUR,12,showcase_soak,90.5
+SOAK,start,resets=10
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=830376
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=10442,release_us=0,init_us=162706,tex_freed=29,tex_queued=16,tex_done=29,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4438,release_us=0,init_us=162598,tex_freed=37,tex_queued=24,tex_done=37,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4062,release_us=0,init_us=162814,tex_freed=45,tex_queued=32,tex_done=45,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4111,release_us=0,init_us=162764,tex_freed=53,tex_queued=40,tex_done=53,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4145,release_us=0,init_us=163260,tex_freed=61,tex_queued=48,tex_done=61,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4022,release_us=0,init_us=162945,tex_freed=69,tex_queued=56,tex_done=69,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4070,release_us=0,init_us=163358,tex_freed=77,tex_queued=64,tex_done=77,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4119,release_us=0,init_us=162798,tex_freed=85,tex_queued=72,tex_done=85,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4049,release_us=0,init_us=163178,tex_freed=93,tex_queued=80,tex_done=93,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4098,release_us=0,init_us=163314,tex_freed=101,tex_queued=88,tex_done=101,tex_early=0
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SHOW_HEAP,init,enter=993904,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,reset,Showcase,cleanup_us=4113,release_us=0,init_us=162793,tex_freed=109,tex_queued=96,tex_done=109,tex_early=0
+SOAK,resets=10,heap_before=1155296,heap_after=1155296,delta=0,per_reset=0
+TOUR_HEAP,12,showcase_soak,1155296
+TOUR,13,legacy_again,110.5
+SHOW_HEAP,cleanup,before=1155296,after=993904,enter=993904
+SCENE,switch,Legacy,cleanup_us=3701,release_us=71,init_us=90903,tex_freed=117,tex_queued=96,tex_done=117,tex_early=0
+TOUR_HEAP,13,legacy_again,1057992
+TOUR,14,menu_sweep,115.5
+SWEEP,start
+SWEEP,Settings,BG Color,7
+SWEEP,Settings,Debug Text,2
+SWEEP,Settings,Camera,3
+SWEEP,Settings,Cam Collide,2
+SWEEP,Settings,Frame Rate,2
+SWEEP,Settings,UI Style,3
+SWEEP,Settings,Latency,3
+SWEEP,Settings,Rumble,2
+SWEEP,Settings,LOD,3
+SWEEP,Settings,VI Filter,4
+SWEEP,Settings,Gamma,3
+SWEEP,Sound,Master,2
+SWEEP,Sound,SFX Vol,11
+SWEEP,Sound,BGM Vol,11
+SWEEP,Lighting,Sun Dir,5
+SWEEP,Lighting,Sun Color,4
+SWEEP,Lighting,Brightness,5
+SWEEP,Lighting,Ambient,5
+SWEEP,Lighting,Shadows,3
+SWEEP,Lighting,Shadow Dark,3
+SWEEP,Lighting,Shading,2
+SWEEP,Lighting,Pt Lights,2
+SWEEP,Lighting,Pt Color,6
+SWEEP,Lighting,Pt Intensity,10
+SWEEP,Lighting,Pt Radius,10
+SWEEP,Lighting,Light Anim,2
+SWEEP,Environ,Preset,8
+SWEEP,Environ,Fog,2
+SWEEP,Environ,Fog Near,6
+SWEEP,Environ,Fog Far,6
+SWEEP,Environ,Fog Color,6
+SWEEP,Environ,Sky,2
+SWEEP,Environ,Panorama,2
+SWEEP,Environ,Grade,6
+SWEEP,Environ,Water FX,4
+SWEEP,END,items=35,options=157
+TOUR_HEAP,14,menu_sweep,1062080
+TOUR,15,viewer_arch,166.7
+SCENE,switch,Viewer,cleanup_us=2072,release_us=752,init_us=23737,tex_freed=130,tex_queued=96,tex_done=130,tex_early=0
+TOUR_HEAP,15,viewer_arch,956176
+TOUR,16,viewer_relic,172.7
+TOUR_HEAP,16,viewer_relic,991464
+TOUR,17,showcase_end,177.7
+SHOW_HEAP,init,enter=834464,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+SCENE,switch,Showcase,cleanup_us=3231,release_us=449,init_us=162641,tex_freed=142,tex_queued=96,tex_done=142,tex_early=0
+TOUR_HEAP,17,showcase_end,1159384
+TOUR,18,end,183.7
+TOUR_HEAP,18,end,1159384

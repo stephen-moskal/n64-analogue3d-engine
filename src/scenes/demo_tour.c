@@ -185,6 +185,13 @@ void demo_tour_frame(void) {
     // On the console the stop that just ended goes to the PC as a picture
     // (in ares tools/ares_run.ps1 takes them by time)
     if (step >= 0) remote_screenshot(steps[step].name);
+    // ... and the heap in use as the stop ends, before the next one changes it
+    // (the phase exits read the scenes' heap from these rows)
+    if (step >= 0) {
+        heap_stats_t hs;
+        sys_get_heap_stats(&hs);
+        debugf("TOUR_HEAP,%d,%s,%d\n", step, steps[step].name, hs.used);
+    }
     if (++step >= (int)(sizeof(steps) / sizeof(steps[0]))) return;
     step_start = now;
     steps[step].enter();

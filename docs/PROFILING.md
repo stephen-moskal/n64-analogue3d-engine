@@ -143,5 +143,6 @@ BENCH_PLAYLIST,END                       end of a boot-benchmark ROM, after its 
 SOAK,... / SWEEP,...                     Reset Soak and Menu Sweep (testbed.c, DEBUGGING.md)
 BALL,rest,fps=...,t=...,bounces=...      the demo's ball: launch to rest, once per launch (demo_scene.c, PHYSICS.md)
 TOUR,<step>,<name>,<seconds>             make TOUR=1: each state of the screenshot tour as it begins (demo_tour.c, DEBUGGING.md)
+TOUR_HEAP,<step>,<name>,<bytes>          make TOUR=1: the heap in use as that state ends (the Legacy scene after init: the first row)
 RDPLOG_BEGIN ... RDPLOG_END              RDP command capture (rdp_debug.c, DEBUGGING.md)
 ```
