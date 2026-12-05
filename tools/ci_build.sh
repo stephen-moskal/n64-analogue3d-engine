@@ -35,6 +35,7 @@ python3 tools/mesh_build.py --selftest
 python3 tools/anim_build.py --selftest
 python3 tools/doc_snippets.py --selftest
 bash tools/check_boundary.sh --selftest
+bash tools/check_rdp_sync.sh --selftest
 python3 tools/hot_data.py --selftest
 python3 tools/sheet_halve.py --selftest
 python3 tools/png_scale.py --selftest
@@ -42,6 +43,7 @@ python3 tools/layout_twin.py --selftest
 python3 tools/model_check.py --selftest      # every rule of the Tiny3D model check, a bad .glb per rule
 python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py
 bash tools/check_boundary.sh                  # no engine file includes the game's code
+bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame without the wait after it (D48)
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
 python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md README.md   # their quotes are the examples' code
 # The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the

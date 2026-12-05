@@ -78,15 +78,16 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 | night | 21–26 | the Night preset with point lights (torches) |
 | profiler / frame / input | 26–41 | the three overlay pages, 5 s each (HUD off for the Profiler page) |
 | dialog | 41–48 | the demo conversation's first page |
-| benchmark | 48–77 | Bench = Objects (8 to 64 pillars); the stop ends, and its picture is taken, in the 64-pillar step |
-| showcase | 77–85 | Scene = Showcase from the Debug tab: the benchmark is cut short, the courtyard fades in |
-| showcase_menu | 85–90 | the Start menu in the Showcase, on the Debug tab |
-| showcase_soak | 90–110 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
-| legacy_again | 110–115 | Scene = Legacy again: the scene that offers every option |
-| menu_sweep | 115–~164 | Menu Sweep: every option of every tab applied once (`SWEEP` rows, ending in `SWEEP,END,items=<n>,options=<n>`); the stop ends with the sweep |
-| viewer_arch | ~164–170 | Scene = Viewer on the arch, a mesh made in Blender, with its counts, load time, heap and draw time |
-| viewer_relic | ~170–175 | the viewer on the relic cube: textured faces in a smooth-shaded frame |
-| showcase_end | ~175–181 | Scene = Showcase: the tour ends where the game boots |
+| dialog_soak | 48–60 | Dialog Soak: the dialog closed and opened again 60 times, the text box reset before each open so that each is like a scene's first (the frame in which D48 stopped the RDP; [ENGINE.md](ENGINE.md#after-a-sync_full-inside-a-frame-d48)). Ends with `DIALOG_SOAK,END,opens=60`; a build without the wait (`make TOUR=1 RDP_SETTLE=0`, the control) stops here with the crash screen |
+| benchmark | 60–89 | Bench = Objects (8 to 64 pillars); the stop ends, and its picture is taken, in the 64-pillar step |
+| showcase | 89–97 | Scene = Showcase from the Debug tab: the benchmark is cut short, the courtyard fades in |
+| showcase_menu | 97–102 | the Start menu in the Showcase, on the Debug tab |
+| showcase_soak | 102–122 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
+| legacy_again | 122–127 | Scene = Legacy again: the scene that offers every option |
+| menu_sweep | 127–~179 | Menu Sweep: every option of every tab applied once (`SWEEP` rows, ending in `SWEEP,END,items=<n>,options=<n>`); the stop ends with the sweep |
+| viewer_arch | ~179–185 | Scene = Viewer on the arch, a mesh made in Blender, with its counts, load time, heap and draw time |
+| viewer_relic | ~185–190 | the viewer on the relic cube: textured faces in a smooth-shaded frame |
+| showcase_end | ~190–196 | Scene = Showcase: the tour ends where the game boots (`TOUR,19,end`) |
 
 The README's pictures are the console's own framebuffer: the tour ROM, `make SHOWCASE=1` and `make BENCH=1 BENCH_KIND="..." BENCH_SHOTS=1` send one picture per stop, view or step over USB ("Pictures of the screen", below); `tools\a3d_shots.ps1` names them and `libdragon exec python3 tools/png_scale.py <in.png> docs/images/<name>.png` enlarges each three times with sharp pixels (320×240 → 960×720), so they are readable on a modern display without a browser's smoothing. The minimal example game sends none: its picture came from a scratch copy with one `remote_screenshot()` call. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `debug_menu_set_item`, `debug_menu_game_item_set_value`), so it also checks that those paths still reach the scene.
 

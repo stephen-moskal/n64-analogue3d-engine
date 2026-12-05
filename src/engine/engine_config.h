@@ -17,12 +17,23 @@
 // the frame's RDP commands right after the Z clear, so the RDP gets each
 // command as the RSP writes it and not 2-5 ms into the frame (engine.h,
 // docs/ENGINE.md "The hold released"). It raised the benchmark's ceilings on
-// the console AND hung the RDP there once, 41 s into the tour (the Legacy
-// scene's dialog): do not ship a game with it until that is understood.
+// the console. The RDP hang first seen with it was D48, a defect of the normal
+// build, since fixed; the release itself has not been soaked: do not ship a
+// game with it yet.
 // 0: the frame is what it always was, and the build holds none of its code.
 // `make HOLD_RELEASE=1` builds the experiment; docs/CONFIG.md
 #ifndef ENGINE_HOLD_RELEASE
 #define ENGINE_HOLD_RELEASE 0
+#endif
+
+// 1 (the default, and the only value for a game): after a SYNC_FULL inside a
+// frame (the Z clear's fence, the end of a nested render target) the RSP waits
+// until the CPU has acknowledged it before it goes on (engine_rdp_settle(),
+// engine.h; D48: without the wait the RDP can stop for good on the Analogue
+// 3D). 0 leaves the wait out: only for the control build of the tour's Dialog
+// Soak (`make TOUR=1 RDP_SETTLE=0`), which must then hang. docs/CONFIG.md
+#ifndef ENGINE_RDP_SETTLE
+#define ENGINE_RDP_SETTLE 1
 #endif
 
 // Largest frame time handed to update code (s): a long stall (loading, a

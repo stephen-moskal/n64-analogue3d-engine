@@ -196,5 +196,6 @@ SOAK,... / SWEEP,...                     Reset Soak and Menu Sweep (testbed.c, D
 BALL,rest,fps=...,t=...,bounces=...      the demo's ball: launch to rest, once per launch (demo_scene.c, PHYSICS.md)
 TOUR,<step>,<name>,<seconds>             make TOUR=1: each state of the screenshot tour as it begins (demo_tour.c, DEBUGGING.md)
 TOUR_HEAP,<step>,<name>,<bytes>          make TOUR=1: the heap in use as that state ends (the Legacy scene after init: the first row)
+DIALOG_SOAK,END,opens=<n>               make TOUR=1: the Dialog Soak stop ran through (D48; demo_tour.c, DEBUGGING.md)
 RDPLOG_BEGIN ... RDPLOG_END              RDP command capture (rdp_debug.c, DEBUGGING.md)
 ```

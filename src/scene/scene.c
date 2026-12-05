@@ -196,7 +196,7 @@ void scene_draw(Scene *scene) {
     } else {
         rdpq_clear(scene->bg_color);
     }
-    engine_clear_z(ZBUF_MAX);   // rdpq_clear_z(); with ENGINE_HOLD_RELEASE also the experiment of engine.h
+    engine_clear_z(ZBUF_MAX);   // rdpq_clear_z() and the wait after its SYNC_FULL (D48); with ENGINE_HOLD_RELEASE also the experiment of engine.h
 
     // Scene-level draw (main rendering)
     if (scene->on_draw) {

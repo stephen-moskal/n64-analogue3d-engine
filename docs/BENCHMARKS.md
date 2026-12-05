@@ -1810,5 +1810,44 @@ RDP busy time and CPU time are unchanged; the RSP and the RDP then overlap from 
 The engine's Z clear followed by a block that makes the RSP switch RDP buffers, which ends libdragon's hold on the frame's RDP commands ([ENGINE.md](ENGINE.md#the-hold-released-experimental-off-by-default)). One chain: the T2 build as anchor, the change (`BENCH_KIND="ALL AUDIO UI"`), its `LAYOUT_PAD=448` twin, Bench = T3D, then the tour, the Showcase tour and the example. Files `2026-12-05-p4-t2b-*`.
 
 - **The four benchmark ROMs ran clean.** Against the anchor: 0 regressions in All, Audio (0 gaps) and UI; CPU time 0 to +2.0 %. The RSP span: the empty scene 0.56 ms in both; 8 / 32 / 64 pillars 2.13 → 1.53, 6.88 → 4.46 and 13.68 → 8.77 ms; shadows 6.29 → 4.10 ms; 8 textured boxes 2.04 → 1.40 ms; eight fill layers unchanged (13.6 ms). Bench = T3D as in T2's experiment: 64 Tiny3D pillars 8.76 ms, 128 pillars 60.0 FPS with 0 late frames, four point lights with anti-aliasing 60.0 FPS. The golden RDP capture in ares: 24 of 24.
-- **The tour ROM hung the RDP** 41 s in, at its dialog stop in the Legacy scene: `RSP CRASH | rsp_queue | display_get`, "wait loop timed out", "RDP CRASHED: the code triggered a RDP hardware bug"; DP_STATUS busy with a start and an end pending, the RDP's current address inside a dynamic buffer and a 256-byte buffer queued behind it; the commands around it are the text box's offscreen layer being attached (`2026-12-05-p4-t2b-tour-rdp-crash-debug-a3d.log`). The Showcase tour and the example did not run.
+- **The tour ROM hung the RDP** 41 s in, at its dialog stop in the Legacy scene: `RSP CRASH | rsp_queue | display_get`, "wait loop timed out", "RDP CRASHED: the code triggered a RDP hardware bug"; DP_STATUS busy with a start and an end pending, the RDP's current address inside a dynamic buffer and a 256-byte buffer queued behind it; the commands around it are the text box's offscreen layer being attached (`2026-12-05-p4-t2b-tour-rdp-crash-debug-a3d.txt`). The Showcase tour and the example did not run.
 - **Decision:** the release is an opt-in experiment (`make HOLD_RELEASE=1`); a normal build contains none of its code and no function of it moved against the T2 tree. The cause of the hang is not known.
+- **Later the same day:** the hang was not the release's. It is D48, a defect a normal build has too, found and fixed in the next section; with the fix two tours with the release on ran through. The release stays opt-in until it has been soaked.
+
+## Phase 4 · D48 the RDP stopped after a SYNC_FULL inside a frame: found and fixed (2026-12-05, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The hang first seen in T2b's tour, chased the same day at the owner's decision. About 30 console runs of test ROMs, most of them temporary variants of the tour ROM that are not in the tree (their logs: `build/hang/` at the time; the records kept: `docs/benchmarks/2026-12-05-p4-d48-*`). A run either ends by itself or stops with libdragon's crash screen ("RDP CRASHED: the code triggered a RDP hardware bug"), which needs the reset button. What the defect is: [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 13; the rule and the engine's wrappers: [ENGINE.md](ENGINE.md#after-a-sync_full-inside-a-frame-d48).
+
+**What stopped.** Always the same picture in the crash dump: `DP_STATUS` 0x740 (busy, DMA busy, start and end valid), the RDP's read position inside the buffer it was reading, a second buffer registered behind it and never taken, the RSP waiting for that slot, the CPU in `display_get()`. In the dialog's frame the read position was each time within the 13 commands after the name plate's rectangle, whichever way those commands had reached the RDP.
+
+**Narrowing it down.** Two minutes of stress in the Legacy scene per ROM unless noted; "release" is the hold release of T2b (`make HOLD_RELEASE=1`, switched off at run time where the column says off).
+
+| Test | Release | Result |
+|---|---|---|
+| every UI layer re-rendered every frame | on | clean (7,200 frames) |
+| a 150 ms CPU stall every 30 frames (what a screenshot does); the stall with a layer re-render in the next frame | on | clean, both |
+| the tour's first nine stops in a loop, 16 passes, with and without the screenshots | on | both stopped at the dialog stop, in pass 8 and pass 10 |
+| the dialog opened and closed every 20 frames (360 opens): plain; with fog on; with all the tour stop changes; after the tour's earlier stops; two seconds apart (60 opens); with its layers at the addresses of a tour that had stopped | on | clean, all six: more than 2,000 opens |
+| the loop with short stops; a loop of only hero, dialog and scene switch | on | stopped in pass 7; in pass 6 |
+| **the dialog every 20 frames, the text box reset at each close** (so every open is like a scene's first: the body layer has no text and is only cleared) | on | stopped after 1 open, and after 4 |
+| the same | **off** | stopped after 4 opens |
+| the same, built without the RSP span instrument | off | stopped after 20 opens (one run) |
+| the same, `rdpq_sync_pipe()` before the layer's `rdpq_detach()` | on | stopped after 2 opens |
+| the same, the release block run again after the `rdpq_detach()` | on | stopped after 4 opens |
+| the same, the RSP waiting only until the RDP is idle after the `rdpq_detach()` (libdragon's `RDPQ_CMD_WAIT_IDLE`) | on | stopped after 9 opens |
+| **the same, the RSP waiting for the CPU's SYNC_FULL acknowledgement after the `rdpq_detach()`** | on | clean, 360 opens |
+| the same | off | clean, 360 opens |
+
+So: not the hold release, not the layer render as such, not a stall, fog, a pause or an address. It takes a scene's first dialog, whose first layer is cleared and detached with nothing drawn in between, and it goes away when the RSP waits for the CPU's acknowledgement; waiting for the RDP alone is not enough.
+
+**The fix on the console** (`engine_rdp_settle()` in `engine_detach()` and `engine_clear_z()`; the tour ROM with its new Dialog Soak stop, 60 first-style opens):
+
+| ROM | Result |
+|---|---|
+| the tour, twice | `DIALOG_SOAK,END,opens=60` and `TOUR,19,end` both times; Menu Sweep 35 items, 157 options; Reset Soak 0 bytes; the `TOUR_HEAP` peak 1,224 KB (budget 1,536 KB) |
+| the control, `make TOUR=1 RDP_SETTLE=0` (the same source without the wait) | stopped in the Dialog Soak after 4 opens |
+| the tour built with `HOLD_RELEASE=1`, twice | ran through both times, as the first row |
+
+**What the wait costs.** Bench = All of the fixed tree against its twin without the wait (`RDP_SETTLE=0`), one after the other: 0 regressions, 60.0 FPS in all 28 steps of both, CPU time equal to within 0.02 ms (64 pillars 14.67 ms in both), RDP busy equal to 0.01 ms, and the RSP span +0.4 µs on average (−4 to +4 µs by step, the instrument's noise). Files `2026-12-05-p4-d48-fix-all-…` and `…-nosettle-all-…`.
+
+**What it changes elsewhere.** T2b's tour hang was this defect, so the hold release has no known fault of its own; it stays an opt-in experiment because two clean tours are not a soak. The tour ROM is 12 s longer and ends with `TOUR,19,end`.

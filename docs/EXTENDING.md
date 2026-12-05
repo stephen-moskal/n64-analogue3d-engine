@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -1124,6 +1124,21 @@ Gotchas:
 - Generated audio is git-ignored and tied to the libdragon version: after a submodule change run `libdragon make clean` (a stale file asserts `invalid version`). Changing an `AUDIOCONV_*` flag does not re-encode files that already exist; clean then too.
 
 ---
+
+## Draw into an offscreen surface during a frame
+
+**Files:** your scene or module. Background: [ENGINE.md](ENGINE.md#after-a-sync_full-inside-a-frame-d48); for cached text use a `UiLayer` ([UI.md](UI.md)), which does all of this.
+
+1. Allocate the surface once (`surface_alloc(FMT_RGBA16, w, h)`, `w` a multiple of 8 if you will blit it in copy mode) and free it through `engine_call_after_rdp()`: the RDP may still read it when your code is done with it.
+2. In draw code, when its content changed: `rdpq_attach(&surf, NULL)`, draw, then **`engine_detach()`**, never `rdpq_detach()`. Then set the scissor again (`rdpq_set_scissor(0, 0, display_get_width(), display_get_height())`): the detach restores the frame's target, not its scissor.
+3. Call `tmem_invalidate()` if you uploaded a texture by hand while drawing into it ([TEXTURES.md](TEXTURES.md), "Other TMEM clients").
+4. Run `tools/check_rdp_sync.sh` (CI does): it refuses a bare `rdpq_detach()`.
+
+Gotchas:
+
+- Without the wait in `engine_detach()` the RDP can stop for good on the console, and not in the emulator (D48). It showed only when the surface was cleared and nothing else was drawn into it, once in several tries: test on the console with the surface in every state it can have.
+- A nested target costs a `SYNC_FULL`: the RSP waits until the RDP has drawn everything sent so far. Do it when the content changes, not every frame.
+- No Z-buffer is attached with `NULL`: draw without Z, or pass a Z surface of the same size.
 
 ## Add dialog
 

@@ -86,6 +86,29 @@ static void dialog(void) {
     debug_menu_game_item_set_value(game_menu_dialog, 1);      // the demo opens "intro"
 }
 
+// Dialog Soak (D48): the dialog closed and opened again every
+// DIALOG_SOAK_PERIOD frames, the text box reset in between, so every open is
+// like a scene's first: its body layer is only cleared before its detach. In
+// a build without the wait after that detach's SYNC_FULL (engine_rdp_settle;
+// `make TOUR=1 RDP_SETTLE=0`) the RDP stops within the first opens; with it
+// the stop ends with DIALOG_SOAK,END
+#define DIALOG_SOAK_PERIOD 12
+static int soak_frame, soak_opens;
+static void dialog_soak(void) {
+    soak_frame = 0;
+    soak_opens = 0;
+    demo_dialog_soak_close();                                 // the dialog stop's
+}
+static void dialog_soak_frame(void) {
+    int phase = soak_frame++ % DIALOG_SOAK_PERIOD;
+    if (phase == 0) {
+        debug_menu_game_item_set_value(game_menu_dialog, 1);
+        soak_opens++;
+    } else if (phase == DIALOG_SOAK_PERIOD / 2) {
+        demo_dialog_soak_close();
+    }
+}
+
 static void benchmark(void) {
     debug_menu_game_item_set_value(game_menu_bench, BENCH_OBJECTS);   // 8 .. 64 pillars, 5 s each
     debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_BENCHMARK);
@@ -152,6 +175,7 @@ static const struct {
     {"frame",          5.0f, frame_page},
     {"input",          5.0f, input_page},
     {"dialog",         7.0f, dialog},
+    {"dialog_soak",   12.0f, dialog_soak},   // 60 opens, each like a scene's first (D48)
     {"benchmark",     29.0f, benchmark},     // the 64-pillar step runs 26-31 s in: the stop's picture shows it
     {"showcase",       8.0f, showcase},      // the fade, then the courtyard
     {"showcase_menu",  5.0f, showcase_menu},
@@ -172,6 +196,7 @@ void demo_tour_init(SceneManager *scenes, Menu *m) {
 
 void demo_tour_frame(void) {
     if (!mgr || step >= (int)(sizeof(steps) / sizeof(steps[0]))) return;
+    if (step >= 0 && steps[step].enter == dialog_soak) dialog_soak_frame();
     // In whole milliseconds, then 64-bit ticks: a 32-bit tick count (and the
     // float product) overflowed past 45.8 s
     uint64_t now = get_ticks();
@@ -184,6 +209,8 @@ void demo_tour_frame(void) {
         return;
     // On the console the stop that just ended goes to the PC as a picture
     // (in ares tools/ares_run.ps1 takes them by time)
+    if (step >= 0 && steps[step].enter == dialog_soak)
+        debugf("DIALOG_SOAK,END,opens=%d\n", soak_opens);
     if (step >= 0) remote_screenshot(steps[step].name);
     // ... and the heap in use as the stop ends, before the next one changes it
     // (the phase exits read the scenes' heap from these rows)

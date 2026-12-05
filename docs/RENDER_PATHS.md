@@ -83,7 +83,7 @@ Both at the 99th percentile, with 0 frames late, 0 torn and 0 audio gaps ([ROADM
 
 The wait at the frame's start, where the Z clear makes the RSP wait for the RDP to finish the frame before, is 0.23–0.31 ms in every step: the RDP is done long before the next frame comes. Clearing Z another way changes nothing (`18064`, `18128`, `27004`).
 
-The hold can be ended at the frame's start, which removes the first term (128 pillars then hold 60 FPS). The engine has that as an experiment only, off by default, because it hung the RDP once on the console ([ENGINE.md](ENGINE.md#the-hold-released-experimental-off-by-default)): budget without it.
+The hold can be ended at the frame's start, which removes the first term (128 pillars then hold 60 FPS). The engine has that as an experiment only, off by default, because it has not been soaked on the console ([ENGINE.md](ENGINE.md#the-hold-released-experimental-off-by-default)): budget without it.
 
 ### Reading the clocks
 

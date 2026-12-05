@@ -304,12 +304,20 @@ CFLAGS += -DSND_ENABLE_OPUS=$(SND_OPUS)
 
 #   HOLD_RELEASE=1  EXPERIMENTAL: the engine's Z clear also ends libdragon's hold on the
 #                   frame's RDP commands (engine_clear_z, docs/ENGINE.md "The hold
-#                   released"). It raised the benchmark's ceilings and hung the RDP once
-#                   on the console: for measurements, not for a game. Default 0;
+#                   released"). It raised the benchmark's ceilings; not soaked on the
+#                   console yet: for measurements, not for a game. Default 0;
 #                   recorded in options.stamp
 HOLD_RELEASE ?= 0
 ifeq ($(HOLD_RELEASE),1)
 CFLAGS += -DENGINE_HOLD_RELEASE=1
+endif
+#   RDP_SETTLE=0    TEST ONLY: leaves out the RSP's wait after a SYNC_FULL inside a frame
+#                   (engine_rdp_settle, D48). A ROM built with it can hang the RDP; it is
+#                   the control for the tour's Dialog Soak, which must then hang.
+#                   Default 1; recorded in options.stamp
+RDP_SETTLE ?= 1
+ifeq ($(RDP_SETTLE),0)
+CFLAGS += -DENGINE_RDP_SETTLE=0
 endif
 #   LAYOUT_PAD=N adds N unused bytes (a multiple of 4) after the hot text and
 #                after each pinned data group (src/engine/layout_pad.c), moving
@@ -343,7 +351,7 @@ CFLAGS += -DENGINE_REMOTE_POLL=$(REMOTE_POLL)
 # symbol by symbol set the same one (tools/ci_build.sh, tools/layout_twin.py;
 # two files compiled in different seconds keep two time strings, 16 bytes
 # more of read-only data)
-BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) HOLD_RELEASE=$(HOLD_RELEASE) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS)$(if $(filter T3D,$(BENCH_KINDS)), BENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) BENCH_T3D_LONG=$(BENCH_T3D_LONG)))
+BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) HOLD_RELEASE=$(HOLD_RELEASE) RDP_SETTLE=$(RDP_SETTLE) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS)$(if $(filter T3D,$(BENCH_KINDS)), BENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) BENCH_T3D_LONG=$(BENCH_T3D_LONG)))
 OPTIONS_STAMP := $(BUILD_DIR)/options.stamp
 $(shell mkdir -p $(BUILD_DIR) && (echo '$(BUILD_OPTIONS)' | cmp -s - $(OPTIONS_STAMP) || echo '$(BUILD_OPTIONS)' > $(OPTIONS_STAMP)))
 # The ROM header's settings: a change rewrites the ROM, not the objects

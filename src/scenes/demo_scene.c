@@ -8,6 +8,7 @@
 #include "demo_gem.h"
 #include "demo_water.h"
 #include "demo_light_anim.h"
+#include "demo_tour.h"
 #include <string.h>
 #include <stdio.h>
 #include "../render/cube.h"
@@ -528,6 +529,21 @@ static void dialog_input_end(void) {
     action_pop_context(0, &action_ctx_ui);
     dialog_ui = false;
 }
+
+#if defined(ENGINE_TOUR) && ENGINE_TOUR
+// The tour's Dialog Soak (demo_tour.c): closes the dialog and leaves the text
+// box as demo_init() does, with no page text. The next open is then like a
+// scene's first: the text box's body layer is cleared and detached with
+// nothing drawn in between, the frame in which D48 stopped the RDP
+void demo_dialog_soak_close(void) {
+    if (!textbox_active(&dialog_box)) return;
+    textbox_close(&dialog_box);
+    dialog_stop(&dialog_runner);
+    dialog_input_end();
+    textbox_init(&dialog_box);
+    dialog_box.on_blip = dialog_on_blip;
+}
+#endif
 
 static void apply_options_now(Scene *scene);
 

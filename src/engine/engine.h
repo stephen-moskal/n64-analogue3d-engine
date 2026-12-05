@@ -14,6 +14,7 @@
 //   engine_init_ex(&ENGINE_CONFIG(.title = "My Game", .audio = false));
 
 #include <libdragon.h>
+#include <rspq_constants.h>       // SP_STATUS_SIG_RDPSYNCFULL (engine_rdp_settle)
 #include "engine_config.h"
 #include "engine_setup.h"
 #include "display_opts.h"
@@ -115,9 +116,48 @@ void engine_display_status(EngineDisplayStatus *out);
 // framebuffers
 surface_t *engine_zbuf(void);
 
-// Clears the frame's Z-buffer to z: libdragon's rdpq_clear_z(), and nothing
-// else in a normal build. The scene calls it (scene_draw); a game that draws
-// a frame without a Scene calls it where it would call rdpq_clear_z().
+// After a SYNC_FULL inside a frame: makes the RSP wait until the CPU's
+// interrupt handler has acknowledged it, before the RSP hands the RDP anything
+// more (D48, docs/ENGINE.md "After a SYNC_FULL inside a frame").
+//
+// Why: libdragon's RSP code hands the RDP its next buffer as soon as the RDP
+// reports the SYNC_FULL done; the CPU acknowledges the RDP's interrupt some
+// microseconds later. When the RDP is already drawing again at that moment it
+// can stop for good on the Analogue 3D (the crash screen's "RDP CRASHED",
+// DP_STATUS busy with a buffer pending): found with a text box whose first
+// offscreen layer was only cleared, at about one scene's first dialog in 6 to 10.
+// libdragon waits for this acknowledgement itself before it sends the next
+// SYNC_FULL, but not before the next buffer (docs/LIBDRAGON_FINDINGS.md,
+// finding 13). The wait is not measurable in the benchmark (BENCHMARKS.md
+// "Phase 4 - D48"): the RDP has nothing to draw while the RSP waits.
+//
+// engine_clear_z() and engine_detach() call it: game code needs it only after
+// its own rdpq_sync_full() or rdpq_fence() in the middle of a frame. Safe
+// while the frame records. The command is libdragon's internal
+// RSPQ_CMD_TEST_WRITE_STATUS (wait for a signal, write nothing); CI checks its
+// number against libdragon's command table (tools/ci_build.sh)
+#define ENGINE_RSPQ_CMD_TEST_WRITE_STATUS 0x08
+static inline void engine_rdp_settle(void) {
+#if ENGINE_RDP_SETTLE
+    rspq_write(0, ENGINE_RSPQ_CMD_TEST_WRITE_STATUS, 0, SP_STATUS_SIG_RDPSYNCFULL);
+#endif
+}
+
+// Ends a nested render target: libdragon's rdpq_detach() (it restores the
+// target attached before, and sends a SYNC_FULL), then engine_rdp_settle().
+// Use it for every rdpq_attach() made while the frame's framebuffer is
+// attached (an offscreen surface drawn into during the frame: the UI layers
+// do), never a bare rdpq_detach(): CI refuses one in src/ and examples/.
+// The frame's own target is ended by the engine (rdpq_detach_show())
+static inline void engine_detach(void) {
+    rdpq_detach();
+    engine_rdp_settle();
+}
+
+// Clears the frame's Z-buffer to z: libdragon's rdpq_clear_z(), whose fence
+// is a SYNC_FULL, then engine_rdp_settle(). The scene calls it (scene_draw);
+// a game that draws a frame without a Scene calls it where it would call
+// rdpq_clear_z().
 //
 // EXPERIMENTAL, only with ENGINE_HOLD_RELEASE 1 (engine_config.h; `make
 // HOLD_RELEASE=1`): it then also ends libdragon's hold on the frame's RDP
@@ -131,10 +171,10 @@ surface_t *engine_zbuf(void);
 // commands, which makes the RSP switch buffers at once; from then on the RDP
 // gets every command as the RSP writes it, until the frame's next SYNC_FULL.
 // On the console that took 128 Tiny3D pillars from 53 to 60 FPS and 4.9 ms
-// off the CPU path's RSP span (BENCHMARKS.md "Phase 4 - T2"), and it hung the
-// RDP once in the Legacy scene's dialog (BENCHMARKS.md "Phase 4 - T2b"): the
-// cause is not known, so the option is off and a build without it contains
-// none of this code. Not inside rdpq_mode_begin() / rdpq_mode_end().
+// off the CPU path's RSP span (BENCHMARKS.md "Phase 4 - T2"). The RDP hang
+// first seen with it was D48 (engine_rdp_settle above), fixed; the release
+// has not been soaked yet, so the option is off and a build without it
+// contains none of this code. Not inside rdpq_mode_begin() / rdpq_mode_end().
 #if ENGINE_HOLD_RELEASE
 void engine_clear_z(uint16_t z);
 // The release on or off at run time (on by default in a build that has it).
@@ -142,7 +182,7 @@ void engine_clear_z(uint16_t z);
 void engine_set_hold_release(bool on);
 bool engine_hold_release_enabled(void);
 #else
-static inline void engine_clear_z(uint16_t z) { rdpq_clear_z(z); }
+static inline void engine_clear_z(uint16_t z) { rdpq_clear_z(z); engine_rdp_settle(); }
 static inline void engine_set_hold_release(bool on) { (void)on; }
 static inline bool engine_hold_release_enabled(void) { return false; }
 #endif

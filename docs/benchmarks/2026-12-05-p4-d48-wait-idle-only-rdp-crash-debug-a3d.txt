@@ -1,0 +1,330 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03302,0x200,0x00200,1
+Sound bank: id 11: rom:/audio/bench/demo_opus.wav64 not in the ROM, silent
+Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing
+Audio initialized: 22050 Hz, 12 channels (8 SFX voices); fastest music 22050 Hz, SFX 22050 Hz
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+DEMO_LOD,boulder,0,ok,tris=60,heap=3384
+DEMO_LOD,boulder,1,ok,tris=30,heap=0
+DEMO_LOD,boulder,2,ok,tris=14,heap=3672
+DEMO_LOD,sphere,1,ok,tris=36,heap=0
+DEMO_LOD,sphere,2,ok,tris=16,heap=0
+Texture slot 8: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 8: rom:/gem_spin.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/gem_spin.anim: slot 8, 128x64, a frame at a time
+Texture slot 9: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 9: rom:/sparkle.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/sparkle.anim: slot 9, 128x64, a frame at a time
+Loaded texture slot 10: rom:/fx_water.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_water,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/fx_ripple.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ripple,ok,32,32,32,32,11
+Texture slot 12: FMT_CI4 with 4 mip levels, 736 bytes of TMEM
+Loaded texture slot 12: rom:/fx_ground.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ground,ok,32,32,32,32,12
+Scene loaded: Legacy (17 objects)
+SCENE,switch,Legacy,cleanup_us=0,release_us=70,init_us=91074,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  5 2026 18:01:42]
+STRESS,mode=36,hold_release=1
+TOUR,0,hero,0.3
+LAYER,0xa01aedc0,280,14
+LAYER,0xa01b0c80,320,38
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+BOOT,0,61,16.85,2.48,0.63,13.02,0.11,4.67
+TOUR_HEAP,0,hero,1049736
+TOUR,1,menu_settings,1.8
+LAYER,0xa01d7d80,264,186
+BOOT,1,60,16.93,3.01,0.54,12.71,0.11,8.69
+TOUR_HEAP,1,menu_settings,1147952
+TOUR,2,menu_classic,3.3
+BOOT,2,60,16.73,3.17,0.54,12.37,0.10,11.85
+LAYER,0xa01efd40,264,186
+BOOT,3,60,16.88,3.19,0.54,12.55,0.10,12.98
+TOUR_HEAP,2,menu_classic,1147952
+TOUR,3,sunset,4.8
+BOOT,4,60,16.68,2.66,0.54,12.79,0.10,12.48
+TOUR_HEAP,3,sunset,1049736
+TOUR,4,night,6.3
+BOOT,5,60,16.72,2.48,0.54,13.01,0.11,9.50
+BOOT,6,61,16.61,2.22,0.63,13.11,0.10,9.26
+TOUR_HEAP,4,night,1049736
+TOUR,5,profiler,7.8
+[debug] overlay page: Profiler
+[overlay] UI mono font: advance 6 px, ascent 8 px, rows 10 px
+LAYER,0xa01d7d80,288,208
+BOOT,7,60,16.87,4.01,0.54,11.36,0.09,9.06
+TOUR_HEAP,5,profiler,1169552
+TOUR,6,frame,9.4
+[debug] overlay page: Frame
+BOOT,8,60,16.67,6.24,0.37,8.86,0.07,6.37
+BOOT,9,61,16.65,6.17,0.36,9.05,0.07,5.57
+TOUR_HEAP,6,frame,1169552
+TOUR,7,input,10.9
+[debug] overlay page: Input
+BOOT,10,61,16.66,6.18,0.36,8.98,0.07,5.41
+TOUR_HEAP,7,input,1169552
+TOUR,8,stress,12.4
+BOOT,11,60,16.67,6.16,0.36,9.04,0.07,5.45
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01f61c0,272,42
+LAYER,0xa01fbb40,288,74
+[debug] overlay page: Input
+LAYER,0xa0206200,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01f61c0,272,42
+LAYER,0xa01fbb40,288,74
+[debug] overlay page: Input
+LAYER,0xa0206200,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01f61c0,272,42
+LAYER,0xa01fbb40,288,74
+BOOT,12,60,16.67,6.01,0.46,8.98,0.17,5.48
+[debug] overlay page: Input
+LAYER,0xa0206200,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01f61c0,272,42
+LAYER,0xa01fbb40,288,74
+[debug] overlay page: Input
+LAYER,0xa0206200,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01f61c0,272,42
+LAYER,0xa01fbb40,288,74
+[debug] overlay page: Input
+LAYER,0xa01f61c0,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01d8d80,272,42
+LAYER,0xa01de700,288,74
+BOOT,13,61,16.65,5.98,0.46,8.94,0.21,5.51
+[debug] overlay page: Input
+LAYER,0xa01f61c0,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01d8d80,272,42
+LAYER,0xa01de700,288,74
+[debug] overlay page: Input
+LAYER,0xa01f61c0,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01d8d80,272,42
+LAYER,0xa01de700,288,74
+[debug] overlay page: Input
+LAYER,0xa01f61c0,288,208
+[debug] overlay page: Off
+[debug] Dialog requested
+LAYER,0xa01d8d80,272,42
+LAYER,0xa01de700,288,74
+RSP CRASH | rsp_queue | display_get (src/display.c:602)
+Crash symptom: wait loop timed out (200 ms)
+RDP CRASHED: the code triggered a RDP hardware bug.
+Use the rdpq validator (rdpq_debug_start()) to analyze.
+PC:7a8 | STATUS:7000 [sig5 sig6 sig7 ] | DP_STATUS: 740 [busy dma start end ]
+-------------------------------------------------GP Registers--
+zr:00000000 at:00000001 v0:00000000 v1:00000000 a0:E4064118
+a1:020540FC a2:00190338 a3:04000400 t0:00000740 t1:00000100
+t2:00000000 t3:00000200 t4:00000030 t5:000011D0 t6:00004280
+t7:00000010 t8:00000000 t9:00000000 s0:0017E200 s1:00000D42
+s2:00000D3C s3:00000460 s4:00000450 s5:000000FF s6:00000D46
+s7:00000D40 gp:00000054 sp:0000103C fp:00000C64 ra:0000103C
+-------------------------------------------------VP Registers--
+$v00:0000 0000 0000 0000 0000 0000 0000 0000   $v16:0032 0033 002e 0033 0033 0033 0033 0032
+$v01:0069 0073 0089 00b8 0803 0571 6c94 7ba3   $v17:8bf1 0000 b322 0000 8224 0000 0000 7ffe
+$v02:0000 0000 0000 69cf 4307 87f7 08b3 7af6   $v18:0da7 ffff 4445 ffff 1111 0000 0000 001e
+$v03:0000 0000 0000 0000 003b fff4 0001 ffff   $v19:769c ffec 5110 ffec 5444 0000 0000 4a24
+$v04:0000 0000 0000 0553 2bc3 633d 584e fc73   $v20:0000 ffff 0008 ffff fffe 0000 0000 0001
+$v05:0000 0000 0000 0001 0097 0066 00f9 fff3   $v21:e81e ffff 99bb ffff fbb7 0000 0000 0003
+$v06:0000 0000 0000 2c62 79f2 f012 fff3 0a13   $v22:0033 0000 0053 0000 0000 0000 0000 0000
+$v07:0000 0000 0000 0001 0061 0071 00f8 fff3   $v23:0000 0000 4000 0000 0000 0000 0000 0000
+$v08:0000 0000 0000 278f d35b 7780 fff3 0d4c   $v24:ffbc 004b 0081 fff1 ffc3 003c 9bce 21cf
+$v09:0069 0073 0089 00b9 084f 05a5 6d11 7b9d   $v25:ffff ffff ffff ffff ffff ffff ffff ffff
+$v10:7ba3 7af6 ffff fc73 1132 05d8 70e1 7b6c   $v26:8000 8000 8000 8000 8000 8000 8000 8000
+$v11:0069 0073 0089 00cf 1367 0d2f 7f5f 7aaa   $v27:ff80 ffc0 ffe0 fff0 fff8 fffc fffe ffff
+$v12:0000 0000 0000 0005 08e3 0033 03d0 ffcf   $v28:0000 0000 0000 0000 0000 0000 0000 0000
+$v13:0000 0000 0000 0016 0b18 078a 124e ff0d   $v29:0069 0073 0089 00b9 089a 05d8 6d8d 7b96
+$v14:a85a a6cf a670 a749 0000 0000 0000 0fe7   $v30:0080 0040 0020 0010 0008 0004 0002 0001
+$v15:51f0 2395 13c4 71e9 6d11 70e1 7f5f 5036   $v31:8000 4000 2000 1000 0800 0400 0200 0100
+acc_hi:0000 0000 0000 0000 0000 0000 0000 0000
+acc_md:0000 0000 0000 0000 0000 0000 0000 0000
+acc_lo:0000 0000 0000 0000 0000 0000 0000 0000
+-----------------------------------------------COP0 Registers--
+$c0  DMA_SPADDR    00000460    |  $c8  DP_START      00190248
+$c1  DMA_RAMADDR   00190348    |  $c9  DP_END        00190348
+$c2  DMA_READ      0f000ff8    |  $c10 DP_CURRENT    001788b8
+$c3  DMA_WRITE     0f000ff8    |  $c11 DP_STATUS     00000740
+$c4  SP_STATUS     00007000    |  $c12 DP_CLOCK      00317bf6
+$c5  DMA_FULL      00000000    |  $c13 DP_BUSY       00317c1d
+$c6  DMA_BUSY      00000000    |  $c14 DP_PIPE_BUSY  00000000
+$c7  SEMAPHORE     00000000    |  $c15 DP_TMEM_BUSY  00000000
+-----------------------------------------------Ucode data------
+RSPQ: Normal  DRAM address: 021d0f3c
+RSPQ: Highpri DRAM address: 0216d940
+RSPQ: Current DRAM address: 021d3110 + GP=54 = 021d3164
+RSPQ: RDP     DRAM address: 0017e200
+RSPQ: Current Overlay: rsp_rdpq (c)
+RSPQ: Command queue:
+00000000 d3000000 40ff40ff d8000000 00000000 e4034118 010200fc 000000e0 04000400 e4048118 03038104 01800260 04000400 e4050118 0004c0fc 01e00200 
+04000400 e4064118 020540fc 01000340 04000400 e4078118*02068104 00800420 04000400 d22800ec 0047011c d22800bc 004700ec d228008c 004700bc d228005c 
+0047008c e9000000 00000000 fe000000 007ca800 ff13bd3f 000fb8c0 d2000000 005003c0 da000000 d2000000 005003c0 c4000000 00000000 ef200000 00000001 
+fd11251f 001de700 f5109000 00080200 f4000000 0047c018 e8000000 00000000 f2000000 0047c018 e44bc188 00040170 00000000 10000400 e8000000 00000000 
+RSPQ: RDRAM Command queue: 
+e7000000 00000000 c4887f10 88fcf279 00000cf0 00000200 db887f10 88fcf279 000001ff 0ffc01be 0319011c 00000000 d3000000 40ff40ff d8000000 00000000 
+e4034118 010200fc 000000e0 04000400 e4048118 03038104 01800260 04000400 e4050118 0004c0fc 01e00200 04000400 e4064118 020540fc 01000340 04000400 
+e4078118*02068104 00800420 04000400 d22800ec 0047011c d22800bc 004700ec d228008c 004700bc d228005c 0047008c e9000000 00000000 fe000000 007ca800 
+ff13bd3f 000fb8c0 d2000000 005003c0 da000000 d2000000 005003c0 c4000000 00000000 ef200000 00000001 fd11251f 001de700 f5109000 00080200 f4000000 
+RSPQ: RDP Command queue: MISALIGNED
+f60d829800040260 e700000000000000 fc887f1088fcf279 ef000cf000000200 fc887f1088fcf279 ef000cf000000200 fc887f1088fdf6fb ef000cf000000200 
+fc887f1088fdf6fb ef000cf000404a40 fa000000000000a0 f64c038000040298 e700000000000000 fe00000000800000 ff11251f001de700 f700000000000000 
+ed00000000480128*ed0000000047f128 ef30000000000000 f700000000000000 f647c12400000000 ed0200f40029f124 e700000000000000 ed0200f4002a0124 
+fc887f1088fcf279 ef000cf000000200 fc887f1088fcf279 ef000cf000000200 0016010c0108fff7 0068010c0108fff7 0cc33b6672b1c886 94de3b6672b1c886 
+Backtrace:
+    __debug_backtrace+0xb0 (libdragon/src/debug.c:465) [0x80067e50]
+    __rsp_crash+0x8e4 (libdragon/src/rsp.c:447) [0x80070104]
+    display_get+0x118 (libdragon/src/display.c:602) [0x8006e838]
+    engine_run+0x2dc (src/engine/engine.c:573) [0x8002b7dc]
+    main+0xa4 (src/main.c:164) [0x800200c4]
+    __text_start+0x6c (??:0) [0x8000046c]
+DMEM:
+807fdcc0 0000  80 40 20 10 08 04 02 01  00 0e 02 70 23 0c 2d c8   |.@ ........p#.-.|
+807fdcd0 0010  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+*
+807fdcf0 0030  00 00 00 00 00 00 00 00  25 0c 46 d8 25 0c 46 d8   |........%.F.%.F.|
+807fdd00 0040  25 0c 46 d8 25 0c 46 d8  00 04 00 00 00 00 00 00   |%.F.%.F.........|
+807fdd10 0050  00 00 00 00 30 30 30 30  02 1d 31 14 00 16 c8 90   |....0000..1.....|
+807fdd20 0060  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+807fdd30 0070  00 00 00 00 00 00 00 00  02 1d 0f 3c 02 16 d9 40   |...........<...@|
+807fdd40 0080  d2 28 db a2 e5 9e ef fb  fa 92 05 36 0f cb 1a 2f   |.(.........6.../|
+807fdd50 0090  52 61 73 6b 79 20 26 20  53 6e 61 63 63 68 75 73   |Rasky & Snacchus|
+807fdd60 00a0  00 00 00 00 d3 00 00 00  40 ff 40 ff d8 00 00 00   |........@.@.....|
+807fdd70 00b0  00 00 00 00 e4 03 41 18  01 02 00 fc 00 00 00 e0   |......A.........|
+807fdd80 00c0  04 00 04 00 e4 04 81 18  03 03 81 04 01 80 02 60   |...............`|
+807fdd90 00d0  04 00 04 00 e4 05 01 18  00 04 c0 fc 01 e0 02 00   |................|
+807fdda0 00e0  04 00 04 00 e4 06 41 18  02 05 40 fc 01 00 03 40   |......A...@....@|
+807fddb0 00f0  04 00 04 00 e4 07 81 18  02 06 81 04 00 80 04 20   |............... |
+807fddc0 0100  04 00 04 00 d2 28 00 ec  00 47 01 1c d2 28 00 bc   |.....(...G...(..|
+807fddd0 0110  00 47 00 ec d2 28 00 8c  00 47 00 bc d2 28 00 5c   |.G...(...G...(.\|
+807fdde0 0120  00 47 00 8c e9 00 00 00  00 00 00 00 fe 00 00 00   |.G..............|
+807fddf0 0130  00 7c a8 00 ff 13 bd 3f  00 0f b8 c0 d2 00 00 00   |.|.....?........|
+807fde00 0140  00 50 03 c0 da 00 00 00  d2 00 00 00 00 50 03 c0   |.P...........P..|
+807fde10 0150  c4 00 00 00 00 00 00 00  ef 20 00 00 00 00 00 01   |......... ......|
+807fde20 0160  fd 11 25 1f 00 1d e7 00  f5 10 90 00 00 08 02 00   |..%.............|
+807fde30 0170  f4 00 00 00 00 47 c0 18  e8 00 00 00 00 00 00 00   |.....G..........|
+807fde40 0180  f2 00 00 00 00 47 c0 18  e4 4b c1 88 00 04 01 70   |.....G...K.....p|
+807fde50 0190  00 00 00 00 10 00 04 00  e8 00 00 00 00 00 00 00   |................|
+807fde60 01a0  7c 88 17 10 88 2d fe ff  00 00 01 ff 0f dc 01 ff   ||....-..........|
+807fde70 01b0  00 00 00 00 00 00 00 00  02 00 8c f0 00 00 02 01   |................|
+807fde80 01c0  ed 02 00 f4 00 2a 01 24  00 16 e1 e0 00 17 e2 00   |.....*.$........|
+807fde90 01d0  00 19 03 48 00 19 03 48  00 00 00 00 02 1d 31 10   |...H...H......1.|
+807fdea0 01e0  02 00 00 01 08 79 04 4f  08 4a 04 51 10 57 04 55   |.....y.O.J.Q.W.U|
+807fdeb0 01f0  0c 48 08 53 0c 5c 04 74  02 c0 01 2f 00 0c 47 a0   |.H.S.\.t.../..G.|
+807fdec0 0200  01 80 00 30 00 0c 37 b8  0d 1b 12 78 00 00 00 00   |...0..7....x....|
+807fded0 0210  00 00 00 00 08 9e 09 09  08 e7 11 b9 11 58 09 56   |.............X.V|
+807fdee0 0220  05 2f 05 3e 20 f8 30 f8  60 f8 70 f8 60 f8 70 f8   |./.> .0.`.p.`.p.|
+807fdef0 0230  a0 f8 b0 f8 10 e7 05 82  08 d1 08 a5 0c c0 08 0f   |................|
+807fdf00 0240  08 cf 08 0f 09 50 09 52  05 0f 11 54 05 88 09 a4   |.....P.R...T....|
+807fdf10 0250  05 79 1d 6d 08 0f 08 0f  08 0f 08 0f 10 a0 10 a0   |.y.m............|
+807fdf20 0260  08 9e 08 9e 08 9e 09 16  08 9e 08 9e 08 9e 08 9e   |................|
+807fdf30 0270  08 9e 08 bc 08 9e 08 9e  08 9e 08 9e 08 9e 08 9e   |................|
+807fdf40 0280  08 9e 08 9e 08 9e 08 9e  08 a2 08 9e 08 9e 08 d5   |................|
+807fdf50 0290  08 d5 08 da 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+807fdf60 02a0  44 72 61 67 6f 6e 20 52  44 50 20 51 75 65 75 65   |Dragon RDP Queue|
+807fdf70 02b0  52 61 73 6b 79 20 26 20  53 6e 61 63 63 68 75 73   |Rasky & Snacchus|
+807fdf80 02c0  e9 00 00 00 00 00 00 00  00 00 07 2b 00 00 00 00   |...........+....|
+807fdf90 02d0  00 0c 47 a0 00 0e 02 80  00 00 00 00 00 00 00 00   |..G.............|
+807fdfa0 02e0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+*
+807fdfd0 0310  00 00 00 00 00 00 00 00  00 26 00 00 01 00 00 00   |.........&......|
+807fdfe0 0320  fa 00 00 00 40 ff 40 ff  00 00 00 00 00 00 00 00   |....@.@.........|
+807fdff0 0330  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+*
+807fe050 0390  00 cc 02 c6 7b 9d 00 ff  69 73 89 b9 09 c0 06 a0   |....{...is......|
+807fe060 03a0  01 c7 db ec 00 00 00 8f  00 00 00 00 00 00 00 00   |................|
+807fe070 03b0  01 10 03 11 7a aa 00 ff  69 73 89 cf 13 80 0d 40   |....z...is.....@|
+807fe080 03c0  01 86 84 10 00 00 00 a7  00 00 00 00 00 00 00 00   |................|
+807fe090 03d0  01 4d 02 d5 7b 6c 00 ff  69 73 89 be 13 80 06 a0   |.M..{l..is......|
+807fe0a0 03e0  01 b8 d8 38 00 00 00 94  00 00 00 00 00 00 00 00   |...8............|
+807fe0b0 03f0  00 00 04 50 00 00 00 00  ff ff f3 c0 00 00 02 00   |...P............|
+807fe0c0 0400  00 00 02 00 00 00 20 00  00 00 01 80 00 55 00 40   |...... ......U.@|
+807fe0d0 0410  00 55 00 00 00 00 00 00  00 ff fe 00 f0 03 fe 00   |.U..............|
+807fe0e0 0420  00 88 7f 10 88 fe 79 3c  00 88 7f 10 88 fe 7d 3e   |......y<......}>|
+807fe0f0 0430  00 12 18 24 88 33 ff ff  00 12 7e 24 88 ff f3 f9   |...$.3....~$....|
+807fe100 0440  80 26 a0 00 10 00 92 00  80 17 fe 00 20 03 f4 00   |.&.......... ...|
+807fe110 0450  e4 06 41 18 02 05 40 fc  01 00 03 40 04 00 04 00   |..A...@....@....|
+807fe120 0460  ef 00 0c f0 00 00 02 00  00 2e b3 22 00 08 99 bb   |..........."....|
+807fe130 0470  00 69 00 73 00 89 00 b8  00 00 00 00 00 00 00 00   |.i.s............|
+807fe140 0480  00 00 00 00 00 00 69 cf  00 00 00 00 00 00 05 53   |......i........S|
+807fe150 0490  00 00 00 00 00 00 00 01  00 00 00 00 00 00 00 01   |................|
+807fe160 04a0  00 00 00 00 00 00 2c 62  00 00 00 00 00 00 27 8f   |......,b......'.|
+807fe170 04b0  08 03 05 71 6c 94 7b a3  00 3b ff f4 00 01 ff ff   |...ql.{..;......|
+807fe180 04c0  43 07 87 f7 08 b3 7a f6  2b c3 63 3d 58 4e fc 73   |C.....z.+.c=XN.s|
+807fe190 04d0  00 97 00 66 00 f9 ff f3  00 61 00 71 00 f8 ff f3   |...f.....a.q....|
+807fe1a0 04e0  79 f2 f0 12 ee 9a 0a 13  d3 5b 77 80 b6 6b 0d 4c   |y........[w..k.L|
+807fe1b0 04f0  7b a3 7a f6 ff ff fc 73  ff f3 0a 13 ff f3 0d 4c   |{.z....s.......L|
+807fe1c0 0500  7c 88 17 10 88 2d fe ff  00 88 16 00 80 01 fe 00   ||....-..........|
+807fe1d0 0510  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+*
+807fe950 0c90  3b 46 42 72 48 c5 4e 2d  52 9c 55 fd 58 44 59 72   |;FBrH.N-R.U.XDYr|
+807fe960 0ca0  59 78 58 5b 56 23 52 cc  4e 6b 49 07 42 b1 3b 87   |YxX[V#R.NkI.B.;.|
+807fe970 0cb0  33 94 2a f9 21 d2 18 38  0e 50 04 38 fa 12 ef fd   |3.*.!..8.P.8....|
+807fe980 0cc0  e6 1a dc 90 d3 76 ca ef  c3 16 bc 07 b5 d7 b0 9d   |.....v..........|
+807fe990 0cd0  ac 67 a9 49 a7 4c a6 6f  a6 be a8 37 aa d3 ae 8c   |.g.I.L.o...7....|
+807fe9a0 0ce0  b3 57 b9 1d bf d2 c7 5f  cf aa d8 96 e2 0b eb e0   |.W....._........|
+807fe9b0 0cf0  f5 fb 00 3b 0a 77 14 92  1e 6c 27 dd 30 cb 39 14   |...;.w...l'.0.9.|
+807fe9c0 0d00  40 9e 47 4d 4d 10 51 c9  55 73 57 fa 59 55 59 86   |@.GMM.Q.UsW.YUY.|
+807fe9d0 0d10  58 87 56 58 53 07 4e 9a  49 1c 42 ab 3b 54 33 34   |X.VXS.N.I.B.;T34|
+807fe9e0 0d20  2a 63 21 01 17 2b 0d 0a  02 b5 f8 5a ee 17 e4 10   |*c!..+.....Z....|
+807fe9f0 0d30  da 68 d1 3f c8 bc c0 f0  ba 01 b3 fb af 03 ab 1a   |.h.?............|
+807fea00 0d40  a8 5a a6 cf a6 70 a7 49  a9 4f ac 86 b0 eb b6 52   |.Z...p.I.O.....R|
+807fea10 0d50  bc bb c4 15 cc 3c d5 21  de 94 e8 7e f2 b8 fd 25   |.....<.!...~...%|
+807fea20 0d60  07 9a 11 f9 1c 1a 25 d9  2f 0d 37 a6 3f 77 46 6d   |......%./.7.?wFm|
+807fea30 0d70  4c 6e 51 5f 55 32 57 dd  59 4d 59 83 58 89 56 48   |LnQ_U2W.YMY.X.VH|
+807fea40 0d80  52 e1 4e 4c 48 9e 41 f4  3a 65 31 fd 28 e7 1f 3d   |R.NLH.A.:e1.(..=|
+807fea50 0d90  15 21 0a c2 00 36 f5 a6  eb 3d e1 20 d7 72 ce 47   |.!...6...=. .r.G|
+807fea60 0da0  c5 d7 be 2f b7 7e b1 cc  ad 27 a9 b8 a7 70 a6 73   |.../.~...'...p.s|
+807fea70 0db0  a6 bd a8 33 aa e6 ae e4  b4 00 ba 2b c1 4a c9 58   |...3.......+.J.X|
+807fea80 0dc0  d2 28 db a2 e5 9e ef fb  fa 92 05 36 0f cb 1a 2f   |.(.........6.../|
+807fea90 0dd0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+*
+807feac0 0e00  0d 3a 0d 42 0d 3c 0d 44  0d 3e 0d 46 0d 40 0d 48   |.:.B.<.D.>.F.@.H|
+807fead0 0e10  b3 fb a6 70 a8 5a ac 86  08 00 08 00 08 00 0d 48   |...p.Z.........H|
+807feae0 0e20  a6 cf ab 1a a9 4f a6 70  00 00 00 00 0d 40 38 1b   |.....O.p.....@8.|
+807feaf0 0e30  af 03 a7 49 a6 cf b0 eb  00 00 0d 46 32 b0 32 b0   |...I.......F2.2.|
+807feb00 0e40  a6 70 a8 5a ac 86 a7 49  0d 3e 2c a7 2c a7 2c a7   |.p.Z...I.>,.,.,.|
+807feb10 0e50  ab 1a a9 4f a6 70 b6 52  26 13 26 13 26 13 26 13   |...O.p.R&.&.&.&.|
+807feb20 0e60  a7 49 a6 cf b0 eb a8 5a  1f 08 1f 08 1f 08 1f 08   |.I.....Z........|
+807feb30 0e70  a8 5a ac 86 ab 1a a9 4f  17 9c 17 9c 17 9c 17 9c   |.Z.....O........|
+807feb40 0e80  a9 4f af 03 a7 49 a6 cf  0f e7 0f e7 0f e7 0f e7   |.O...I..........|
+807feb50 0e90  f8 00 f0 2d e8 b1 e1 b8  db 67 d5 e1 d1 47 cd b0   |...-.....g...G..|
+807feb60 0ea0  0f d3 17 4f 1e 48 24 99  2a 1f 2e b9 32 50 34 ce   |...O.H$.*...2P4.|
+807feb70 0eb0  f8 00 f0 19 e8 64 e0 f8  d9 ed d3 59 cd 50 c7 e5   |.....d.....Y.P..|
+807feb80 0ec0  0f e7 17 9c 1f 08 26 13  2c a7 32 b0 38 1b 3c d6   |......&.,.2.8.<.|
+807feb90 0ed0  f8 06 f0 49 e8 ff e2 59  dc 85 d7 aa d3 ea d1 5c   |...I...Y.......\|
+807feba0 0ee0  0f c3 17 13 1d be 23 96  28 75 2c 38 2e c7 30 12   |......#.(u,8..0.|
+807febb0 0ef0  f8 00 f0 22 e8 89 e1 55  da a5 d4 95 cf 41 ca be   |..."...U.....A..|
+807febc0 0f00  0f de 17 77 1e ab 25 5b  2b 6b 30 bf 35 42 38 df   |...w..%[+k0.5B8.|
+807febd0 0f10  00 00 00 00 00 00 00 00  ff fc ff fc ff fc ff fc   |................|
+807febe0 0f20  d2 28 db a2 e5 9e ef fb  fa 92 05 36 0f cb 1a 2f   |.(.........6.../|
+807febf0 0f30  f0 5d fa 56 04 61 0e 60  18 32 21 b5 2a cf 33 5f   |.].V.a.`.2!.*.3_|
+807fec00 0f40  00 00 00 1b ff fc ff fc  00 00 02 94 00 00 02 94   |................|
+807fec10 0f50  00 1b d0 00 00 00 10 00  00 89 d0 00 00 00 00 00   |................|
+807fec20 0f60  00 1f 53 e0 00 19 43 e2  00 19 3e f0 00 00 00 00   |..S...C...>.....|
+807fec30 0f70  00 a4 00 04 00 00 00 00  00 00 00 00 00 00 00 00   |................|
+807fec40 0f80  02 00 00 43 00 00 00 1b  00 00 00 25 00 00 0a ec   |...C.......%....|
+807fec50 0f90  00 0a 00 0a 0d ca 00 01  00 00 00 01 00 03 00 00   |................|
+807fec60 0fa0  00 04 ff fc 00 00 00 8a  ff fc ff fc ff fc ff fc   |................|
+807fec70 0fb0  ff fc ff fc ff fc ff fc  ff fc ff fc ff fc ff fc   |................|
+*

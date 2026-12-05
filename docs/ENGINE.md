@@ -92,6 +92,7 @@ int main(void) {
 |---|---|---|
 | `ENGINE_SCREEN_W`, `ENGINE_SCREEN_H` | 320, 240 | display, Z-buffer, viewport maps in mesh/floor/shadow/particle, sky strips, camera aspect, full-screen fades |
 | `ENGINE_FB_COUNT` | 3 | display (triple buffering), memory stats |
+| `ENGINE_RDP_SETTLE` | 1 | `engine_rdp_settle()`: the RSP's wait after a `SYNC_FULL` inside a frame (below, D48). 0 only in the control build of the tour's Dialog Soak (`make TOUR=1 RDP_SETTLE=0`) |
 | `ENGINE_MAX_DT` | 0.1 s | the loop caps dt so a stall never becomes one huge physics step |
 | `ENGINE_GUARD_MARGIN` and `ENGINE_GUARD_X/Y_MIN/MAX` | 1024 px beyond each screen edge | triangles with a vertex outside are dropped or clipped: further out the RDP's fixed-point edge maths overflows |
 
@@ -150,11 +151,36 @@ The frame's drawing is recorded into an rspq queue (libdragon's `rspq_queue_*`, 
 
 Until S9 the update ran before `display_get()`, so a frame acted on input read before a 10–15 ms wait for a framebuffer; now everything the frame shows reacts to input read after it (next section).
 
+### After a SYNC_FULL inside a frame (D48)
+
+**The rule.** A frame may send the RDP a `SYNC_FULL` in its middle: libdragon sends one in `rdpq_detach()` (the end of a nested render target), in `rdpq_fence()` and so in `rdpq_clear_z()`. After every one of them the RSP must wait until the CPU has acknowledged it before the RDP gets anything more. libdragon does not wait there, and without the wait the RDP can stop for good on the Analogue 3D: the picture freezes and 200 ms later the crash screen reads "RDP CRASHED" ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 13). The engine's wrappers wait for you:
+
+| Call | Instead of | When |
+|---|---|---|
+| `engine_detach()` | `rdpq_detach()` | after drawing into an offscreen surface that you attached during the frame |
+| `engine_clear_z(z)` | `rdpq_clear_z(z)` | the frame's Z clear, in a game that draws a frame without a `Scene` (`scene_draw()` calls it) |
+| `engine_rdp_settle()` | | after your own `rdpq_fence()` or `rdpq_sync_full()` in the middle of a frame |
+
+```c
+// A picture drawn into a surface during the frame, then used as a texture
+rdpq_attach(&my_surface, NULL);             // nested: the frame's framebuffer stays attached below it
+rdpq_set_mode_fill(RGBA32(0, 0, 0, 0));
+rdpq_fill_rectangle(0, 0, my_surface.width, my_surface.height);
+// ... draw ...
+engine_detach();                            // never rdpq_detach()
+rdpq_set_scissor(0, 0, display_get_width(), display_get_height());   // the detach restores the target, not the scissor
+```
+
+- **Where it is not needed.** The frame's own end (`rdpq_detach_show()`) is the engine's, and the next frame's Z clear waits for it. Text, blits and the UI layers call the wrappers themselves.
+- **CI holds you to it.** `tools/check_rdp_sync.sh` fails on a bare `rdpq_detach()`, `rdpq_fence()` or `rdpq_sync_full()` in `src/` or `examples/`; a file that really must call one goes into the script's `ALLOW` list with its reason, and follows the call with `engine_rdp_settle()`.
+- **Cost.** None that the benchmark shows: with the wait and without it, no step's CPU time differs by more than 0.02 ms and the RSP's time per frame by 0.4 µs on average ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · D48"). A nested render target itself is not free: its `SYNC_FULL` makes the RSP wait until the RDP has drawn everything sent so far, so render into a surface when its content changes (as the UI layers do), not every frame.
+- **How it is tested.** The tour ROM's Dialog Soak stop opens the dialog 60 times with the text box reset before each open, the frame in which the defect was found; `make TOUR=1 RDP_SETTLE=0` builds the control without the wait, which stops within the first opens (`ENGINE_RDP_SETTLE`, [CONFIG.md](CONFIG.md): never 0 in a game). The emulator cannot show the defect.
+
 ### The hold released (experimental, off by default)
 
 Under the frame queue the CPU no longer waits, but the RDP still starts late: libdragon hands it a frame's commands only when the RSP switches RDP buffers or reaches the frame's end ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 11). On the console the RDP idles through the first 2.3 to 5.4 ms of the RSP's work on every frame, so a frame costs "the RSP's time before the first release, plus the RDP's time" where it could cost little more than the larger of the two ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T2").
 
-`engine_clear_z(z)` is the frame's Z clear (`scene_draw()` calls it; in a normal build it is `rdpq_clear_z()` and nothing else). A build made with `make HOLD_RELEASE=1` (`ENGINE_HOLD_RELEASE` in `engine_config.h`) adds the experiment: after the clear it runs a block that holds three RDP sync commands, which makes the RSP switch buffers at once and so ends the hold; `engine_set_hold_release(false)` switches it off at run time, and benchmark logs name the mode (`hold_release=` in `BENCH_META`).
+`engine_clear_z(z)` is the frame's Z clear (`scene_draw()` calls it; in a normal build it is `rdpq_clear_z()` and the wait of the section above). A build made with `make HOLD_RELEASE=1` (`ENGINE_HOLD_RELEASE` in `engine_config.h`) adds the experiment: after the clear it runs a block that holds three RDP sync commands, which makes the RSP switch buffers at once and so ends the hold; `engine_set_hold_release(false)` switches it off at run time, and benchmark logs name the mode (`hold_release=` in `BENCH_META`).
 
 | Measured on the console with the release on | Before | With it |
 |---|---|---|
@@ -164,7 +190,7 @@ Under the frame queue the CPU no longer waits, but the RDP still starts late: li
 | 64 Tiny3D pillars, four point lights, RDP anti-aliasing | 55.4 FPS, 20 late | 60.0 FPS, 0 late |
 | Bench = All, Audio, UI: CPU time | | within 0 to +2 %, 0 audio gaps |
 
-**Why it is off.** In the same sitting, after four benchmark ROMs (about 18 minutes) without a fault, the tour ROM hung the RDP 41 s in, in the Legacy scene's dialog: libdragon's "RDP CRASHED: the code triggered a RDP hardware bug", with the RDP stuck inside a dynamic buffer and a second buffer pending. The frame there re-renders a text layer offscreen (a nested `rdpq_attach()` / `rdpq_detach()`, which sends a SYNC_FULL of its own in the middle of the frame). The cause is not known: the source review had judged the release safe, the emulator cannot show an RDP hang, and each try on the console needs the reset button. Until it is understood the option stays an experiment for measurements; a normal build contains none of its code and is, function for function, the build before it.
+**Why it is still off.** In the same sitting, after four benchmark ROMs (about 18 minutes) without a fault, the tour ROM hung the RDP 41 s in, in the Legacy scene's dialog, and the release was switched off as the suspect. It was not the cause: the hang is D48 (the section above), which a build without the release has too, and it is fixed. With the fix two tours with the release on ran through, each with the 60 dialog opens of the Dialog Soak, where the unfixed build stopped within four. What is missing is a soak: the release changes when the RDP works in every frame of every scene, and two tours do not cover that. Before it can become the default it needs about an hour of tours and benchmark playlists with it on, the golden RDP capture, and a look at input lag. Until then budget a scene without it; a normal build contains none of its code.
 
 ## Pacing and time (S6.2)
 

@@ -346,7 +346,7 @@ n64-analogue3d-engine/
 ├── tools/                     # ci_build.sh, wt.sh (worktrees); mesh_build.py, anim_build.py, dialog_build.py,
 │                              # blender_mesh_export.py; bench_compare.py, bench_slots.py, bench_split.py;
 │                              # hot_text.py, hot_data.py, hot_game.py (the demo's part), hot_map.py, stack_map.py,
-│                              # rom_budget.py, check_boundary.sh, doc_snippets.py, linkcheck.py;
+│                              # rom_budget.py, check_boundary.sh, check_rdp_sync.sh, doc_snippets.py, linkcheck.py;
 │                              # ares_run.ps1, a3d_run.ps1, a3d_shots.ps1, png_scale.py, usb_capture.ps1, ...
 ├── assets/                    # The demo's source PNGs (+ .mksprite flags), WAVs, dialog JSON, meshes/ (mesh JSON),
 │                              # anim/ (sprite-sheet JSON), blender/ (.blend sources); fonts/: the engine's UI fonts,

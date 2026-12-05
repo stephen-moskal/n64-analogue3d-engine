@@ -4,7 +4,7 @@ What this project found in libdragon itself while building the engine: behaviour
 
 - **Version.** Everything here was read and reproduced at the pin, libdragon `preview` commit `39d0d6096` (2026-09-15), the `libdragon/` submodule. File and line references are to that commit. After a libdragon upgrade, go through [the checklist](#after-a-libdragon-upgrade) at the end.
 - **Nothing here has been reported upstream.** The owner's decision (2026-12-04) is to keep the findings documented here. Each entry is written so that it can be pasted into a report later: what happens, how to reproduce it, the cause in the source, and a suggested fix. The suggested fixes are untested: the engine works around every finding without patching libdragon.
-- **What this is not.** Engine defects are in the register of [ROADMAP_v2.md](ROADMAP_v2.md) §2 (`D1`–`D47`; the ids below point there). libdragon behaviour that is by design but easy to trip over is listed [further down](#by-design-but-worth-knowing).
+- **What this is not.** Engine defects are in the register of [ROADMAP_v2.md](ROADMAP_v2.md) §2 (`D1`–`D48`; the ids below point there). libdragon behaviour that is by design but easy to trip over is listed [further down](#by-design-but-worth-knowing).
 
 | # | Finding | Where in libdragon | What you see | How the engine lives with it | Id |
 |---|---|---|---|---|---|
@@ -20,6 +20,7 @@ What this project found in libdragon itself while building the engine: behaviour
 | 10 | A deferred call's flags are never initialised | `src/rspq/rspq.c:1767-1774` | `rspq_call_deferred()` may wait for the RDP or not, by what the heap held | Not affected: the engine only defers with the RDP wait | (S11b review) |
 | 11 | The SYNC_FULL hold ends at the RSP's next buffer switch or SYNC_FULL, not when the RDP has finished | `include/rsp_queue.inc:856`, `:895-900`; `src/rdpq/rsp_rdpq.S:553-601` | The RDP can sit idle with a frame's commands held back; a frame's first command (the Z clear's fence) waits out the RDP's work on the frame before | The frame queue; the RSP span and the three-clock budget account for it | (P4 T2) |
 | 12 | Registering an interrupt handler is not safe against that interrupt | `src/interrupt.c:146-157`, `:476-479` | A handler registered while its interrupt can fire may run a broken list once | The engine registers its SP handler with interrupts off | (P4 T2 review) |
+| 13 | After a SYNC_FULL the RSP hands the RDP its next buffer without waiting for the CPU to acknowledge the RDP's interrupt | `include/rsp_queue.inc:843-880`, `include/rsp_rdpq.inc:98-107`; `src/rdpq/rsp_rdpq.S:553-554`; `src/interrupt.c:274`, `src/rdpq/rdpq.c:443` | On the Analogue 3D the RDP can stop for good in a frame with a SYNC_FULL in its middle: "RDP CRASHED" after 200 ms | `engine_rdp_settle()` after every SYNC_FULL inside a frame (`engine_detach()`, `engine_clear_z()`) | D48 |
 
 ## 1. The RDP validator tears the picture (D18)
 
@@ -143,7 +144,7 @@ The append path (`RSPQCmd_RdpAppendBuffer`, `rsp_queue.inc:895-900`), libdragon'
 
 **What it means here.** The earlier wording in this project ("the RSP sends no further RDP command until the RDP has finished that frame") was wrong in both directions: the RSP does go on, and the RDP's finishing releases nothing. Every scene frame starts with `rdpq_clear_z()` (`src/scene/scene.c`), whose fence ends the previous frame's hold only after the RDP has finished that frame and then starts a new hold over the frame's own draws. So the RSP never prepares frame N+1's draws while the RDP draws frame N; within a frame the two overlap only after the first release; and a frame whose RDP commands fit one buffer reaches the RDP only at its own end. Read in the source by the T2 stage and its reviewer; how long the wait at a frame's start is on the console is measured by Bench = T3D ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T2").
 
-**Ending the hold early.** A block with RDP commands of its own, run right after the Z clear, makes the RSP switch buffers and so releases the frame's commands at once. As an experiment (`make HOLD_RELEASE=1`, [ENGINE.md](ENGINE.md#the-hold-released-experimental-off-by-default)) it shortened the RSP span by 2.3 to 4.9 ms on the console and took 128 Tiny3D pillars from 53 to 60 FPS, and after 18 minutes of benchmarks it hung the RDP in a frame with a nested `rdpq_detach()` (the Legacy scene's dialog). Whether that is the hardware condition the hold exists for, another one, or the Analogue 3D's own behaviour is not known; the option is off.
+**Ending the hold early.** A block with RDP commands of its own, run right after the Z clear, makes the RSP switch buffers and so releases the frame's commands at once. As an experiment (`make HOLD_RELEASE=1`, [ENGINE.md](ENGINE.md#the-hold-released-experimental-off-by-default)) it shortened the RSP span by 2.3 to 4.9 ms on the console and took 128 Tiny3D pillars from 53 to 60 FPS. The RDP hang that followed in its tour, in a frame with a nested `rdpq_detach()`, was [finding 13](#13-the-rdp-gets-its-next-buffer-before-the-cpu-has-acknowledged-a-sync_full-d48), which does not need the release. The option is still off by default: it has not been soaked.
 
 **No public way around it.** libdragon's other Z clear, through the RDP (`__rdpq_clear_z()`'s fallback, `src/rdpq/rdpq_attach.c`), attaches the Z-buffer as the colour image and ends with `rdpq_detach()`, which sends a `SYNC_FULL` itself. Bench = T3D's experiment clears Z with public rdpq calls of its own.
 
@@ -154,6 +155,33 @@ The append path (`RSPQCmd_RdpAppendBuffer`, `rsp_queue.inc:895-900`), libdragon'
 **In the engine.** The RSP span's handler is registered once, with interrupts disabled (`src/engine/rsp_span.c`), as libdragon does for its own VI handler list (`src/vi.c:772`).
 
 **Suggested fix.** Fill the node in before linking it, or disable interrupts inside `__register_callback`.
+
+## 13. The RDP gets its next buffer before the CPU has acknowledged a SYNC_FULL (D48)
+
+**What happens.** When the RDP finishes a `SYNC_FULL` it clears its busy bit and raises the DP interrupt. The CPU acknowledges that interrupt some microseconds later: libdragon's dispatcher clears it in the MI (`src/interrupt.c:274`) and `__rdpq_interrupt()` clears the signal `SIG_RDPSYNCFULL` (`src/rdpq/rdpq.c:443`). libdragon's RSP code waits for that acknowledgement before it sends the *next* `SYNC_FULL` (`RDPQCmd_SyncFull`, `src/rdpq/rsp_rdpq.S:553-554`), but not before it gives the RDP its next buffer: `RSPQCmd_RdpSetBuffer` (`include/rsp_queue.inc:843-880`) and the buffer switch in `RDPQ_Send` (`include/rsp_rdpq.inc:98-107`) wait only until the RDP's busy bit is clear and then write `DP_END` and `DP_START` at once. So the RDP can be drawing again when the acknowledgement arrives.
+
+On the Analogue 3D the RDP can then stop for good. The crash screen that follows 200 ms later reads `RSP CRASH | rsp_queue | display_get`, "RDP CRASHED: the code triggered a RDP hardware bug", with `DP_STATUS` 0x740 (busy, DMA busy, start and end valid), `DP_CURRENT` inside the buffer the RDP was reading and a second buffer pending that it never takes; the RSP waits for that slot to free, and the CPU for a framebuffer. In the ten dumps read, the RDP's read position lay within one stretch of 13 commands: after the first rectangle drawn once the `SYNC_FULL` was over, and before the next layer's clear.
+
+**How it shows, and how to reproduce it.** A frame needs a `SYNC_FULL` in its middle, the RSP reaching its next RDP buffer switch before the RDP has finished that `SYNC_FULL`, and RDP work right after it. The engine had exactly one such frame: the first dialog of a scene. The text box's first offscreen layer is then only cleared (it has no page text yet), so the layer is `rdpq_attach()`, one fill rectangle and `rdpq_detach()` (a `SYNC_FULL`); the frame goes on with the name plate and the box (blended rectangles on the framebuffer) and a second layer whose text runs a font's block, which is the buffer switch. On later opens the first layer holds text, whose own font block makes the RSP wait for the RDP, and the acknowledgement comes before the RSP gets there.
+
+| Build (console, 3Dos 1.7.0, Unleashed+, debug) | Result |
+|---|---|
+| The tour's Dialog Soak (60 opens, the text box reset before each), `make TOUR=1 RDP_SETTLE=0` | the RDP stops after 4 opens |
+| The same stress as a two-minute ROM (360 opens), three runs | stops after 1 and 4 opens (built with `HOLD_RELEASE=1`), after 4 (the release off) |
+| The same without the RSP span instrument (`ENGINE_RSP_SPAN` 0), one run | stops after 20 opens |
+| A loop of scene switch and dialog, as a game does it, four ROMs | each stops at its 6th to 10th scene's first dialog (4 stops in 31 passes) |
+| Dialogs opened over and over in one scene (the layer holds text), seven ROMs | more than 2,000 opens, none |
+| `rdpq_sync_pipe()` before the `rdpq_detach()` | stops after 2 opens |
+| The RSP waiting until the RDP is idle after the `rdpq_detach()` (`RDPQ_CMD_WAIT_IDLE`), without the CPU | stops after 9 opens |
+| With the wait below after the `rdpq_detach()` | 360 opens, none (the release on, and off); the tour's 60, none (two tours) |
+
+Logs: `docs/benchmarks/2026-12-05-p4-d48-*`. The emulator cannot show it (its RDP takes no time).
+
+**What is known and what is not.** Known: the stop follows the commands, not the way they are delivered (the same place in the frame whether the chunk came held back in one piece or command by command); making the RSP wait for the acknowledgement removes it; making it wait only for the RDP to be idle does not, and neither does a `SYNC_PIPE` before the `SYNC_FULL`. That the acknowledgement's timing is the cause is inferred from those four facts, not seen. Not known: which of the CPU's two writes matters, why only some frames stop, and whether an original console's RDP does the same or only the Analogue 3D's (the owner's console is the Analogue 3D; an N64 was not tried). libdragon's own comments call its hold after a `SYNC_FULL` a workaround for an RDP hardware bug (`rsp_queue.inc:828-831`, `rsp_rdpq.S:596-599`): this may be the same condition, reached through the one path that does not wait for the CPU.
+
+**In the engine.** `engine_rdp_settle()` (`src/engine/engine.h`) queues libdragon's internal command `RSPQ_CMD_TEST_WRITE_STATUS` with nothing to write and `SIG_RDPSYNCFULL` as its mask: the RSP spins until the CPU has cleared the signal, then goes on. `engine_detach()` (a nested render target's end: the UI layers) and `engine_clear_z()` (the frame's Z clear, whose fence is a `SYNC_FULL`) call it. Measured cost: none (the RSP span of 28 benchmark steps +0.4 µs on average, CPU within 0.02 ms). `tools/check_rdp_sync.sh` (CI) refuses a bare `rdpq_detach()`, `rdpq_fence()` or `rdpq_sync_full()` in engine or game code and compares the command's number with libdragon's table ([ENGINE.md](ENGINE.md#after-a-sync_full-inside-a-frame-d48)).
+
+**Suggested fix.** Where `RSPQCmd_RdpSetBuffer` and `RDPQ_Send` wait for the RDP because `RDPQ_SYNCFULL_ONGOING` is set, wait for `SP_STATUS_SIG_RDPSYNCFULL` to clear as well, as `RDPQCmd_SyncFull` does.
 
 ## By design, but worth knowing
 
@@ -195,5 +223,6 @@ Go through the findings again; an upgrade may fix one, and a workaround that is 
 | 10 (deferred flags) | read `__rspq_call_deferred()` | nothing to change in the engine |
 | 11 (the hold) | read `RDPQCmd_SyncFull`, `RSPQCmd_RdpSetBuffer` and the triangle code's `DP_END` writes; Bench = T3D's fence steps on the console (`rsp_start_wait_ms`, the RDP-clear steps) | rewrite RENDER_PATHS.md section 3's frame model and HARDWARE.md |
 | 12 (handler list) | read `__register_callback`; the link fails if `__rspq_syncpoints_done` is renamed | the interrupt-off wrapper can go |
+| 13 (D48) | `tools/check_rdp_sync.sh` (CI: the internal command's number); on the console the control tour `make TOUR=1 RDP_SETTLE=0`, which stops in its Dialog Soak | if the control runs through three times, libdragon waits itself: `engine_rdp_settle()` can become empty (keep `engine_detach()` as the one name) |
 
 Also after an upgrade: `libdragon make clean` (asset formats), the layout checkers (`hot_text.py`, `hot_data.py`: they name libdragon symbols and sections), the golden RDP capture, and a full benchmark baseline ([WORKFLOW.md](WORKFLOW.md), [HARDWARE.md](HARDWARE.md)).

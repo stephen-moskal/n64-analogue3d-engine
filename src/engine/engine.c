@@ -173,6 +173,7 @@ static rspq_block_t *hold_release_block;
 static bool          hold_release_on = true;
 void engine_clear_z(uint16_t z) {
     rdpq_clear_z(z);
+    engine_rdp_settle();        // the fence's SYNC_FULL acknowledged before the RDP gets more (D48)
     if (hold_release_on && hold_release_block) rspq_block_run(hold_release_block);
 }
 void engine_set_hold_release(bool on) { hold_release_on = on; }

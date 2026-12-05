@@ -140,7 +140,7 @@ static void render_dirty(UiLayer *layer) {
         s->dirty = false;
         renders++;
     }
-    rdpq_detach();
+    engine_detach();            // rdpq_detach() and the wait after its SYNC_FULL (D48, engine.h)
 
     // Layers are drawn onto the display framebuffer: reopen the whole screen
     rdpq_set_scissor(0, 0, display_get_width(), display_get_height());
@@ -159,7 +159,7 @@ bool ui_layer_canvas_begin(UiLayer *layer) {
 
 void ui_layer_canvas_end(UiLayer *layer) {
     (void)layer;
-    rdpq_detach();
+    engine_detach();            // rdpq_detach() and the wait after its SYNC_FULL (D48, engine.h)
     rdpq_set_scissor(0, 0, display_get_width(), display_get_height());
     STATS_INC(ui_renders);
 }

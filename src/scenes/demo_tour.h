@@ -16,4 +16,8 @@
 void demo_tour_init(SceneManager *scenes, Menu *menu);   // the Debug tab: debug_menu_tab()
 void demo_tour_frame(void);      // app_frame, once per frame
 
+// The Dialog Soak stop's close (demo_scene.c, tour builds only): the dialog
+// closed and the text box left as a scene's init leaves it
+void demo_dialog_soak_close(void);
+
 #endif
