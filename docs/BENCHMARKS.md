@@ -1850,7 +1850,7 @@ So: not the hold release, not the layer render as such, not a stall, fog, a paus
 
 **What the wait costs.** Bench = All of the fixed tree against its twin without the wait (`RDP_SETTLE=0`), one after the other: 0 regressions, 60.0 FPS in all 28 steps of both, CPU time equal to within 0.02 ms (64 pillars 14.67 ms in both), RDP busy equal to 0.01 ms, and the RSP span +0.4 µs on average (−4 to +4 µs by step, the instrument's noise). Files `2026-12-05-p4-d48-fix-all-…` and `…-nosettle-all-…`.
 
-**What it changes elsewhere.** T2b's tour hang was this defect, so the hold release has no known fault of its own; it stays an opt-in experiment because two clean tours are not a soak. The tour ROM is 12 s longer and ends with `TOUR,19,end`.
+**What it changes elsewhere.** T2b's tour hang was this defect, so the hold release has no known fault of its own. **A soak with the release on followed** (2026-12-05, the fixed tree, `HOLD_RELEASE=1`): six tours (`DIALOG_SOAK,END,opens=60` and `TOUR,19,end` in each), two playlists of Bench = All, Audio and UI, Bench = T3D (48 steps) and the Showcase tour (ten views at 60.0 FPS), ten ROMs and about 35 minutes of running: every one ran to its end, no crash screen. It stays opt-in until the owner decides. The tour ROM is 12 s longer and ends with `TOUR,19,end`.
 
 ## Phase 4 · E1 the valley as blocks, drawn uncut (2026-12-05, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
 

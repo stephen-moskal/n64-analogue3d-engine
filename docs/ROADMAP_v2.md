@@ -1187,7 +1187,7 @@ The first Showcase stays in the ROM as a scene; which scene the game boots into 
 | 11 | The CPU path's pinned loops lose I-cache lines to model code in a mixed scene | T5a |
 | 12 | Input lag when frames queue behind the RSP | E1 |
 | 13 | Scope: a walkable level, a character | E0 |
-| 16 | The frame's cost beside the CPU is the RSP's time before the first release plus the RDP's time, and the release that would remove the first term is unproven (T2b: the RDP hang in its tour was D48, fixed 2026-12-05; no soak yet) | budget the second showcase without it (E0); soak the release, then the owner decides whether it becomes the default |
+| 16 | The frame's cost beside the CPU is the RSP's time before the first release plus the RDP's time, and the release that would remove the first term is opt-in (T2b: the RDP hang in its tour was D48, fixed 2026-12-05; a soak of ten ROMs with the release on ran clean the same day) | the owner decides whether it becomes the default; the second showcase does not depend on it (a model's block ends the hold itself: BENCHMARKS.md "Phase 4 · E1") |
 | 14 | An active upstream dependency drifts | T1 ✔ 2026-12-05: the submodule is pinned at `2f509c4`, rebuilt when the installed libdragon changes; upgrades only between waves |
 
 ### 8.6 Documentation of the phase
