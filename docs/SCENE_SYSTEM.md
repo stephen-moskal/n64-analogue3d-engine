@@ -232,7 +232,7 @@ scene_draw(scene)
 │                              pinned view (scene_view_camera/light)
 ├── Background               — sky_draw() when the sky covers the screen,
 │                              otherwise rdpq_clear(bg_color)
-├── rdpq_clear_z(ZBUF_MAX)   — Clear Z-buffer
+├── engine_clear_z(ZBUF_MAX)   — Clear Z-buffer
 ├── scene->on_draw()         — Scene-level rendering (floor, shadows, instance tables, 3D)
 ├── The objects              — Visible objects with a mesh or an on_draw ("objects"
 │                              profiler slot): the engine draws each mesh (or calls the

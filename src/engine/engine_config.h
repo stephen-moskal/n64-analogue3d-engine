@@ -13,13 +13,16 @@
 #define ENGINE_SCREEN_H     240
 #define ENGINE_FB_COUNT     3
 
-// 1: engine_clear_z() ends libdragon's hold on the frame's RDP commands right
-// after the Z clear, so the RDP starts with the frame's first draw command
-// and not 2-5 ms later (engine.h, docs/ENGINE.md "The hold released").
-// 0 compiles it out: the frame is then what it was before Phase 4 T2b.
-// -D in CFLAGS (a game's game.mk) and a clean build; docs/CONFIG.md
+// EXPERIMENTAL, off by default. 1: engine_clear_z() ends libdragon's hold on
+// the frame's RDP commands right after the Z clear, so the RDP gets each
+// command as the RSP writes it and not 2-5 ms into the frame (engine.h,
+// docs/ENGINE.md "The hold released"). It raised the benchmark's ceilings on
+// the console AND hung the RDP there once, 41 s into the tour (the Legacy
+// scene's dialog): do not ship a game with it until that is understood.
+// 0: the frame is what it always was, and the build holds none of its code.
+// `make HOLD_RELEASE=1` builds the experiment; docs/CONFIG.md
 #ifndef ENGINE_HOLD_RELEASE
-#define ENGINE_HOLD_RELEASE 1
+#define ENGINE_HOLD_RELEASE 0
 #endif
 
 // Largest frame time handed to update code (s): a long stall (loading, a

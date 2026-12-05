@@ -6,7 +6,7 @@
 - The measurements: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T0".
 - The developer's guide: [RENDER_PATHS.md](RENDER_PATHS.md) ("which path, and how"; sections 1 and 4 are written, the others arrive with their stages). What a ROM links from others: [THIRD_PARTY.md](THIRD_PARTY.md).
 
-**Status on 2026-12-05:** the spike (T0), the build integration (T1), the asset pipeline (T3) and the measurement stage (T2) are done and verified on the Analogue 3D. A game can switch Tiny3D on, draw geometry it builds in C and models authored in Blender in the same frame as the CPU path, and read all three clocks of a frame ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide, [ASSET_PIPELINE.md](ASSET_PIPELINE.md) the route from Blender; `examples/t3d` shows both). T2's sitting found that libdragon starts the RDP 2 to 5 ms late in every frame and how to avoid it: that change (T2b) is next, then the model API.
+**Status on 2026-12-05:** the spike (T0), the build integration (T1), the asset pipeline (T3) and the measurement stage (T2) are done and verified on the Analogue 3D. A game can switch Tiny3D on, draw geometry it builds in C and models authored in Blender in the same frame as the CPU path, and read all three clocks of a frame ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide, [ASSET_PIPELINE.md](ASSET_PIPELINE.md) the route from Blender; `examples/t3d` shows both). T2's sitting found that libdragon starts the RDP 2 to 5 ms late in every frame. The change that avoids it (T2b) raised the ceilings and then hung the RDP once on the console, so it is an opt-in experiment; scenes are budgeted without it. The model API is next.
 
 ## The stages
 
@@ -15,7 +15,7 @@
 | T0 · Spike | A throwaway game that draws with Tiny3D inside the engine's frame queue, to answer eleven questions before anything is designed | ✔ passed on the console 2026-12-04: go, no libdragon upgrade needed |
 | T1 · Build integration | Tiny3D as a pinned submodule, `make T3D=1` / `GAME_T3D := 1`, the module `src/model/` (start, a pass, per-frame matrices), the example game `examples/t3d`, CI, the guide's first sections | ✔ verified on the console 2026-12-05: a build with the module linked benchmarks within ±0.2 % of its twin (the empty scene +0.01 ms, as the twin's own repeat); the example at 60 FPS |
 | T2 · Measurement | RSP time per frame (the RSP span: overlay, CSV rows, every benchmark step, `engine_rsp_span()`), Bench = T3D (48 steps: both paths, a ceiling series, lights, passes, seven fill classes) | ✔ verified on the console 2026-12-05: Tiny3D needs 13 % of the CPU path's CPU time for 64 pillars; 96 pillars hold 60 FPS; a screen of fill costs the RDP 1.4 to 2.5 ms by class |
-| T2b · The hold released | libdragon holds a frame's RDP commands until the RSP's first buffer switch; one block after the Z clear ends that | next: the experiment took 128 pillars from 53 to 60 FPS and 4.9 ms off the CPU path's span |
+| T2b · The hold released | libdragon holds a frame's RDP commands until the RSP's first buffer switch; one block after the Z clear ends that | an experiment, off by default (`make HOLD_RELEASE=1`): it took 128 pillars from 53 to 60 FPS, and hung the RDP once on the console after 18 minutes; the cause is open |
 | T3 · Asset pipeline | Blender + Fast64 → `.glb` → `.t3dm` in the build, `tools/model_check.py` (23 rules, a budget file per game), `tools/blender_model_export.py`, a template script | ✔ verified on the console 2026-12-05: a lantern from Blender drawn in the example at 60 FPS, nothing leaking into the objects beside it |
 | T4 · Model API | `model_load` / `model_free`, a scene object that draws a model, light and fog bridges | planned |
 | T5a, T5b | Many and large models (instances, LOD, culling by a BVH); shadows and colliders from models | planned |
@@ -81,7 +81,7 @@ Not yet possible through this route, and what that means for the second showcase
 
 Each stage is developed by an agent in its own git worktree against a written brief, reviewed by a second agent that did not write it, integrated as one commit, and accepted only after an unattended chain of ROMs on the Analogue 3D that starts with an anchor of the tree before. A stage's commit carries its docs, its README change and its roadmap row. Through the whole phase the CPU path must stay what it is: the same pinned layout, bit-identical RDP output for plain materials (a golden capture of 24 benchmark steps), and benchmarks within ±1 % in a build that links Tiny3D.
 
-**Next:** T2b (the hold released at the frame's start) and the cost table from its sitting, with the second showcase's concept and budget sheet put to the owner for approval before any modelling.
+**Next:** the cost table in the guide from T2's console figures, with the second showcase's concept and budget sheet put to the owner for approval before any modelling.
 
 ## Where things are
 

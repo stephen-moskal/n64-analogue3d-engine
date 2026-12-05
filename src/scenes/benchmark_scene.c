@@ -848,11 +848,12 @@ static void bench_init(Scene *scene) {
         debugf("BENCH_SETTLE,start,%.1f s after reset,measuring from %d s\n",
                (float)run_start_ticks / TICKS_PER_SECOND, BOOT_SETTLE_S);
     debugf("BENCH_META,build=%s,date=%s %s,rdram=%d,benchmark=%s,steps=%d,warmup=%d,measure=%d,"
-           "heap_pad=%lu,layout_pad=%d,vi_filter=%s,gamma=%s\n",
+           "heap_pad=%lu,layout_pad=%d,vi_filter=%s,gamma=%s,hold_release=%d\n",
            ENGINE_BUILD_NAME, __DATE__, __TIME__, get_memory_size(),
            kind_names[configured_kind], step_count, WARMUP_FRAMES, MEASURE_FRAMES,
            (unsigned long)engine_heap_pad(), ENGINE_LAYOUT_PAD,
-           display_filter_name(engine_vi_filter()), display_gamma_name(engine_gamma()));
+           display_filter_name(engine_vi_filter()), display_gamma_name(engine_gamma()),
+           (int)engine_hold_release_enabled());
     debugf("BENCH_HDR,kind,step,param,frames,fps,avg_ms,p99_ms,low1_fps,cpu_avg_ms,cpu_max_ms,"
            "rdp_busy_ms,rdp_busy_pct,tris,tex_uploads,heap_kb\n");
     debugf("BENCH_PRESENT_HDR,kind,step,param,presents,vb1,vb2,vb3,vb4plus,late,avg_vblanks,torn,torn_worst_halfline,"

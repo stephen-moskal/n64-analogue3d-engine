@@ -150,6 +150,22 @@ The frame's drawing is recorded into an rspq queue (libdragon's `rspq_queue_*`, 
 
 Until S9 the update ran before `display_get()`, so a frame acted on input read before a 10–15 ms wait for a framebuffer; now everything the frame shows reacts to input read after it (next section).
 
+### The hold released (experimental, off by default)
+
+Under the frame queue the CPU no longer waits, but the RDP still starts late: libdragon hands it a frame's commands only when the RSP switches RDP buffers or reaches the frame's end ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 11). On the console the RDP idles through the first 2.3 to 5.4 ms of the RSP's work on every frame, so a frame costs "the RSP's time before the first release, plus the RDP's time" where it could cost little more than the larger of the two ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T2").
+
+`engine_clear_z(z)` is the frame's Z clear (`scene_draw()` calls it; in a normal build it is `rdpq_clear_z()` and nothing else). A build made with `make HOLD_RELEASE=1` (`ENGINE_HOLD_RELEASE` in `engine_config.h`) adds the experiment: after the clear it runs a block that holds three RDP sync commands, which makes the RSP switch buffers at once and so ends the hold; `engine_set_hold_release(false)` switches it off at run time, and benchmark logs name the mode (`hold_release=` in `BENCH_META`).
+
+| Measured on the console with the release on | Before | With it |
+|---|---|---|
+| RSP span, 64 pillars on the CPU path | 13.68 ms | 8.77 ms |
+| RSP span, 64 Tiny3D pillars | 11.02 ms | 8.76 ms |
+| 128 Tiny3D pillars | 53.1 FPS, 31 late frames of 240 | 60.0 FPS, 0 late |
+| 64 Tiny3D pillars, four point lights, RDP anti-aliasing | 55.4 FPS, 20 late | 60.0 FPS, 0 late |
+| Bench = All, Audio, UI: CPU time | | within 0 to +2 %, 0 audio gaps |
+
+**Why it is off.** In the same sitting, after four benchmark ROMs (about 18 minutes) without a fault, the tour ROM hung the RDP 41 s in, in the Legacy scene's dialog: libdragon's "RDP CRASHED: the code triggered a RDP hardware bug", with the RDP stuck inside a dynamic buffer and a second buffer pending. The frame there re-renders a text layer offscreen (a nested `rdpq_attach()` / `rdpq_detach()`, which sends a SYNC_FULL of its own in the middle of the frame). The cause is not known: the source review had judged the release safe, the emulator cannot show an RDP hang, and each try on the console needs the reset button. Until it is understood the option stays an experiment for measurements; a normal build contains none of its code and is, function for function, the build before it.
+
 ## Pacing and time (S6.2)
 
 - **Frame-rate cap.** `engine_set_fps_limit(30)` (or 0 for the display's rate) calls libdragon's `display_set_fps_limit()`: the display module shows a new frame only every other vblank and `display_get()` waits for a free buffer, so the CPU sleeps in `wait_display` instead of spinning. The demo's Settings → Frame Rate sets it. (The old busy-wait's `limiter` profiler slot became `pace` in S9.) What is supported (Wave 5, F33):

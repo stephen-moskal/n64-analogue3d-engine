@@ -115,27 +115,37 @@ void engine_display_status(EngineDisplayStatus *out);
 // framebuffers
 surface_t *engine_zbuf(void);
 
-// Clears the frame's Z-buffer to z (libdragon's rdpq_clear_z()) and then ends
-// libdragon's hold on the frame's RDP commands. Draw code, once per frame,
-// after the background: the scene does it (scene_draw); a game that draws a
-// frame without a Scene calls this where it would call rdpq_clear_z().
+// Clears the frame's Z-buffer to z: libdragon's rdpq_clear_z(), and nothing
+// else in a normal build. The scene calls it (scene_draw); a game that draws
+// a frame without a Scene calls it where it would call rdpq_clear_z().
 //
-// Why: after a SYNC_FULL (the end of every frame, and the fence inside the Z
-// clear) libdragon's RSP code keeps writing RDP commands into the RDP's buffer
-// but hands the RDP none of them until its next RDP buffer switch, which comes
-// after 64 KB of commands or at the frame's end (docs/LIBDRAGON_FINDINGS.md,
-// finding 11). The RDP then idles through the first 2.3-5.4 ms of the RSP's
-// work on every frame. Running a block that holds one RDP command makes the
-// RSP switch buffers at once (it waits for the RDP to be idle first, which it
-// is after the fence), and from then on the RDP gets every command as the RSP
-// writes it. Measured on the console (BENCHMARKS.md "Phase 4 - T2", "T2b"):
-// the RSP span shorter by that time, RDP busy and CPU time unchanged.
-// The cost: one rspq block call and one SYNC_PIPE on the RDP per frame.
+// EXPERIMENTAL, only with ENGINE_HOLD_RELEASE 1 (engine_config.h; `make
+// HOLD_RELEASE=1`): it then also ends libdragon's hold on the frame's RDP
+// commands. After a SYNC_FULL (the end of every frame, and the fence inside
+// the Z clear) libdragon's RSP code keeps writing RDP commands into the RDP's
+// buffer but hands the RDP none of them until it next switches RDP buffers
+// (the current dynamic buffer is full, or a block with RDP commands of its
+// own runs) or reaches the next SYNC_FULL (docs/LIBDRAGON_FINDINGS.md, finding
+// 11), so the RDP idles through the first 2.3-5.4 ms of the RSP's work on
+// every frame. With the option this runs a block that holds three RDP sync
+// commands, which makes the RSP switch buffers at once; from then on the RDP
+// gets every command as the RSP writes it, until the frame's next SYNC_FULL.
+// On the console that took 128 Tiny3D pillars from 53 to 60 FPS and 4.9 ms
+// off the CPU path's RSP span (BENCHMARKS.md "Phase 4 - T2"), and it hung the
+// RDP once in the Legacy scene's dialog (BENCHMARKS.md "Phase 4 - T2b"): the
+// cause is not known, so the option is off and a build without it contains
+// none of this code. Not inside rdpq_mode_begin() / rdpq_mode_end().
+#if ENGINE_HOLD_RELEASE
 void engine_clear_z(uint16_t z);
-// The release on or off at run time (on by default; ENGINE_HOLD_RELEASE 0 in
-// engine_config.h compiles it out). For measurements: an A/B in one ROM
+// The release on or off at run time (on by default in a build that has it).
+// Benchmarks print it in BENCH_META (hold_release=)
 void engine_set_hold_release(bool on);
-bool engine_hold_release(void);
+bool engine_hold_release_enabled(void);
+#else
+static inline void engine_clear_z(uint16_t z) { rdpq_clear_z(z); }
+static inline void engine_set_hold_release(bool on) { (void)on; }
+static inline bool engine_hold_release_enabled(void) { return false; }
+#endif
 
 // The framebuffer the current frame draws into, from display_get() until the
 // next frame (diagnostics: the benchmark logs where the framebuffers are)
