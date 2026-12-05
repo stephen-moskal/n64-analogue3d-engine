@@ -30,11 +30,16 @@
 #ifndef VALLEY_DITHER
 #define VALLEY_DITHER 0
 #endif
-#ifndef VALLEY_UNLIT
-#define VALLEY_UNLIT 0
+// The model: the art pass (valley_art, its light baked into vertex colours,
+// drawn unlit) or, with VALLEY_BLOCKS 1, the blocks of the first measurement
+// (valley, lit by the pass)
+#ifndef VALLEY_BLOCKS
+#define VALLEY_BLOCKS 0
 #endif
-
-#define MODEL_PATH   "rom:/models/valley.t3dm"
+#ifndef VALLEY_UNLIT
+#define VALLEY_UNLIT (!VALLEY_BLOCKS)
+#endif
+#define MODEL_PATH   (VALLEY_BLOCKS ? "rom:/models/valley.t3dm" : "rom:/models/valley_art.t3dm")
 #define UNIT         64.0f              // engine units per Blender unit (MODEL_SCALE)
 #define SETTLE_S     15.0f              // the console runs slower for its first seconds (D32)
 #define VIEW_SETTLE  60                 // frames a view is shown before it is measured
@@ -97,8 +102,9 @@ static void valley_init(Scene *scene) {
     }
     heap_stats_t hs;
     sys_get_heap_stats(&hs);
-    debugf("VALLEY_META,aa=%d,dither=%d,unlit=%d,hold_release=%d,heap=%d\n",
-           VALLEY_AA, VALLEY_DITHER, VALLEY_UNLIT, engine_hold_release_enabled(), hs.used);
+    debugf("VALLEY_META,model=%s,aa=%d,dither=%d,unlit=%d,hold_release=%d,heap=%d\n",
+           VALLEY_BLOCKS ? "blocks" : "art", VALLEY_AA, VALLEY_DITHER, VALLEY_UNLIT,
+           engine_hold_release_enabled(), hs.used);
     debugf("VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms\n");
     elapsed = 0.0f;
     done = false;

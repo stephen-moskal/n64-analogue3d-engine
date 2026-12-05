@@ -1875,3 +1875,20 @@ The second showcase's valley ([SHOWCASE2.md](SHOWCASE2.md)) as one Tiny3D model 
 - **The hold release makes no difference** when the frame's drawing is a model's recorded block: the block has RDP commands of its own, so the hold ends when it runs. The time the RSP works before the RDP has anything is the span less the RDP's time: 0.3 to 2.0 ms here.
 - **Dithering +0.02 ms; lighting by the sun +0.1 ms against unlit; anti-aliasing +1.0 to +2.7 ms** of RDP time (the overlook +48 %).
 - **The RSP's cost of drawing uncut:** the ridges view, where little reaches the RDP, still has a span of 4.8 ms: about 1.2 µs for each of the model's 4,068 vertices, lit, with their triangles' tests. Chunks outside the view have to be skipped on the CPU for the scene to grow (T5a).
+
+**The first art pass, the same day** (`valley_art`: 5,528 triangles, 8,112 vertices in 126 loads, nine materials, eight 16-colour textures up to 64×64, light baked into vertex colours; drawn unlit, dithered, uncut; files `2026-12-05-p4-e1-valley-art-dither{,-aa}-debug-a3d.csv`; heap 995 KB):
+
+| View | CPU ms | Span ms | RDP ms | Anti-aliased: FPS / span / RDP |
+|---|---|---|---|---|
+| mouth | 0.77 | 12.29 | 8.44 | 60.0 / 15.00 / 12.83 |
+| gate | 0.74 | 11.41 | 7.80 | 60.0 / 13.61 / 11.91 |
+| lanterns | 0.75 | 9.01 | 5.83 | 60.0 / 10.68 / 8.66 |
+| stairs | 0.74 | 11.52 | 7.33 | 60.0 / 14.04 / 11.12 |
+| terrace_back | 0.76 | 9.58 | 5.83 | 60.0 / 11.29 / 8.63 |
+| pines | 0.74 | 8.35 | 5.29 | 60.0 / 10.56 / 7.76 |
+| shrine_ahead | 0.76 | 10.76 | 6.57 | 60.0 / 13.61 / 9.60 |
+| relic | 0.74 | 11.25 | 6.64 | 60.0 / 14.16 / 9.62 |
+| overlook | 0.75 | 14.50 | 11.24 | 52.4 (35 late) / 19.08 / 17.01 |
+| ridges | 0.74 | 8.40 | 3.59 | 60.0 / 9.86 / 5.16 |
+
+60.0 FPS and 0 late frames in all ten views without anti-aliasing; the overlook is over the 13.3 ms rule. The span less the RDP's time, the RSP's own share when everything is drawn, is 3.3 to 4.8 ms in every view.

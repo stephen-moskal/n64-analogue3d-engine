@@ -1,17 +1,17 @@
 {
   "_comment": "The valley grey-box's model budget (tools/model_check.py; docs/ASSET_PIPELINE.md, 'The budget file'): blocks in one vertex-coloured material, to measure a frame before the art (docs/SHOWCASE2.md).",
   "model": {
-    "triangles": 6000,
-    "materials": 2,
-    "textures": 0,
-    "tmem_bytes": 0,
-    "file_bytes": 262144,
+    "triangles": 8000,
+    "materials": 12,
+    "textures": 10,
+    "tmem_bytes": 4096,
+    "file_bytes": 524288,
     "cycle2_materials": 0,
     "translucent_materials": 0,
     "fog_materials": 0
   },
   "total": {
-    "triangles": 6000,
-    "file_bytes": 262144
+    "triangles": 12000,
+    "file_bytes": 786432
   }
 }

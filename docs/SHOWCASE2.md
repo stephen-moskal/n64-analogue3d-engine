@@ -122,6 +122,39 @@ Every view ran at 60.0 FPS with no frame late, in all six builds. What the numbe
 
 **What this frees.** At 60 FPS with the 20 % margin the valley can carry about twice the blocks' geometry drawn uncut, and three times or more once chunks outside the view are skipped: 5,000 to 6,000 triangles in the scene instead of the 2,000 drawn that the sheet allowed, with dithering on, and anti-aliasing as a choice to make on the finished scene (it costs about half as much again in RDP time). The limits in the tables above stay as the floor; the art is built against these measurements.
 
+## The first art pass (2026-12-05)
+
+`examples/valley/assets/blender/valley_art.py` replaces the blocks with shaped, textured models: 5,528 triangles in nine materials, eight of them textured with 16-colour textures the script generates (grass and stone 64×64, the others 32×32 to 32×64), and the dusk's light baked into vertex colours: a cool ambient, a low warm sun, a pool of light around each of the sixteen lanterns, soft shade under the pines, the walls and the shrine's roof. The model is drawn unlit and dithered, still whole and uncut, by the same measuring game.
+
+![The art pass on the console: the mouth](images/showcase2-art1-console-mouth.png)
+
+*The console's own pictures, enlarged three times.*
+
+![The art pass on the console: a lantern pair](images/showcase2-art1-console-lanterns.png)
+
+![The art pass on the console: the overlook](images/showcase2-art1-console-overlook.png)
+
+| View | CPU ms | RSP span ms | RDP busy ms | With RDP anti-aliasing: FPS, span |
+|---|---|---|---|---|
+| mouth | 0.77 | 12.29 | 8.44 | 60.0, 15.00 |
+| gate | 0.74 | 11.41 | 7.80 | 60.0, 13.61 |
+| lanterns | 0.75 | 9.01 | 5.83 | 60.0, 10.68 |
+| stairs | 0.74 | 11.52 | 7.33 | 60.0, 14.04 |
+| terrace_back | 0.76 | 9.58 | 5.83 | 60.0, 11.29 |
+| pines | 0.74 | 8.35 | 5.29 | 60.0, 10.56 |
+| shrine_ahead | 0.76 | 10.76 | 6.57 | 60.0, 13.61 |
+| relic | 0.74 | 11.25 | 6.64 | 60.0, 14.16 |
+| overlook | 0.75 | **14.50** | 11.24 | **52.4** (35 frames late), 19.08 |
+| ridges | 0.74 | 8.40 | 3.59 | 60.0, 9.86 |
+
+- **Three times the blocks' triangles, and every view still runs at 60 FPS with no frame late** (without anti-aliasing). Nine views are inside the 13.3 ms rule; the overlook, at 14.5 ms, has no margin.
+- **Drawn uncut, the RSP alone needs 3.3 to 4.8 ms** in every view (the span less the RDP's time), whatever the camera sees: the model's 8,112 vertices are transformed in every frame. Skipping the chunks outside the view takes that off nine of the ten views.
+- **The overlook is the RDP's**: 11.2 ms, with nearly every triangle of the valley on screen. Its cure is levels of detail: the 36 pines are 2,304 of the triangles and most are far away there.
+- **Anti-aliasing does not fit this much geometry drawn uncut** (the overlook drops to 52 FPS); it comes back into reach only with culling and levels of detail.
+- Heap with the scene loaded: 995 KB (the model file is 154 KB).
+
+What the pictures show still missing: the roof has no underside (from below one sees the sky), the relic is not on its pedestal (it is the CPU path's), there is no fog and no sky panorama yet.
+
 ## Which path draws what
 
 | Drawn by | What | Why |

@@ -1,0 +1,13 @@
+VALLEY_META,model=art,aa=0,dither=1,unlit=1,hold_release=0,heap=995080
+VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms
+VALLEY,0,mouth,60.0,0,0.77,3.08,12.29,12.33,8.44
+VALLEY,1,gate,60.0,0,0.74,3.08,11.41,11.43,7.80
+VALLEY,2,lanterns,60.0,0,0.75,3.09,9.01,9.03,5.83
+VALLEY,3,stairs,60.0,0,0.74,3.13,11.52,11.53,7.33
+VALLEY,4,terrace_back,60.0,0,0.76,3.11,9.58,9.60,5.83
+VALLEY,5,pines,60.0,0,0.74,3.05,8.35,8.36,5.29
+VALLEY,6,shrine_ahead,60.0,0,0.76,3.15,10.76,10.78,6.57
+VALLEY,7,relic,60.0,0,0.74,3.08,11.25,11.27,6.64
+VALLEY,8,overlook,60.0,0,0.75,3.08,14.50,14.52,11.24
+VALLEY,9,ridges,60.0,0,0.74,3.03,8.40,8.42,3.59
+VALLEY,END,10
