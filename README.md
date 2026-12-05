@@ -78,7 +78,7 @@ Sprite sheets are described in JSON (clips, frame times, events) and played by a
 | ![Mesh viewer showing the stone arch from Blender with its vertex, triangle and group counts, load time, heap, geometry block and draw time](docs/images/viewer-arch.png) | ![Mesh viewer showing the relic cube: a textured face in a smooth bronze frame, with its counts and costs](docs/images/viewer-relic.png) |
 | **Mesh viewer**: look at a mesh before it goes into a scene: counts, load time, heap, cache placement, draw time | **Every runtime mesh in the ROM**, with its textures resolved by the engine |
 
-Also: a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 8,616 host unit checks; CI that builds both ROMs and the example game, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
+Also: a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 10,007 host unit checks; CI that builds both ROMs, the two example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
 
 ## Start Your Own Game
 
@@ -133,6 +133,20 @@ What a game supplies, and what it gets for it:
 
 [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) walks through the example and starts your game from a copy; [docs/EXTENDING.md](docs/EXTENDING.md) has a recipe for each thing you will add; [docs/CONFIG.md](docs/CONFIG.md) lists every limit and option and whether it is safe to change.
 
+## Two Render Paths
+
+The engine draws 3-D geometry in two ways. The **CPU path** (`src/render/`) transforms and lights each vertex on the console's CPU and hands the triangles to the RDP; it draws everything above, in every build. **[Tiny3D](https://github.com/HailToDodongo/tiny3d)**, a second and optional path, does transform, lighting and triangle setup on the RSP, so the CPU only names an object's matrix and replays its recorded commands. On the console, 64 pillars cost 14.6 ms of CPU on the CPU path and 2.0 ms on Tiny3D, both at 60 FPS with the RDP equally busy: with Tiny3D the RDP's fill rate becomes the limit, not the CPU ([BENCHMARKS.md](docs/BENCHMARKS.md), "Phase 4 · T0").
+
+A game switches Tiny3D on at build time, and one scene may draw with both paths in one frame. A game that leaves it off is built exactly as before, and one that switches it on but never calls it links none of it. [docs/RENDER_PATHS.md](docs/RENDER_PATHS.md) compares the two paths and shows how to draw with Tiny3D; [examples/t3d/](examples/t3d/) is a game that does, a cube drawn by Tiny3D beside a pillar drawn by the CPU path:
+
+```powershell
+git submodule update --init external/tiny3d   # Tiny3D, if the clone was made without --recurse-submodules
+libdragon make GAME=examples/t3d              # -> t3d-debug.z64: the example (GAME_T3D := 1 in its game.mk)
+libdragon make T3D=1                          # -> engine-debug-t3d.z64: any game with Tiny3D switched on
+```
+
+Phase 4 builds this out stage by stage ([ROADMAP_v2.md §8](docs/ROADMAP_v2.md)): the build switch and the engine module `src/model/` now (T1); then a measured cost table, models from Blender through Fast64 and glTF, a model API, and a large environment drawn by Tiny3D at 60 FPS. Tiny3D is by Max Bebök, under the MIT licence, and comes in as the git submodule `external/tiny3d`, pinned by commit and built from it in the build container (`tools/t3d_build.sh`).
+
 ## Measured on the Console
 
 Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark reference), debug build, 2026-12-04. Sources and method: [BENCHMARKS.md](docs/BENCHMARKS.md).
@@ -156,6 +170,7 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 | **Engine core** | Hardware bring-up configured by the game (`EngineConfig`: audio, fonts, title, boot display) and the frame loop; each frame recorded into a queue and handed to the RSP whole; frame pacing (throughput or low latency), 30/60 FPS cap, presented-frame and input-lag tracking | [ENGINE.md](docs/ENGINE.md) |
 | **Display options** | VI filter (Off, Bilinear, AA, AA+Dedither) and gamma (Off, On, On+Dither), changed at run time at a frame boundary; 320×240, 16-bit, triple-buffered | [DISPLAY.md](docs/DISPLAY.md) |
 | **Rendering** | Software 3D transforms (a vertex cache: each visible face group's vertices transformed once) + hardware RDP rasterization, Z-buffer; flat or smooth (Gouraud) shading, transparency and decals per material; material effects (repeating and scrolling textures, a detail texture multiplied over the base, mipmaps); the per-object draw loops owned by the engine (scene objects, instance tables); render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
+| **Tiny3D (optional)** | A second render path, switched on per game at build time (`make T3D=1`, `GAME_T3D := 1`): Tiny3D's transform and lighting on the RSP, drawn in the same frame as the CPU path; the engine module `src/model/` runs its pass (camera, sun, RDP mode, TMEM) and hands out per-frame matrices; linked last, so the CPU path's pinned layout stays put | [RENDER_PATHS.md](docs/RENDER_PATHS.md) |
 | **Mesh System** | Mesh builder, shape library (cube, pillar, platform, pyramid, sphere), runtime meshes loaded from the ROM (`mesh_load()`: exported from Blender as JSON, built into MSH1 files at build time), geometry placed at fixed D-cache colours | [MESH_SYSTEM.md](docs/MESH_SYSTEM.md), [BLENDER_MCP.md](docs/BLENDER_MCP.md) |
 | **Levels of detail** | Chains of up to four meshes per object, chosen by distance over size with hysteresis, in the scene's update | [LOD.md](docs/LOD.md) |
 | **Camera** | Orbital/fixed/follow camera, perspective projection, collision, frustum culling | [CAMERA.md](docs/CAMERA.md) |
@@ -219,8 +234,8 @@ Python 3 on the host is optional: the scripts in `tools/` also run in the build 
 ```powershell
 git clone --recurse-submodules <repo-url>
 cd n64-analogue3d-engine
-# Windows only: set core.autocrlf=false / core.eol=lf in the repo and libdragon/,
-# then re-checkout both working trees (SETUP.md step 6)
+# Windows only: set core.autocrlf=false / core.eol=lf in the repo, libdragon/ and
+# external/tiny3d/, then re-checkout the working trees (SETUP.md step 6)
 
 libdragon init                       # first time: create the container and build libdragon into it
 libdragon make                       # -> engine-debug.z64 (debug build: logs, asserts, profiler)
@@ -229,6 +244,7 @@ libdragon make BENCH=1               # -> engine-debug-bench.z64: boots straight
 libdragon make SHOWCASE=1            # -> engine-debug-showcase.z64: the Showcase's measured tour at boot
 libdragon make TOUR=1                # -> engine-debug-tour.z64: the scripted screenshot tour
 libdragon make GAME=examples/minimal # -> minimal-debug.z64: the minimal example game (docs/GETTING_STARTED.md)
+libdragon make GAME=examples/t3d     # -> t3d-debug.z64: the Tiny3D example (docs/RENDER_PATHS.md)
 
 ares .\engine-debug.z64                # emulator      (macOS: open -a ares engine-debug.z64)
 sc64deployer upload .\engine-debug.z64 # cart, then power on / reset the console
@@ -287,6 +303,7 @@ n64-analogue3d-engine/
 │   │                          # frame_rate.h, instance_table (pinned per-object draw table),
 │   │                          # util.h, hot.h + hot_text.ld / hot_data.ld + engine_ld.awk (cache placement), layout_pad.c
 │   ├── math/vec3.h            # 3D vector math
+│   ├── model/                 # The Tiny3D module (builds with Tiny3D on only): the pass, per-frame matrices, the wrapper header
 │   ├── render/                # camera; mesh (mesh_build builder, mesh draw + vertex cache), mesh_load (runtime meshes),
 │   │                          # mesh_textures (their textures), mesh_lod (levels of detail), mesh_defs, cube;
 │   │                          # instance (the engine's per-object draw loops), draw_order; lighting, light_anim,
@@ -316,6 +333,8 @@ n64-analogue3d-engine/
 │   └── debug/                 # Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture,
 │                              # Reset Soak / Menu Sweep, remote restart and pictures (SC64)
 ├── examples/minimal/          # The minimal example game: a game of its own on the engine (make GAME=examples/minimal)
+├── examples/t3d/              # The Tiny3D example game: both render paths in one scene (make GAME=examples/t3d)
+├── external/tiny3d/           # Tiny3D submodule (MIT, pinned by commit), built by tools/t3d_build.sh
 ├── tests/host/                # Host unit tests + libdragon shim (make -C tests/host run)
 ├── tools/                     # ci_build.sh, wt.sh (worktrees); mesh_build.py, anim_build.py, dialog_build.py,
 │                              # blender_mesh_export.py; bench_compare.py, bench_slots.py, bench_split.py;
@@ -374,6 +393,8 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 |---|---|
 | [Documentation Index](docs/INDEX.md) | The docs by task, the engine/game map of the source tree, every doc in one line |
 | [Getting Started](docs/GETTING_STARTED.md) | The minimal example game: build and run it, read its source, start your own game from a copy |
+| [Third-Party Code](docs/THIRD_PARTY.md) | What a ROM links from others and on what terms, what a distributed ROM must carry |
+| [Render Paths](docs/RENDER_PATHS.md) | The CPU path and Tiny3D: what each costs, switching Tiny3D on, the module `src/model/` and its example, the frame's order, per-frame matrices |
 | [Development Roadmap v2](docs/ROADMAP_v2.md) | Phased plan: tooling & benchmarking, engine hardening, graphics features, Tiny3D, animation, game framework; the defect register; the developer-usability audit (§7.8) |
 | [Roadmap v1](docs/ROADMAP.md) | Delivery record for Features 1–10 |
 | [Engine Core](docs/ENGINE.md) | Init and its configuration (`EngineConfig`), the frame loop, the frame queue, pacing, input latency |
@@ -428,4 +449,4 @@ See [ROADMAP_v2.md](docs/ROADMAP_v2.md) for the full plan with per-feature test 
 
 ## License
 
-MIT
+MIT. [Tiny3D](https://github.com/HailToDodongo/tiny3d) (`external/tiny3d`, a submodule) is © Max Bebök under the [MIT licence](https://github.com/HailToDodongo/tiny3d/blob/2f509c4/LICENSE): a ROM built with it carries that notice. What a ROM links from others (libdragon, the parts of libdragon with notices of their own, Tiny3D, the toolchain's libraries) and on what terms: [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).

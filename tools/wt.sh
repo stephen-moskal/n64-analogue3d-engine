@@ -2,7 +2,8 @@
 # Build and check a git worktree of this repo through the main checkout's
 # libdragon container (parallel work: docs/WORKFLOW.md).
 #
-#   tools/wt.sh <id> seed              copy the main checkout's generated assets into the worktree
+#   tools/wt.sh <id> seed              copy the main checkout's generated assets into the worktree,
+#                                      check out its submodule external/tiny3d (Tiny3D)
 #   tools/wt.sh <id> make [args...]    make in the worktree (BUILD=release, BENCH=1 ..., TOUR=1)
 #   tools/wt.sh <id> ci                the worktree's tools/ci_build.sh
 #   tools/wt.sh <id> host              the worktree's host unit tests
@@ -27,7 +28,7 @@
 # background and read the log.
 set -uo pipefail
 
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 script_root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ ! -d "$script_root/.git" ]; then
@@ -113,6 +114,27 @@ case "$cmd" in
             same_source "assets/dialog/$b.json" || { rm -f "$out"; stale=$((stale + 1)); }
         done
         echo "wt.sh: seeded $rel/filesystem with $n generated entries from the main checkout ($stale dropped: their sources differ)"
+        # Tiny3D (the submodule external/tiny3d; T3D builds need it): a new
+        # worktree has none of its submodules. Borrowed from the main
+        # checkout's copy when it has one (no download), else cloned from its
+        # URL; checked out with LF line endings, which the container's make
+        # needs (docs/SETUP.md, step 6). The Makefile builds it when needed.
+        t3d="$wt/external/tiny3d"
+        if grep -q 'path = external/tiny3d' "$wt/.gitmodules" 2>/dev/null; then
+            if [ ! -f "$t3d/Makefile" ]; then
+                ref=()
+                if [ -f "$root/external/tiny3d/Makefile" ]; then ref=(--reference "$root/external/tiny3d" --dissociate); fi
+                # (the ${ref[@]+...} form: an empty array under set -u fails in bash 3.2, macOS)
+                git -C "$wt" -c core.autocrlf=false -c core.eol=lf submodule update --init ${ref[@]+"${ref[@]}"} external/tiny3d \
+                    || { echo "wt.sh: external/tiny3d could not be checked out (network?)" >&2; exit 1; }
+            fi
+            git -C "$t3d" config core.autocrlf false
+            git -C "$t3d" config core.eol lf
+            if git -C "$t3d" ls-files --eol | grep -q "i/lf.*w/crlf"; then
+                git -C "$t3d" rm -rq --cached . && git -C "$t3d" reset -q --hard
+            fi
+            echo "wt.sh: $rel/external/tiny3d at $(git -C "$t3d" rev-parse --short HEAD)"
+        fi
         ;;
     make)
         logged libdragon exec make -C "$rel" "$@"

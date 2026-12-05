@@ -9,6 +9,13 @@ cd "$(dirname "$0")/.."
 
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
+# One build date for every ROM of the run: the Tiny3D twins below are compared
+# symbol by symbol, and __DATE__/__TIME__ strings compiled in different seconds
+# would move read-only data (the Makefile records it: a new date rebuilds).
+# The commit's time where git can read the checkout, else now
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}"
+export SOURCE_DATE_EPOCH
+
 # Builds with the output shown, and fails on any compiler warning: libdragon's
 # n64.mk keeps the -Wunused-* family out of -Werror, so without this an unused
 # variable only prints (S8: one that exists only for an assert, in release)
@@ -31,9 +38,22 @@ bash tools/check_boundary.sh --selftest
 python3 tools/hot_data.py --selftest
 python3 tools/sheet_halve.py --selftest
 python3 tools/png_scale.py --selftest
+python3 tools/layout_twin.py --selftest
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
-python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md README.md   # their quotes are the example's code
+python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md README.md   # their quotes are the examples' code
+# The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the
+# functions src/model/model.h declares: a function added there and not here
+# would leave the twin without it
+keep="$(sed -n 's/^T3D_KEEP_SYMBOLS := //p' Makefile | tr ' ' '\n' | grep . | sort)"
+declared="$(grep -oE '^[A-Za-z_][A-Za-z0-9_ *]*[ *]model_[a-z0-9_]+\(' src/model/model.h | grep -oE 'model_[a-z0-9_]+' | sort -u)"
+if [ -z "$keep" ] || [ "$keep" != "$declared" ]; then
+    echo "T3D_KEEP_SYMBOLS: $(echo $keep)"
+    echo "model.h declares: $(echo $declared)"
+    echo "::error::the Makefile's T3D_KEEP_SYMBOLS differ from the functions src/model/model.h declares"
+    exit 1
+fi
+echo "T3D_KEEP_SYMBOLS: the $(echo "$keep" | wc -l) functions of src/model/model.h"
 echo "::endgroup::"
 
 echo "::group::Debug ROM"
@@ -55,9 +75,32 @@ build_rom GAME=$MINIMAL BUILD=release
 echo "minimal game: both ROMs in $((SECONDS - t_minimal)) s"
 echo "::endgroup::"
 
+# Tiny3D, the optional second render path (docs/RENDER_PATHS.md): the
+# submodule external/tiny3d built with its own Makefiles (the library and
+# the gltf_to_t3d importer; nothing installed), then
+#   - the demo with T3D=1: Tiny3D on and never called, so the same image as
+#     the debug ROM above (layout_twin.py --identical, below);
+#   - the demo with T3D=1 T3D_KEEP=1: the module linked as in a game that
+#     draws with Tiny3D, the twin the layout check compares (debug) and the
+#     static RAM the budget counts (release);
+#   - the Tiny3D example game, both variants (GAME_T3D := 1 in its game.mk)
+T3D_EXAMPLE=examples/t3d
+echo "::group::Tiny3D (external/tiny3d) and the builds with it"
+t_t3d=$SECONDS
+bash tools/t3d_build.sh all
+build_rom BUILD=debug T3D=1
+build_rom BUILD=debug T3D=1 T3D_KEEP=1
+build_rom BUILD=release T3D=1 T3D_KEEP=1
+build_rom GAME=$T3D_EXAMPLE BUILD=debug
+build_rom GAME=$T3D_EXAMPLE BUILD=release
+echo "Tiny3D: the library, the importer and five ROMs in $((SECONDS - t_t3d)) s"
+echo "::endgroup::"
+
 echo "::group::Engine/game boundary (objects)"
 bash tools/check_boundary.sh build/debug      # nor uses or names its symbols
 bash tools/check_boundary.sh build/games/minimal/debug --game-objects game
+bash tools/check_boundary.sh build/debug-t3dkeep
+bash tools/check_boundary.sh build/games/t3d/debug --game-objects game
 echo "::endgroup::"
 
 echo "::group::Host unit tests"
@@ -70,6 +113,12 @@ python3 tools/rom_budget.py --rom engine.z64 --elf build/release/engine.elf \
     --max-rom-kb 4096 --max-ram-kb 1024
 printf 'minimal game: '
 python3 tools/rom_budget.py --rom minimal.z64 --elf build/games/minimal/release/minimal.elf \
+    --max-rom-kb 4096 --max-ram-kb 1024
+printf 'demo with Tiny3D linked: '
+python3 tools/rom_budget.py --rom engine-t3dkeep.z64 --elf build/release-t3dkeep/engine-t3dkeep.elf \
+    --max-rom-kb 4096 --max-ram-kb 1024
+printf 'Tiny3D example: '
+python3 tools/rom_budget.py --rom t3d.z64 --elf build/games/t3d/release/t3d.elf \
     --max-rom-kb 4096 --max-ram-kb 1024
 echo "::endgroup::"
 
@@ -91,6 +140,38 @@ for elf in build/games/minimal/debug/minimal-debug.elf build/games/minimal/relea
     HOT_GAME_FILE=$MINIMAL/hot_game.py python3 tools/hot_text.py "$elf"
     HOT_GAME_FILE=$MINIMAL/hot_game.py python3 tools/hot_data.py "$elf"
 done
+echo "::endgroup::"
+
+# The builds with Tiny3D: their pinned layout, and against their twin
+# without it (src/engine/tail.ld places Tiny3D last; tools/layout_twin.py).
+# Then Tiny3D's tree is as checked out: its build writes only ignored files
+echo "::group::Layout of the builds with Tiny3D"
+for elf in build/debug-t3dkeep/engine-debug-t3dkeep.elf build/release-t3dkeep/engine-t3dkeep.elf; do
+    python3 tools/hot_text.py "$elf"
+    python3 tools/hot_data.py "$elf"
+done
+for elf in build/games/t3d/debug/t3d-debug.elf build/games/t3d/release/t3d.elf; do
+    HOT_GAME_FILE=$T3D_EXAMPLE/hot_game.py python3 tools/hot_text.py "$elf"
+    HOT_GAME_FILE=$T3D_EXAMPLE/hot_game.py python3 tools/hot_data.py "$elf"
+done
+# Tiny3D on and never called: the same symbols, and with one build date the
+# same loadable bytes (the stripped ELF the ROM packs), symbol file and
+# filesystem; the two ROMs differ only in their table of contents, which
+# names the files (engine-debug... against engine-debug-t3d...)
+python3 tools/layout_twin.py --identical build/debug/engine-debug.elf build/debug-t3d/engine-debug-t3d.elf
+for f in elf.stripped elf.sym dfs; do
+    cmp "build/debug/engine-debug.$f" "build/debug-t3d/engine-debug-t3d.$f"
+done
+echo "the T3D=1 build's stripped ELF, symbols and filesystem are the plain build's"
+# The module linked: what moves, debug and release (moves outside the pinned
+# and anchored layout are reported, not failed)
+python3 tools/layout_twin.py build/debug/engine-debug.elf build/debug-t3dkeep/engine-debug-t3dkeep.elf
+python3 tools/layout_twin.py build/release/engine.elf build/release-t3dkeep/engine-t3dkeep.elf
+if git -C external/tiny3d status --porcelain 2>/dev/null | grep -q .; then
+    git -C external/tiny3d status --porcelain
+    echo "::error::the build left files in external/tiny3d that its .gitignore does not cover"
+    exit 1
+fi
 echo "::endgroup::"
 
 echo "CI build OK"

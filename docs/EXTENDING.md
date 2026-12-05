@@ -4,12 +4,12 @@ Recipes for the changes contributors make most often. Each one lists the files t
 
 **Rules for every recipe**
 
-- The Makefile compiles every `src/*.c` and `src/*/*.c` by itself, so a new file needs no Makefile edit. A file two directories deep (`src/a/b/x.c`) is not built. A game in a directory of its own (`make GAME=<dir>`) is compiled the same way: every `<dir>/*.c` and `<dir>/*/*.c`.
+- The Makefile compiles every `src/*.c` and `src/*/*.c` by itself (`src/model/`, the Tiny3D module, only in builds with Tiny3D on), so a new file needs no Makefile edit. A file two directories deep (`src/a/b/x.c`) is not built. A game in a directory of its own (`make GAME=<dir>`) is compiled the same way: every `<dir>/*.c` and `<dir>/*/*.c`.
 - The ROM (libdragon's `n64.mk`) and the host tests both build with `-Wall -Werror`. `debugf`, `assertf` and `ENGINE_LOG` compile out of release builds, so a variable used only in a log line needs `(void)var;` or the release build fails.
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -17,7 +17,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 
 **Files:** a directory of your own inside the repository (new), copied from `examples/minimal/`. No engine file. Background and a line-by-line read of the example: [GETTING_STARTED.md](GETTING_STARTED.md).
 
-1. Copy `examples/minimal/` to your directory, say `games/mygame/`. Every `.c` file in it (and one subdirectory level deeper) is compiled; the engine is every `src/*/` but the demo's `src/scenes/`. The directory's last part is the game's name: letters, digits, `_` and `-`, not shared with another game directory.
+1. Copy `examples/minimal/` to your directory, say `games/mygame/`. Every `.c` file in it (and one subdirectory level deeper) is compiled; the engine is every `src/*/` but the demo's `src/scenes/` (and `src/model/` only when the game switches Tiny3D on: [Draw with Tiny3D in a scene](#draw-with-tiny3d-in-a-scene)). The directory's last part is the game's name: letters, digits, `_` and `-`, not shared with another game directory.
 2. Build it: `libdragon make GAME=games/mygame` (`BUILD=release` for the release ROM). The ROMs are `mygame-debug.z64` and `mygame.z64` in the root, the build folder `build/games/mygame/`; the demo's builds are not touched.
 3. In `games/mygame/game.mk`, set `GAME_TITLE ?= ...` (the ROM header's 20-character title; no `"`, `` ` `` or `\`) and, when you need them, `GAME_ROM`, `GAME_SAVETYPE`, `GAME_SRCS`, `GAME_ASSETS` ([CONFIG.md](CONFIG.md#build-options)).
 4. In `main()`, choose what the engine sets up: `engine_init_ex(&ENGINE_CONFIG(.title = ..., .audio = ..., .fonts = ...))` ([ENGINE.md](ENGINE.md#configuration-engineconfig)). With sounds, register the bank there (`.sound_bank`, `.sound_count`) or with `SND_BANK()` before it ([Add a sound](#add-a-sound)).
@@ -37,7 +37,7 @@ Gotchas:
 - **The directory must be inside the repository**: the build runs in the libdragon container, which mounts the repository only. Not in `src/`, `assets/`, `build/`, `tools/`, `tests/`, `docs/`, `filesystem/` or `libdragon/`: the build stops with an error.
 - **Two game directories with the same last part** (`a/racer`, `b/racer`) would share `build/games/racer/`: the build stops with an error naming the other one (`build/games/<name>/game.path`). Rename one.
 - **`make clean` with `GAME=`** removes that game's build folder and ROMs (each variant's ROM name exactly, never another game's); without it, the demo's.
-- **`BENCH=1`, `TOUR=1`, `SHOWCASE=1`** are the demo's boot modes: they set defines only `src/main.c` reads.
+- **`BENCH=1`, `TOUR=1`, `SHOWCASE=1`** are the demo's boot modes: they set defines (`ENGINE_BOOT_BENCHMARK`, `ENGINE_TOUR`, `ENGINE_SHOWCASE`) its `src/main.c` reads, each in a build folder of its own; your game may read them too (the Tiny3D example's `TOUR=1` build checks itself unattended).
 - **Sources stay inside the directory, in subdirectories not named like the engine's.** `GAME_SRCS` may list files deeper than one level (their objects and header dependencies follow), but not files outside the game's directory, and not under a subdirectory named like one of `src/` (`render/`, `scene/`, `scenes/`, `engine/`, `debug/`, `ui/`, ...): the cache-layout scripts select objects by the end of their path (`*render/floor.o`, `*scene/scene.o`), so such a file would be placed as the engine's. The build stops with an error for both. Your objects are built under `build/games/<name>/<variant>/game/`.
 - **What every game's ROM still carries** (the engine's debug tooling and audio code, linked whatever the config): [GETTING_STARTED.md](GETTING_STARTED.md#4-start-your-own-game), at its end.
 
@@ -350,6 +350,27 @@ Gotchas:
 - **Indices move when you order:** `instance_order_*()` moves entries, so an index kept from `instance_add()` (the `spinner` above) names another entry afterwards. A table you order keeps a mesh-to-entry lookup of its own, or finds its entries again after each order.
 - **A table and scene objects in one scene:** the table draws in `on_draw`, before the objects, which matters only for translucency ([RENDERING.md](RENDERING.md#the-draw-order)).
 - **A per-object `on_draw` callback** on dozens of scene objects is the slow case the engine's paths avoid: it lands wherever the linker puts it. Keep callbacks for the few objects that need more than their mesh, and keep their stack frames small: a callback's frame is not in the layout model unless your `hot_game.py` lists it (`"mesh": [["scene_draw_objects", "my_callback"]]`; [SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn)).
+
+---
+
+## Draw with Tiny3D in a scene
+
+**Files:** your game's `game.mk` (one line) and the scene that draws; no engine file. Background: [RENDER_PATHS.md](RENDER_PATHS.md) (what Tiny3D costs against the CPU path, the frame's order, the matrix ring); the whole of a scene that does it: `examples/t3d/example_scene.c`. The module's API is provisional until Phase 4 T4, which adds model files (`.t3dm`) and a scene object that draws one.
+
+1. **Switch Tiny3D on** for the game: `GAME_T3D := 1` in its `game.mk` (or `make T3D=1` to try it on a game that does not need it). A checkout without the submodule needs `git submodule update --init external/tiny3d` first ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)). The first build also builds Tiny3D.
+2. **Include `model/model.h`** in the scene's file. It brings Tiny3D's headers (`<t3d/t3d.h>`, `<t3d/t3dmath.h>`), which only the module and your game's files can see; never include them from an engine directory.
+3. **In `on_init`: `model_start()`**, then build your geometry and record its commands. Tiny3D vertices (`T3DVertPacked`, two per entry; `t3d_vertbuffer_get_pos()` and the other accessors) go into memory the RSP can read: `malloc_uncached()`, checked for NULL (then record nothing and draw nothing). Record a block with `rspq_block_begin()`, `t3d_vert_load()`, `t3d_tri_draw()` / `t3d_quad_draw_unindexed()`, `rspq_block_end()`: only here, never in draw code (libdragon refuses to build a block while a frame records). One `t3d_vert_load()` takes 1 to 70 vertices (`T3D_VERTEX_CACHE_SIZE`): more geometry is several loads in the block, each followed by the triangles that use it.
+4. **In `on_draw`, first:** `if (model_pass_begin(scene_view_camera(), scene_view_light())) { ...; model_pass_end(); }`. Inside, per object: a matrix from `model_frame_matrix()` (NULL: skip the object), written with `t3d_mat4fp_from_srt_euler()` or another Tiny3D builder, then `t3d_matrix_push(m)`, `rspq_block_run(block)`, `t3d_matrix_pop(1)`. Pass `NULL` as the light for unlit drawing (the vertex colours as they are). Then the CPU path: the floor, your tables; scene objects draw after `on_draw`.
+5. **In `on_cleanup`:** free what you allocated through `engine_call_after_rdp()` (frames still queued run the block and read the vertices: `rspq_block_free()` and `free_uncached()` in the callbacks), then `model_release()`.
+6. **In your `hot_game.py`:** nothing for Tiny3D (the module is cold code, run once a frame); `CHAINS` names the callback that draws the CPU path's floor or table after the pass, as before.
+
+Gotchas:
+
+- **One pass, or a few, per frame.** Each pass sets the RDP mode and ends by invalidating TMEM, so the CPU path's next texture is uploaded again; `MODEL_PASSES_PER_FRAME` (4) is the most a frame may begin. Group Tiny3D's drawing at the start of `on_draw`.
+- **A matrix that changes is never rewritten in place.** The RSP reads it frames after you wrote it: take a new slot from `model_frame_matrix()` every frame (the ring hands each frame its own; [RENDER_PATHS.md](RENDER_PATHS.md#per-frame-matrices-the-ring)). A matrix that never changes lives in memory of your own, written once.
+- **More than 128 moving objects a frame:** raise `MODEL_FRAME_MATRICES` (`-DMODEL_FRAME_MATRICES=256` in `CFLAGS`, a clean build; 64 B × 3 frames per slot).
+- **Tiny3D's draw flags** are the module's after every `model_pass_begin()` (shaded, Z, back faces culled); a block that sets others sets them back before it ends, or the next block draws with them.
+- **Coplanar surfaces of the two paths z-fight**; their depths agree to about 1.5 world units at 450.
 
 ---
 

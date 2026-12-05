@@ -2,3 +2,6 @@
 	path = libdragon
 	url = https://github.com/DragonMinded/libdragon
 	branch = trunk
+[submodule "external/tiny3d"]
+	path = external/tiny3d
+	url = https://github.com/HailToDodongo/tiny3d

@@ -161,8 +161,8 @@ EnginePacing engine_pacing(void) { return pacing; }
 
 surface_t *engine_zbuf(void) { return zbuf; }
 
-static const surface_t *frame_fb;
-const surface_t *engine_framebuffer(void) { return frame_fb; }
+const surface_t *engine_current_fb;     // exported for engine_framebuffer_inline() (engine.h)
+const surface_t *engine_framebuffer(void) { return engine_current_fb; }
 
 // make HEAP_PAD=N (Phase 3 S1, D37): N bytes allocated before anything else
 // move every later heap block in RDRAM (framebuffers, libdragon's command
@@ -182,9 +182,9 @@ uint32_t engine_heap_pad(void) { return heap_pad_bytes; }
 #define FRAME_QUEUES  4
 #define PENDING_CALLS ENGINE_AFTER_RDP_PER_FRAME
 static bool             frame_queue_on = true;
-static bool             frame_recording;
+bool                    engine_frame_recording_flag;    // exported for frame_queue.h's inline readers
 static int              fq_cur = -1;            // pool index being recorded
-static uint32_t         fq_serial;              // submission order (0: never run)
+uint32_t                engine_frames_submitted;        // submission order (0: never run); exported too
 static rspq_queue_t    *fq_queue[FRAME_QUEUES];
 static rspq_syncpoint_t fq_done[FRAME_QUEUES];
 static uint32_t         fq_ran[FRAME_QUEUES];   // serial of the queue's last run
@@ -202,7 +202,7 @@ void engine_set_frame_queue(bool on) { frame_queue_on = on; }
 bool engine_frame_queue(void) { return frame_queue_on; }
 
 void engine_call_after_rdp(void (*fn)(void *), void *arg) {
-    if (!frame_recording) {
+    if (!engine_frame_recording_flag) {
         rdpq_call_deferred(fn, arg);
         return;
     }
@@ -246,7 +246,7 @@ static int fq_acquire(void) {
 }
 
 void engine_frame_queue_release(void) {
-    if (frame_recording) return;
+    if (engine_frame_recording_flag) return;
     rspq_wait();                // also runs every deferred call (engine_call_after_rdp)
     for (int i = 0; i < FRAME_QUEUES; i++) {
         if (fq_queue[i]) rspq_queue_destroy(fq_queue[i]);
@@ -255,13 +255,13 @@ void engine_frame_queue_release(void) {
     }
 }
 
-uint32_t engine_frame_serial(void) { return fq_serial + (frame_recording ? 1 : 0); }
-bool engine_frame_recording(void) { return frame_recording; }
+uint32_t engine_frame_serial(void) { return engine_frames_submitted + (engine_frame_recording_flag ? 1 : 0); }
+bool engine_frame_recording(void) { return engine_frame_recording_flag; }
 
 // A queue reused for a later frame had finished the one before, so only the
 // queues whose last run is at or before `serial` need their syncpoint
 bool engine_frames_ran(uint32_t serial) {
-    if (frame_recording && fq_serial + 1 <= serial) return false;
+    if (engine_frame_recording_flag && engine_frames_submitted + 1 <= serial) return false;
     for (int i = 0; i < FRAME_QUEUES; i++)
         if (fq_queue[i] && fq_ran[i] && fq_ran[i] <= serial && !rspq_syncpoint_check(fq_done[i]))
             return false;
@@ -272,16 +272,16 @@ static void frame_record_begin(void) {
     if (!frame_queue_on) return;
     fq_cur = fq_acquire();
     rspq_queue_switch(fq_queue[fq_cur]);
-    frame_recording = true;
+    engine_frame_recording_flag = true;
 }
 
 static void frame_record_end(void) {
-    if (frame_recording) {
+    if (engine_frame_recording_flag) {
         rspq_queue_switch(NULL);
-        frame_recording = false;
+        engine_frame_recording_flag = false;
         rspq_queue_run(fq_queue[fq_cur]);
         fq_done[fq_cur] = rspq_syncpoint_new();
-        fq_ran[fq_cur] = ++fq_serial;
+        fq_ran[fq_cur] = ++engine_frames_submitted;
         fq_cur = -1;
         for (int c = 0; c < pending_calls; c++)
             rdpq_call_deferred(pending_call[c].fn, pending_call[c].arg);
@@ -537,7 +537,7 @@ void engine_run(const EngineApp *app) {
         uint32_t t_wait = TICKS_READ();
         surface_t *fb = display_get();
         profiler_record(PROF_WAIT_DISPLAY, TICKS_DISTANCE(t_wait, TICKS_READ()));
-        frame_fb = fb;
+        engine_current_fb = fb;
         audio_poll(SND_POLL_AFTER_DISPLAY, dt);
 
         // Input as of the vblank display_get() woke on (input.h), then the

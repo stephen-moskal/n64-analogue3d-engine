@@ -2,6 +2,8 @@ name: build
 
 # Builds the debug and release ROMs, runs the host unit tests and the
 # ROM/RAM budget check, and uploads the ROMs + symbols (ROADMAP_v2 P1.9).
+# Tiny3D (the submodule external/tiny3d) is built from the checkout inside
+# the container by tools/ci_build.sh (tools/t3d_build.sh): no other download.
 # Hardware verification (Analogue 3D) and benchmark captures stay manual:
 # see docs/BENCHMARKS.md and tools/bench_compare.py.
 
@@ -17,7 +19,7 @@ jobs:
     container: ghcr.io/dragonminded/libdragon:preview
     timeout-minutes: 20
     steps:
-      - name: Checkout (with the libdragon submodule)
+      - name: Checkout (with the libdragon and Tiny3D submodules)
         uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -43,6 +45,8 @@ jobs:
           path: |
             engine.z64
             engine-debug.z64
+            t3d.z64
+            t3d-debug.z64
             build/*/*.elf.sym
             build/*/*.map
           if-no-files-found: warn

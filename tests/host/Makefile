@@ -30,6 +30,7 @@ ENGINE_SRCS := \
 	$(SRC)/engine/instance_table.c \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
+	$(SRC)/model/model_ring.c \
 	$(SRC)/physics/physics.c \
 	$(SRC)/render/anim_sprite.c \
 	$(SRC)/render/atmosphere_preset.c \

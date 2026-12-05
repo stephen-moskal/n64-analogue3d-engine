@@ -81,7 +81,7 @@ winget installs the portable build under `%LOCALAPPDATA%\Microsoft\WinGet\Packag
 
 ### 6. Clone and fix line endings (important)
 
-The container is Linux: `make` and `bash` read `Makefile`, `n64.mk` and `build.sh` straight from the bind-mounted working tree, and **CRLF line endings break them**. Git for Windows defaults to `core.autocrlf=true`. The repo's `.gitattributes` forces LF for the project files, but the libdragon submodule has its own attributes, so configure both once:
+The container is Linux: `make` and `bash` read `Makefile`, `n64.mk` and `build.sh` straight from the bind-mounted working tree, and **CRLF line endings break them**. Git for Windows defaults to `core.autocrlf=true`. The repo's `.gitattributes` forces LF for the project files, but the two submodules, libdragon and Tiny3D (`external/tiny3d`, [below](#tiny3d-the-second-render-path)), have their own attributes, so configure all three once:
 
 ```powershell
 git clone --recurse-submodules https://github.com/<you>/n64-analogue3d-engine.git
@@ -89,13 +89,16 @@ cd n64-analogue3d-engine
 
 git config core.autocrlf false; git config core.eol lf
 git -C libdragon config core.autocrlf false; git -C libdragon config core.eol lf
+git -C external/tiny3d config core.autocrlf false; git -C external/tiny3d config core.eol lf
 
 # re-checkout the working trees with LF (safe on a clean tree)
 git rm -r --cached -q . ; git reset --hard -q
 git -C libdragon rm -r --cached -q . ; git -C libdragon reset --hard -q
+git -C external/tiny3d rm -r --cached -q . ; git -C external/tiny3d reset --hard -q
 
 git ls-files --eol Makefile                    # want: i/lf  w/lf
 git -C libdragon ls-files --eol n64.mk         # want: i/lf  w/lf
+git -C external/tiny3d ls-files --eol Makefile # want: i/lf  w/lf
 ```
 
 (Alternative: `git config --global core.autocrlf false` before cloning.)
@@ -125,6 +128,22 @@ Expected build output (a first build also converts the assets with `[SPRITE]` / 
 The release build goes to `build/release/`; `libdragon make BENCH=1` (a ROM that boots into the benchmark) to `build/debug-bench/` and `engine-debug-bench.z64`.
 
 `libdragon make` does **not** rebuild libdragon itself; after changing the submodule (or its commit) run `libdragon install`, then `libdragon make clean` so the generated assets are rebuilt with the matching tools.
+
+### Tiny3D (the second render path)
+
+[Tiny3D](https://github.com/HailToDodongo/tiny3d) (MIT) is the optional second render path ([RENDER_PATHS.md](RENDER_PATHS.md)): the git submodule `external/tiny3d`, pinned by commit. Only builds that switch it on need it (`libdragon make T3D=1`, `libdragon make GAME=examples/t3d`, a game with `GAME_T3D := 1`); the default build never reads it.
+
+```powershell
+git submodule update --init external/tiny3d     # a checkout cloned without --recurse-submodules
+# Windows: give the new submodule LF line endings before the first build (step 6 does this for a fresh clone)
+git -C external/tiny3d config core.autocrlf false; git -C external/tiny3d config core.eol lf
+git -C external/tiny3d rm -r --cached -q . ; git -C external/tiny3d reset --hard -q
+libdragon make GAME=examples/t3d                # builds Tiny3D the first time, then the example
+```
+
+There is nothing to install. `tools/t3d_build.sh` (the Makefile runs it in the container when the library is missing or older than Tiny3D's sources, the script or the installed libdragon) builds Tiny3D with its own Makefile in its own tree and packs its objects into `build/t3d/libt3d.a`; `libdragon exec bash tools/t3d_build.sh importer` builds its glTF importer, `gltf_to_t3d`, the same way (CI builds both: `all`). It never runs Tiny3D's `make install`, so the container stays as every other checkout expects it. Tiny3D writes generated headers and objects into its own tree, all covered by its `.gitignore`: `git -C external/tiny3d status` stays clean. After a libdragon upgrade (`libdragon install`) the next build starts Tiny3D clean by itself; `libdragon exec bash tools/t3d_build.sh clean` removes its output by hand (`libdragon make clean` leaves it).
+
+A build with Tiny3D on in a checkout without the submodule stops with `T3D: external/tiny3d is empty: git submodule update --init external/tiny3d`.
 
 ### 8. Run
 
@@ -172,7 +191,7 @@ Apple Silicon: the image is linux/amd64 and runs under Rosetta; builds are a lit
 
 **`docker: error during connect` / "WSL2 is unable to start since virtualization is not enabled".** Docker Desktop is not running, or the reboot after `wsl --install` has not happened, or virtualization is off in firmware. `wsl --status` should report default version 2.
 
-**`make: *** missing separator`, paths ending in `\r`, `bad interpreter: ^M`.** CRLF line endings reached the container. Redo step 6, including the submodule.
+**`make: *** missing separator`, paths ending in `\r`, `bad interpreter: ^M`.** CRLF line endings reached the container. Redo step 6, including the submodules.
 
 **`n64.mk: No such file` / `mips64-elf-gcc: not found`.** The container has no libdragon installed: run `libdragon init` (or `libdragon install`).
 

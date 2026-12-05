@@ -21,9 +21,22 @@
 #      Fonts (.font64) are not in the list: the engine ships its own UI fonts
 #      and names their default paths (src/ui/text.c), and a font path cannot
 #      be told apart from a game's by its name.
+#   5. includes one of Tiny3D's headers (<t3d/...>) outside src/MODEL_DIR/, or
+#      inside it anywhere but its wrapper (T3D_WRAPPER): Tiny3D is optional
+#      and the Makefile gives its include path to the module and the game
+#      only (Phase 4 T1, docs/RENDER_PATHS.md);
+#   6. outside src/MODEL_DIR/, includes one of the module's headers or names
+#      one of the identifiers its headers declare (model_*, MODEL_*, Model*)
+#      anywhere but where ENGINE_T3D's value is tested true: the branch of
+#      `#if ENGINE_T3D` (also `== 1`, `!= 0`, or `&&` with other terms) or the
+#      `#else` of `#if !ENGINE_T3D` (`== 0`, `!= 1`). The module is compiled
+#      only when Tiny3D is on, and the Makefile defines ENGINE_T3D in every
+#      build (0 or 1), so `#ifdef ENGINE_T3D`, `defined(ENGINE_T3D)` alone,
+#      `#ifndef`'s `#else` and any condition with `||` guard nothing.
+#      Comments and strings do not count.
 #
-#   tools/check_boundary.sh                  rules 1 and 4 (CI: the Tools group)
-#   tools/check_boundary.sh build/debug      rules 1-4 against that build's objects
+#   tools/check_boundary.sh                  rules 1 and 4-6 (CI: the Tools group)
+#   tools/check_boundary.sh build/debug      rules 1-6 (2 and 3 read that build's objects)
 #   tools/check_boundary.sh build/games/minimal/debug --game-objects game
 #                                            the same for a game outside src/ (make
 #                                            GAME=<dir>): its objects are <build>/game/
@@ -50,6 +63,10 @@ GAME_ROOTS="examples"     # games in directories of their own (make GAME=<dir>):
 # Rule 4: the extensions of the files a game ships under rom:/ (sprites,
 # meshes, sprite sheets, dialog banks, sounds, tracker music, Tiny3D models)
 ASSET_EXTS="sprite|mesh|anim|dlg|wav64|xm64|ym64|t3dm"
+# Rules 5 and 6: the engine's Tiny3D module and its one file that includes
+# Tiny3D's headers (relative to src/)
+MODEL_DIR="model"
+T3D_WRAPPER="model/model_t3d.h"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build=""
@@ -152,6 +169,99 @@ check_asset_paths() {
         }' "${files[@]}")" || { echo "check_boundary: awk failed"; return 1; }
     if [ -n "$hits" ]; then
         echo "check_boundary: engine files name the game's asset files (the game passes them in):"
+        printf '%s\n' "$hits" | report "$tree"
+        return 1
+    fi
+    return 0
+}
+
+# Rule 5: Tiny3D's headers, outside the module or outside its wrapper
+check_t3d_includes() {
+    local tree="$1" files=() hits rc=0 f rel out=""
+    mapfile -d '' files < <(engine_sources "$tree")
+    for f in "${files[@]}"; do
+        rel="${f#"$tree/src/"}"
+        [ "$rel" = "$T3D_WRAPPER" ] && continue
+        hits="$(grep -nHE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]t3d/' "$f")" || rc=$?
+        [ $rc -le 1 ] || { echo "check_boundary: grep failed ($rc)"; return 1; }
+        rc=0
+        [ -n "$hits" ] && out="$out$hits"$'\n'
+    done
+    if [ -n "$out" ]; then
+        echo "check_boundary: Tiny3D's headers included outside src/$T3D_WRAPPER (include it, or model/model.h, in src/$MODEL_DIR/ or a game):"
+        printf '%s' "$out" | report "$tree"
+        return 1
+    fi
+    return 0
+}
+
+# Rule 6: the module's headers and identifiers outside `#if ENGINE_T3D`
+# (comments and strings removed; the identifiers are those its headers name)
+check_model_refs() {
+    local tree="$1" files=() others=() f hits ids
+    [ -d "$tree/src/$MODEL_DIR" ] || return 0
+    mapfile -d '' files < <(engine_sources "$tree")
+    for f in "${files[@]}"; do
+        case "${f#"$tree/src/"}" in "$MODEL_DIR"/*) ;; *) others+=("$f") ;; esac
+    done
+    [ ${#others[@]} -gt 0 ] || return 0
+    ids="$(find "$tree/src/$MODEL_DIR" -maxdepth 1 -name '*.h' -print0 | xargs -0 cat | \
+           sed -e 's://.*$::' | grep -oE '\b(model_[a-z0-9_]+|MODEL_[A-Z0-9_]+|Model[A-Z][A-Za-z0-9_]*)\b' | sort -u | tr '\n' ' ')"
+    hits="$(awk -v IDS="$ids" -v MODDIR="$MODEL_DIR" '
+        BEGIN { n = split(IDS, l, " "); for (i = 1; i <= n; i++) if (l[i] != "") id[l[i]] = 1 }
+        function guarded(   i) { for (i = 1; i <= depth; i++) if ((kind[i] == "pos" && !inelse[i]) || (kind[i] == "neg" && inelse[i])) return 1; return 0 }
+        # What an #if or #elif condition says about ENGINE_T3D, which every
+        # build defines (0 or 1): "pos" when its branch needs it 1, "neg" when
+        # its #else does, "none" otherwise (defined() is always true, and a
+        # condition with || needs neither)
+        function kind_of(cond,   c) {
+            c = cond
+            sub(/^(el)?if[ \t]*/, "", c)
+            if (c ~ /\|\|/) return "none"
+            gsub(/defined[ \t]*\([ \t]*ENGINE_T3D[ \t]*\)/, "1", c)
+            gsub(/defined[ \t]+ENGINE_T3D/, "1", c)
+            if (c !~ /ENGINE_T3D/) return "none"
+            if (c ~ /![ \t]*\(?[ \t]*ENGINE_T3D/ || c ~ /ENGINE_T3D[ \t]*(==[ \t]*0|!=[ \t]*1)/)
+                return (c ~ /&&/) ? "none" : "neg"
+            return "pos"
+        }
+        FNR == 1 { in_block = 0; depth = 0; pp = 0 }
+        {
+            line = $0
+            # A preprocessor line: conditionals move the stack, includes are checked
+            if (!pp && line ~ /^[ \t]*#/) {
+                d = line; sub(/^[ \t]*#[ \t]*/, "", d)
+                if (d ~ /^ifn?def[ \t]/)     { depth++; kind[depth] = "none"; inelse[depth] = 0 }
+                else if (d ~ /^if[ \t(!]/)   { depth++; kind[depth] = kind_of(d); inelse[depth] = 0 }
+                else if (d ~ /^elif/ && depth) { kind[depth] = kind_of(d); inelse[depth] = 0 }
+                else if (d ~ /^else/ && depth) { inelse[depth] = !inelse[depth] }
+                else if (d ~ /^endif/ && depth) { depth-- }
+                else if (d ~ ("^include[ \t]*[<\"]([^\">]*/)?" MODDIR "/") && !guarded())
+                    print FILENAME ":" FNR ": includes the module outside #if ENGINE_T3D"
+                pp = (line ~ /\\$/)
+                next
+            }
+            if (pp) { pp = (line ~ /\\$/); next }
+            # Code: comments and strings out, then the identifiers
+            out = ""; i = 1; n = length(line)
+            while (i <= n) {
+                c = substr(line, i, 1); d = substr(line, i, 2)
+                if (in_block) { if (d == "*/") { in_block = 0; i += 2 } else i++; continue }
+                if (d == "/*") { in_block = 1; i += 2; continue }
+                if (d == "//") break
+                if (c == "\"" || c == "\047") {
+                    q = c; i++
+                    while (i <= n) { c = substr(line, i, 1); if (c == "\\") { i += 2; continue } i++; if (c == q) break }
+                    out = out " "; continue
+                }
+                out = out c; i++
+            }
+            if (guarded()) next
+            k = split(out, tok, /[^A-Za-z0-9_]+/)
+            for (t = 1; t <= k; t++) if (tok[t] in id) { print FILENAME ":" FNR ": " tok[t] " outside #if ENGINE_T3D"; break }
+        }' "${others[@]}")" || { echo "check_boundary: awk failed"; return 1; }
+    if [ -n "$hits" ]; then
+        echo "check_boundary: engine files use the Tiny3D module (src/$MODEL_DIR/, compiled only with Tiny3D) outside #if ENGINE_T3D:"
         printf '%s\n' "$hits" | report "$tree"
         return 1
     fi
@@ -261,6 +371,8 @@ run_checks() {
     local tree="$1" dir="$2" symfile="$3" status=0 tmp=""
     check_includes "$tree" || status=1
     check_asset_paths "$tree" || status=1
+    check_t3d_includes "$tree" || status=1
+    check_model_refs "$tree" || status=1
     if [ -n "$dir" ] || [ -n "$symfile" ]; then
         if [ -z "$symfile" ]; then
             tmp="$(mktemp)"
@@ -359,6 +471,62 @@ static const char c = '"';
 EOF
     expect pass "asset paths in comments; a directory, a prefix, a font, an escaped quote (rule 4)"
     rm "$t/src/render/tex.c"
+    # Rules 5 and 6: the Tiny3D module, its wrapper, and code outside it
+    mkdir -p "$t/src/$MODEL_DIR"
+    printf '#include <t3d/t3d.h>\n' > "$t/src/$T3D_WRAPPER"
+    printf '#include "%s"\ntypedef struct { int n; } ModelStats;\n#define MODEL_FRAME_MATRICES 128\nbool model_pass_begin(void);\n' \
+        "$(basename "$T3D_WRAPPER")" > "$t/src/$MODEL_DIR/model.h"
+    printf '#include "model.h"\nbool model_pass_begin(void) { return 1; }\n' > "$t/src/$MODEL_DIR/model.c"
+    expect pass "the module and its wrapper"
+    printf '#include <t3d/t3dmath.h>\n' > "$t/src/$MODEL_DIR/extra.h"
+    expect fail "a second file of the module that includes Tiny3D (rule 5)"
+    rm "$t/src/$MODEL_DIR/extra.h"
+    printf '#if ENGINE_T3D\n#include <t3d/t3d.h>\n#endif\n' > "$t/src/render/bad.c"
+    expect fail "Tiny3D included by another engine directory, even under ENGINE_T3D (rule 5)"
+    printf '#include "../%s/model.h"\n' "$MODEL_DIR" > "$t/src/render/bad.c"
+    expect fail "the module included outside #if ENGINE_T3D (rule 6)"
+    printf 'void f(void) {\n    model_pass_begin();\n}\n' > "$t/src/render/bad.c"
+    expect fail "a module function called outside #if ENGINE_T3D (rule 6)"
+    printf 'static int n = MODEL_FRAME_MATRICES;\n' > "$t/src/render/bad.c"
+    expect fail "a module limit outside #if ENGINE_T3D (rule 6)"
+    printf '#if !ENGINE_T3D\nstatic int n;\n#else\nstatic int n = MODEL_FRAME_MATRICES;\n#endif\n' > "$t/src/render/bad.c"
+    expect pass "a module limit in the #else of #if !ENGINE_T3D (rule 6)"
+    cat > "$t/src/render/bad.c" <<'EOF'
+#include "../model/model_none.h"
+#if defined(ENGINE_T3D) && ENGINE_T3D
+#include "../model/model.h"
+#if ENGINE_DEBUG
+static ModelStats s;            // nested in another #if
+#endif
+void f(void) { model_pass_begin(); }
+#else
+// model_pass_begin() in a comment, "model_pass_begin" in a string
+static void model_point(void) {}  /* a name of its own: not the module's */
+#endif
+EOF
+    expect fail "an include of the module before the #if (rule 6)"
+    tail -n +2 "$t/src/render/bad.c" > "$t/bad.tmp" && mv "$t/bad.tmp" "$t/src/render/bad.c"
+    expect pass "the module under #if ENGINE_T3D, nested #if, comments, strings, a name of its own (rule 6)"
+    printf '#if ENGINE_T3D\nvoid f(void) { model_pass_begin(); }\n#endif\nvoid g(void) { model_pass_begin(); }\n' \
+        > "$t/src/render/bad.c"
+    expect fail "a module call after the #endif (rule 6)"
+    printf '#ifdef ENGINE_T3D\nvoid f(void) { model_pass_begin(); }\n#endif\n' > "$t/src/render/bad.c"
+    expect fail "#ifdef ENGINE_T3D, true in every build, guards nothing (rule 6)"
+    printf '#if defined(ENGINE_T3D)\nvoid f(void) { model_pass_begin(); }\n#endif\n' > "$t/src/render/bad.c"
+    expect fail "defined(ENGINE_T3D) alone guards nothing (rule 6)"
+    printf '#ifndef ENGINE_T3D\nstatic int n;\n#else\nvoid f(void) { model_pass_begin(); }\n#endif\n' > "$t/src/render/bad.c"
+    expect fail "the #else of #ifndef ENGINE_T3D guards nothing (rule 6)"
+    printf '#if ENGINE_T3D || ENGINE_DEBUG\nvoid f(void) { model_pass_begin(); }\n#endif\n' > "$t/src/render/bad.c"
+    expect fail "a condition with || guards nothing (rule 6)"
+    printf '#if ENGINE_DEBUG && ENGINE_T3D == 1\nvoid f(void) { model_pass_begin(); }\n#elif ENGINE_T3D\nstatic ModelStats s;\n#endif\n' \
+        > "$t/src/render/bad.c"
+    expect pass "&& with a value test, and an #elif that tests it (rule 6)"
+    printf '#if !ENGINE_T3D && ENGINE_DEBUG\nstatic int n;\n#else\nvoid f(void) { model_pass_begin(); }\n#endif\n' \
+        > "$t/src/render/bad.c"
+    expect fail "the #else of a negation with && guards nothing (rule 6)"
+    printf '#if ENGINE_T3D == 0\nstatic int n;\n#else\nvoid f(void) { model_pass_begin(); }\n#endif\n' > "$t/src/render/bad.c"
+    expect pass "the #else of ENGINE_T3D == 0 (rule 6)"
+    rm -r "$t/src/render/bad.c" "$t/src/$MODEL_DIR"
     expect pass "the tree clean again"
     # A game outside src/ (make GAME=<dir>): its objects anywhere under
     # <build>/game/, the engine's beside them as usual

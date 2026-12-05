@@ -20,6 +20,17 @@
 #                         tour once -> engine-debug-showcase.z64 (build/debug-showcase;
 #                         docs/SHOWCASE.md)
 #
+# Tiny3D, the second render path (any game; docs/RENDER_PATHS.md):
+#   make T3D=1            compiles src/model/ and links Tiny3D (external/tiny3d, built by
+#                         tools/t3d_build.sh) -> engine-debug-t3d.z64 (own build dir:
+#                         build/debug-t3d), beside the build without it
+#   GAME_T3D := 1         in a game's game.mk: the game draws with Tiny3D, always on
+#                         (make GAME=examples/t3d -> t3d-debug.z64)
+#   make T3D=1 T3D_KEEP=1 ... and the module's functions linked though no code calls
+#                         them (a game that never calls them links none of Tiny3D): the
+#                         twin of a game that draws with it, for the layout check
+#                         (tools/layout_twin.py) -> engine-debug-t3dkeep.z64 (build/debug-t3dkeep)
+#
 # Engine measurement builds (any game):
 #   make LAYOUT_PAD=448   moves every function and static variable that is not pinned
 #                         by 448 bytes: a layout-stability test (docs/HARDWARE.md, D34, D35)
@@ -56,7 +67,14 @@ TOUR_SUFFIX := $(if $(filter 1,$(TOUR)),-tour,)
 # views (SHOW rows) and sends a picture of it (src/scenes/showcase_scene.c).
 # Own directory and ROM too.
 SHOWCASE_SUFFIX := $(if $(filter 1,$(SHOWCASE)),-showcase,)
-VARIANT_SUFFIX := $(BENCH_SUFFIX)$(TOUR_SUFFIX)$(SHOWCASE_SUFFIX)
+# T3D=1: Tiny3D switched on from the command line (the build switch below,
+# "Tiny3D"). Own directory and ROM too, so that the same game's builds with
+# and without it exist side by side (a twin comparison needs both ROMs);
+# T3D_KEEP=1 too (-t3dkeep)
+T3D ?= 0
+T3D_KEEP ?= 0
+T3D_SUFFIX := $(if $(filter 1,$(T3D)),-t3d$(if $(filter 1,$(T3D_KEEP)),keep),)
+VARIANT_SUFFIX := $(BENCH_SUFFIX)$(TOUR_SUFFIX)$(SHOWCASE_SUFFIX)$(T3D_SUFFIX)
 
 SOURCE_DIR = src
 
@@ -88,6 +106,8 @@ SOURCE_DIR = src
 #   GAME_ASSETS        the folder its assets are converted from (default: <dir>/assets)
 #   GAME_DEBUG_ASSETS  files built under $(DEBUG_FS)/ by rules of its own and packed
 #                      into its debug ROMs only (the demo: its benchmark's extra data)
+#   GAME_T3D           1: the game draws with Tiny3D, which is then always on for it
+#                      (the build switch below, "Tiny3D")
 GAME ?= demo
 game_error = $(error GAME=$(GAME): $(1))
 ifeq ($(strip $(GAME)),)
@@ -164,6 +184,64 @@ GAME_SAVETYPE     ?= none
 GAME_SRCS         ?= $(wildcard $(GAME_DIR)/*.c $(GAME_DIR)/*/*.c)
 GAME_ASSETS       ?= $(GAME_DIR)/assets
 GAME_DEBUG_ASSETS ?=
+GAME_T3D          ?= 0
+
+# ---- Tiny3D, the second render path (docs/RENDER_PATHS.md) ----------------
+# On with T3D=1 (any game, its own build directory: VARIANT_SUFFIX above) or
+# with GAME_T3D := 1 in a game's game.mk (a game whose code draws with it:
+# always on, no suffix, no build without it). Then:
+#   - ENGINE_T3D is 1 (0 otherwise) and src/model/ is compiled: the engine's
+#     module that runs Tiny3D's passes (model_*); without T3D it is not built;
+#   - Tiny3D's headers (external/tiny3d/src) are on the include path of
+#     src/model/ and of the game's own files only (tools/check_boundary.sh
+#     keeps every other engine directory off them);
+#   - Tiny3D is built by tools/t3d_build.sh (its own Makefiles, never
+#     installed) into build/t3d/libt3d.a, an archive linked before libdragon:
+#     a member is linked only when the game's code reaches it, so Tiny3D
+#     switched on and not called costs nothing;
+#   - engine.ld places Tiny3D's sections last in each output section
+#     (src/engine/hot_data.ld, "Tiny3D"), so that the engine's, the game's and
+#     libdragon's code and data keep the colours they have without it
+#     (tools/layout_twin.py compares the two builds).
+ifneq ($(filter-out 0 1,$(T3D) $(GAME_T3D)),)
+$(error T3D and GAME_T3D are 0 or 1 (got T3D=$(T3D), GAME_T3D=$(GAME_T3D)))
+endif
+# A game with GAME_T3D := 1 has Tiny3D on in every build: T3D on its command
+# line could only name a second, -t3d build directory of the same build (or
+# ask for one without Tiny3D, which it cannot have)
+ifeq ($(GAME_T3D)$(origin T3D),1command line)
+ifeq ($(T3D),1)
+$(error GAME=$(GAME) has Tiny3D always on (GAME_T3D := 1 in its game.mk): build it without T3D=1)
+else
+$(error GAME=$(GAME) draws with Tiny3D (GAME_T3D := 1 in its game.mk): it has no build without it)
+endif
+endif
+T3D_ON  := $(if $(filter 1,$(T3D) $(GAME_T3D)),1,0)
+T3D_DIR := external/tiny3d
+T3D_LIB :=
+ifeq ($(T3D_ON),1)
+ifeq ($(wildcard $(T3D_DIR)/Makefile),)
+$(error T3D: $(T3D_DIR) is empty: git submodule update --init $(T3D_DIR) (docs/SETUP.md))
+endif
+T3D_LIB := build/t3d/libt3d.a
+T3D_CFLAGS := -I$(T3D_DIR)/src
+endif
+CFLAGS += -DENGINE_T3D=$(T3D_ON)
+# T3D_KEEP=1 (with T3D=1): the module's public functions (src/model/model.h)
+# are roots of the link, so what they reach of Tiny3D is linked as in a game
+# that calls them. A measurement build: the layout check needs a twin that
+# contains Tiny3D, and the demo does not call it. A function added to
+# model.h goes here too
+T3D_KEEP_SYMBOLS := model_start model_release model_pass_begin model_pass_end model_frame_matrix model_stats
+ifeq ($(T3D_KEEP),1)
+ifeq ($(GAME_T3D),1)
+$(error GAME=$(GAME) calls the Tiny3D module (GAME_T3D := 1): it links what it calls, T3D_KEEP is for a game that does not)
+endif
+ifneq ($(T3D),1)
+$(error T3D_KEEP=1 keeps the module of a T3D=1 build: add T3D=1)
+endif
+N64_LDFLAGS += $(addprefix --undefined=,$(T3D_KEEP_SYMBOLS))
+endif
 
 # What a game's settings may hold (the demo's are known good)
 ifneq ($(findstring ",$(GAME_TITLE))$(findstring `,$(GAME_TITLE))$(findstring \,$(GAME_TITLE)),)
@@ -243,8 +321,13 @@ REMOTE_POLL ?= 0
 CFLAGS += -DENGINE_REMOTE_POLL=$(REMOTE_POLL)
 
 # make does not track CFLAGS: the option values are kept in a stamp file,
-# rewritten only when they change, that every object and the DFS depend on
-BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS))
+# rewritten only when they change, that every object and the DFS depend on.
+# SOURCE_DATE_EPOCH (from the environment) fixes __DATE__ and __TIME__, which
+# are compiled into the log's first row: builds that should be compared
+# symbol by symbol set the same one (tools/ci_build.sh, tools/layout_twin.py;
+# two files compiled in different seconds keep two time strings, 16 bytes
+# more of read-only data)
+BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS))
 OPTIONS_STAMP := $(BUILD_DIR)/options.stamp
 $(shell mkdir -p $(BUILD_DIR) && (echo '$(BUILD_OPTIONS)' | cmp -s - $(OPTIONS_STAMP) || echo '$(BUILD_OPTIONS)' > $(OPTIONS_STAMP)))
 # The ROM header's settings: a change rewrites the ROM, not the objects
@@ -265,9 +348,11 @@ endif
 # its own files included, linked in the order every demo build before had.
 # Another game: the engine's files, then the game's, whose objects go to
 # $(BUILD_DIR)/game/ (tools/check_boundary.sh --game-objects game).
-ENGINE_SRCS := $(filter-out $(SOURCE_DIR)/scenes/%,$(wildcard $(SOURCE_DIR)/*/*.c))
+# src/model/ is not among them: with Tiny3D on, its objects are packed into
+# an archive (MODEL_LIB, below), linked only as far as the game calls them.
+ENGINE_SRCS := $(filter-out $(SOURCE_DIR)/scenes/% $(SOURCE_DIR)/model/%,$(wildcard $(SOURCE_DIR)/*/*.c))
 ifeq ($(GAME),demo)
-SRCS := $(wildcard $(SOURCE_DIR)/*.c $(SOURCE_DIR)/*/*.c)
+SRCS := $(filter-out $(SOURCE_DIR)/model/%,$(wildcard $(SOURCE_DIR)/*.c $(SOURCE_DIR)/*/*.c))
 OBJS := $(SRCS:$(SOURCE_DIR)/%.c=$(BUILD_DIR)/%.o)
 GAME_OBJS :=
 else
@@ -275,6 +360,41 @@ GAME_OBJS := $(GAME_SRCS:$(GAME_DIR)/%.c=$(BUILD_DIR)/game/%.o)
 OBJS := $(ENGINE_SRCS:$(SOURCE_DIR)/%.c=$(BUILD_DIR)/%.o) $(GAME_OBJS)
 endif
 $(OBJS): $(OPTIONS_STAMP)
+
+# The module src/model/, an archive like Tiny3D's: an object file is always
+# linked whole and its references pull in Tiny3D's members (and the libm ones
+# they name, in another order), even where --gc-sections then drops every
+# function; an archive member is linked only when the game calls into it, so
+# a game with Tiny3D on that never calls the module is its twin's image
+MODEL_OBJS :=
+MODEL_LIB  :=
+ifeq ($(T3D_ON),1)
+MODEL_OBJS := $(patsubst $(SOURCE_DIR)/%.c,$(BUILD_DIR)/%.o,$(wildcard $(SOURCE_DIR)/model/*.c))
+MODEL_LIB  := $(BUILD_DIR)/model/libmodel.a
+$(MODEL_OBJS): $(OPTIONS_STAMP)
+$(MODEL_LIB): $(MODEL_OBJS)
+	@echo "    [AR] $@"
+	@rm -f $@ && $(N64_AR) rcsD $@ $^
+endif
+
+# Tiny3D's headers: the module's objects and the game's own (the demo's are
+# src/main.c and src/scenes/), no other engine directory
+ifeq ($(T3D_ON),1)
+$(BUILD_DIR)/model/%.o: CFLAGS += $(T3D_CFLAGS)
+ifeq ($(GAME),demo)
+$(BUILD_DIR)/main.o: CFLAGS += $(T3D_CFLAGS)
+$(BUILD_DIR)/scenes/%.o: CFLAGS += $(T3D_CFLAGS)
+else
+$(BUILD_DIR)/game/%.o: CFLAGS += $(T3D_CFLAGS)
+endif
+# The library, rebuilt when a source of Tiny3D's, the script or the installed
+# libdragon is newer (tools/t3d_build.sh; its generated headers are outputs)
+T3D_SRCS := $(filter-out %/rsp_tiny3d.h %/rsp_tinypx.h,$(wildcard $(T3D_DIR)/Makefile \
+            $(T3D_DIR)/src/t3d/*.c $(T3D_DIR)/src/t3d/*.h $(T3D_DIR)/src/t3d/rsp/*.S \
+            $(T3D_DIR)/src/t3d/rsp/*.inc $(T3D_DIR)/src/t3d/rsp/*.rspl $(T3D_DIR)/src/t3d/rsp/inc/*))
+$(T3D_LIB): $(T3D_SRCS) tools/t3d_build.sh $(N64_LIBDIR)/libdragon.a
+	@bash tools/t3d_build.sh lib
+endif
 
 $(BUILD_DIR)/game/%.o: $(GAME_DIR)/%.c
 	@mkdir -p $(dir $@)
@@ -412,17 +532,20 @@ $(GAME_FS)/audio/music/%.xm64: $(GAME_ASSETS)/audio/music/%.xm
 # D-cache, away from the render stack (src/engine/hot_data.ld). The link script
 # is libdragon's n64.ld with both inserted by src/engine/engine_ld.awk; it is
 # regenerated when any of them changes, and the build fails if an anchor is
-# missing. tools/hot_text.py and tools/hot_data.py check the result.
+# missing. tools/hot_text.py and tools/hot_data.py check the result. The same
+# script places Tiny3D and src/model/ last in each output section
+# (src/engine/tail.ld; empty parts in a build without them).
 ENGINE_LD    := $(BUILD_DIR)/engine.ld
 HOT_TEXT_LD  := $(SOURCE_DIR)/engine/hot_text.ld
 HOT_DATA_LD  := $(SOURCE_DIR)/engine/hot_data.ld
+TAIL_LD      := $(SOURCE_DIR)/engine/tail.ld
 ENGINE_LD_AWK := $(SOURCE_DIR)/engine/engine_ld.awk
 N64_LDFLAGS  := $(subst -Tn64.ld,-T$(ENGINE_LD),$(N64_LDFLAGS))
 
-$(ENGINE_LD): $(N64_LIBDIR)/n64.ld $(HOT_TEXT_LD) $(HOT_DATA_LD) $(ENGINE_LD_AWK)
+$(ENGINE_LD): $(N64_LIBDIR)/n64.ld $(HOT_TEXT_LD) $(HOT_DATA_LD) $(TAIL_LD) $(ENGINE_LD_AWK)
 	@mkdir -p $(dir $@)
 	@echo "    [LDSCRIPT] $@"
-	@awk -v hot_text="$(HOT_TEXT_LD)" -v hot_data="$(HOT_DATA_LD)" -f $(ENGINE_LD_AWK) \
+	@awk -v hot_text="$(HOT_TEXT_LD)" -v hot_data="$(HOT_DATA_LD)" -v tail="$(TAIL_LD)" -f $(ENGINE_LD_AWK) \
 		$(N64_LIBDIR)/n64.ld > $@.tmp && mv $@.tmp $@
 
 $(ROM_NAME).z64: $(BUILD_DIR)/$(ROM_NAME).dfs $(ROM_STAMP)
@@ -445,7 +568,10 @@ endif
 $(N64_MKDFS_ROOT):
 	@mkdir -p $@
 
-$(BUILD_DIR)/$(ROM_NAME).elf: $(OBJS) $(ENGINE_LD)
+# (Tiny3D on: n64.mk links the .a prerequisites after the objects, in this
+# order, and before libdragon: the module, which calls Tiny3D, which calls
+# libdragon)
+$(BUILD_DIR)/$(ROM_NAME).elf: $(OBJS) $(ENGINE_LD) $(MODEL_LIB) $(T3D_LIB)
 
 # Header dependency tracking (n64.mk compiles with -MMD). -MP adds an empty
 # rule per header to each .d file, and the pattern rule below covers .d files
@@ -459,9 +585,10 @@ $(GAME_DIR)/%.h: ;
 # Only the variants' folders: build/ also holds console logs, pictures and
 # CSVs of benchmark runs, which a clean must not take with it. Each game's
 # clean takes its own folders and ROMs only: the ROM names of every variant
-# (<rom>[-debug][-bench][-tour][-showcase].z64), not a pattern that could
-# match another game's
-rom_variants = $(foreach d,X -debug,$(foreach b,X -bench,$(foreach t,X -tour,$(foreach s,X -showcase,$(d)$(b)$(t)$(s)))))
+# (<rom>[-debug][-bench][-tour][-showcase][-t3d|-t3dkeep].z64), not a pattern that could
+# match another game's. Tiny3D's own build output (build/t3d/, shared by every
+# game) stays: tools/t3d_build.sh clean
+rom_variants = $(foreach d,X -debug,$(foreach b,X -bench,$(foreach t,X -tour,$(foreach s,X -showcase,$(foreach k,X -t3d -t3dkeep,$(d)$(b)$(t)$(s)$(k))))))
 GAME_ROMS    = $(foreach v,$(rom_variants),$(GAME_ROM)$(subst X,,$(v)).z64)
 ifeq ($(GAME),demo)
 clean:

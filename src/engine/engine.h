@@ -118,6 +118,10 @@ surface_t *engine_zbuf(void);
 // The framebuffer the current frame draws into, from display_get() until the
 // next frame (diagnostics: the benchmark logs where the framebuffers are)
 const surface_t *engine_framebuffer(void);
+// The same, read inline, for optional modules (src/model/): see
+// engine_frame_serial_inline() in frame_queue.h for why. engine.c writes it
+extern const surface_t *engine_current_fb;
+static inline const surface_t *engine_framebuffer_inline(void) { return engine_current_fb; }
 
 // Bytes allocated first thing in engine_init() (make HEAP_PAD=N, a placement
 // test; 0 normally)

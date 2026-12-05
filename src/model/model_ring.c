@@ -1,0 +1,31 @@
+#include "model_ring.h"
+
+void model_ring_init(ModelRing *r, int depth, int per_frame) {
+    *r = (ModelRing){
+        .depth     = (uint16_t)(depth < 1 ? 1 : depth),
+        .per_frame = (uint16_t)(per_frame < 1 ? 1 : per_frame),
+    };
+}
+
+bool model_ring_frame(ModelRing *r, uint32_t serial, uintptr_t fb) {
+    if (r->seen && r->serial == serial && r->fb == fb) return false;
+    // The first frame takes segment 0; each later one the next, so a segment
+    // comes back after `depth` frames
+    r->segment = r->seen ? (uint16_t)((r->segment + 1) % r->depth) : 0;
+    r->seen = true;
+    r->serial = serial;
+    r->fb = fb;
+    r->used = 0;
+    r->passes = 0;
+    return true;
+}
+
+int model_ring_take(ModelRing *r) {
+    if (!r->seen || r->used >= r->per_frame) return -1;
+    return r->segment * r->per_frame + r->used++;
+}
+
+int model_ring_begin_pass(ModelRing *r, int max) {
+    if (!r->seen || r->passes >= max) return -1;
+    return r->passes++;
+}

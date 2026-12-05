@@ -1,0 +1,142 @@
+// The Tiny3D example's one scene (docs/RENDER_PATHS.md): a cube built in C
+// and drawn by Tiny3D, spinning above the engine's floor beside a pillar the
+// CPU path draws, and a line of text. Each frame draws the Tiny3D pass first
+// (scene_draw() has drawn the sky and cleared Z before on_draw), then the
+// CPU path: the floor here, the pillar (a scene object) after on_draw.
+
+#include "example.h"
+#include "engine/engine.h"
+#include "engine/util.h"
+#include "model/model.h"
+#include "render/floor.h"
+#include "render/mesh_defs.h"
+#include "ui/menu_driver.h"
+#include "ui/text.h"
+
+#define CUBE_HALF   32                  // the cube's half edge in vertex units (Tiny3D's are 16-bit integers)
+#define CUBE_SIZE   40.0f               // ... and in world units: the model matrix scales one to the other
+#define CUBE_FACES  6
+#define CUBE_VERTS  (CUBE_FACES * 4)    // flat faces: four corners of their own each
+#define SPIN_SPEED  1.2f                // radians per second
+
+// Each face: its outward normal, two axes in its plane with right x up =
+// normal, and its colour. Tiny3D's quads (a, b, c, d) are the triangles a-b-c
+// and d-c-b: corners -r-u, +r-u, -r+u, +r+u are counter-clockwise from outside
+static const struct { int8_t n[3], r[3], u[3]; uint32_t rgba; } faces[CUBE_FACES] = {
+    {{ 1, 0, 0}, { 0, 0, -1}, {0, 1,  0}, 0xD84838FF},
+    {{-1, 0, 0}, { 0, 0,  1}, {0, 1,  0}, 0x38B858FF},
+    {{ 0, 0, 1}, { 1, 0,  0}, {0, 1,  0}, 0x4870D8FF},
+    {{ 0, 0,-1}, {-1, 0,  0}, {0, 1,  0}, 0xE0C040FF},
+    {{ 0, 1, 0}, { 1, 0,  0}, {0, 0, -1}, 0xE8E8E8FF},
+    {{ 0,-1, 0}, { 1, 0,  0}, {0, 0,  1}, 0x9858C8FF},
+};
+
+static const ActionBinding bindings[] = { BIND(ACT_MENU, BTN_START) };
+static ActionContext  controls;
+static T3DVertPacked *cube_verts;       // uncached: the RSP reads them at every draw
+static rspq_block_t  *cube_block;       // the cube's Tiny3D commands, recorded once
+static float          spin;
+
+// False when the heap is out: no cube, nothing recorded or drawn
+static bool cube_build(void) {
+    cube_verts = malloc_uncached(sizeof(T3DVertPacked) * CUBE_VERTS / 2);   // two vertices per entry
+    if (!cube_verts) return false;
+    for (int f = 0; f < CUBE_FACES; f++) {
+        const T3DVec3 normal = {{faces[f].n[0], faces[f].n[1], faces[f].n[2]}};
+        for (int c = 0; c < 4; c++) {
+            const int v = f * 4 + c, sr = (c & 1) ? 1 : -1, su = (c & 2) ? 1 : -1;
+            int16_t *pos = t3d_vertbuffer_get_pos(cube_verts, v);
+            for (int k = 0; k < 3; k++)
+                pos[k] = (int16_t)((faces[f].n[k] + sr * faces[f].r[k] + su * faces[f].u[k]) * CUBE_HALF);
+            *t3d_vertbuffer_get_norm(cube_verts, v) = t3d_vert_pack_normal(&normal);
+            *t3d_vertbuffer_get_color(cube_verts, v) = faces[f].rgba;
+            int16_t *uv = t3d_vertbuffer_get_uv(cube_verts, v);
+            uv[0] = uv[1] = 0;
+        }
+    }
+    return true;
+}
+
+static void example_init(Scene *scene) {
+    mesh_defs_init();                   // the CPU path's built-in shapes
+    scene_add_object(scene, &SCENE_OBJECT(
+        .position = {-70.0f, FLOOR_Y + 60.0f, 0.0f}, .scale = {25.0f, 60.0f, 25.0f},
+        .mesh = mesh_defs_get_pillar()));
+    // Tiny3D starts here, outside a recorded frame; the cube's commands are
+    // recorded once and replayed by every frame's draw
+    if (model_start() && cube_build()) {
+        rspq_block_begin();
+        t3d_vert_load(cube_verts, 0, CUBE_VERTS);
+        t3d_quad_draw_unindexed(0, CUBE_FACES);
+        cube_block = rspq_block_end();
+    }
+    spin = 0.0f;
+
+    action_context_init(&controls, "Tiny3D", 0, CTX_CONSUME, bindings, ARRAY_LEN(bindings));
+    action_push_context(0, &controls);
+    menu_driver_begin(NULL, 0);
+}
+
+static void example_update(Scene *scene, float dt) {
+    (void)scene;
+    bool menu_open = menu_driver_update(ACT_MENU, true);
+    engine_options_apply(&example_engine_options);
+    if (!menu_open) spin += SPIN_SPEED * dt;
+}
+
+static void example_draw(Scene *scene) {
+    (void)scene;
+    // Tiny3D first. The cube's matrix changes every frame, so it comes from
+    // this frame's slots: the RSP reads it when it runs the draw, frames later
+    if (cube_block && model_pass_begin(scene_view_camera(), scene_view_light())) {
+        T3DMat4FP *m = model_frame_matrix();
+        if (m) {
+            const float scale[3] = {CUBE_SIZE / CUBE_HALF, CUBE_SIZE / CUBE_HALF, CUBE_SIZE / CUBE_HALF};
+            const float rot[3]   = {spin * 0.5f, spin, 0.0f};
+            const float pos[3]   = {70.0f, FLOOR_Y + 120.0f, 0.0f};
+            t3d_mat4fp_from_srt_euler(m, scale, rot, pos);
+            t3d_matrix_push(m);
+            rspq_block_run(cube_block);
+            t3d_matrix_pop(1);
+        }
+        model_pass_end();
+    }
+    // Then the CPU path: the floor, and after on_draw the scene's objects
+    floor_draw(scene_view_camera(), scene_view_light());
+}
+
+static void example_post_draw(Scene *scene) {
+    (void)scene;
+    TextBoxConfig line = { .x = 16, .y = 24, .font_id = FONT_UI_MONO, .color = RGBA32(0xFF, 0xFF, 0xFF, 0xFF) };
+    text_draw(&line, "Tiny3D cube, CPU-path pillar   Start: menu");
+    menu_driver_draw();
+}
+
+static void free_block(void *block) { rspq_block_free(block); }
+static void free_verts(void *verts) { free_uncached(verts); }
+
+static void example_cleanup(Scene *scene) {
+    (void)scene;
+    menu_driver_end();
+    action_pop_context(0, &controls);
+    // Frames still queued run the block and read the vertices: both go back
+    // to the heap once the RDP is past them, then the module's frame matrices
+    if (cube_block) engine_call_after_rdp(free_block, cube_block);
+    if (cube_verts) engine_call_after_rdp(free_verts, cube_verts);
+    cube_block = NULL;
+    cube_verts = NULL;
+    model_release();
+    mesh_defs_cleanup();
+}
+
+static Scene example_scene = {
+    .name         = "Tiny3D example",
+    .bg_color     = {0x30, 0x40, 0x60, 0xFF},
+    .on_init      = example_init,
+    .on_update    = example_update,
+    .on_draw      = example_draw,
+    .on_post_draw = example_post_draw,
+    .on_cleanup   = example_cleanup,
+};
+
+Scene *example_scene_get(void) { return &example_scene; }

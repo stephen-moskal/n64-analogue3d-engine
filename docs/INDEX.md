@@ -20,6 +20,7 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | build a mesh in C | [MESH_SYSTEM.md](MESH_SYSTEM.md#building) | [Add a mesh](EXTENDING.md#add-a-mesh) |
 | give a mesh levels of detail | [LOD.md](LOD.md#chains-from-files) | no recipe yet: [LOD.md](LOD.md#selection) |
 | draw many objects fast | [RENDERING.md](RENDERING.md#drawing-many-objects) (the engine's pinned paths: scene objects, the instance tables `render/instance.h`, the shadow passes), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#how-objects-are-drawn), [TEXTURES.md](TEXTURES.md#draw-order-by-texture) | [Draw many objects](EXTENDING.md#draw-many-objects); [SHOWCASE.md](SHOWCASE.md#drawing-many-objects-a-decision-guide) (a decision guide) |
+| draw with Tiny3D, the second render path (transform and lighting on the RSP), beside the CPU path | [RENDER_PATHS.md](RENDER_PATHS.md) (the two paths compared, switching Tiny3D on, the module `src/model/`, the matrix ring), `examples/t3d/` (a scene that draws with both) | [Draw with Tiny3D in a scene](EXTENDING.md#draw-with-tiny3d-in-a-scene) |
 | texture it, load textures into slots | [TEXTURES.md](TEXTURES.md) (slots, `texture_load()`, RGBA16 or CI4, the TMEM owner), [MESH_SYSTEM.md](MESH_SYSTEM.md#the-textures-of-a-runtime-mesh) (a runtime mesh's textures: `mesh_textures`) | [Add a texture](EXTENDING.md#add-a-texture) |
 | make it translucent, or lay a decal on a surface | [RENDERING.md](RENDERING.md#transparency-phase-3-s8), [RENDERING.md](RENDERING.md#decals-phase-3-s8) | [Add a translucent object](EXTENDING.md#add-a-translucent-object), [Add a decal](EXTENDING.md#add-a-decal) |
 | make a texture repeat or scroll (water, lava, a conveyor), lay a detail texture over it, or mipmap a ground texture | [RENDERING.md](RENDERING.md#material-effects-phase-3-s11b) (material effects: API, combinations, limits, cost), [TEXTURES.md](TEXTURES.md#mip-chains-and-pairs-phase-3-s11b) (mip chains, two textures resident) | [Add scrolling water](EXTENDING.md#add-scrolling-water), [Add a detail texture](EXTENDING.md#add-a-detail-texture), [Add mipmaps to a ground texture](EXTENDING.md#add-mipmaps-to-a-ground-texture) |
@@ -42,6 +43,7 @@ Where to read for a task, which parts of the source tree are the engine and whic
 | show text, a HUD, dialog | [UI.md](UI.md) ([HudPanel](UI.md#hudpanel), [UiLayer](UI.md#uilayer)), [DIALOG.md](DIALOG.md#quick-start) | [Add dialog](EXTENDING.md#add-dialog) |
 | use fonts of my own | [UI.md](UI.md#fonts) (`text_load_font()`, `FONT_GAME(n)`), [ENGINE.md](ENGINE.md#configuration-engineconfig) (`EngineConfig.fonts`) | [Add a font](EXTENDING.md#add-a-font) |
 | change the VI filter or gamma | [DISPLAY.md](DISPLAY.md#the-options) | — |
+| know what my ROM links from others and what I must ship with it | [THIRD_PARTY.md](THIRD_PARTY.md) | — |
 | change a limit, a build option or a runtime option | [CONFIG.md](CONFIG.md) (every limit and option: its value, where it is set, whether it is safe to change) | — |
 | move things with physics | [PHYSICS.md](PHYSICS.md#integration-pattern), [SCENE_SYSTEM.md](SCENE_SYSTEM.md#colliders-and-physics-bodies) | no recipe yet: [PHYSICS.md](PHYSICS.md#quick-start) |
 | test collisions, cast rays | [COLLISION.md](COLLISION.md#raycasting), [COLLISION.md](COLLISION.md#integration-with-scene-system) | no recipe yet: [COLLISION.md](COLLISION.md#quick-start) |
@@ -69,6 +71,7 @@ The demo itself keeps its historical layout: `src/main.c`, `src/scenes/` and `as
 | Directory | What it is |
 |---|---|
 | `src/engine/` | **engine**: init and the frame loop (`engine.h`; `EngineConfig` in `engine_setup.h`), the frame queue, pacing and frame-rate caps (`frame_rate.h`), display options, the system options from a game's table (`engine_options.h`), build constants, cache placement (`hot.h`, `hot_text.ld`, `hot_data.ld`), the pinned per-object table (`instance_table.h`; the API over it is `src/render/instance.h`) |
+| `src/model/` | **engine**, only in builds with Tiny3D on (`make T3D=1`, `GAME_T3D := 1`): the module that draws with Tiny3D (`model.h`: the pass, the per-frame matrices; `model_t3d.h`: the one file that includes Tiny3D's headers; `model_ring.c`: the ring's arithmetic, host-tested). Provisional until Phase 4 T4 ([RENDER_PATHS.md](RENDER_PATHS.md)) |
 | `src/render/` | **engine**: camera, meshes (builder, loader, LOD, draw, the texture resolver for runtime meshes `mesh_textures.h`), lighting, shadows, floor, atmosphere, sky panorama, post-effects, textures (slots on demand: `texture_load()`, sheets: `texture_load_sheet()`) and the TMEM owner, billboards (static and animated), particles (flat and textured), animated lights, sprite-sheet animation and `anim_texture.h` (a sheet with its image) |
 | `src/scene/` | **engine**: scenes, objects, the scene manager, transitions, the engine state every scene starts from (`scene_reset.c`) |
 | `src/input/` | **engine**: pads, players, action contexts, bindings |
@@ -80,9 +83,11 @@ The demo itself keeps its historical layout: `src/main.c`, `src/scenes/` and `as
 | `src/debug/` | **engine tooling**: Debug tab, profiler, stats, memory, frame time, overlay pages, RDP capture, Reset Soak and Menu Sweep, remote restart; compiled out of release builds where marked. The Debug tab takes the game's scenes and items by registration |
 | `src/main.c` | **game**: the demo's `main()`: the Start menu, the scene manager, the scene switches |
 | `examples/minimal/` | **game**: the minimal example game (`main.c`, `minimal_scene.c`, `minimal.h`, `game.mk`, `hot_game.py`), built with `make GAME=examples/minimal` and in CI; [GETTING_STARTED.md](GETTING_STARTED.md) reads it |
+| `examples/t3d/` | **game**: the Tiny3D example game (`main.c`, `example_scene.c`, `example_check.c`, `example.h`, `game.mk` with `GAME_T3D := 1`, `hot_game.py`), built with `make GAME=examples/t3d` and in CI; [RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on) reads it |
+| `external/tiny3d/` | **library**: Tiny3D (MIT), a git submodule pinned by commit, built by `tools/t3d_build.sh` into `build/t3d/libt3d.a` when a build switches it on; never edited here |
 | `src/scenes/` | **game**: the Showcase (`showcase_scene.c`, `showcase_view.c`), the Legacy scene (`demo_scene.c`, `demo_controls.c`, `demo_lod.c`, `demo_light_anim.c`, `demo_sky.c`, `demo_gem.c`, `demo_water.c`, `demo_tour.c`), the mesh viewer (`viewer_scene.c`, `asset_view.c`), the benchmark (`benchmark_scene.c`, `bench_*.c`, `bench_kind.h`); and the demo's Start menu: `game_settings.c/h` (its options table), `game_menu.c/h` (building the menu, its sounds, its system options, its scenes and Debug items); `game_sounds.c/h` (its sound bank), `game_textures.c/h` (its texture slot plan and the cube's faces); `game.mk` (its title, ROM names and debug-only data for the Makefile) |
 | `assets/` | **game**: the demo's textures, sounds, dialog, meshes, sprite sheets and `.blend` sources; **engine**: `assets/fonts/`, the two UI fonts every game's ROM gets |
-| `tools/`, `tests/host/` | **engine tooling**: asset builders (`mesh_build.py`, `anim_build.py`, `dialog_build.py`) and generators run by hand (`gen_placeholder_sheet.py`, `sheet_halve.py`), the Blender exporter, CI, layout checkers, benchmark and console scripts; host unit tests |
+| `tools/`, `tests/host/` | **engine tooling**: asset builders (`mesh_build.py`, `anim_build.py`, `dialog_build.py`) and generators run by hand (`gen_placeholder_sheet.py`, `sheet_halve.py`), the Blender exporter, CI, layout checkers (`layout_twin.py`: a build with Tiny3D against its twin without), Tiny3D's build (`t3d_build.sh`), benchmark and console scripts; host unit tests |
 
 Engine files that still hold game data or game assumptions (each with its finding in §7.8):
 
@@ -111,7 +116,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [DIALOG.md](DIALOG.md) | conversations written in JSON, the runner, game hooks, the text box |
 | [DISPLAY.md](DISPLAY.md) | the VI filter and gamma options, how a change reaches the VI, their measured cost and look |
 | [ENGINE.md](ENGINE.md) | the engine core: `engine_init()` and `engine_init_ex()` with its `EngineConfig`, `engine_run()`, build constants, the frame, the frame queue, pacing, input latency |
-| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (a new game, scene, mesh, Blender mesh, many objects, translucent object, decal, texture, scrolling water, detail texture, mipmaps, sprite sheet, animated sprite, particle effect, menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog, font, atmosphere preset, the floor) and the stage gate for contributions |
+| [EXTENDING.md](EXTENDING.md) | step-by-step recipes (a new game, scene, mesh, Blender mesh, many objects, drawing with Tiny3D, translucent object, decal, texture, scrolling water, detail texture, mipmaps, sprite sheet, animated sprite, particle effect, menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle code, sound, dialog, font, atmosphere preset, the floor) and the stage gate for contributions |
 | [GETTING_STARTED.md](GETTING_STARTED.md) | from a working toolchain to a game of your own: build and run the minimal example game, read its source, start a game from a copy of it |
 | [HARDWARE.md](HARDWARE.md) | the Analogue 3D and SummerCart64 setup, measured hardware facts, the RDP rules, the CPU caches and why the render path is pinned |
 | [INDEX.md](INDEX.md) | this page |
@@ -125,15 +130,17 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [PARTICLES.md](PARTICLES.md) | particle effects: definitions, pool and emitters, API, the batch renderer, blend modes, textured particles (a sheet's frames), cost |
 | [PHYSICS.md](PHYSICS.md) | bodies, the semi-fixed timestep, gravity, bounce, resting contact, impulses, presets |
 | [PROFILING.md](PROFILING.md) | the CPU profiler, stats counters, memory, frame time, RDP load, CSV rows |
+| [RENDER_PATHS.md](RENDER_PATHS.md) | the two render paths, CPU and Tiny3D: what runs where and what it costs, switching Tiny3D on (the build switch, the module `src/model/`, the example `examples/t3d/`, the frame's order, the matrix ring); written stage by stage through Phase 4 |
 | [RENDERING.md](RENDERING.md) | the pipeline: Z-buffer, RDP modes, triangle formats, the vertex transform and cache, culling, flat and smooth shading, alpha blending, material effects (repeat, scroll, detail textures, mipmaps; Bench = Material), the frame |
 | [ROADMAP.md](ROADMAP.md) | the v1 roadmap: the delivery record of Features 1–10 (superseded) |
 | [ROADMAP_v2.md](ROADMAP_v2.md) | the current plan: phases, stages and waves, acceptance numbers, the defect register, the developer-usability audit (§7.8) |
 | [SCENE_SYSTEM.md](SCENE_SYSTEM.md) | scenes: definition, lifecycle, objects with colliders and bodies, flags, the scene manager, transitions, soft reset |
-| [SETUP.md](SETUP.md) | setting up Windows 11 or macOS: Docker, the libdragon CLI, ares, SummerCart64 and its driver, line endings |
+| [SETUP.md](SETUP.md) | setting up Windows 11 or macOS: Docker, the libdragon CLI, ares, SummerCart64 and its driver, line endings, the Tiny3D submodule |
 | [SHOWCASE.md](SHOWCASE.md) | the scene the game boots into: the courtyard, times of day, controls, the measured tour, its cost |
 | [SKY.md](SKY.md) | the sky panorama band, its image contract, the colour grade presets, the bloom verdict, Bench = Sky |
 | [SPRITE_ANIM.md](SPRITE_ANIM.md) | sprite sheets and the animation player: source format, ANM1, loading, timing; drawing a sheet (`AnimTexture`, animated billboards, textured particles, Bench = Sprites) |
 | [TEXTURES.md](TEXTURES.md) | textures: formats (RGBA16, CI4), the asset pipeline, slots, the TMEM owner and residency (mip chains, two-texture pairs), draw order by texture |
+| [THIRD_PARTY.md](THIRD_PARTY.md) | what a ROM built with the engine links from others (libdragon and the parts of it with notices of their own, Tiny3D, the toolchain's libraries), on what terms, and what a distributed ROM must carry |
 | [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md) | Tiny3D as the second render path: which stages are done, what the console proved, how the two paths share a frame, how it is built, the asset route, the limits to plan around |
 | [UI.md](UI.md) | UI styles, cached text layers, primitives, the menu view, HUD panels, cost |
 | [VIEWER.md](VIEWER.md) | the mesh viewer scene: looking at a mesh before it goes into a game, its counts, load cost and draw time; Bench = Assets |
