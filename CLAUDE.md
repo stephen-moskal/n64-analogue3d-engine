@@ -211,7 +211,7 @@ CPU software transform + hardware RDP rasterization, hardware 16-bit Z-buffer (n
 ## Reference Documentation
 - Start here: `docs/GETTING_STARTED.md` (the minimal example game, read line by line; how to start a game of your own), `docs/INDEX.md` (the documentation by task, which files are the engine and which the demo game, every doc in one line); `docs/CONFIG.md` (every limit, build option and runtime option, and what is safe to change)
 - Engine core: `docs/ENGINE.md`
-- Planning: `docs/ROADMAP_v2.md` (current), `docs/ROADMAP.md` (v1 record of Features 1–10)
+- Planning: `docs/ROADMAP_v2.md` (current), `docs/TINY3D_INTEGRATION.md` (Phase 4's status page: update it with every Tiny3D stage's integration commit), `docs/ROADMAP.md` (v1 record of Features 1–10)
 - Environment/workflow: `docs/SETUP.md`, `docs/WORKFLOW.md`, `docs/EXTENDING.md` (how-to recipes, contributing)
 - Tooling: `docs/DEBUGGING.md`, `docs/PROFILING.md`, `docs/BENCHMARKS.md`, `docs/HARDWARE.md`, `docs/LIBDRAGON_FINDINGS.md` (libdragon's own defects and quirks at the pin, the checklist after an upgrade), `docs/BLENDER_MCP.md` (Blender MCP server, meshes and sprites from Blender)
 - Systems: `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/SKY.md`, `docs/LOD.md`, `docs/LIGHT_ANIM.md`, `docs/SHOWCASE.md`, `docs/LIGHTING.md` (lighting, shadows, the floor, fog and sky, grade and fade), `docs/DISPLAY.md`, `docs/MESH_SYSTEM.md`, `docs/VIEWER.md`, `docs/CAMERA.md`, `docs/TEXTURES.md`, `docs/BILLBOARDS.md`, `docs/SPRITE_ANIM.md`, `docs/PARTICLES.md`, `docs/AUDIO.md`, `docs/COLLISION.md`, `docs/PHYSICS.md`, `docs/SCENE_SYSTEM.md`, `docs/INPUT.md`, `docs/MENU_SYSTEM.md`, `docs/UI.md`

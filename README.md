@@ -407,6 +407,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Benchmarks](docs/BENCHMARKS.md) | Measured performance on the Analogue 3D, stage by stage |
 | [Hardware Notes](docs/HARDWARE.md) | Analogue 3D + SummerCart64 facts, RDP rules, CPU caches and code/data placement |
 | [libdragon Findings](docs/LIBDRAGON_FINDINGS.md) | What was found in libdragon at the pinned version: evidence, cause, the engine's workaround, a checklist after an upgrade |
+| [Tiny3D Integration](docs/TINY3D_INTEGRATION.md) | The second render path in progress: status by stage, what the console proved, how both paths share a frame, what comes next |
 | [Environment Setup](docs/SETUP.md) | Windows 11 and macOS: Docker, libdragon CLI, ares, SummerCart64 + driver |
 | [Development Workflow](docs/WORKFLOW.md) | Build cycle, debugging, asset pipeline, parallel work in worktrees, hardware testing |
 | [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, many objects, translucent object, decal, texture, scrolling water, detail texture, mipmaps, animated sprite sheet, Start menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog, font, atmosphere preset, the floor) and the contribution stage gate |

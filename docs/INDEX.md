@@ -134,6 +134,7 @@ Engine files that still hold game data or game assumptions (each with its findin
 | [SKY.md](SKY.md) | the sky panorama band, its image contract, the colour grade presets, the bloom verdict, Bench = Sky |
 | [SPRITE_ANIM.md](SPRITE_ANIM.md) | sprite sheets and the animation player: source format, ANM1, loading, timing; drawing a sheet (`AnimTexture`, animated billboards, textured particles, Bench = Sprites) |
 | [TEXTURES.md](TEXTURES.md) | textures: formats (RGBA16, CI4), the asset pipeline, slots, the TMEM owner and residency (mip chains, two-texture pairs), draw order by texture |
+| [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md) | Tiny3D as the second render path: which stages are done, what the console proved, how the two paths share a frame, how it is built, the asset route, the limits to plan around |
 | [UI.md](UI.md) | UI styles, cached text layers, primitives, the menu view, HUD panels, cost |
 | [VIEWER.md](VIEWER.md) | the mesh viewer scene: looking at a mesh before it goes into a game, its counts, load cost and draw time; Bench = Assets |
 | [WORKFLOW.md](WORKFLOW.md) | the build cycle, debugging, performance and tests, the asset pipeline, parallel work in git worktrees, hardware testing |

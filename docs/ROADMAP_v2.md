@@ -1200,7 +1200,7 @@ The first Showcase stays in the ROM as a scene; which scene the game boots into 
 | 7. Which asset pipeline for which path (JSON → `.mesh`, or Fast64 → `.glb` → `.t3dm`) | T3 |
 | 8. Limits, costs, troubleshooting, moving an object from one path to the other | T5; the last pass at E3 |
 
-The README links the guide from T1 on and gains a "Two render paths" section. Other new documents: `MODELS.md` (the model API, T4), `ASSET_PIPELINE.md` and `BLENDER_SETUP.md` (Fast64, T3), `SHOWCASE2.md` (E2). The `T3D_INTEGRATION.md` of the first plan is folded into `RENDER_PATHS.md` and `MODELS.md`; `LOD_WORKFLOW.md` into the existing `LOD.md`; `FAST64_MATERIALS.md` into `BLENDER_SETUP.md` (how to set a material up) and `ASSET_PIPELINE.md` (what the importer and the validator accept).
+The README links the guide from T1 on and gains a "Two render paths" section. [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md) (2026-12-04) is the phase's status page: the stages and their state, what the console proved, the rules of a mixed frame, the limits; each stage's integration commit updates it with its roadmap row. Other new documents: `MODELS.md` (the model API, T4), `ASSET_PIPELINE.md` and `BLENDER_SETUP.md` (Fast64, T3), `SHOWCASE2.md` (E2). The `T3D_INTEGRATION.md` of the first plan is folded into `RENDER_PATHS.md` and `MODELS.md`; `LOD_WORKFLOW.md` into the existing `LOD.md`; `FAST64_MATERIALS.md` into `BLENDER_SETUP.md` (how to set a material up) and `ASSET_PIPELINE.md` (what the importer and the validator accept).
 
 Triangle budgets per object carry over from v1 until T2 replaces them with measured ones: environment prop 20–50, architectural 30–80, humanoid character 150–300, boss or hero 300–500, vehicle or large prop 100–200.
 
