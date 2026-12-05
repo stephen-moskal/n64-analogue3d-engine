@@ -15,20 +15,22 @@
  * whatever the CPU did meanwhile. Frames queued ahead are measured one by one
  * and credited to the frame that recorded them; consecutive spans may abut.
  *
- * What a span includes, so read it as an upper bound of the RSP's own work:
- *   - first, the RSP waiting for the RDP at the frame's start. Every scene
- *     frame begins with rdpq_clear_z() (scene_draw()), whose RSP path starts
- *     with rdpq_fence(): a SYNC_FULL, which waits until the previous frame's
+ * What a span includes. On the console it is, to within 0.2 ms, the RSP's
+ * time before the RDP gets the frame's first command plus the RDP's busy
+ * time: the frame's cost beside the CPU, not the RSP's work alone
+ * (docs/RENDER_PATHS.md section 3; docs/BENCHMARKS.md "Phase 4 - T2"):
+ *   - the RSP's work before the first release: after a SYNC_FULL (the end of
+ *     the frame before, and the fence in this frame's Z clear) libdragon's RSP
+ *     code keeps writing RDP commands but hands none to the RDP until its
+ *     next RDP buffer switch (the current 64 KB buffer is full, or a block
+ *     with RDP commands of its own runs) or the next SYNC_FULL: 2.3-2.7 ms a
+ *     frame for sun-lit Tiny3D geometry, 5.2 ms with four point lights;
+ *   - then the RDP's busy time: the RSP waits on the RDP at later buffer
+ *     switches, and the span ends about when the RDP does;
+ *   - the wait at the frame's start, small (0.23-0.31 ms): the Z clear's
+ *     rdpq_fence() is a SYNC_FULL, which waits until the previous frame's
  *     SYNC_FULL is done on the RDP (and the last syncpoint acknowledged), then
- *     a wait for the RDP to go idle. So the RSP does not prepare frame N + 1
- *     while the RDP draws frame N: span(N + 1) holds the rest of the RDP's
- *     work on frame N, the clears, then the RSP's own work;
- *   - later waits on the RDP: libdragon's SYNC_FULL hold (after a SYNC_FULL,
- *     the fence's included, the RSP keeps writing RDP commands but hands none
- *     to the RDP until its next RDP buffer switch, when the current 64 KB
- *     buffer is full or a block with RDP commands of its own runs, or the next
- *     SYNC_FULL; before switching it waits for the RDP to go idle), and a full
- *     RDP buffer;
+ *     a wait for the RDP to go idle;
  *   - the audio mixer's high-priority jobs that land inside the frame (not
  *     while the RSP spins in the fence: those wait checks no high priority);
  *   - the CPU's interrupt latency at both marks, and at the fence, which waits
