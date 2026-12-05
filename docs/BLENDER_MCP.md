@@ -5,7 +5,7 @@ Claude Code can drive a running Blender through the Blender Lab MCP server: insp
 - **Meshes** become runtime mesh sources, `assets/meshes/<name>.json`, which `make` builds into ROM files the engine loads with `mesh_load()` ([Runtime meshes](#runtime-meshes), Phase 3 S4), or C builder code compiled into the engine. Both come from `tools/blender_mesh_export.py`.
 - **Textures, billboard sprites, sprite sheets and the sky panorama** become PNGs in `assets/`, of any size that fits TMEM for a texture ([Making a texture](#making-a-texture-or-billboard-sprite)), RGBA16 by default or CI4 with a sidecar file per asset ([TEXTURES.md](TEXTURES.md#formats)).
 
-Phase 4 plans a second pipeline beside this one, not in its place ([ROADMAP_v2.md](ROADMAP_v2.md) §8.3, stage T3; not built yet): Blender with Fast64 → a committed `.glb` → `gltf_to_t3d` → a `.t3dm` model for the optional Tiny3D render path, documented in `BLENDER_SETUP.md` and `ASSET_PIPELINE.md` when it exists. The JSON → `.mesh` pipeline of this page stays for the CPU path.
+Phase 4 adds a second pipeline beside this one, not in its place (stage T3): Blender with Fast64 → a committed `.glb` → `gltf_to_t3d` → a `.t3dm` model for the optional Tiny3D render path, documented in [BLENDER_SETUP.md](BLENDER_SETUP.md) and [ASSET_PIPELINE.md](ASSET_PIPELINE.md); the two side by side: [RENDER_PATHS.md](RENDER_PATHS.md#7-asset-pipelines). The JSON → `.mesh` pipeline of this page stays for the CPU path.
 
 The MCP tools appear only in Claude Code sessions started after the server is registered, with Blender running.
 
@@ -100,7 +100,7 @@ When to care: when the note says the block is larger than the window (merge by d
    | `tex_size` | 32 | Sprite size the UVs are scaled to |
    | `out_path` | none | Write the C to this file instead of returning it |
 
-   The result holds `c` (the source), `stats` (vertex, triangle and group counts, materials, local bounds), `warnings` and `errors`. The same script works without the UI: `blender --background assets/blender/crate.blend --python tools/blender_mesh_export.py -- --object Crate --c-name crate --out build/crate_mesh.c`.
+   The result holds `c` (the source), `stats` (vertex, triangle and group counts, materials, local bounds), `warnings` and `errors`. The same script works without the UI: `blender --background --factory-startup assets/blender/crate.blend --python tools/blender_mesh_export.py -- --object Crate --c-name crate --out build/crate_mesh.c`.
 3. **Read the errors and warnings.** Errors are the engine's limits (vertices, indices, materials, groups); the mesh must be simplified before it can be used. Faces are grouped by material and plane, so each group is planar and is culled and lit once. A shape with more than 16 distinct planes (a 32-sided cone has 33) gets one curved group per material instead, like the sphere, and is culled and lit per triangle. Fewer sides keep the cheaper path.
 
    **The C output does not check the 32-vertices-per-group limit** (the JSON output reports it, [Runtime meshes](#runtime-meshes)), and it need not: `mesh_finalize()` splits a group over 32 vertices on the console exactly as the build tool splits a runtime mesh ([Groups over 32 vertices](#groups-over-32-vertices)): parts grown over adjacent triangles, the seam vertices copied once per part, while the builder runs (a 1.5 KB scratch block from the heap; up to ~50 ms at load time for one group of 341 triangles, the worst case, [MESH_SYSTEM.md](MESH_SYSTEM.md#groups-over-32-vertices-the-split-phase-3-s12c)). The third column of the generated `<c_name>_groups` table is each group's vertex count. The split works unless the mesh then needs more than 16 groups or 512 vertices: a debug build asserts (`mesh_finalize: more face groups than MESH_MAX_GROUPS (groups split to 32 vertices; at most 16 face groups, 512 vertices)`) and a release build draws nothing. A large flat surface made of many faces, or the curved fallback's one group per material, is where this happens; split the object or reduce its faces. To see what a C mesh costs before writing it, export the same object in JSON mode and build it with `tools/mesh_build.py -v`.
@@ -120,7 +120,7 @@ Phase 3 S4: a mesh authored in Blender becomes a ROM file the engine loads at ru
    # ...then the contents of tools/blender_mesh_export.py
    ```
 
-   Without the UI: `blender --background assets/blender/crate.blend --python tools/blender_mesh_export.py -- --object Crate --json --name crate --out assets/meshes/crate.json`.
+   Without the UI: `blender --background --factory-startup assets/blender/crate.blend --python tools/blender_mesh_export.py -- --object Crate --json --name crate --out assets/meshes/crate.json`.
 
    | Argument | Default | Meaning |
    |---|---|---|

@@ -1,8 +1,8 @@
 # Third-Party Code and Its Terms
 
-What a ROM built with this engine contains that others wrote, on what terms, and what a game that distributes a ROM must carry with it. The engine's own code is under the MIT licence (the [README](../README.md#license)). Every quotation below is copied from the file it names in this repository; nothing is paraphrased. This page is not legal advice: read the files themselves before you distribute a ROM.
+What a ROM built with this engine contains that others wrote, on what terms, and what a game that distributes a ROM must carry with it. The engine's own code is under the MIT licence (the [README](../README.md#license)). Every quotation below is copied from the file it names, in this repository unless it says where else it was read; nothing is paraphrased. This page is not legal advice: read the files themselves before you distribute a ROM.
 
-Checked on 2026-12-05 (Phase 4 T1) against the linker maps of the demo's, `examples/minimal`'s and `examples/t3d`'s release builds: the "Linked" lines say which of them link a component.
+Checked on 2026-12-05 (Phase 4 T1; the tools' entries again in T3) against the linker maps of the demo's, `examples/minimal`'s and `examples/t3d`'s release builds: the "Linked" lines say which of them link a component.
 
 ## Libraries linked into a ROM
 
@@ -101,6 +101,6 @@ Every ROM also links parts of the toolchain's newlib (`libc.a`, `libm.a`) and GC
 
 These run on the developer's machine or in the build container. No byte of them is in a ROM; their licences govern their own use.
 
-- **Fast64**, the Blender add-on Phase 4 uses to author Tiny3D models' materials, is a tool, not linked. So is **Blender** itself.
+- **Fast64** ([Fast-64/fast64](https://github.com/Fast-64/fast64)), the Blender add-on used to author Tiny3D models' materials ([BLENDER_SETUP.md](BLENDER_SETUP.md)), is a tool, not linked. No file of Fast64's is committed here (the pipeline's batch runs used a clone under the ignored `build/`); `tools/model_check.py` and `tools/blender_model_export.py` list the names and the order of some of Fast64's settings (render-mode presets, texture formats, combiner inputs), so that they can read the files Fast64 writes. Its terms are in its repository's `LICENSE.txt`, read at commit `4851cd3` (not in this repository), which begins "GNU GENERAL PUBLIC LICENSE / Version 3, 29 June 2007". What a ROM receives from it: a model's `.glb` holds the material settings Fast64 stored on the developer's materials (as glTF custom properties), and the `.t3dm` the importer makes from them; no code of Fast64's. Its material library (`f3d_material_library.blend`, node groups that a `.blend` with Fast64 materials links to) is not in any file of this repository or a ROM: the template and the example's model are scripts that build their scenes in the developer's Blender, with the developer's Fast64. How the licence applies to files made with the tool is not interpreted here. **Blender** itself is a tool too.
 - **`gltf_to_t3d`**, Tiny3D's model importer (`external/tiny3d/tools/gltf_importer/`; MIT, Tiny3D's licence above), runs at build time and writes `.t3dm` files. It bundles libraries of its own in `external/tiny3d/tools/gltf_importer/src/lib/` (meshoptimizer, cgltf, lodepng, nlohmann's JSON, a triangle stripper with its own `LICENSE` file, a BVH builder). They are part of the tool, not of a ROM.
 - libdragon's asset tools (`mksprite`, `audioconv64`, `mkfont`, `mkdfs`, `n64tool`) and the engine's own Python tools write the ROM's data and container; they are not linked into it.

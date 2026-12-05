@@ -1,8 +1,10 @@
 // The Tiny3D example's one scene (docs/RENDER_PATHS.md): a cube built in C
 // and drawn by Tiny3D, spinning above the engine's floor beside a pillar the
-// CPU path draws, and a line of text. Each frame draws the Tiny3D pass first
-// (scene_draw() has drawn the sky and cleared Z before on_draw), then the
-// CPU path: the floor here, the pillar (a scene object) after on_draw.
+// CPU path draws, a lantern modelled in Blender and drawn by Tiny3D
+// (example_model.c, docs/ASSET_PIPELINE.md), and a line of text. Each frame
+// draws the Tiny3D pass first (scene_draw() has drawn the sky and cleared Z
+// before on_draw), then the CPU path: the floor here, the pillar (a scene
+// object) after on_draw.
 
 #include "example.h"
 #include "engine/engine.h"
@@ -70,6 +72,9 @@ static void example_init(Scene *scene) {
         t3d_quad_draw_unindexed(0, CUBE_FACES);
         cube_block = rspq_block_end();
     }
+    // The lantern, a model from Blender (assets/models/lantern.glb, which the
+    // build turns into rom:/models/lantern.t3dm), loaded by hand until T4
+    if (model_start()) example_model_load();
     spin = 0.0f;
 
     action_context_init(&controls, "Tiny3D", 0, CTX_CONSUME, bindings, ARRAY_LEN(bindings));
@@ -99,6 +104,7 @@ static void example_draw(Scene *scene) {
             rspq_block_run(cube_block);
             t3d_matrix_pop(1);
         }
+        example_model_draw();           // the lantern, last in the pass
         model_pass_end();
     }
     // Then the CPU path: the floor, and after on_draw the scene's objects
@@ -108,7 +114,7 @@ static void example_draw(Scene *scene) {
 static void example_post_draw(Scene *scene) {
     (void)scene;
     TextBoxConfig line = { .x = 16, .y = 24, .font_id = FONT_UI_MONO, .color = RGBA32(0xFF, 0xFF, 0xFF, 0xFF) };
-    text_draw(&line, "Tiny3D cube, CPU-path pillar   Start: menu");
+    text_draw(&line, "Tiny3D cube + lantern, CPU pillar   Start: menu");
     menu_driver_draw();
 }
 
@@ -125,6 +131,7 @@ static void example_cleanup(Scene *scene) {
     if (cube_verts) engine_call_after_rdp(free_verts, cube_verts);
     cube_block = NULL;
     cube_verts = NULL;
+    example_model_free();
     model_release();
     mesh_defs_cleanup();
 }

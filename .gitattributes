@@ -17,3 +17,5 @@
 *.pak binary
 *.bin binary
 *.blend binary
+*.glb binary
+*.t3dm binary

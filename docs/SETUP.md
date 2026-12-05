@@ -145,6 +145,8 @@ There is nothing to install. `tools/t3d_build.sh` (the Makefile runs it in the c
 
 A build with Tiny3D on in a checkout without the submodule stops with `T3D: external/tiny3d is empty: git submodule update --init external/tiny3d`.
 
+**Models from Blender** (optional, to author Tiny3D models only): Blender 5.2 and the Fast64 add-on, installed as [BLENDER_SETUP.md](BLENDER_SETUP.md#installing-fast64) says. The build never runs Blender: the Makefile builds the importer when a game with Tiny3D on has models (`<assets>/models/*.glb`) and converts them from the committed files ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)).
+
 ### 8. Run
 
 ```powershell

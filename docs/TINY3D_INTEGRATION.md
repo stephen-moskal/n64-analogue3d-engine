@@ -90,3 +90,4 @@ Each stage is developed by an agent in its own git worktree against a written br
 | The guide, the example, the module | [RENDER_PATHS.md](RENDER_PATHS.md); `examples/t3d/`; `src/model/` |
 | T1's measurements | [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · T1"; `docs/benchmarks/2026-12-05-p4-t1-*` |
 | What libdragon itself does that the integration works around | [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md) |
+| What Tiny3D and its importer do that the engine and the asset checker work around | [TINY3D_FINDINGS.md](TINY3D_FINDINGS.md) |

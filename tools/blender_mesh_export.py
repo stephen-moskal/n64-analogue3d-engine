@@ -9,9 +9,9 @@ Runs inside Blender, not in the container. Two ways to run it:
         EXPORT_ARGS = {"object_name": "Crate", "mode": "json", "name": "crate",
                        "out_path": r"C:\\path\\to\\repo\\assets\\meshes\\crate.json"}
     Command line (no running Blender needed):
-        blender --background assets/blender/crate.blend --python tools/blender_mesh_export.py \
+        blender --background --factory-startup assets/blender/crate.blend --python tools/blender_mesh_export.py \
             -- --object Crate --c-name crate --out build/crate_mesh.c
-        blender --background assets/blender/crate.blend --python tools/blender_mesh_export.py \
+        blender --background --factory-startup assets/blender/crate.blend --python tools/blender_mesh_export.py \
             -- --object Crate --json --name crate --out assets/meshes/crate.json
 
 Outside Blender the module imports (bpy is optional) so `python3 -m py_compile` checks it;

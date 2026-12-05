@@ -2,7 +2,7 @@
 
 The engine draws 3-D geometry in two ways. The **CPU path** (`src/render/`, always built) transforms and lights vertices on the VR4300 and hands triangles to the RDP; it is what every scene of the demo uses. **Tiny3D** ([HailToDodongo/tiny3d](https://github.com/HailToDodongo/tiny3d), MIT: a ROM built with it carries its notice, [THIRD_PARTY.md](THIRD_PARTY.md)) moves transform, lighting and triangle setup to the RSP; it is an optional second path that a game switches on at build time, and a scene may draw with both in one frame. This guide says what each costs, when to use which and how. It is written stage by stage through Phase 4 ([ROADMAP_v2.md](ROADMAP_v2.md) §8): the sections marked *to come* name the stage that writes them.
 
-**Status (Phase 4 T1):** the build switch, the engine module `src/model/` (a pass of Tiny3D drawing inside the engine's frame, the camera and the sun bridged, per-frame matrices) and the example game `examples/t3d/`. Geometry is built in C and recorded in rspq blocks; loading Tiny3D's model files (`.t3dm`) comes with T3 and T4. The module's API is **provisional until T4**.
+**Status (Phase 4 T1, T3):** the build switch, the engine module `src/model/` (a pass of Tiny3D drawing inside the engine's frame, the camera and the sun bridged, per-frame matrices) and the example game `examples/t3d/` (T1); models from Blender built into Tiny3D's model files (`.t3dm`) by the asset pipeline, [section 7](#7-asset-pipelines) (T3). Loading a model through the module comes with T4; until then a game loads it with Tiny3D's own calls (the example's lantern). The module's API is **provisional until T4**.
 
 **Contents:** [1. The two paths in one table](#1-the-two-paths-in-one-table) · [2. Which path for which object](#2-which-path-for-which-object) · [3. Budgeting a frame on three clocks](#3-budgeting-a-frame-on-three-clocks) · [4. Switching Tiny3D on](#4-switching-tiny3d-on) · [5. Mixing the paths in one scene](#5-mixing-the-paths-in-one-scene) · [6. Matching the look](#6-matching-the-look) · [7. Asset pipelines](#7-asset-pipelines) · [8. Limits, costs, troubleshooting](#8-limits-costs-troubleshooting)
 
@@ -22,7 +22,7 @@ Each figure says where it comes from:
 | **Transform, lighting, culling, triangle setup** | the CPU: a vertex cache per face group, lighting per face group or per vertex, back faces culled on the CPU, `rdpq_triangle()` | the RSP (Tiny3D's microcode): the CPU writes one command per object, a matrix and a block replay |
 | **Rasterising** | the RDP | the RDP, the same fill cost |
 | **Lighting** | Blinn-Phong: ambient, the sun, up to 4 point lights, a specular highlight; flat per face group or smooth per vertex, per material | diffuse only, per vertex: an ambient colour and up to 7 directional or point lights. T1 bridges the ambient and the sun; point lights and fog: T4 |
-| **Geometry** | `Mesh`: built in C (`mesh_build.c`) or JSON → `.mesh` from Blender ([MESH_SYSTEM.md](MESH_SYSTEM.md)) | built in C as Tiny3D vertices (`T3DVertPacked`, 16-bit positions) and recorded in rspq blocks; Fast64 → `.glb` → `.t3dm` from T3 |
+| **Geometry** | `Mesh`: built in C (`mesh_build.c`) or JSON → `.mesh` from Blender ([MESH_SYSTEM.md](MESH_SYSTEM.md)) | built in C as Tiny3D vertices (`T3DVertPacked`, 16-bit positions) and recorded in rspq blocks, or Fast64 → `.glb` → `.t3dm` from Blender ([7](#7-asset-pipelines)) |
 | **CPU, 64 pillars** [console, T0] | **14.59 ms** a frame (the pass 13.65 ms): 213 µs per pillar, about 9 µs per drawn triangle | **1.96 ms** a frame (the pass 1.08 ms): 17 µs per object with Tiny3D's rotation-matrix builder, 9 µs with scale and translation only, 4 µs with a matrix that never changes, 25 µs without a recorded block |
 | **RDP, 64 pillars** [console, T0] | 8.38 ms busy | 8.36 ms busy |
 | **The limit of a scene** [console, T0] | the CPU: 64 pillars need 14.6 of the frame's 16.7 ms | the RDP: 128 pillars keep it busy 15.8 ms and drop to 53.5 FPS with 3 ms of CPU; RDP anti-aliasing costs +50 % RDP time |
@@ -84,7 +84,7 @@ What switching it on does (the Makefile, "Tiny3D"):
 
 ### The example: one scene, both paths
 
-`examples/t3d/` is a game as small as the minimal example: a cube built in C and drawn by Tiny3D, spinning above the engine's floor beside a pillar the CPU path draws, and a line of text. Four calls of the module do it.
+`examples/t3d/` is a game as small as the minimal example: a cube built in C and drawn by Tiny3D, spinning above the engine's floor beside a pillar the CPU path draws, a lantern modelled in Blender and drawn by Tiny3D (since T3: its file and its loading code are [section 7](#7-asset-pipelines)), and a line of text. Four calls of the module do it.
 
 The cube is Tiny3D vertices in uncached memory (the RSP reads them at every draw), and its commands are recorded once, in `on_init`, after `model_start()` has started Tiny3D:
 
@@ -117,6 +117,7 @@ static void example_draw(Scene *scene) {
             rspq_block_run(cube_block);
             t3d_matrix_pop(1);
         }
+        example_model_draw();           // the lantern, last in the pass
         model_pass_end();
     }
     // Then the CPU path: the floor, and after on_draw the scene's objects
@@ -133,6 +134,7 @@ And everything the frames still queued may read goes back to the heap after them
     if (cube_verts) engine_call_after_rdp(free_verts, cube_verts);
     cube_block = NULL;
     cube_verts = NULL;
+    example_model_free();
     model_release();
 ```
 
@@ -208,7 +210,24 @@ The `MODEL_*` limits are `#ifndef` defines in `src/model/model.h`: override them
 
 ## 7. Asset pipelines
 
-*To come with T3* (Blender with Fast64 → `.glb` → `gltf_to_t3d` → `.t3dm` for Tiny3D, against JSON → `.mesh` for the CPU path). `tools/t3d_build.sh importer` already builds Tiny3D's importer, `gltf_to_t3d`, in the container.
+Each path has its own pipeline from Blender, and an object's path decides which one it goes through: a CPU-path mesh cannot be drawn by Tiny3D, nor a Tiny3D model by the CPU path. Both start in Blender, both commit their exported source, both are checked and built by `make` without Blender, and in both a texture is an ordinary sprite of the game (`<assets>/<name>.png` and its `.mksprite` sidecar, [TEXTURES.md](TEXTURES.md#formats)).
+
+| | CPU path: JSON → `.mesh` | Tiny3D: Fast64 → `.glb` → `.t3dm` |
+|---|---|---|
+| **Guide** | [BLENDER_MCP.md](BLENDER_MCP.md#runtime-meshes), [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4) | [ASSET_PIPELINE.md](ASSET_PIPELINE.md), [BLENDER_SETUP.md](BLENDER_SETUP.md) |
+| **Materials in Blender** | Principled BSDF: base colour, an image texture, backface culling; custom properties for cut-out and culling | Fast64's F3D materials (the RDP's combiner, render mode and tiles), set up by the template `assets/blender/model_template.py` |
+| **Export** | `tools/blender_mesh_export.py` (JSON mode) → `<assets>/meshes/<name>.json` | `tools/blender_model_export.py` → `<assets>/models/<name>.glb` (glTF binary with Fast64's custom properties) |
+| **Build** | `tools/mesh_build.py` (the rules, the group split) → `rom:/meshes/<name>.mesh` (MSH1), every build | `tools/model_check.py` (the rules, the budget), Tiny3D's `gltf_to_t3d`, the check again → `rom:/models/<name>.t3dm`, builds with Tiny3D on only |
+| **Load and draw** | `mesh_load()`, then a scene object, an instance table or `mesh_draw()` | Tiny3D's `t3d_model_load()` and a recorded block in the module's pass until T4 ([ASSET_PIPELINE.md](ASSET_PIPELINE.md#9-drawing-a-model-before-t4)); `model_load()` and a scene object with T4 |
+| **Units** | Blender's, in the object's own space (its location, rotation and scale left out), sized by the scene object's `scale` | 64 engine units per Blender unit (`MODEL_SCALE`), the object's whole transform baked in around Blender's world origin, drawn at scale 1. The same object matches across the paths with its rotation and scale applied in Blender, a CPU-path scale of 64, and the CPU-path object placed at its location × 64 ([ASSET_PIPELINE.md](ASSET_PIPELINE.md#3-units-and-axes)) |
+| **Size of one file** | 512 vertices, 341 triangles, 8 materials, 16 groups (split to 32 vertices each); best under ~3 KB of geometry | any number of objects and materials; 16-bit positions (±512 Blender units at the default scale); the importer splits into 70-vertex loads; a budget per game |
+| **Shading** | flat or smooth per material, Blinn-Phong with a highlight | per vertex, diffuse, the vertex colours (`Col`) multiplied by the light (or unlit, baked) |
+| **Textures** | one per material, clamped, any size within TMEM; repeat, scroll, detail and mip levels from C or the file (S11b) | one or two per material from Fast64's tile settings (repeat, mirror, clamp, shift); two only both non-CI, or one CI file in both slots; mip levels from the sidecar, one texture alone; within TMEM |
+| **Transparency** | translucent groups drawn back to front by the engine, decals, cut-out | cut-out, decal; translucent materials not yet drawn correctly (they write Z and are not sorted against other objects: T4, T5a) |
+| **Levels of detail, shadows, colliders** | LOD chains, blob and projected shadows | none yet (T5a, T5b) |
+| **Animation** | none (sprite sheets for billboards and particles) | none until Phase 5 (skinned meshes and animations are refused) |
+
+**Which one:** the path decides ([2](#2-which-path-for-which-object)). Props that need the CPU path's highlight, projected shadows or LOD chains are `.mesh` files; scenery and many or large objects drawn by Tiny3D are `.t3dm` models. The same Blender scene may feed both (one `.blend`, two exports), at the matching scale.
 
 ---
 

@@ -39,9 +39,11 @@ python3 tools/hot_data.py --selftest
 python3 tools/sheet_halve.py --selftest
 python3 tools/png_scale.py --selftest
 python3 tools/layout_twin.py --selftest
+python3 tools/model_check.py --selftest      # every rule of the Tiny3D model check, a bad .glb per rule
+python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
-python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md README.md   # their quotes are the examples' code
+python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md README.md   # their quotes are the examples' code
 # The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the
 # functions src/model/model.h declares: a function added there and not here
 # would leave the twin without it
@@ -93,7 +95,10 @@ build_rom BUILD=debug T3D=1 T3D_KEEP=1
 build_rom BUILD=release T3D=1 T3D_KEEP=1
 build_rom GAME=$T3D_EXAMPLE BUILD=debug
 build_rom GAME=$T3D_EXAMPLE BUILD=release
-echo "Tiny3D: the library, the importer and five ROMs in $((SECONDS - t_t3d)) s"
+# Its model, built from the committed .glb without Blender, inside its budget
+# (examples/t3d/assets/models/budget.json; docs/ASSET_PIPELINE.md)
+test -s build/games/t3d/t3d-fs/models/lantern.t3dm
+echo "Tiny3D: the library, the importer, the example's model and five ROMs in $((SECONDS - t_t3d)) s"
 echo "::endgroup::"
 
 echo "::group::Engine/game boundary (objects)"

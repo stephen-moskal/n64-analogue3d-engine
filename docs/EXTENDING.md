@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -371,6 +371,27 @@ Gotchas:
 - **More than 128 moving objects a frame:** raise `MODEL_FRAME_MATRICES` (`-DMODEL_FRAME_MATRICES=256` in `CFLAGS`, a clean build; 64 B × 3 frames per slot).
 - **Tiny3D's draw flags** are the module's after every `model_pass_begin()` (shaded, Z, back faces culled); a block that sets others sets them back before it ends, or the next block draws with them.
 - **Coplanar surfaces of the two paths z-fight**; their depths agree to about 1.5 world units at 450.
+
+---
+
+## Add a Tiny3D model from Blender
+
+**Files:** `<assets>/models/<name>.glb` (exported, committed), its textures `<assets>/<texture>.png` with `.mksprite` sidecars, optionally `<assets>/models/budget.json`, the `.blend` or a script that builds it (`<assets>/blender/`), and the scene that draws it. No engine file. Background: [ASSET_PIPELINE.md](ASSET_PIPELINE.md) (the pipeline, the checker's rules, the budget, units), [BLENDER_SETUP.md](BLENDER_SETUP.md) (Fast64, the template, the export script); the whole of it for one model: `examples/t3d/` (the lantern: `assets/blender/lantern.py`, `assets/models/lantern.glb`, `example_model.c`).
+
+1. **Blender with Fast64** ([BLENDER_SETUP.md](BLENDER_SETUP.md#installing-fast64)). Start from the template (`assets/blender/model_template.py`, run in Blender): its four materials are set up for the engine (1-cycle, fog off, every tile field set). One Blender unit is 64 engine units; model around the origin, Z up.
+2. **Textures:** PNGs at the top of the game's assets folder, each with a sidecar `<name>.mksprite` (`--format CI4`), loaded into Blender from there; a side that repeats is a power of two; a material's textures fit 4 KB of TMEM ([ASSET_PIPELINE.md](ASSET_PIPELINE.md#textures)).
+3. **Export** with `tools/blender_model_export.py` (GUI: select and Run Script; batch: `-- --out <assets>/models/<name>.glb --object <name>`). It fixes what Fast64 leaves unset, refuses what would fail, and checks the file; save the `.blend` afterwards to keep its fixes.
+4. **Build** with Tiny3D on (`GAME_T3D := 1` in the game's `game.mk`, or `make T3D=1`). The build prints a `MODEL` row per model; an error names the object, the material and the setting. Optionally add `<assets>/models/budget.json` to hold the game to a budget ([ASSET_PIPELINE.md](ASSET_PIPELINE.md#8-the-budget-file)).
+5. **Load and draw** (by hand until T4's model API, as `examples/t3d/example_model.c` does): in `on_init` after `model_start()`, `t3d_model_load("rom:/models/<name>.t3dm")` and its draw recorded into `model->userBlock`; in the pass, last, `t3d_matrix_push(m)`, `rspq_block_run(model->userBlock)`, `t3d_matrix_pop(1)`; in `on_cleanup`, `t3d_model_free()` through `engine_call_after_rdp()`. Include `<t3d/t3dmodel.h>` in the game's file.
+6. **Check it** in ares (the debug ROM, Reset Soak 0 bytes) and on the console.
+
+Gotchas:
+
+- **The model is in world units already:** draw it with a scale of 1. Its origin is Blender's world origin (`--origin object`: the first object's).
+- **Draw models last in the pass:** a model leaves the RDP mode and Tiny3D's draw flags as its last material set them; a block drawn after it inherits them.
+- **Not yet:** skinned or animated models (Phase 5), fog on a model's materials (T4), translucent materials drawn correctly (they write Z and are not sorted: T4, T5a; the checker warns), shadows and colliders (T5b).
+- **Two textures in a material:** both non-CI, or one CI file in both slots; a CI texture with a non-CI one is refused (the RDP's palette mode would be the second one's).
+- **A build without Tiny3D** skips the game's models with a note and packs none of them.
 
 ---
 

@@ -108,6 +108,8 @@ SOURCE_DIR = src
 #                      into its debug ROMs only (the demo: its benchmark's extra data)
 #   GAME_T3D           1: the game draws with Tiny3D, which is then always on for it
 #                      (the build switch below, "Tiny3D")
+#   MODEL_SCALE        engine units per Blender unit of its Tiny3D models (default 64;
+#                      "Tiny3D models" below, docs/ASSET_PIPELINE.md)
 GAME ?= demo
 game_error = $(error GAME=$(GAME): $(1))
 ifeq ($(strip $(GAME)),)
@@ -457,6 +459,33 @@ assets_mesh      = $(addprefix $(GAME_FS)/meshes/,$(notdir $(assets_mesh_json:%.
 assets_anim_json = $(wildcard $(GAME_ASSETS)/anim/*.json)
 assets_anim      = $(addprefix $(GAME_FS)/anim/,$(notdir $(assets_anim_json:%.json=%.anim)))
 
+# Tiny3D models: <assets>/models/*.glb (Blender + Fast64, committed; Blender
+# never runs here) -> rom:/models/<name>.t3dm, in builds with Tiny3D on only
+# (docs/ASSET_PIPELINE.md). tools/model_check.py checks each .glb (an error
+# names the object, the material and the Blender setting), Tiny3D's importer
+# gltf_to_t3d converts it with MODEL_SCALE engine units per Blender unit, then
+# the checker reads the result (MODEL rows) and the budget over all models
+# (<assets>/models/budget.json, optional). The importer is run from the
+# repository with --asset-path=<assets>, so a material's foo.png becomes the
+# game's ordinary sprite rom:/foo.sprite. The .t3dm files are built under
+# $(GAME_BUILD)/t3d-fs/, not into the game's filesystem folder, and staged into
+# the ROMs of Tiny3D builds only: a build without Tiny3D (which could not draw
+# them) packs none, whatever was built before it, and notes that it skips them.
+# A game sets MODEL_SCALE in its game.mk (an integer; all of its models)
+MODEL_SCALE      ?= 64
+assets_model_glb  = $(wildcard $(GAME_ASSETS)/models/*.glb)
+MODEL_BUDGET      = $(wildcard $(GAME_ASSETS)/models/budget.json)
+MODEL_FS         := $(GAME_BUILD)/t3d-fs
+T3D_IMPORTER     := $(T3D_DIR)/tools/gltf_importer/gltf_to_t3d
+assets_model     :=
+ifeq ($(T3D_ON),1)
+assets_model      = $(addprefix $(MODEL_FS)/models/,$(notdir $(assets_model_glb:%.glb=%.t3dm)))
+else ifneq ($(assets_model_glb),)
+ifeq ($(filter clean,$(MAKECMDGOALS)),)
+$(info     [MODEL] note: $(words $(assets_model_glb)) model(s) in $(GAME_ASSETS)/models/ not built: Tiny3D is off (T3D=1, or GAME_T3D := 1 in the game.mk; docs/ASSET_PIPELINE.md))
+endif
+endif
+
 ifeq ($(BUILD),debug)
 debug_assets := $(GAME_DEBUG_ASSETS)
 endif
@@ -520,6 +549,46 @@ $(GAME_FS)/anim/%.anim: $(GAME_ASSETS)/anim/%.json tools/anim_build.py src/rende
 	@echo "    [ANIM] $@"
 	@python3 tools/anim_build.py "$<" -o $@ --assets $(GAME_ASSETS)
 
+# Tiny3D models (above). The importer is Tiny3D's, built by tools/t3d_build.sh
+# in the submodule's tree (its Makefile does not see a header change: the
+# touch keeps the binary newer than its sources once it was asked to build).
+# A changed MODEL_SCALE rebuilds every model (the stamp)
+ifneq ($(assets_model),)
+MODEL_STAMP   := $(MODEL_FS)/model.stamp
+MODEL_OPTIONS := scale=$(MODEL_SCALE) sprite=$(MKSPRITE_FLAGS)
+ifneq ($(file <$(MODEL_STAMP)),$(MODEL_OPTIONS))
+$(shell mkdir -p $(MODEL_FS))
+$(file >$(MODEL_STAMP),$(MODEL_OPTIONS))
+endif
+model_check = python3 tools/model_check.py --assets $(GAME_ASSETS) --scale $(MODEL_SCALE) \
+              --sprite-flags "$(MKSPRITE_FLAGS)" $(if $(MODEL_BUDGET),--budget $(MODEL_BUDGET))
+# Every PNG under the assets folder, not only its top level: the importer finds a
+# texture by name anywhere in that tree, so a file of the same name added in a
+# subfolder changes what it would take (the checker refuses the ambiguity)
+assets_png_tree := $(shell find $(GAME_ASSETS) -type f -name '*.png' 2>/dev/null)
+T3D_IMPORTER_SRCS := $(wildcard $(T3D_DIR)/tools/gltf_importer/Makefile $(T3D_DIR)/tools/gltf_importer/src/*.cpp \
+                     $(T3D_DIR)/tools/gltf_importer/src/*.h $(T3D_DIR)/tools/gltf_importer/src/*/*.cpp \
+                     $(T3D_DIR)/tools/gltf_importer/src/*/*.h)
+$(T3D_IMPORTER): $(T3D_IMPORTER_SRCS) tools/t3d_build.sh
+	@bash tools/t3d_build.sh importer && touch $@
+
+$(MODEL_FS)/models/%.t3dm: $(GAME_ASSETS)/models/%.glb $(T3D_IMPORTER) tools/model_check.py $(MODEL_STAMP) \
+                           $(MODEL_BUDGET) $(assets_png_tree) $(assets_mksprite)
+	@mkdir -p $(dir $@)
+	@echo "    [MODEL] $@"
+	@$(model_check) -q "$<"
+	@$(T3D_IMPORTER) "$<" "$@.tmp" --asset-path=$(GAME_ASSETS) --base-scale=$(MODEL_SCALE) > "$@.log" 2>&1 \
+		|| { cat "$@.log"; rm -f "$@.tmp"; echo "gltf_to_t3d failed on $<"; exit 1; }
+	@$(model_check) --t3dm "$@.tmp" "$<" || { rm -f "$@.tmp"; exit 1; }
+	@mv "$@.tmp" $@ && rm -f "$@.log"
+
+# The budget over all of the game's models ("total" in budget.json), once per variant
+MODEL_CHECKED := $(BUILD_DIR)/models.checked
+$(MODEL_CHECKED): $(assets_model) $(MODEL_BUDGET) tools/model_check.py
+	@$(model_check) --total --t3dm-dir $(MODEL_FS)/models $(assets_model_glb)
+	@touch $@
+endif
+
 $(GAME_FS)/audio/music/%.xm64: $(GAME_ASSETS)/audio/music/%.xm
 	@mkdir -p $(dir $@)
 	@echo "    [XM64] $@"
@@ -551,16 +620,19 @@ $(ENGINE_LD): $(N64_LIBDIR)/n64.ld $(HOT_TEXT_LD) $(HOT_DATA_LD) $(TAIL_LD) $(EN
 $(ROM_NAME).z64: $(BUILD_DIR)/$(ROM_NAME).dfs $(ROM_STAMP)
 
 $(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) $(assets_anim) \
-                              $(debug_assets) $(OPTIONS_STAMP) | $(N64_MKDFS_ROOT)
-ifeq ($(BUILD),debug)
+                              $(assets_model) $(MODEL_CHECKED) $(debug_assets) $(OPTIONS_STAMP) | $(N64_MKDFS_ROOT)
+ifneq ($(BUILD)$(if $(assets_model),+models),release)
 	@mkdir -p $(dir $@)
 	@echo "    [DFS] $@"
 	@rm -rf $(DFS_STAGE) && mkdir -p $(DFS_STAGE)
 	@cp -r $(N64_MKDFS_ROOT)/. $(DFS_STAGE)/
 	$(if $(debug_assets),@cd $(DEBUG_FS) && cp --parents $(patsubst $(DEBUG_FS)/%,%,$(debug_assets)) $(abspath $(DFS_STAGE))/)
+	$(if $(assets_model),@mkdir -p $(DFS_STAGE)/models && cp $(assets_model) $(DFS_STAGE)/models/)
 	@$(N64_MKDFS) $@ "$(DFS_STAGE)" >/dev/null
 endif
-# (release: n64.mk's rule packs $(N64_MKDFS_ROOT), i.e. the game's asset output)
+# (release without models: n64.mk's rule packs $(N64_MKDFS_ROOT), i.e. the
+# game's asset output; debug builds, and release builds with Tiny3D models,
+# pack a staging copy of it with their extra files)
 
 # A game without a single asset still gets a (nearly empty) ROM filesystem.
 # Its own rule, after the recipe above: a rule placed between a target and
@@ -592,7 +664,7 @@ rom_variants = $(foreach d,X -debug,$(foreach b,X -bench,$(foreach t,X -tour,$(f
 GAME_ROMS    = $(foreach v,$(rom_variants),$(GAME_ROM)$(subst X,,$(v)).z64)
 ifeq ($(GAME),demo)
 clean:
-	rm -rf build/debug build/debug-* build/release build/release-* $(GAME_ROMS) *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim
+	rm -rf build/debug build/debug-* build/release build/release-* build/t3d-fs $(GAME_ROMS) *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim
 else
 clean:
 	rm -rf $(GAME_BUILD) $(GAME_ROMS)

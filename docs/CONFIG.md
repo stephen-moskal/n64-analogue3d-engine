@@ -305,6 +305,20 @@ Compiled only when a build switches Tiny3D on (`T3D`, `GAME_T3D` below; [RENDER_
 | `MODEL_PASSES_PER_FRAME` | `4` | `src/model/model.h` (`#ifndef`) | `model_pass_begin()` calls per frame: the camera's two matrices (128 B) per pass and frame of the ring, 1,536 B by default. One more returns false (logged once) | **safe** |
 | `MODEL_MATRIX_STACK` | `8` | `src/model/model.h` (`#ifndef`) | levels of Tiny3D's matrix stack (`t3d_matrix_push()`): 64 B each, allocated when Tiny3D starts and kept for the run | **safe**: at least 2 |
 
+### Tiny3D models (`tools/model_check.py`, a game's `<assets>/models/budget.json`)
+
+The model pipeline's limits ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)). The budget file is optional; a key left out or `null` has the default, an unknown key stops the build. Section `model` limits every model, `models` one model by name, `total` all of a game's models together.
+
+| Limit | Value | Where | What it counts | Change |
+|---|---|---|---|---|
+| `triangles`, `vertices`, `objects`, `parts` | none | `budget.json` | triangles; vertices after the importer; Tiny3D objects; 70-vertex loads | **safe** |
+| `materials`, `textures` | none | `budget.json` | materials; distinct texture files | **safe** |
+| `tmem_bytes` | `4096` | `budget.json` (`model_check.py`: `TMEM_BYTES`) | TMEM the largest material takes: its texels as libdragon counts them, plus the upper half a CI texture's palettes or an RGBA32 texture's second half take | **safe** downwards; libdragon asserts above 4,096 (above 2,048 of texels once CI or RGBA32 is in the material, which the checker refuses whatever the budget) |
+| `file_bytes` | `16777215` | `budget.json` | the `.t3dm`'s size (the format's 24-bit offsets) | **safe** downwards |
+| `cycle2_materials`, `cutout_materials`, `translucent_materials`, `decal_materials`, `fog_materials` | none | `budget.json` | materials of each class (fill cost) | **safe** |
+| `degenerate_triangles` | `0` | `budget.json` | triangles with no area after the 16-bit rounding | **safe** |
+| `T3D_VERTEX_LOAD` | `70` | `tools/model_check.py` | Tiny3D's vertex cache (`T3D_VERTEX_CACHE_SIZE`) the importer cuts to | **fixed**: Tiny3D's |
+
 ## Defaults for the structs you fill in
 
 A struct a game fills in should do something visible when it is left at its defaults. Where a zero-initialised one silently does nothing, the engine gives a default to start from (Wave 5, F21): `X_DEFAULT` is the default value, `X(...)` the default with the fields you name after it (a later field wins), `X_DEFAULT_FIELDS` the same as a plain braced initialiser for static tables. `X(...)` used to initialise a `static const` relies on GCC's constant compound literal extension (the engine builds with `-std=gnu17`); the `_FIELDS` form is plain C. Naming a field the defaults set (`SCENE_OBJECT(.scale = ...)`, `POINT_LIGHT(.color = ...)`) is the point of these forms, but GCC warns about it under `-Wextra` (`-Woverride-init`); the engine's build does not use `-Wextra`, and a game that does adds `-Wno-override-init`.
@@ -346,6 +360,7 @@ Make variables (`make VAR=value`, `libdragon make VAR=value` on the host). Optio
 | `SND_OPUS` | `0` | `1` links libdragon's full Opus decoder (~94 KB more RAM), so Opus-encoded music plays (`SND_ENABLE_OPUS`, [AUDIO.md](AUDIO.md#encodings-and-build-options)) |
 | `T3D` | `0` | `1`: Tiny3D, the second render path, switched on for any game ([RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on)): `ENGINE_T3D=1`, the module `src/model/` compiled, Tiny3D's headers on the module's and the game's include path, `build/t3d/libt3d.a` built by `tools/t3d_build.sh` and linked. Own build folder and ROM name (`build/debug-t3d/`, `engine-debug-t3d.z64`; `-bench-t3d` and so on), so the builds with and without it exist side by side. Needs the submodule `external/tiny3d` ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)). A game that calls none of it links none of it |
 | `GAME_T3D` | `0` | `1` in a game's `game.mk`: the game draws with Tiny3D, which is always on for it (no `-t3d` suffix; `T3D=0` on the command line is an error). The example: `examples/t3d/game.mk` |
+| `MODEL_SCALE` | `64` | engine units per Blender unit of the game's Tiny3D models (an integer: the importer's `--base-scale`); a game sets it in its `game.mk`, and every model is rebuilt when it changes ([ASSET_PIPELINE.md](ASSET_PIPELINE.md#3-units-and-axes)) |
 | `T3D_KEEP` | `0` | with `T3D=1`: `1` keeps the module's functions in the link though no code calls them (`-Wl,--undefined=` for each, `T3D_KEEP_SYMBOLS` in the Makefile), built as `-t3dkeep`: a measurement build, the twin of a game that draws with Tiny3D, compared with the build without it by `tools/layout_twin.py` (CI) and on the console |
 | `SOURCE_DATE_EPOCH` | unset (from the environment) | fixes `__DATE__` and `__TIME__` (the log's first row): two builds compared symbol by symbol set the same value, or files compiled in different seconds leave 16 B more of read-only data in one of them. CI sets it for the whole run; the options stamp records it |
 | `LAYOUT_PAD` | `0` | N bytes after the hot text and after each pinned data group: every unpinned function and static variable moves (a layout-stability test, D34, D35; [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)) |

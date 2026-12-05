@@ -118,7 +118,7 @@ So against the filtered modes four fifths of the picture move one way by half a 
 
 **Reproduce.** With the validator on: draw triangles in 2-cycle mode with a combiner that reads TEX1, then change TILE1 (`rdpq_set_tile()` or an upload to it) and draw again. In this engine: Bench = Material's detail steps with `texture_tiles_in_use()` disabled.
 
-**In the engine.** The material effects' bind marks the tiles above TILE0 itself after it sets them, through libdragon's internal `__rdpq_autosync_use()` (`src/render/texture_fx.c`; the symbol has an external definition, `src/rdpq/rdpq.c:596`, and libdragon's GL and magma code use it the same way). Tiny3D declares the same internal symbol ([ROADMAP_v2.md](ROADMAP_v2.md) §8.2).
+**In the engine.** The material effects' bind marks the tiles above TILE0 itself after it sets them, through libdragon's internal `__rdpq_autosync_use()` (`src/render/texture_fx.c`; the symbol has an external definition, `src/rdpq/rdpq.c:596`, and libdragon's GL and magma code use it the same way). Tiny3D declares the same internal symbol ([TINY3D_FINDINGS.md](TINY3D_FINDINGS.md), R7).
 
 **Suggested fix (untested).** Mark the tiles the current mode can sample: TILE1 when the combiner reads TEX1, the level count when mipmapping is on.
 
