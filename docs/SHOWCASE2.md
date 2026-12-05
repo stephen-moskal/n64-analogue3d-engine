@@ -2,7 +2,7 @@
 
 **Status: stage E0 of [ROADMAP_v2.md](ROADMAP_v2.md) §8, approved by the owner on 2026-12-05, with the direction to push the fidelity of the scene and the engine: the limits below are the starting point that the grey-box in the engine (E1) measures, and whatever the measurements free is spent on the picture. Nothing is modelled or built yet.** The theme, the shrine valley, was the owner's choice (2026-12-05). This page fixes what the valley contains, where the camera goes, what a frame may cost, and which render path draws what.
 
-The second showcase is Phase 4's proof: a large environment drawn by Tiny3D at 60 FPS on the Analogue 3D, several times the triangle count of the first showcase's courtyard ([SHOWCASE.md](SHOWCASE.md), about 900 drawn triangles), with the CPU path beside it for what Tiny3D does not do. It is a place to look at, on a camera tour and with a free camera. It is not a level: no character, no walking, no collision with the ground (those belong to Phase 5).
+The second showcase is Phase 4's proof: a large environment drawn by Tiny3D at 60 FPS on the Analogue 3D, several times the triangle count of the first showcase's courtyard ([SHOWCASE.md](SHOWCASE.md), about 900 drawn triangles), with the CPU path beside it for what Tiny3D does not do. It is a place to look at, on a camera tour, and since 2026-12-05 to walk through with a camera that follows the ground ("The relic, and walking the valley" below). It is not a level: no character, no physics (those belong to Phase 5).
 
 ## The place
 
@@ -181,6 +181,27 @@ The measuring game now draws the art pass the way the finished scene will: the m
 - **With anti-aliasing every view still runs at 60 FPS without a late frame**, eight of ten inside the rule; the overlook (15.5 ms) and the relic's close view (13.1 ms) are over it.
 
 **What is left to spend.** At the overlook about 2 ms, elsewhere 4 to 7 ms: on more detail close to the camera, on a third level of detail to buy room at the overlook, on anti-aliasing where a view affords it, and on the CPU path's layers (the relic, the flames, particles, the sky panorama), which have 12 ms of CPU time to themselves.
+
+## The relic, and walking the valley (2026-12-05)
+
+**The relic** of the first showcase now turns above the pedestal under the shrine's roof. It is the same mesh and the same six face textures, drawn by the CPU path after the Tiny3D pass into the same Z-buffer, so the roof's posts hide it and it hides the far wall as they should. It costs the CPU about 0.9 ms in the views that show it (six textures, a smooth bronze frame) and the frame beside the CPU nothing that shows in the table.
+
+![The relic under the shrine's roof, on the console](images/showcase2-art2-console-relic.png)
+
+**The valley can be walked.** After the measured tour the views go round by themselves until the controller is touched; then:
+
+| Control | Does |
+|---|---|
+| Stick | forward, back, turn |
+| C-Left / C-Right | sidestep |
+| C-Up / C-Down | look up and down |
+| Z | run |
+| A | walk or fly (flying: L and R go down and up) |
+| B | back to the views going round |
+
+Walking follows the ground: `valley_art.py` writes the valley's heights on a one-unit grid, with the stairs as ramps, and the round things in the way (the 36 trunks, the lanterns, the gate's and the shrine's posts, the pedestal, the rocks) into `examples/valley/valley_ground.inc`. The walker is stopped by anything steeper than about 38 degrees (the walls, the stairs' cheeks, the upper slopes), slides along it, and is pushed around the obstacles; the stairs carry it up. While someone walks, the game logs where they are and what the frame costs there every two seconds (`VALLEY_FREE` rows).
+
+This is a camera that walks, not a character: there is nobody to see, no jumping, no physics. A character with its own collision against the ground belongs to Phase 5; what this adds to the engine's list is a height-field ground for it to stand on, of which the table above is the sketch.
 
 ## Which path draws what
 

@@ -14,6 +14,18 @@
 // a plainer twin is drawn as the one its distance asks for, and what is left
 // is drawn material by material, so that a texture is loaded once.
 //
+// The relic of the first showcase turns above the shrine's pedestal: a mesh
+// of the CPU path (assets/meshes/relic_cube.json and its six face sprites),
+// drawn by the engine after the Tiny3D pass into the same Z-buffer.
+//
+// After the measured tour the valley can be walked: the views go round by
+// themselves until the controller is touched. Stick: forward, back and turn.
+// C-Left / C-Right: sidestep. C-Up / C-Down: look up and down. Z: run.
+// A: walk or fly (flying, L and R go down and up). B: the views' round again.
+// Walking follows the ground (valley_ground.inc, written by valley_art.py:
+// heights on a one-unit grid, and the round things in the way): walls, the
+// stairs' cheeks and the steep upper slopes stop it, the stairs do not.
+//
 // Options (compile-time, on the make line; game.mk): VALLEY_BLOCKS 1 draws
 // the blocks of the first measurement (valley.glb, lit by the pass);
 // VALLEY_CULL 0 and VALLEY_LOD 0 switch the culling and the levels off;
@@ -31,6 +43,9 @@
 #include "engine/rsp_span.h"
 #include "model/model.h"
 #include "render/atmosphere.h"
+#include "render/mesh_load.h"
+#include "render/mesh_textures.h"
+#include "input/input.h"
 #include "render/postfx_grade.h"
 #include "ui/text.h"
 #include "debug/engine_debug.h"
@@ -67,6 +82,22 @@
 #define LOD_PINES    26.0f
 #define LOD_LANTERNS 14.0f
 #define LOD_SUFFIX   "_lod1"
+
+#define RELIC_PATH   "rom:/meshes/relic_cube.mesh"
+#define RELIC_SCALE  34.0f
+static const float relic_at[3] = {0.0f, 73.0f, 8.45f};      // above the pedestal (Blender units)
+
+// Walking and flying
+#define EYE_HEIGHT   (1.7f * UNIT)
+#define BODY_RADIUS  (0.35f * UNIT)
+#define WALK_SPEED   (4.5f * UNIT)      // a second
+#define RUN_FACTOR   2.4f
+#define FLY_SPEED    (12.0f * UNIT)
+#define TURN_SPEED   2.2f               // radians a second at full stick
+#define LOOK_SPEED   1.2f
+#define STICK_DEAD   10
+#define STICK_FULL   70.0f
+#define SLOPE_LIMIT  0.78f              // steeper than this stops a walker (the stairs are 0.5)
 
 #define MAX_OBJECTS   96
 #define MAX_MATERIALS 16
@@ -110,7 +141,19 @@ typedef struct {
     int           objects, materials;
 } Valley;
 
+#include "valley_ground.inc"            // ground_height[][], ground_obstacle[]
+
+typedef enum { MODE_TOUR, MODE_ROUND, MODE_WALK, MODE_FLY } Mode;
+
 static Valley *valley;
+static Mesh         relic;
+static MeshTextures relic_tex;
+static int          relic_object;
+static float        relic_time;
+static Mode         mode;
+static vec3_t       eye;                // the walker's or flyer's eye, engine units
+static float        yaw, pitch;         // yaw 0 looks up the valley
+static float        free_log;
 static int     view, view_frames;
 static float   elapsed;
 static bool    measuring, done;
@@ -183,10 +226,104 @@ static void valley_record(Valley *v) {
     }
 }
 
+// The ground's height under a point, engine units (between the table's samples: bilinear)
+static float ground_at(float ex, float ez) {
+    float gx = ex / UNIT - GROUND_X0, gy = -ez / UNIT - GROUND_Y0;
+    if (gx < 0.0f) gx = 0.0f;
+    if (gy < 0.0f) gy = 0.0f;
+    if (gx > GROUND_W - 1.001f) gx = GROUND_W - 1.001f;
+    if (gy > GROUND_H - 1.001f) gy = GROUND_H - 1.001f;
+    const int ix = (int)gx, iy = (int)gy;
+    const float fx = gx - ix, fy = gy - iy;
+    const float a = ground_height[iy][ix] + (ground_height[iy][ix + 1] - ground_height[iy][ix]) * fx;
+    const float b = ground_height[iy + 1][ix] + (ground_height[iy + 1][ix + 1] - ground_height[iy + 1][ix]) * fx;
+    return a + (b - a) * fy;
+}
+
+static bool walkable(float from_h, float ex, float ez, float len) {
+    return fabsf(ground_at(ex, ez) - from_h) <= SLOPE_LIMIT * len + 0.2f;
+}
+
+// One step on the ground: stopped by what is too steep (sliding along it
+// where one axis is free), pushed out of the round obstacles
+static void walk_step(float dx, float dz) {
+    const float len = sqrtf(dx * dx + dz * dz);
+    if (len < 0.01f) return;
+    const float h = ground_at(eye.x, eye.z);
+    float nx = eye.x + dx, nz = eye.z + dz;
+    if (!walkable(h, nx, nz, len)) {
+        if (walkable(h, nx, eye.z, fabsf(dx)))      nz = eye.z;
+        else if (walkable(h, eye.x, nz, fabsf(dz))) nx = eye.x;
+        else return;
+    }
+    for (int i = 0; i < (int)(sizeof(ground_obstacle) / sizeof(ground_obstacle[0])); i++) {
+        const float ox = ground_obstacle[i].x, oz = -(float)ground_obstacle[i].y;
+        const float r = ground_obstacle[i].r + BODY_RADIUS;
+        const float ddx = nx - ox, ddz = nz - oz, d2 = ddx * ddx + ddz * ddz;
+        if (d2 < r * r && d2 > 0.0001f) {
+            const float d = sqrtf(d2);
+            nx = ox + ddx * r / d;
+            nz = oz + ddz * r / d;
+        }
+    }
+    const float x_min = (GROUND_X0 + 1) * UNIT, x_max = (GROUND_X0 + GROUND_W - 2) * UNIT;
+    const float z_min = -(GROUND_Y0 + GROUND_H - 2) * UNIT, z_max = -(GROUND_Y0 + 1) * UNIT;
+    eye.x = nx < x_min ? x_min : nx > x_max ? x_max : nx;
+    eye.z = nz < z_min ? z_min : nz > z_max ? z_max : nz;
+}
+
+static float stick(int8_t raw) {
+    if (raw > -STICK_DEAD && raw < STICK_DEAD) return 0.0f;
+    const float v = raw / STICK_FULL;
+    return v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : v;
+}
+
+static bool pad_touched(const PadState *pad) {
+    return pad->held || pad->stick_x <= -STICK_DEAD || pad->stick_x >= STICK_DEAD ||
+           pad->stick_y <= -STICK_DEAD || pad->stick_y >= STICK_DEAD;
+}
+
+// The camera on the controller: walking on the ground, or flying
+static void free_camera(Scene *scene, float dt) {
+    const PadState *pad = input_pad(0);
+    if (pad->pressed & PAD_BIT(BTN_A)) mode = mode == MODE_WALK ? MODE_FLY : MODE_WALK;
+    const float fwd = stick(pad->stick_y), turn = stick(pad->stick_x);
+    const float side = ((pad->held & PAD_BIT(BTN_C_RIGHT)) ? 1.0f : 0.0f) - ((pad->held & PAD_BIT(BTN_C_LEFT)) ? 1.0f : 0.0f);
+    const float look = ((pad->held & PAD_BIT(BTN_C_UP)) ? 1.0f : 0.0f) - ((pad->held & PAD_BIT(BTN_C_DOWN)) ? 1.0f : 0.0f);
+    yaw += turn * TURN_SPEED * dt;
+    pitch += look * LOOK_SPEED * dt;
+    if (pitch > 1.2f) pitch = 1.2f;
+    if (pitch < -1.2f) pitch = -1.2f;
+    const float sy = sinf(yaw), cy = cosf(yaw), sp = sinf(pitch), cp = cosf(pitch);
+    const float speed = ((pad->held & PAD_BIT(BTN_Z)) ? RUN_FACTOR : 1.0f) * dt;
+    if (mode == MODE_WALK) {
+        walk_step((sy * fwd + cy * side) * WALK_SPEED * speed, (-cy * fwd + sy * side) * WALK_SPEED * speed);
+        const float want = ground_at(eye.x, eye.z) + EYE_HEIGHT;
+        const float k = dt * 12.0f > 1.0f ? 1.0f : dt * 12.0f;
+        eye.y += (want - eye.y) * k;            // steps and stairs taken smoothly
+    } else {
+        const float lift = ((pad->held & PAD_BIT(BTN_R)) ? 1.0f : 0.0f) - ((pad->held & PAD_BIT(BTN_L)) ? 1.0f : 0.0f);
+        eye.x += (sy * cp * fwd + cy * side) * FLY_SPEED * speed;
+        eye.z += (-cy * cp * fwd + sy * side) * FLY_SPEED * speed;
+        eye.y += (sp * fwd + lift) * FLY_SPEED * speed;
+        const float floor_y = ground_at(eye.x, eye.z) + 0.5f * UNIT;
+        if (eye.y < floor_y) eye.y = floor_y;
+    }
+    const vec3_t at = {eye.x + sy * cp * 100.0f, eye.y + sp * 100.0f, eye.z - cy * cp * 100.0f};
+    camera_set_fixed(&scene->camera, eye, at);
+}
+
 static void valley_init(Scene *scene) {
     // Dusk: the engine's sky gradient and sun; no grade pass (1.6 ms of RDP)
     scene_apply_atmosphere(scene, &atmosphere_presets[ATMOSPHERE_DUSK]);
     grade_set(GRADE_OFF);
+    atmosphere_set_fog_enabled(false);  // the CPU path's fog would fall on the relic alone until T4 bridges it
+    // The preset's dusk is darker than the light baked into the scenery: lift
+    // what the CPU path draws (the relic) to match it
+    scene->lighting.ambient[0] = 0.62f;
+    scene->lighting.ambient[1] = 0.60f;
+    scene->lighting.ambient[2] = 0.78f;
+    scene->lighting.sun_intensity = 1.1f;
     scene->camera.near_plane = 32.0f;
     scene->camera.far_plane  = 9000.0f; // the far ridge is 8,000 units from the mouth
     scene->camera.dirty = true;
@@ -209,6 +346,15 @@ static void valley_init(Scene *scene) {
             valley = v;
         }
     }
+    // The relic, by the CPU path
+    mesh_textures_init(&relic_tex, NULL);
+    const MeshLoadStatus st = mesh_load(&relic, RELIC_PATH, mesh_textures_resolve, &relic_tex);
+    if (st != MESH_LOAD_OK) debugf("valley: the relic: %s\n", mesh_load_status_name(st));
+    relic_object = scene_add_object(scene, &SCENE_OBJECT(
+        .mesh = &relic, .position = to_engine(relic_at), .scale = {RELIC_SCALE, RELIC_SCALE, RELIC_SCALE}));
+    relic_time = 0.0f;
+    mode = MODE_TOUR;
+
     heap_stats_t hs;
     sys_get_heap_stats(&hs);
     debugf("VALLEY_META,model=%s,objects=%d,materials=%d,cull=%d,lod=%d,aa=%d,dither=%d,unlit=%d,hold_release=%d,heap=%d\n",
@@ -222,8 +368,40 @@ static void valley_init(Scene *scene) {
 
 static void valley_update(Scene *scene, float dt) {
     elapsed += dt;
-    if (done) {                         // afterwards: each view for four seconds, for the eye
-        if (++view_frames >= 240) show_view(scene, (view + 1) % VIEW_COUNT);
+    relic_time += dt;
+    if (relic_object >= 0) {            // the relic turns and bobs above its pedestal
+        SceneObject *o = &scene->objects[relic_object];
+        o->rotation.y = relic_time * 0.7f;
+        o->position.y = relic_at[2] * UNIT + sinf(relic_time * 1.3f) * 6.0f;
+    }
+    if (done) {
+        const PadState *pad = input_pad(0);
+        if (mode == MODE_ROUND) {       // each view for four seconds, until the controller is touched
+            if (pad_touched(pad)) {
+                mode = MODE_WALK;
+                eye = to_engine((float[3]){0.0f, -6.0f, 0.0f});
+                eye.y = ground_at(eye.x, eye.z) + EYE_HEIGHT;
+                yaw = pitch = 0.0f;
+            } else if (++view_frames >= 240) {
+                show_view(scene, (view + 1) % VIEW_COUNT);
+            }
+            return;
+        }
+        if (pad->pressed & PAD_BIT(BTN_B)) {
+            mode = MODE_ROUND;
+            show_view(scene, 0);
+            return;
+        }
+        free_camera(scene, dt);
+        free_log += dt;
+        if (free_log >= 2.0f) {         // where the walker is and what the frame costs there
+            free_log = 0.0f;
+            RspSpanStats span;
+            engine_rsp_span(&span);
+            debugf("VALLEY_FREE,%s,%.1f,%.1f,%.1f,%.2f,%.2f,%d,%d\n", mode == MODE_WALK ? "walk" : "fly",
+                   (double)(eye.x / UNIT), (double)(-eye.z / UNIT), (double)(eye.y / UNIT),
+                   (double)span.avg_us / 1000.0, (double)profiler_rdp_get()->busy_ms, drawn_objects, drawn_triangles);
+        }
         return;
     }
     if (elapsed < SETTLE_S) return;
@@ -252,6 +430,7 @@ static void valley_update(Scene *scene, float dt) {
     } else {
         debugf("VALLEY,END,%d\n", VIEW_COUNT);
         done = true;
+        mode = MODE_ROUND;
         show_view(scene, 0);
     }
 }
@@ -313,7 +492,8 @@ static void valley_draw(Scene *scene) {
 static void valley_post_draw(Scene *scene) {
     (void)scene;
     TextBoxConfig line = { .x = 16, .y = 22, .font_id = FONT_UI_MONO, .color = RGBA32(0xFF, 0xFF, 0xFF, 0xFF) };
-    text_draw(&line, views[view].name);
+    text_draw(&line, mode == MODE_WALK ? "Walk   A: fly   B: views" :
+                     mode == MODE_FLY  ? "Fly   L/R: down/up   A: walk   B: views" : views[view].name);
 }
 
 // After the RDP: frames still queued replay the blocks and read the matrix
@@ -332,6 +512,8 @@ static void valley_cleanup(Scene *scene) {
     if (valley) engine_call_after_rdp(valley_free, valley);
     valley = NULL;
     model_release();
+    mesh_cleanup(&relic);
+    mesh_textures_free(&relic_tex);
 }
 
 static Scene valley_scene = {

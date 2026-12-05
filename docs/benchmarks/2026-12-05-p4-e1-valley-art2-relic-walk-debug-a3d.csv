@@ -1,0 +1,13 @@
+VALLEY_META,model=art,objects=68,materials=9,cull=1,lod=1,aa=0,dither=1,unlit=1,hold_release=0,heap=1029424
+VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms,objects,triangles
+VALLEY,0,mouth,60.0,0,2.01,4.29,8.69,8.73,7.07,50,3154
+VALLEY,1,gate,60.0,0,1.96,4.27,8.69,8.71,6.79,49,3700
+VALLEY,2,lanterns,60.0,0,1.08,3.48,6.02,6.06,5.22,28,2425
+VALLEY,3,stairs,60.0,0,1.93,4.33,8.48,8.52,6.04,41,3684
+VALLEY,4,terrace_back,60.0,0,1.10,3.44,6.74,6.78,5.12,29,2754
+VALLEY,5,pines,60.0,0,1.02,3.35,5.87,5.92,4.91,15,1514
+VALLEY,6,shrine_ahead,60.0,0,1.87,4.28,6.62,6.66,5.62,20,1806
+VALLEY,7,relic,60.0,0,1.78,4.15,8.51,8.59,7.33,16,1870
+VALLEY,8,overlook,60.0,0,1.97,4.30,11.13,11.18,9.75,48,3384
+VALLEY,9,ridges,60.0,0,1.00,3.38,4.50,4.56,4.02,10,926
+VALLEY,END,10
