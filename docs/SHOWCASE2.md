@@ -1,6 +1,6 @@
-# Showcase 2: the shrine valley (concept)
+# Showcase 2: the shrine valley (concept, approved)
 
-**Status: a proposal, stage E0 of [ROADMAP_v2.md](ROADMAP_v2.md) §8. Nothing is modelled or built yet; the owner approves or changes this page first.** The theme, the shrine valley, was the owner's choice (2026-12-05). This page fixes what the valley contains, where the camera goes, what a frame may cost, and which render path draws what.
+**Status: stage E0 of [ROADMAP_v2.md](ROADMAP_v2.md) §8, approved by the owner on 2026-12-05, with the direction to push the fidelity of the scene and the engine: the limits below are the starting point that the grey-box in the engine (E1) measures, and whatever the measurements free is spent on the picture. Nothing is modelled or built yet.** The theme, the shrine valley, was the owner's choice (2026-12-05). This page fixes what the valley contains, where the camera goes, what a frame may cost, and which render path draws what.
 
 The second showcase is Phase 4's proof: a large environment drawn by Tiny3D at 60 FPS on the Analogue 3D, several times the triangle count of the first showcase's courtyard ([SHOWCASE.md](SHOWCASE.md), about 900 drawn triangles), with the CPU path beside it for what Tiny3D does not do. It is a place to look at, on a camera tour and with a free camera. It is not a level: no character, no walking, no collision with the ground (those belong to Phase 5).
 
