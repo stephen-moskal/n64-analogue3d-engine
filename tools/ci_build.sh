@@ -85,7 +85,11 @@ echo "::endgroup::"
 #   - the demo with T3D=1 T3D_KEEP=1: the module linked as in a game that
 #     draws with Tiny3D, the twin the layout check compares (debug) and the
 #     static RAM the budget counts (release);
-#   - the Tiny3D example game, both variants (GAME_T3D := 1 in its game.mk)
+#   - the Tiny3D example game, both variants (GAME_T3D := 1 in its game.mk);
+#   - the demo's boot benchmark Bench = T3D (Phase 4 T2: the two paths and the
+#     three clocks, src/scenes/bench_t3d.c), which exists only in that build,
+#     and a T3D=1 benchmark build without it (the twin of a console sitting:
+#     the kind and its limits must stay out of it)
 T3D_EXAMPLE=examples/t3d
 echo "::group::Tiny3D (external/tiny3d) and the builds with it"
 t_t3d=$SECONDS
@@ -98,7 +102,9 @@ build_rom GAME=$T3D_EXAMPLE BUILD=release
 # Its model, built from the committed .glb without Blender, inside its budget
 # (examples/t3d/assets/models/budget.json; docs/ASSET_PIPELINE.md)
 test -s build/games/t3d/t3d-fs/models/lantern.t3dm
-echo "Tiny3D: the library, the importer, the example's model and five ROMs in $((SECONDS - t_t3d)) s"
+build_rom BENCH=1 BENCH_KIND=T3D T3D=1
+build_rom BENCH=1 BENCH_KIND=ALL T3D=1 T3D_KEEP=1
+echo "Tiny3D: the library, the importer, the example's model and seven ROMs in $((SECONDS - t_t3d)) s"
 echo "::endgroup::"
 
 echo "::group::Engine/game boundary (objects)"

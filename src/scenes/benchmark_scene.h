@@ -38,7 +38,7 @@
  * (Phase 3 S1, S3), RSP (Phase 3 S2, D38), Assets (Phase 3 S4), Sky
  * (Phase 3 S9), LOD (Phase 3 S10), Shade (Phase 3 S5), Display (Phase 3
  * S11a), Anim (Phase 3 S7a), TMEM (Phase 3 S6), Alpha (Phase 3 S8),
- * Sprites (Phase 3 S7b) and Material (Phase 3 S11b).
+ * Sprites (Phase 3 S7b), Material (Phase 3 S11b) and T3D (Phase 4 T2).
  */
 #define BENCH_KINDS_MENU(X)                                                                             \
     X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
@@ -71,7 +71,20 @@
     X(LAYOUT,    "layout",    "Layout",    NO_OPS,              "%d: variant*1000+pillars (0 shared, 1-4 at 0/2/4/6 KB, 5 reversed)") \
     X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
     X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
+    BENCH_KIND_T3D(X)                                                                                   \
     /* new boot-only kinds go above this line */
+
+// Bench = T3D (Phase 4 T2, bench_t3d.c): the CPU path against Tiny3D, the
+// three clocks. Only in a boot benchmark that runs it, built with Tiny3D on
+// (make BENCH=1 BENCH_KIND=T3D T3D=1 sets ENGINE_BENCH_T3D): any other build,
+// T3D=1 benchmark twins included, calls none of Tiny3D through it, so its
+// image stays its twin's (tools/ci_build.sh checks it)
+#if defined(ENGINE_BENCH_T3D) && ENGINE_BENCH_T3D
+#define BENCH_KIND_T3D(X) \
+    X(T3D,       "t3d",       "T3D",       OPS(bench_t3d_ops),  "%d: variant*1000+count (0 cpu, 1-9 Tiny3D, 10 wall, 11-13 mixed, 15-19 music/A-B/Z, 20-27 fill)")
+#else
+#define BENCH_KIND_T3D(X)
+#endif
 
 // Every kind: the menu's first (the Bench option's value is the BenchKind), then the boot-only ones
 #define BENCH_KINDS(X) BENCH_KINDS_MENU(X) BENCH_KINDS_BOOT(X)

@@ -22,6 +22,7 @@
 #include "../debug/engine_debug.h"
 #include "../engine/engine_config.h"
 #include "../engine/engine.h"
+#include "../engine/rsp_span.h"
 #include "../render/instance.h"
 #include "../engine/util.h"
 #include "../debug/stats.h"
@@ -97,6 +98,12 @@ static uint64_t   run_start_ticks;
 // Per-step accumulators (measured frames only)
 static uint64_t   acc_tris, acc_uploads;
 static uint32_t   acc_frames;
+// The RSP clock of the measured frames (engine/rsp_span.h; on the heap
+// while the scene runs). Without the instrument (release builds) none of it
+// is compiled, so those builds stay what they were before it
+#if ENGINE_RSP_SPAN
+static RspSpanWindow *span_window;
+#endif
 
 // Scene content. The objects are the engine's instance table
 // (render/instance.h: position, scale, mesh), filled by each step's setup
@@ -377,6 +384,13 @@ void bench_order_by_texture(void) {
 
 void bench_set_floor(bool on) {
     draw_floor = on;
+}
+
+void bench_rsp_span(RspSpanSummary *out) {
+    memset(out, 0, sizeof(*out));
+#if ENGINE_RSP_SPAN
+    if (span_window) rsp_span_window_get(span_window, out);
+#endif
 }
 
 // Box mesh with all six faces using one texture slot
@@ -707,6 +721,28 @@ static void finish_step(void) {
            snd_stats()->starved - starved_base);
     (void)rp;
 
+    // The RSP clock over the measured frames (engine/rsp_span.h): each frame's
+    // span, and with the status sampler running (Bench = T3D) what the RSP did
+    // inside the spans and outside them
+#if ENGINE_RSP_SPAN
+    if (span_window) {
+        RspSpanSummary sp;
+        RspSamplerCounts sc;
+        rsp_span_window_get(span_window, &sp);
+        rsp_span_sampler_get(&sc);
+        (void)sp; (void)sc;
+        debugf("BENCH_RSPSPAN,%s,%d,%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\n",
+               kind_names[st->kind], step_index, st->param, (unsigned long)sp.n, (unsigned long)sp.lost,
+               (unsigned long)sp.avg_us, (unsigned long)sp.p99_us, (unsigned long)sp.max_us,
+               (unsigned long)sp.lag_avg_us, (unsigned long)sp.busy_permille, (unsigned long)sc.samples,
+               (unsigned long)sc.in_span[RSP_SAMPLE_IDLE], (unsigned long)sc.in_span[RSP_SAMPLE_AUDIO],
+               (unsigned long)sc.in_span[RSP_SAMPLE_ALONE], (unsigned long)sc.in_span[RSP_SAMPLE_WITH_RDP],
+               (unsigned long)sc.outside[RSP_SAMPLE_IDLE], (unsigned long)sc.outside[RSP_SAMPLE_AUDIO],
+               (unsigned long)sc.outside[RSP_SAMPLE_ALONE], (unsigned long)sc.outside[RSP_SAMPLE_WITH_RDP],
+               (unsigned long)sc.rdp_full, (unsigned long)sc.syncfull_pending, (unsigned long)sc.rdp_busy);
+    }
+#endif
+
     // The controller read over the measured frames (input.h): how many frames
     // got the latest vblank's read, when it came in after its vblank (-1: no
     // read timed), the frame's wait for it, the worst wait, the timeouts
@@ -825,6 +861,11 @@ static void bench_init(Scene *scene) {
            "mesh_light_us,mesh_tris_us,audio_us,menu_us,hud_us,dialog_us,input_us,wait_input_us,"
            "particle_us,rsp_wait_us,audio_wait_us\n");
     debugf("BENCH_RSPSTATE_HDR,kind,step,param,polls,rsp_running,rdp_busy,rdp_behind,starved\n");
+#if ENGINE_RSP_SPAN
+    debugf("BENCH_RSPSPAN_HDR,kind,step,param,frames,lost,span_avg_us,span_p99_us,span_max_us,lag_avg_us,"
+           "busy_permille,samples,in_idle,in_audio,in_alone,in_with_rdp,out_idle,out_audio,out_alone,"
+           "out_with_rdp,rdp_full,syncfull_pending,rdp_busy\n");
+#endif
     debugf("BENCH_INPUT_HDR,kind,step,param,sync,pacing,fresh_pct,read_us,wait_us,wait_max_us,timeouts,auto_skips\n");
     setup_step(scene);
 }
@@ -905,6 +946,13 @@ static void bench_update(Scene *scene, float dt) {
         input_reset_timing();
         profiler_rsp_probe_reset();
         starved_base = snd_stats()->starved;
+#if ENGINE_RSP_SPAN
+        // Allocated when the first measurement starts, after the frame queues
+        // and the first step's data: the heap below it lies as before T2
+        if (!span_window) span_window = malloc(sizeof(*span_window));
+        rsp_span_window_attach(span_window);
+        rsp_span_sampler_reset();
+#endif
     }
 #if defined(ENGINE_BENCH_RDPLOG) && ENGINE_BENCH_RDPLOG
     // make BENCH_RDPLOG=1: one RDP capture per step at a fixed frame of the
@@ -1098,6 +1146,11 @@ static void bench_cleanup(Scene *scene) {
     engine_set_vi_filter(saved_vi_filter);          // after leave_kind(): Bench = Display's teardown
     engine_set_gamma(saved_gamma);
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &bench_ctx);
+#if ENGINE_RSP_SPAN
+    rsp_span_window_attach(NULL);
+    free(span_window);
+    span_window = NULL;
+#endif
     if (!aborted && !finished) debugf("BENCH,ABORTED,%d\n", step_index);
 }
 

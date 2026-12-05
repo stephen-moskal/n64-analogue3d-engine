@@ -36,34 +36,52 @@
  * its twin's (layout_twin.py --identical in CI).
  * In a build without Tiny3D the parts are empty and set no symbols: its
  * layout and symbol table are unchanged.
+ *
+ * Since Phase 4 T2 the RSP span's
+ * objects (src/engine/rsp_span.c, rsp_span_track.c; debug builds) last as
+ * well, BEFORE Tiny3D's lines, so that a build with Tiny3D keeps them where
+ * its twin without it has them. Their 3 KB of code and 528 bytes of .bss then
+ * move nothing behind them; in a release build they are empty.
  */
 
 /* ==== files ==== */
-*libt3d.a:* *libmodel.a:*
+*rsp_span.o *rsp_span_track.o *libt3d.a:* *libmodel.a:*
 
 /* ==== text ==== */
+        *rsp_span.o(.text .text.*)
+        *rsp_span_track.o(.text .text.*)
         *libt3d.a:*(.text .text.*)
         *libmodel.a:*(.text .text.*)
 
 /* ==== rodata ==== */
     .engine_tail_rodata : {
+        *rsp_span.o(.rdata .rodata .rodata.*)
+        *rsp_span_track.o(.rdata .rodata .rodata.*)
         *libt3d.a:*(.rdata .rodata .rodata.*)
         *libmodel.a:*(.rdata .rodata .rodata.*)
     }
     . = ALIGN(4);
 
 /* ==== data ==== */
+        *rsp_span.o(.data .data.*)
+        *rsp_span_track.o(.data .data.*)
         *libt3d.a:*(.data .data.*)
         *libmodel.a:*(.data .data.*)
 
 /* ==== sdata ==== */
+        *rsp_span.o(.sdata .sdata.*)
+        *rsp_span_track.o(.sdata .sdata.*)
         *libt3d.a:*(.sdata .sdata.*)
         *libmodel.a:*(.sdata .sdata.*)
 
 /* ==== sbss ==== */
+        *rsp_span.o(.sbss .sbss.* .scommon .scommon.*)
+        *rsp_span_track.o(.sbss .sbss.* .scommon .scommon.*)
         *libt3d.a:*(.sbss .sbss.* .scommon .scommon.*)
         *libmodel.a:*(.sbss .sbss.* .scommon .scommon.*)
 
 /* ==== bss ==== */
+        *rsp_span.o(.bss .bss* COMMON)
+        *rsp_span_track.o(.bss .bss* COMMON)
         *libt3d.a:*(.bss .bss* COMMON)
         *libmodel.a:*(.bss .bss* COMMON)

@@ -1,6 +1,7 @@
 #include "profiler.h"
 #include <string.h>
 #include <rspq_profile.h>   // not included by libdragon.h; RSPQ_PROFILE comes from rspq_constants.h
+#include "../engine/rsp_span.h"
 
 bool     g_prof_on = false;
 uint32_t g_prof_ticks[PROF_SLOT_COUNT];
@@ -129,6 +130,10 @@ static void rdp_counters_sample(float frame_ms) {
     rdpc.clock_rate_mhz = clk / (frame_ms * 1000.0f);
     float c = frame_ms;
     float b = frame_ms * busy / clk, p = frame_ms * pipe / clk, t = frame_ms * tmem / clk;
+#if ENGINE_PROFILE
+    rdpc.last_busy_ms = b;
+    rdpc.last_clock_ms = c;
+#endif
     if (!rdpc.available) {
         rdpc.clock_ms = c; rdpc.busy_ms = b; rdpc.pipe_ms = p; rdpc.tmem_ms = t;
         rdpc.available = true;
@@ -151,6 +156,17 @@ void profiler_rsp_dump_csv(uint32_t frame_index) {
                rdpc.busy_peak_ms * 1000.0f);
     } else {
         debugf("RDP,%lu,unavailable\n", (unsigned long)frame_index);
+    }
+    // The RSP clock (engine/rsp_span.h): each frame's span, start mark to end mark
+    RspSpanStats span;
+    engine_rsp_span(&span);
+    if (span.available) {
+        debugf("RSPSPAN,%lu,frames=%lu,lost=%lu,last_us=%lu,avg_us=%lu,max32_us=%lu,peak_us=%lu,lag_us=%lu,load_pct=%lu\n",
+               (unsigned long)frame_index, (unsigned long)span.frames, (unsigned long)span.lost,
+               (unsigned long)span.last_us, (unsigned long)span.avg_us, (unsigned long)span.max_us,
+               (unsigned long)span.peak_us, (unsigned long)span.lag_avg_us, (unsigned long)span.load_pct);
+    } else {
+        debugf("RSPSPAN,%lu,unavailable\n", (unsigned long)frame_index);
     }
     if (!rsp.available || !rsp.valid) {
         debugf("RSP,%lu,unavailable\n", (unsigned long)frame_index);
@@ -216,6 +232,7 @@ int profiler_slot_depth(ProfSlot s) {
 void profiler_reset_peaks(void) {
     memset(pf.peak_us, 0, sizeof(pf.peak_us));
     rdpc.busy_peak_ms = 0.0f;
+    engine_rsp_span_reset_peak();
 }
 
 float profiler_cpu_ms(void) {

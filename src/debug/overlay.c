@@ -10,6 +10,7 @@
 #include "frametime.h"
 #include "../input/input.h"
 #include "../engine/engine.h"
+#include "../engine/rsp_span.h"
 #include "../ui/text.h"
 #include "../ui/ui_layer.h"
 
@@ -327,7 +328,22 @@ static void page_rsp(float budget_ms) {
     int shown = 0;
     if (p->available && p->valid)
         for (int i = 0; i < p->slot_count; i++) if (p->slot_ms[i] >= 0.01f) shown++;
+#if ENGINE_RSP_SPAN
+    // The span is current only while frames are measured (the frame queue
+    // off, or the marks off, measures none: the last figures would stay);
+    // `lost` shows only when it grew since the page's last refresh
+    // (Over 8 bytes, so .bss: two small statics would move all of .sbss)
+    static struct { uint32_t frames, lost, unused; } seen;
+    RspSpanStats span;
+    engine_rsp_span(&span);
+    const bool span_live = span.available && span.frames != seen.frames;
+    const bool span_lost = span.lost != seen.lost;
+    seen.frames = span.frames;
+    seen.lost = span.lost;
+    int rows = 6 + (span_live ? 4 : 1) + (p->available ? shown + 1 : 0);
+#else
     int rows = 6 + (p->available ? shown + 1 : 1);
+#endif
     panel(bx + budget_px + 2 * PAD + 6, rows);
 
     int r = 0;
@@ -349,10 +365,31 @@ static void page_rsp(float budget_ms) {
     }
     line(r++, COL_DIM, "frame %.2f ms", c->clock_ms);
 
+#if ENGINE_RSP_SPAN
+    // The RSP clock (engine/rsp_span.h): start mark to end mark of each frame,
+    // waits on the RDP and the audio mixer included
+    if (span_live) {
+        float avg = span.avg_us / 1000.0f, mx = span.max_us / 1000.0f;
+        line(r++, COL_HEAD, "RSP span ms");
+        line(r, COL_TEXT, "%-11s%6.2f", " avg", avg);
+        queue_bar(bx, row_y(r) + 2, (int)(avg * PX_PER_MS + 0.5f), 5, load_color(avg, budget_ms));
+        r++;
+        line(r, COL_TEXT, "%-11s%6.2f", " max 32", mx);
+        queue_bar(bx, row_y(r) + 2, (int)(mx * PX_PER_MS + 0.5f), 5, load_color(mx, budget_ms));
+        queue_bar(bx + budget_px, row_y(r - 1), 1, 2 * line_h, COL_MARK);
+        r++;
+        line(r++, span_lost ? COL_YELLOW : COL_DIM, "lag %.2f load %lu%%", span.lag_avg_us / 1000.0f,
+             (unsigned long)span.load_pct);
+    } else {
+        line(r++, COL_DIM, span.available ? "RSP span: no frames" : "RSP span: n/a");
+    }
+    if (!p->available) return;
+#else
     if (!p->available) {
         line(r++, COL_DIM, "RSP split: n/a (P1.7)");
         return;
     }
+#endif
     line(r++, COL_HEAD, "RSP ms (%d fr avg)", RSP_WINDOW_FRAMES);
     if (!p->valid) return;
     for (int i = 0; i < p->slot_count; i++) {

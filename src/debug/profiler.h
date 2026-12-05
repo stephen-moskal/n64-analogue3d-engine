@@ -116,6 +116,10 @@ typedef struct {
     float busy_ms, pipe_ms, tmem_ms;
     float busy_pct;           // busy / clock
     float busy_peak_ms;
+#if ENGINE_PROFILE
+    float last_busy_ms;       // the last loop iteration's busy time, and that iteration's time: a
+    float last_clock_ms;      // frame's own sample (Phase 4 T2: the RDP clock's 99th percentile)
+#endif
 } RdpCounters;
 
 const RdpCounters *profiler_rdp_get(void);

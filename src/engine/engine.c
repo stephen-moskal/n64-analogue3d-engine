@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "frame_rate.h"
+#include "rsp_span.h"
 #include "../input/input.h"
 #include "../ui/text.h"
 #include "../audio/audio.h"
@@ -279,9 +280,11 @@ static void frame_record_end(void) {
     if (engine_frame_recording_flag) {
         rspq_queue_switch(NULL);
         engine_frame_recording_flag = false;
+        rsp_span_frame_start();         // the RSP span's marks around the frame (rsp_span.h)
         rspq_queue_run(fq_queue[fq_cur]);
         fq_done[fq_cur] = rspq_syncpoint_new();
         fq_ran[fq_cur] = ++engine_frames_submitted;
+        rsp_span_frame_end(fq_done[fq_cur], engine_frames_submitted);
         fq_cur = -1;
         for (int c = 0; c < pending_calls; c++)
             rdpq_call_deferred(pending_call[c].fn, pending_call[c].arg);
@@ -426,6 +429,9 @@ void engine_init_ex(const EngineConfig *config) {
     atmosphere_init();
 
     zbuf = display_get_zbuf();
+    // Last: its SP handler's list entry is the boot's last allocation, so the
+    // boot's heap blocks lie where they did without it (rsp_span.h)
+    rsp_span_init();
 }
 
 #ifndef NDEBUG

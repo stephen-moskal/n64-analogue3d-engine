@@ -54,6 +54,10 @@ BENCH_KIND ?= ALL
 BENCH_VALIDATOR ?= 0
 BENCH_RDPLOG ?= 0
 BENCH_SHOTS ?= 0
+# Bench = T3D's step groups (src/scenes/bench_t3d.c, a bit mask; 127: all), and
+# BENCH_T3D_LONG=<param>: that one step alone, 1,800 measured frames (30 s)
+BENCH_T3D_GROUPS ?= 127
+BENCH_T3D_LONG ?= 0
 comma := ,
 empty :=
 space := $(empty) $(empty)
@@ -329,7 +333,7 @@ CFLAGS += -DENGINE_REMOTE_POLL=$(REMOTE_POLL)
 # symbol by symbol set the same one (tools/ci_build.sh, tools/layout_twin.py;
 # two files compiled in different seconds keep two time strings, 16 bytes
 # more of read-only data)
-BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS))
+BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS)$(if $(filter T3D,$(BENCH_KINDS)), BENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) BENCH_T3D_LONG=$(BENCH_T3D_LONG)))
 OPTIONS_STAMP := $(BUILD_DIR)/options.stamp
 $(shell mkdir -p $(BUILD_DIR) && (echo '$(BUILD_OPTIONS)' | cmp -s - $(OPTIONS_STAMP) || echo '$(BUILD_OPTIONS)' > $(OPTIONS_STAMP)))
 # The ROM header's settings: a change rewrites the ROM, not the objects
@@ -344,6 +348,27 @@ CFLAGS += -DENGINE_BOOT_BENCHMARK=1 -DENGINE_BOOT_VALIDATOR=$(BENCH_VALIDATOR)
 CFLAGS += -DENGINE_BOOT_BENCHMARK_KINDS=$(subst $(space),$(comma),$(addprefix BENCH_,$(BENCH_KINDS)))
 CFLAGS += -DENGINE_BENCH_RDPLOG=$(BENCH_RDPLOG)
 CFLAGS += -DENGINE_BENCH_SHOTS=$(BENCH_SHOTS)
+# Bench = T3D (Phase 4 T2) measures Tiny3D: it exists only with T3D=1 and only
+# when it is among the kinds (ENGINE_BENCH_T3D: another T3D=1 benchmark build,
+# a twin that must link none of Tiny3D, has none of it), draws up to 256
+# objects with a matrix of the frame each in up to 16 passes (the module's
+# limits raised for this build), and runs the RSP span's status sampler
+# (src/engine/rsp_span.h); BENCH_T3D_GROUPS runs some of its groups,
+# BENCH_T3D_LONG one step for 30 s (BENCH_MEASURE_FRAMES raised for it)
+ifneq ($(filter T3D,$(BENCH_KINDS)),)
+ifneq ($(T3D_ON),1)
+$(error BENCH_KIND=T3D measures Tiny3D: add T3D=1)
+endif
+CFLAGS += -DENGINE_BENCH_T3D=1 -DMODEL_FRAME_MATRICES=256 -DMODEL_PASSES_PER_FRAME=16 -DENGINE_RSP_SAMPLER=1
+CFLAGS += -DBENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS)
+# Its experiment with the frame's Z clear (bench_t3d.c) diverts libdragon's
+# __rdpq_clear_z at link time: no engine file changes, so scene.o and the
+# render path's stack frames are those of every other build
+N64_LDFLAGS += --wrap=__rdpq_clear_z
+ifneq ($(BENCH_T3D_LONG),0)
+CFLAGS += -DBENCH_T3D_LONG=$(BENCH_T3D_LONG) -DBENCH_MEASURE_FRAMES=1800
+endif
+endif
 endif
 
 # Sources. The demo: every src/*.c and src/*/*.c (one directory level deep),

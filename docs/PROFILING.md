@@ -7,9 +7,10 @@ Tools for answering "where does the frame go?" on the Analogue 3D and in ares. N
 | Tool | Where | What it measures | Cost |
 |---|---|---|---|
 | HUD `FPS … CPU x.x ms` | demo HUD | frame rate and average CPU work per frame | — |
-| Overlay pages | D-Up / Debug → Overlay | stats, per-phase CPU, memory, frame time and presented frames, RDP load, input (pads, players, read timing, lag) | cached text since S5.2 (~0.6 ms in ares; was 2.3–4.2 ms on the A3D), 0 when off |
-| CSV dump | D-Down / Debug → Dump CSV | STATS, PROF_AVG/PEAK, RDP, RSP, FT, FTP, MEM rows over the debug log, ~2 s (120 menu-closed frames) after the request | one-off |
-| Benchmark scene | Debug → Scene = Benchmark, or a `BENCH=1` ROM | stress run (28 steps for All); per step a BENCH, BENCH_PRESENT, BENCH_PROF (profiler on), BENCH_RSPSTATE and BENCH_INPUT row | — |
+| Overlay pages | D-Up / Debug → Overlay | stats, per-phase CPU, memory, frame time and presented frames, RDP load and the RSP span, input (pads, players, read timing, lag) | cached text since S5.2 (~0.6 ms in ares; was 2.3–4.2 ms on the A3D), 0 when off |
+| RSP span (`engine/rsp_span.c/h`) | always on in debug builds; `engine_rsp_span()` | each frame's RSP time, from a syncpoint before its commands to the one after them (Phase 4 T2, [below](#the-rsp-span-the-rsps-clock)) | one syncpoint and one SP interrupt a frame; 0 in release builds |
+| CSV dump | D-Down / Debug → Dump CSV | STATS, PROF_AVG/PEAK, RDP, RSPSPAN, RSP, FT, FTP, MEM rows over the debug log, ~2 s (120 menu-closed frames) after the request | one-off |
+| Benchmark scene | Debug → Scene = Benchmark, or a `BENCH=1` ROM | stress run (28 steps for All); per step a BENCH, BENCH_PRESENT, BENCH_PROF (profiler on), BENCH_RSPSTATE, BENCH_RSPSPAN and BENCH_INPUT row | — |
 | `tools/bench_compare.py` | host or container | regression check between two benchmark runs; `--prof <slots>` adds BENCH_PROF slots per step | — |
 | `tools/bench_slots.py` | host or container | every BENCH_PROF slot of every step, new minus baseline: where a CPU change sits | — |
 
@@ -99,7 +100,53 @@ The RDP's cycle counters `DP_CLOCK`, `DP_BUSY`, `DP_PIPE_BUSY` and `DP_TMEM_BUSY
 - **pipe**: cycles the pixel pipeline was active (fill work).
 - **tmem**: cycles spent loading TMEM.
 
-Shown on the overlay's RSP page and in `RDP` CSV rows. Result so far: the demo is **CPU-bound**. RDP busy is 5–7 ms of 16.7, and pipe is only ~30 % of busy.
+Shown on the overlay's RSP page and in `RDP` CSV rows. Result so far: the demo is **CPU-bound**. RDP busy is 5–7 ms of 16.7, and pipe is only ~30 % of busy. The counters do not advance in ares: the RDP's time is the console's alone.
+
+## The RSP span: the RSP's clock
+
+A frame runs on three clocks: the CPU's work (the profiler), the RDP's busy time (its counters, above) and the RSP's time. The engine measures the third itself (Phase 4 T2, `src/engine/rsp_span.c/h`), because libdragon's RSP profiler cannot be built at this pin ([below](#libdragons-rsp-profiler-blocked)).
+
+**What it measures.** The **RSP span** of a frame: the time from the RSP reaching the frame's first command to it finishing the last. The frame queue hands each frame to the RSP as one call of its recorded queue ([ENGINE.md](ENGINE.md)); the engine queues a syncpoint right before that call and already queues one right after it. The RSP raises an SP interrupt at each syncpoint; an SP handler of the engine's, run beside libdragon's own (which goes on counting syncpoints for `rspq_syncpoint_check()` and the deferred calls), logs the tick counter for each syncpoint id. Once a frame, the CPU collects the frames whose end mark has passed, oldest first, and credits each span to the frame that recorded it: frames queued ahead are measured one by one, and the spans of consecutive frames may abut (an RSP that never rests).
+
+**Read it as an upper bound of the RSP's own work.** A span includes:
+
+- **the wait for the RDP at the frame's start: the main one.** Every scene frame begins with the Z clear, `rdpq_clear_z()` (`scene_draw()`), and libdragon clears through the RSP, first calling `rdpq_fence()` (`rdpq_attach.c`, `__rdpq_clear_z_with_rsp`). The fence is a SYNC_FULL, which waits until `SIG_RDPSYNCFULL` and `SIG_SYNCPOINT` are clear (`rsp_rdpq.S`, `RDPQCmd_SyncFull`: the previous frame's SYNC_FULL done on the RDP, whose DP interrupt clears the first, and the last syncpoint acknowledged), then `RDPQCmd_RdpWaitIdle`, a wait for the RDP to go idle, so the frame's background clear is drawn as well. It is the first thing in the recorded frame, so it is inside the span: the RSP does not prepare frame N + 1 while the RDP draws frame N, and span(N + 1) holds the rest of the RDP's work on frame N, the clears, then the RSP's own work. How long that wait is on the console is not measured yet (ares's RDP finishes almost at once).
+- **libdragon's SYNC_FULL hold, and later waits.** After a SYNC_FULL (the fence's too) the RSP keeps writing RDP commands into the RDP's 64 KB buffer but no longer writes `DP_END`, so the RDP sees none of them; the DP interrupt does not end this (its handler only clears `SIG_RDPSYNCFULL`). The held commands are handed over at the RSP's next RDP buffer switch (`rsp_queue.inc`, `RSPQCmd_RdpSetBuffer`: the current buffer is full, which is not necessarily the frame's first 64 KB, or a block with RDP commands of its own runs; before switching the RSP spins until `DP_STATUS` busy and `END_VALID` are clear) or at the next SYNC_FULL. The append path, libdragon's triangle code and Tiny3D's skip `DP_END` while the flag is set. So within a frame the RSP and the RDP overlap only after the first release; the RSP also waits when the RDP falls a whole buffer behind.
+- **the audio mixer's jobs** that run on the RSP's high-priority queue in the middle of a frame. Not while the RSP spins in the fence: those waits check for no high-priority request, so a mixer job waits for the fence to end.
+- **the CPU's interrupt latency** at both marks, and once more at the top of every frame: the fence's SYNC_FULL waits for `SIG_SYNCPOINT` to clear, so the RSP waits there until the CPU has acknowledged the start mark's interrupt (a few µs with the validator off; far more with it on, which validates with interrupts off: D18). Judge spans with the validator off.
+
+**The status sampler** (`ENGINE_RSP_SAMPLER`, a benchmark build's option: `make BENCH=1 BENCH_KIND=T3D T3D=1` sets it) splits the spans. A timer interrupt at 4 kHz (`RSP_SPAN_SAMPLER_HZ`) reads `SP_STATUS`, `DP_STATUS`, `DP_CURRENT` and `DP_END` and counts, inside spans and outside them: the RSP **alone** (running, the RDP idle with nothing queued: the RSP is the frame's path), **with the RDP** (running while the RDP draws, loads TMEM or has commands queued: overlapped with it, or waiting on it), **audio** (the high-priority queue open: the mixer, running or waiting for the CPU to write the rest of its job) and **idle** (halted). Two sub-counts of the running samples in spans: a second RDP buffer pending (`END_VALID`: the RSP a buffer ahead of the RDP), and **`syncfull_pending`**: `SIG_RDPSYNCFULL` set, a SYNC_FULL sent whose DP interrupt the CPU has not acknowledged (not libdragon's hold flag, which lives in the RSP's DMEM and is not read: reading DMEM while the RSP runs was not shown safe). Inside a span the only SYNC_FULL is the fence's, so `syncfull_pending` covers the wait at the frame's start: from the start mark until the previous frame's SYNC_FULL is done, then the fence's own until the RDP is idle, plus the CPU's DP-interrupt latency (µs); Bench = T3D turns it into `rsp_start_wait_ms` (its share of the in-span samples times the span) and `rsp_rest_ms`, the RSP's own work. With 250 µs between samples it is a statistical figure, good to a few tenths of a millisecond over a step; it does not hold with the Z clear done by the RDP (Bench = T3D's experiment, below), where the signal also covers the RSP working on while the RDP finishes the last frame. The RSP's program counter is not sampled: the A3D returns no useful value for it (`profiler.c`, the probe). The sampler costs the CPU one interrupt per sample, and more where pinned loops lose their cache lines to it (Bench = T3D in ares: +0.33 ms a frame for Tiny3D, +4.9 ms for the CPU path); it links libdragon's timer code where a game's build would not: it is for measuring, not for a game.
+
+**Limits.**
+
+- **Frame queue only.** Without the queue (`engine_set_frame_queue(false)`, Bench = RSP's variants 0 and 1) a frame's commands reach the RSP while the CPU still draws, and the time between two marks would be the CPU's: no span is measured.
+- **One extra syncpoint a frame**, queued outside the recording (syncpoints, `rspq_wait()` and deferred calls assert while a frame records). Its interrupt is acknowledged by libdragon's handler before the RSP can raise the next syncpoint or pass the fence (above); with interrupts off for long (the validator) the RSP waits there.
+- **The SP handler is registered with interrupts off**: libdragon's `register_SP_handler()` links the new list node in before it fills it, and an SP interrupt in between would run a broken list.
+- **Lost frames.** The log keeps the last 32 syncpoints (`RSP_SPAN_LOG`). Every `engine_call_after_rdp()` takes one more, so a frame that frees 30 textures (a scene switch) may lose its marks: it is counted in `lost`, never mistimed.
+- **What is not in it:** the RSP time between frames (the next frame's `rdpq_attach`, the last frame's SYNC_FULL command, mixer jobs while no frame runs). The sampler's "outside" counts show it.
+
+**Cost.** Per frame: one `rspq_syncpoint_new()`, one more SP interrupt, the handler (a few loads, two stores) at each syncpoint, and the collection (integer arithmetic): budgeted at ≤ 0.05 ms of CPU. Bench = T3D's `16064` (marks and sampler off) against `17064` (sampler off) measures the extra syncpoint, its interrupt and the per-frame bookkeeping: +0.03–0.04 ms [ares, T2]. The handler's run at the frame queue's own syncpoint and the collection call are in both steps: only a build without the instrument (the console sitting's anchor) leaves them out too. Static RAM: 528 bytes of `.bss`, 2.1 KB of code (debug builds). No float constant (D37). The status sampler: one interrupt per 250 µs, and its cache cost (above).
+
+**Where it shows.**
+
+- The overlay's **RDP page** (Debug → Overlay = RSP): `RSP span ms`, the moving average and the longest of the last 32 frames, with bars against the frame budget, then the average lag (a frame handed over until the RSP starts it) and the load (span over the time from one frame's start to the next one's), yellow when a frame was lost since the page's last refresh. "RSP span: no frames" while none is measured (the frame queue off).
+- The CSV dump: an `RSPSPAN` row after the `RDP` row.
+- The benchmark: a `BENCH_RSPSPAN` row for every step of every kind ([CSV rows](#csv-rows)); Bench = T3D's `BENCH_T3D` row puts the three clocks side by side.
+- A game: `engine_rsp_span(&stats)` (`RspSpanStats`: frames, lost, last, average, maximum of 32, peak, lag, load; `available` is false in a build without it). A measurement window of the game's own: `rsp_span_window_attach(&window)` with an `RspSpanWindow` it owns (548 bytes), then `rsp_span_window_get()` for the count, average, maximum, 99th percentile, lag and busy share since the attach (the busy share for windows under 91.6 s: the tick counter's 32 bits).
+
+**Release builds** leave it out (`ENGINE_RSP_SPAN`, default: on in debug builds): every call is an empty inline, nothing is linked, the image is the one without it. A game that wants the RSP clock in a shipping build (a dynamic-resolution switch, a quality setting) builds with `-DENGINE_RSP_SPAN=1` in its `game.mk` CFLAGS and a clean build; release builds have no logs, so it reads `engine_rsp_span()`.
+
+```c
+#include "engine/rsp_span.h"
+
+RspSpanStats s;
+engine_rsp_span(&s);
+if (s.available && s.max_us > 13333) {
+    // the RSP took more than 80 % of a 60 FPS frame in one of the last 32 frames
+}
+```
+
+In ares the span rises with the RSP's load (Bench = T3D: 4.0 ms for 32 Tiny3D pillars, 7.4 ms for 64, 25.3 ms for 256, with the frame time at or above the span) but ares's RSP timing is not the console's: budgets come from the console's numbers ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)).
 
 ## libdragon's RSP profiler (blocked)
 
@@ -108,9 +155,7 @@ libdragon can also time each RSP microcode overlay (`rspq_profile.h`), but only 
 - At the original pin (`10f3bd43e`) the core `rsp_rdpq` microcode (and H.264) overflowed the RSP's 4 KB IMEM by 96 bytes.
 - At the current pin (`39d0d6096`, Phase 2 S4b) `rsp_rdpq` fits, but the audio mixer's microcode overflows its DMEM data region by 8 bytes, and the mixer cannot be left out.
 
-`tools/rspq_profile.ps1` and `tools/patches/rspq_profile.patch` were written for the original pin; the patch no longer applies. A retry needs another libdragon upgrade, and the plan of 2026-12-04 has one only if Tiny3D requires it (stage U1, [ROADMAP_v2.md](ROADMAP_v2.md) §8.2). Until then RDP load comes from the hardware counters (RDP rows) and CPU time from the profiler above; the engine does not measure RSP time.
-
-**What is planned instead** (Phase 4 stage T2, ROADMAP_v2 §8.3; not built): RSP time per frame without libdragon's profiler. A syncpoint is queued before each recorded frame runs, and an SP interrupt handler takes timestamps, giving the RSP's span for the frame; a status sampler at about 4 kHz is to be a benchmark-only option. T2's acceptance asks the instrument to cost at most 0.05 ms; it is to give the third of the three clocks (CPU, RSP, RDP) that Phase 4's stages are judged on (§8.4).
+`tools/rspq_profile.ps1` and `tools/patches/rspq_profile.patch` were written for the original pin; the patch no longer applies. A retry needs another libdragon upgrade; T0 showed Tiny3D needs none (U1 dropped, [ROADMAP_v2.md](ROADMAP_v2.md) §8.2). The RSP's time per frame comes from the engine's own RSP span instead ([above](#the-rsp-span-the-rsps-clock), Phase 4 T2): the whole frame rather than one figure per microcode overlay.
 
 When it works, the RSP page adds per-overlay RSP time and "Wait RDP" / "Wait CPU" (RSP blocked on the RDP, or starved by the CPU). Never commit the submodule while the patch is applied.
 
@@ -122,6 +167,7 @@ All rows go through `debugf()` (debug builds), so the same capture works over `s
 STATS_HDR / STATS,<frame>,...            CSV dump: stats counters (stats.c)
 PROF_HDR / PROF_AVG / PROF_PEAK          CSV dump: per-slot µs, averages and peaks (profiler.c)
 RDP,<frame>,counter_mhz=...,busy_us=...  CSV dump: RDP counters (profiler.c)
+RSPSPAN,<frame>,frames=...,avg_us=...    CSV dump: the RSP span: frames timed and lost, last, average, max of 32, peak, lag, load (rsp_span.h)
 RSP,<frame>,...                          CSV dump: RSP profile, "unavailable" unless RSPQ_PROFILE (profiler.c)
 FT_HDR / FT,<frame>,count,fps,...        CSV dump: frame-time window + histogram (frametime.c)
 FTP_HDR / FTP,<frame>,presents,vb1,...   CSV dump: presented frames: vblanks per frame, late, torn, input lag (frametime.c)
@@ -135,6 +181,11 @@ BENCH_PROF_HDR / BENCH_PROF,...          per step: CPU breakdown, µs per slot (
 BENCH_ASSET_HDR / BENCH_ASSET,...        per step of Bench = Assets: the mesh (file bytes, load status and µs, heap, counts, block size and colours); BENCH_ASSET_LIST once, BENCH_ASSET_TEX per texture request (Phase 3 S4, VIEWER.md)
 VIEWER_HDR / VIEWER,...                  the mesh viewer: one row per selection; VIEWER_DRAW (frames shown, average draw µs) when a mesh is left; VIEWER_TEX per texture request
 BENCH_RSPSTATE_HDR / BENCH_RSPSTATE,...  per step: the RSP and RDP state at each sound poll (RSP running, RDP busy, RDP commands pending) and the step's audio gaps (Phase 3 S2)
+BENCH_RSPSPAN_HDR / BENCH_RSPSPAN,...    per step: the RSP span over the measured frames (average, p99, max, lag, busy share) and the status sampler's counts when it runs (Phase 4 T2; EXTENDING.md)
+BENCH_T3D_HDR / BENCH_T3D,...            per step of Bench = T3D: variant, count, passes, Tiny3D triangles, the kind's draw µs, CPU / RSP average and p99 ms, the span's wait at the frame's start and its rest, RDP average and p99 ms, budget and frame ms, fps, late, torn, gaps, the limiting clock, the 80 % rule (-1: a clock not measured) (bench_t3d.c)
+BENCH_T3D_LONG_HDR / BENCH_T3D_LONG,...  a BENCH_T3D_LONG ROM: the one step's frames, presents, late, torn and gaps over its 30 s
+BENCH_T3D_FAIL,...                       Bench = T3D could not set up (heap or Tiny3D): its steps draw nothing
+T3D_FB,<param>,<row>,<width>,<hex>       Bench = T3D without an SC64 (ares): a half-size RGBA5551 picture of each step's warm-up, one row per line
 BENCH_INPUT_HDR / BENCH_INPUT,...        per step: input sync and pacing, fresh reads, read and wait times, timeouts, auto skips (input.h)
 BENCH_LAYOUT,...                         once per run: render stack, pillar geometry, its Mesh struct and draw header, one row per Layout copy (D26); RDRAM buffers: command queue, RDP buffers, Z-buffer, framebuffers (D37)
 BENCH_RDPLOG,<kind>,<index>,<param>      make BENCH_RDPLOG=1: a step's RDP capture follows (RDPLOG_BEGIN..END; DEBUGGING.md)

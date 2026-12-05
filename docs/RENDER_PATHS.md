@@ -49,7 +49,134 @@ Until then: the CPU path is the default and the only path for everything `src/re
 
 ## 3. Budgeting a frame on three clocks
 
-*To come with T2* (the measured cost table: CPU against Tiny3D pillars, lighting levels, block replay against immediate commands, the paths grouped against interleaved, the fill classes; a worked example).
+A frame is made by three processors, each with its own clock, and at 60 FPS each has 16.7 ms:
+
+- **the CPU**: your game's logic and the engine's, and on the CPU path every vertex and triangle; on Tiny3D one matrix and one command per object;
+- **the RSP**: on Tiny3D every vertex's transform and lighting and every triangle's setup; on the CPU path each triangle's setup (`rdpq_triangle()` hands its vertices to the RSP); always the audio mixer;
+- **the RDP**: every pixel, on either path, at a cost set by its fill class (textured, fogged, blended ...).
+
+**How they share a frame.** The CPU runs ahead: it records frame N + 2 while the RSP and the RDP work on earlier frames (the frame queue, [ENGINE.md](ENGINE.md)). The RSP and the RDP do not simply overlap, because of two things libdragon does:
+
+- **Every scene frame starts with a fence.** `scene_draw()` clears the Z-buffer with `rdpq_clear_z()`, whose RSP path begins with `rdpq_fence()`: a SYNC_FULL, which waits until the RDP has finished the previous frame's SYNC_FULL, then a wait until the RDP goes idle (so the frame's background clear is drawn too). The RSP starts nothing of frame N + 1 while the RDP still draws frame N.
+- **After a SYNC_FULL the RSP holds its RDP commands back** (the fence's included): it keeps writing them into the RDP's 64 KB buffer but hands none to the RDP until that buffer is full (or a block with RDP commands of its own runs), or the next SYNC_FULL, the frame's last command.
+
+So within a frame the RSP works alone until its first release (the first 64 KB of RDP commands, a few hundred triangles), and only then do the RSP and the RDP work at the same time. A frame whose RDP commands fit one buffer reaches the RDP only when the RSP has finished it: **its frame time is about the RSP's time plus the RDP's, the sum.** A larger frame takes about the RSP's time to its first release plus the longer of the rest of its RSP work and its RDP work.
+
+**The phase's rule** ([ROADMAP_v2.md](ROADMAP_v2.md) §8.4): each clock's 99th percentile at most **80 % of the frame (13.3 ms at 60 FPS)**, with 0 frames late, 0 torn and 0 audio gaps. **That is necessary, not sufficient**: the RSP's time to its first release plus the RDP's work must fit the frame too (rule 2 below). How long the RSP waits at the frame's start on the console is not measured yet: in ares the RDP finishes almost at once, so the wait reads near 0 there (*console: T2*). The 20 % is the margin for what a budget never sees: a scene switch, a burst of particles.
+
+### Reading the three clocks
+
+| Clock | Overlay (Debug → Overlay) | Log rows | In code |
+|---|---|---|---|
+| CPU | Profiler page: `CPU total` and its slots; Frame page: `CPU x max y` | `PROF_AVG`, `FT`; `BENCH` (`cpu_avg_ms`, `cpu_max_ms`) | `profiler_cpu_ms()` (debug builds) |
+| RSP | RSP page: `RSP span ms`, average and the longest of the last 32 frames, then lag and load | `RSPSPAN`; `BENCH_RSPSPAN` (average, p99, max of a step) | `engine_rsp_span()` (`engine/rsp_span.h`) |
+| RDP | RSP page: `busy`, `pipe`, `tmem` | `RDP`; `BENCH` (`rdp_busy_ms`) | `profiler_rdp_get()` (debug builds) |
+
+Bench = T3D's `BENCH_T3D` row puts the three side by side for each step (header `BENCH_T3D_HDR`): average and 99th percentile, the RSP span split in two, the clock that is highest (`limit`) and whether the step keeps the rule (`rule`: 1 or 0; -1 when a clock is not measured, as the RDP in ares or the RSP with the span's marks off; an unmeasured clock prints -1). Its columns: `kind, step, param, variant, count, passes, t3d_tris, pass_us, cpu_avg_ms, cpu_p99_ms, rsp_avg_ms, rsp_p99_ms, rsp_start_wait_ms, rsp_rest_ms, rdp_avg_ms, rdp_p99_ms, budget_ms, frame_ms, fps, late, torn, starved, limit, rule`.
+
+What each clock is, exactly: CPU work is the loop's time less its waits (for a framebuffer, the pacing, the controller read). The **RSP span** is the time from the RSP starting a frame's commands to it finishing them ([PROFILING.md](PROFILING.md#the-rsp-span-the-rsps-clock)): it includes the wait at the frame's start (the Z clear's fence: the rest of the RDP's work on the previous frame, and the clears), the waits at later buffer switches, and the audio mixer's jobs that land inside the frame, so it is an upper bound of the RSP's own work. Bench = T3D's status sampler splits it: **`rsp_start_wait_ms`** is the part spent waiting at the frame's start (its running samples taken while a SYNC_FULL was pending), **`rsp_rest_ms`** the rest: **the RSP's own work** (with any later wait on the RDP, an upper bound). The RDP's busy time is its hardware counter, sampled once per loop: Bench = T3D's 99th percentile takes each loop iteration's busy share of its time, times the frame's time (`frame_ms`: the budget, or the step's mean frame time when that is longer; under triple buffering the loop's own time alternates, ~12.5 / 21 ms, while every frame still shows on time). **In ares the RDP counters do not advance and the RSP's timing is not the console's**: budgets come from the console's figures.
+
+### The cost table
+
+Each figure says where it comes from: **[console, T0]** and **[console, Phase 3]** were measured on the Analogue 3D (3Dos 1.7.0, Unleashed+, debug builds); **[ares, T2]** in ares in this stage, indicative only (ares's CPU runs the CPU path about 2.3 times slower than the console, and its RSP and RDP timing are its own); *console: T2* marks a figure the T2 sitting on the console replaces. The objects are the benchmark's pillar (8 sides, 32 triangles; 50 Tiny3D vertices) and its grid and camera; Bench = T3D's step for each row is in brackets.
+
+**Read the RSP's costs from `rsp_rest_ms` on the console, not from the whole span.** In ares the RDP finishes at once, so a span there is the RSP's own work and the slopes below are the RSP's. On the console a span also holds the previous frame's RDP work, waited out at the fence: the slope of the span over the pillar counts then includes the RDP's cost per object, and a fill step's span grows with its layers.
+
+**Per object**
+
+| Item | CPU | RSP span | RDP |
+|---|---|---|---|
+| CPU-path pillar (`mesh_draw()`, flat) | 213 µs, about 9 µs per drawn triangle [console, T0]; 485 µs [ares, T2] (`64`) | about 8.5 µs per drawn triangle [ares, T2] (8.59 ms for 64 pillars, 1,011 drawn); *console: T2* | 8.4 ms for 64 pillars [console, T0] |
+| Tiny3D pillar, rotation builder (`t3d_mat4fp_from_srt_euler()`) | 17 µs [console, T0]; 24 µs [ares, T2] (`17064`) | 106 µs: 3.3 µs per triangle with its vertices, sun-lit [ares, T2] (`1032`–`1128`); *console: T2* | the same pixels as the CPU path: 8.4 ms for 64 [console, T0] |
+| ... scale-and-translate builder | 9 µs [console, T0]; 11 µs [ares, T2] (`2064`) | as above | as above |
+| ... static matrix (written once) | 4 µs [console, T0]; 5 µs [ares, T2] (`3064`) | as above | as above |
+| ... commands sent every frame (no recorded block) | 25 µs [console, T0]; 45 µs [ares, T2] (`4064`) | as above, 2 % less [ares, T2] | as above |
+
+**Per vertex and per triangle, Tiny3D** (the RSP; the CPU pays nothing per vertex)
+
+| Item | RSP span | RDP |
+|---|---|---|
+| a triangle with its share of vertex loads (about one vertex per triangle, 70 vertices per load) | 3.6 µs [ares, T2] (wall `10032` against `10001`); *console: T2* | its pixels, plus a setup cost per triangle that the wall's steps measure: 2 and 2,048 triangles over the same pixels (`10001`, `10032`); *console: T2* |
+| the frame's fixed part (the benchmark's status line, clears) | 0.57 ms [ares, T2] (`20001`), of which the RSP's Z clear (a DMA of the 150 KB Z-buffer) 0.3 ms: the steps with the Z clear filled by the RDP instead read 0.3 ms less (`18064`, `18128`, `27004` against `1064`, `1128`, `20004`) | the Z clear by the RDP costs it a fill-mode screen instead: *console: T2* |
+
+**Per light, Tiny3D** (the RSP; per vertex lit)
+
+| Item | RSP span |
+|---|---|
+| unlit (no light, a white ambient) | 7.12 ms for 64 pillars, 3,200 vertices [ares, T2] (`5064`) |
+| the sun (one directional light) | +0.24 ms for 3,200 vertices: 0.08 µs per vertex [ares, T2] (`1064`) |
+| a point light | +2.3 ms for 3,200 vertices: 0.72 µs per vertex [ares, T2] (`6064`: sun + 4 points, 16.5 ms; `7064`: 7 lights, 20.5 ms and 48.6 FPS) |
+| RDP anti-aliasing (`AA_STANDARD`) | no RSP cost [ares, T2] (`8064`); on the RDP +50 % for 64 pillars [console, T0] |
+
+**Per pass** (`model_pass_begin()` … `model_pass_end()`; 32 Tiny3D pillars and 32 CPU-path boxes over 4 textures in 1, 4 or 16 passes, `11032`–`13032`)
+
+| Item | CPU | RSP span |
+|---|---|---|
+| a pass | about 0.2 ms [ares, T2]; *console: T2* | about 0.09 ms [ares, T2] |
+| a CPU-path texture the pass made the TMEM owner forget, uploaded again | about 0.2 ms [ares, T2]; about 0.1 ms with what it evicts [console, Phase 3 S6] | |
+| the three steps | 15.2 / 18.3 / 24.0 ms of CPU, 4 / 16 / 32 uploads a frame, 59.8 / 52.9 / 41.5 FPS [ares, T2] | 6.6 / 6.9 / 8.0 ms [ares, T2] |
+
+So group a frame's Tiny3D drawing into one pass, two at most; `MODEL_PASSES_PER_FRAME` (4) is a ceiling, not a target.
+
+**Per screen of fill** (the RDP; one screen is 320 × 240 pixels, every pixel written once; Bench = T3D draws each class as full-screen layers, two screen-space `rdpq_triangle()`s each: no transform and one setup per layer, so the RDP time is the class's fill. Steps `20001`–`26004`: 1, 2 and 4 layers, the cost of one screen is the slope)
+
+| Class | RDP ms per screen | Notes |
+|---|---|---|
+| 1-cycle, shaded, Z read and write (`2000x`) | *console: T2* | the plain opaque surface |
+| textured, 1-cycle, bilinear, perspective (`2100x`) | *console: T2*; a screen of the S11b ground field: 3.66 ms [console, Phase 3 S11b] | one 32 × 32 texture repeated |
+| textured with fog (`2200x`) | *console: T2* | the fog in the blender of a 1-cycle mode |
+| anti-aliased (`AA_STANDARD`, `2300x`) | *console: T2*; +50 % for 64 pillars [console, T0] | the blender reads the framebuffer at every pixel |
+| 2-cycle: a detail texture (`2400x`) | *console: T2*; +0.72 ms (+20 %) for a screen of mipmapped ground [console, Phase 3 S11b] | the RDP's 2-cycle mode: two pipeline cycles per pixel |
+| alpha cut-out (`2500x`) | *console: T2* | 1-cycle, alpha compare: discarded pixels still cost their cycle |
+| blended, Z read only (`2600x`) | *console: T2*; flat blended rectangles without Z: 1.6 ms per screen [console, Phase 3 S14: 8 layers 13.46 ms] | the blender reads the framebuffer at every pixel |
+
+The CPU's part of the fill is small: 26–40 µs a layer of two triangles, plus 150 µs for a texture upload [ares, T2]. The RSP's own part is the frame's fixed part: in ares a fill step's span stays at 0.6 ms; on the console it also holds the previous frame's fill, waited out at the fence (`rsp_start_wait_ms` grows with the layers, `rsp_rest_ms` stays).
+
+**What the instrument and the sampler cost**: the RSP span's marks +0.03–0.04 ms of CPU a frame, within the step's noise [ares, T2] (`16064` against `17064`: the extra syncpoint, its interrupt and the bookkeeping per frame; the SP handler's run at the frame queue's own syncpoint and the empty collection call are in both steps, and only the build without the instrument, the anchor of the console's sitting, leaves them out). The sampler, 4,000 interrupts a second, costs the Tiny3D step +0.33 ms (`17064` against `1064`) but the CPU path +4.9 ms (`19064` 27.8 ms against `64` 32.6 ms) [ares, T2]: most likely each interrupt evicting the pinned triangle loop's cache lines (the CPU path's frame is also about twice as long in ares, so it takes twice the interrupts). **Take CPU figures from the steps without the sampler** (`19064`, `17064`, `16064`); every other step runs it, for the RSP split. *console: T2*.
+
+### The ceiling: how many objects a path keeps at 60 FPS
+
+| Path | Count at 60 FPS, 0 late | Which clock runs out | Source |
+|---|---|---|---|
+| CPU path, pillars | 64 (14.6 ms of CPU) | the CPU: 213 µs a pillar | [console, T0]; 64 is also the instance table's limit (`INSTANCE_MAX`) |
+| Tiny3D, pillars, sun | 128 in ares (RSP span 14.1 ms, above the rule's 13.3); 192: 47.8 FPS, the RSP at 20.1 ms | the RSP [ares, T2] (`1032`–`1256`) | ares |
+| Tiny3D, pillars, sun | 64 (RDP 8.4 ms); 128: 53.5 FPS with the RDP busy 15.8 ms | the RDP [console, T0], or the RSP and the RDP together (the sum, above) | console; with the RSP clock: *console: T2* |
+
+The steps measure 240 frames (4 s). The phase's ceiling asks for 0 late frames over 30 s: a ROM built with `BENCH_T3D_LONG=<param>` (`make BENCH=1 BENCH_KIND=T3D T3D=1 BENCH_T3D_LONG=1128`) runs that one step alone with 1,800 measured frames and prints a `BENCH_T3D_LONG` row (frames, presents, late, torn, audio gaps over the whole 30 s; its `BENCH` rows describe the last 200 frames, and the RSP's p99 the last 256).
+
+### Which steps decide the phase's figures (ROADMAP_v2 §8.4)
+
+| Figure | Steps and columns |
+|---|---|
+| A/B: Tiny3D's CPU for 64 pillars against the CPU path's (at most 25 %) | `17064` `cpu_avg_ms` ÷ `19064` `cpu_avg_ms`: both without the sampler (ares: 3.12 ÷ 27.76 = 11 %) |
+| Ceiling: the largest count with 0 frames late, and which clock limits it | `1032`, `1064`, `1096`, `1128`, `1192`, `1256`: `late`, `limit`; then a `BENCH_T3D_LONG` ROM of the chosen count for the 30 s |
+| Three clocks: each p99 ≤ 13.3 ms, 0 late, 0 torn, 0 gaps | every step's `rule` (1), with its `cpu_p99_ms`, `rsp_p99_ms`, `rdp_p99_ms`; the CPU's from a step without the sampler where the two differ |
+| The environment's triangle target | 13.3 ms less the fixed part, over the RSP's cost per triangle: the slope of `rsp_rest_ms` over `1032`–`1128` ÷ 32, checked against the wall (`10001`, `10032`); and the RDP's time per screen by class |
+| Screens of fill per class (E0's budget sheet) | the slope of `rdp_avg_ms` over 1, 2 and 4 layers, `20001`–`26004` |
+| Whether the Z clear's fence costs a frame | `18064`, `18128`, `27004` against `1064`, `1128`, `20004`: the span, `rdp_avg_ms`, the frame rate |
+| Audio: 0 gaps | `starved` in `15064` and in Bench = Audio |
+
+### The rule of thumb for 60 FPS
+
+1. **Price every item on each clock** with the table and add them up per clock: CPU (objects, passes, your logic, the engine's fixed part: about 1 ms for the benchmark's empty scene [console, Phase 3 S14]), RSP (triangles and vertices, lights, passes, 0.6 ms fixed), RDP (screens of fill by class, plus the triangles' setup).
+2. **Each clock at most 13.3 ms is necessary, not sufficient: the RSP's time to its first release plus the RDP's work must fit the frame too.** Check the 99th percentile in a benchmark or with the overlay, not the average. The RSP's time to its first release is its time for the frame's first 64 KB of RDP commands (a few hundred triangles; all of the frame when it has fewer); for a small frame the rule becomes RSP + RDP ≤ 13.3 ms.
+3. **Why: the frame's start and the hold.** At the start of every frame the RSP waits for the RDP to finish the previous frame (the Z clear's `rdpq_fence()`); after it, it holds the frame's RDP commands back until its first 64 KB buffer is full or the frame ends (libdragon's SYNC_FULL hold, [PROFILING.md](PROFILING.md#the-rsp-span-the-rsps-clock)): it hands them over at its next RDP buffer switch, when the current buffer is full or a block with RDP commands of its own runs, or at the next SYNC_FULL. The status sampler shows the hold in ares [ares, T2]: in every Tiny3D step from 64 pillars up, the RSP runs alone (the RDP idle with nothing queued) for about the same 4.3 ms of each frame (`1064`–`1256`: 4,100–4,300 of the step's samples), its time to the first release; with 32 pillars (`1032`, under 64 KB) for the whole span. How long the wait at the frame's start is on the console, ares cannot say (*console: T2*: `rsp_start_wait_ms`). Bench = T3D's step `9064` (sun, four point lights, anti-aliasing: 19 of 240 frames late on the console in T0, with the RDP at 70 %) measures the case: in ares the four point lights alone keep the RSP span at 16.6 ms of 16.7 (`6064`), and on the console their longer time to the first release adds to the RDP's 12.4 ms. Whether a Z clear without the fence (the RDP's fill, steps `18064`, `18128`, `27004`; Bench = T3D's build diverts `rdpq_clear_z()` at link time, so no engine file changes) buys a frame its overlap back is the sitting's experiment: if it helps, those steps show a span shorter by the previous frame's remaining RDP work, the same RDP busy time plus one fill-mode screen for the clear, and a higher frame rate where the sum was the limit.
+4. **Lights cost on the RSP per vertex.** A point light costs about nine times the sun [ares, T2]; bake what does not move into vertex colours.
+5. **Fill costs on the RDP per pixel.** Count screens: overdraw, blending, anti-aliasing and 2-cycle effects multiply them.
+
+### A worked example: a small courtyard on Tiny3D
+
+A scene of 60 static props (stone and wood, 40 triangles each), 20 moving ones (40 triangles), the sun and one point light, a textured ground covering half the screen and textured walls with fog covering about one screen with their overdraw, and on the CPU path the HUD and 32 particles.
+
+| Clock | Items | Total |
+|---|---|---|
+| CPU | 60 static matrices × 4 µs + 20 rotation builders × 17 µs [console, T0] = 0.58 ms; one pass ~0.1 ms; the engine's fixed part ~1 ms; 32 particles and the HUD ~0.6 ms [console, Phase 3 S14: particles 32: 1.60 ms a frame with the empty scene's 0.96]; the game's logic, say 3 ms | about **5.3 ms** of 13.3 |
+| RSP | 80 × 40 = 3,200 triangles × 3.3 µs (sun-lit) = 10.6 ms; one point light on about 3,200 vertices × 0.72 µs = 2.3 ms; fixed 0.6 ms [ares, T2] | about **13.5 ms**: over in ares's figures. Drop the point light (bake it into the vertex colours): 11.2 ms. *Recompute with the console's figures* |
+| RDP | 0.5 screen of textured ground + 1 screen of textured, fogged walls ≈ 1.5 screens × 3.7 ms [console, Phase 3 S11b's ground field]; the HUD and particles ~0.5 ms | about **6 ms** of 13.3 (*console: T2* for the classes) |
+
+Then rule 2's second half: the RSP's time to its first release plus the RDP's work. 3,200 shaded, Z-buffered triangles make about 350 KB of RDP commands (rdpq's triangle commands, about 112 bytes each), so the first 64 KB is about a fifth of the RSP's work: 11.2 ms ÷ 5.5 ≈ 2 ms, plus the clears, plus the wait for the previous frame that the fence makes (its size: *console: T2*). 2 ms + 6 ms of RDP is well inside the frame. A smaller scene, under 64 KB of commands, would need its whole RSP time plus its RDP time to fit.
+
+The RSP is the clock to watch here: the scene's triangle count and its point light decide it, not its pixels. Moving the props to the CPU path would cost about 3,200 × 9 µs = 29 ms of CPU: Tiny3D is the right path for them, with the light baked.
 
 ---
 

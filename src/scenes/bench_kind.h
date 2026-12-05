@@ -22,6 +22,7 @@
 #include "benchmark_scene.h"
 #include "../math/vec3.h"
 #include "../render/mesh.h"
+#include "../engine/rsp_span_track.h"
 
 typedef struct {
     bool in_all;                                  // Bench = All runs its steps too (after the built-in kinds)
@@ -54,7 +55,9 @@ BENCH_KINDS(BENCH_KIND_OPS_DECL)
 // step_frame from this one on is measured; then the measured frames. A step
 // is 300 frames, 5 s at the 60 FPS the benchmark runs at.
 #define BENCH_WARMUP_FRAMES  60
-#define BENCH_MEASURE_FRAMES 240
+#ifndef BENCH_MEASURE_FRAMES
+#define BENCH_MEASURE_FRAMES 240        // 1,800 in a BENCH_T3D_LONG build (the Makefile): one step of 30 s
+#endif
 
 // Steps per run, every kind of the run together
 #define BENCH_MAX_STEPS      48
@@ -97,5 +100,10 @@ void bench_order_by_texture(void);
 
 // The floor grid under the instances (off at the start of every step)
 void bench_set_floor(bool on);
+
+// The RSP clock over the step's measured frames (engine/rsp_span.h): what the
+// scene's BENCH_RSPSPAN row prints, for a kind's finish_step; zeros in a
+// build without the instrument
+void bench_rsp_span(RspSpanSummary *out);
 
 #endif

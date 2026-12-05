@@ -28,6 +28,7 @@ ENGINE_SRCS := \
 	$(SRC)/engine/display_opts.c \
 	$(SRC)/engine/engine_setup.c \
 	$(SRC)/engine/instance_table.c \
+	$(SRC)/engine/rsp_span_track.c \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
 	$(SRC)/model/model_ring.c \

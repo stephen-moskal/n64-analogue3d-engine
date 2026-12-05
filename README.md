@@ -78,7 +78,7 @@ Sprite sheets are described in JSON (clips, frame times, events) and played by a
 | ![Mesh viewer showing the stone arch from Blender with its vertex, triangle and group counts, load time, heap, geometry block and draw time](docs/images/viewer-arch.png) | ![Mesh viewer showing the relic cube: a textured face in a smooth bronze frame, with its counts and costs](docs/images/viewer-relic.png) |
 | **Mesh viewer**: look at a mesh before it goes into a scene: counts, load time, heap, cache placement, draw time | **Every runtime mesh in the ROM**, with its textures resolved by the engine |
 
-Also: a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 10,007 host unit checks; CI that builds both ROMs, the two example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
+Also: **the three clocks of a frame**: CPU work from the profiler, the RDP's busy time from its counters, and the RSP's time per frame from the engine's own RSP span (a syncpoint before and after each frame's commands, timed in an SP interrupt; debug builds, `engine_rsp_span()` for a game), with Bench = T3D putting the CPU path and Tiny3D side by side on all three ([RENDER_PATHS.md](docs/RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 10,007 host unit checks; CI that builds both ROMs, the two example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
 
 ## Start Your Own Game
 
@@ -247,6 +247,7 @@ libdragon init                       # first time: create the container and buil
 libdragon make                       # -> engine-debug.z64 (debug build: logs, asserts, profiler)
 libdragon make BUILD=release         # -> engine.z64 (debug code compiled out)
 libdragon make BENCH=1               # -> engine-debug-bench.z64: boots straight into the benchmark
+libdragon make BENCH=1 BENCH_KIND=T3D T3D=1   # -> engine-debug-bench-t3d.z64: the CPU path against Tiny3D on three clocks
 libdragon make SHOWCASE=1            # -> engine-debug-showcase.z64: the Showcase's measured tour at boot
 libdragon make TOUR=1                # -> engine-debug-tour.z64: the scripted screenshot tour
 libdragon make GAME=examples/minimal # -> minimal-debug.z64: the minimal example game (docs/GETTING_STARTED.md)
