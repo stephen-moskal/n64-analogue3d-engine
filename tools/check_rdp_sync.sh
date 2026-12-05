@@ -70,6 +70,9 @@ fi
 
 # 2. the internal command's number
 table=libdragon/include/rsp_queue.inc
+# A worktree has no libdragon/ checkout (tools/wt.sh builds it against the
+# installed library): there the installed header is the one the build uses
+[ -f "$table" ] || table="${N64_INST:-/n64_toolchain}/mips64-elf/include/rsp_queue.inc"
 want=$(sed -n 's/^#define ENGINE_RSPQ_CMD_TEST_WRITE_STATUS[[:space:]]*\(0x[0-9A-Fa-f]*\).*/\1/p' src/engine/engine.h)
 have=$(awk '/^RSPQ_INTERNAL_COMMAND_TABLE:/ {on=1; n=0; next}
             on && /^RSPQ_DefineCommand/ { if ($2 ~ /^RSPQCmd_TestWriteStatus,/) { printf "0x%02x", n; exit } n++ }' "$table")

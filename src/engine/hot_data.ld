@@ -106,7 +106,16 @@
 /* ==== data ==== */
         __engine_anchor_data = .;
         *(.data.__fontdb_at01) *(.data.__fontdb_monogram)   /* libdragon's built-in fonts: 6.2 KB */
-        *libdragon.a:*(.data .data.*)
+        /* asset.o and graphics.o last, by name: the linker lays an archive's
+         * members out in the order it pulls them in, and a game that loads
+         * Tiny3D models (t3dmodel.o calls asset_load and color_to_packed32)
+         * pulls these two in before everything else of libdragon, which moved
+         * the rest of this block by 32 bytes (Phase 4 T4; tools/layout_twin.py
+         * failed on the keep twin). Last is where a build without Tiny3D has
+         * them, so naming them moves nothing there */
+        EXCLUDE_FILE(*libdragon.a:asset.o *libdragon.a:graphics.o) *libdragon.a:*(.data .data.*)
+        *libdragon.a:asset.o(.data .data.*)
+        *libdragon.a:graphics.o(.data .data.*)
         *libc.a:*(.data .data.*)
         *libm.a:*(.data .data.*)
         __engine_anchor_data_end = .;
