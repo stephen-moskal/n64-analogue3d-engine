@@ -1741,3 +1741,19 @@ No step is slower. RDP time is unchanged except the texture steps (1.23 → 1.08
 Every step needs 44–65 % more CPU time and the RDP 1.7–2.8 times as long. libdragon logged six late vblank interrupts in these two runs and none on Unleashed+. This is the record for stock timing that D41 asked for; it is far from September's runs (6–12 % slower than Unleashed+), so September's console was in another mode.
 
 **Heap** (the tour ROM's new `TOUR_HEAP` rows: the heap in use as each stop ends): the Legacy scene after init 1,049,152 B, with the menu open 1,147,368 B; the Showcase after boot 915,664 B, in the tour 1,155,296 B and 1,253,512 B with its menu open (the peak); the mesh viewer 956,176–991,464 B. The exit criterion as written (the Legacy scene under 1,000 KB and within 8 KB of the ledger) is not met; the owner restated it: the tour's peak at most 1,536 KB ([ROADMAP_v2.md](ROADMAP_v2.md) §7.6).
+
+## Phase 4 · T1 Tiny3D build integration (2026-12-05, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+What linking Tiny3D costs a game that does not draw with it, and the example that does ([RENDER_PATHS.md](RENDER_PATHS.md)). One chain of six ROMs built with one `SOURCE_DATE_EPOCH`: the demo's benchmark build (`BENCH_KIND="ALL AUDIO UI"`), its twin with Tiny3D and the module linked (`T3D=1 T3D_KEEP=1`: the module's functions kept as link roots, none called), the plain build a second time as the noise reference, the same pair for Bench = RSP, and `examples/t3d`'s self-checking ROM. Files `2026-12-05-p4-t1-*`.
+
+| Kind | Linked twin against plain | Plain against its own repeat |
+|---|---|---|
+| All (28 steps) | −0.2 to +1.0 % | −0.2 to +1.0 % |
+| Audio (8 steps) | −0.2 to 0.0 %, 0 gaps | −0.2 to 0.0 % |
+| UI | −0.2 to 0.0 % | −0.1 to +0.2 % |
+| RSP | −0.1 to 0.0 % | — |
+
+- **Within the ±1 % of the acceptance, and within the sitting's own noise.** The one +1.0 % is the empty scene, 0.96 → 0.97 ms, which the plain build's repeat shows as well. 64 pillars: 14.60 ms and RDP 8.53 ms in both builds.
+- **A build that switches Tiny3D on and never calls it** (`T3D=1` alone) links nothing of it: its stripped ELF, symbols and filesystem are byte-identical to its twin (CI), so it was not run.
+- **What the linked twin moves** (`tools/layout_twin.py`, debug and release): the hot map, pinned code, pinned data and the three anchors are unchanged; the sections after `.text` move by whole 8 KB steps and keep their cache colours; 25 symbols of 18 cold libm members land in another order. Static RAM 868 → 900 KB, ROM 656 → 672 KB.
+- **The example** (the floor, a CPU-path pillar, a Tiny3D cube; its picture is in the README): 60 FPS, 0 late; 2.2–2.6 ms of CPU a frame outside the reset test; ten resets 0 bytes; the validator on for 300 frames: 0 errors (32 warnings in the frame it joined); 26,112 B of heap for the scene's matrix ring and camera matrices. The row that spans the picture transfer and the resets shows 57.3 FPS and one torn flip, as those do.

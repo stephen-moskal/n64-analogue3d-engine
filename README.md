@@ -145,6 +145,10 @@ libdragon make GAME=examples/t3d              # -> t3d-debug.z64: the example (G
 libdragon make T3D=1                          # -> engine-debug-t3d.z64: any game with Tiny3D switched on
 ```
 
+![The Tiny3D example on the console: a shaded cube drawn by Tiny3D floats beside a pillar drawn by the CPU path, over the engine's checkered floor](docs/images/t3d-example.png)
+
+*`examples/t3d` on the Analogue 3D: the cube is drawn by Tiny3D on the RSP, the pillar and the floor by the CPU path, in one frame and one Z-buffer.*
+
 Phase 4 builds this out stage by stage ([ROADMAP_v2.md §8](docs/ROADMAP_v2.md)): the build switch and the engine module `src/model/` now (T1); then a measured cost table, models from Blender through Fast64 and glTF, a model API, and a large environment drawn by Tiny3D at 60 FPS. Tiny3D is by Max Bebök, under the MIT licence, and comes in as the git submodule `external/tiny3d`, pinned by commit and built from it in the build container (`tools/t3d_build.sh`).
 
 ## Measured on the Console

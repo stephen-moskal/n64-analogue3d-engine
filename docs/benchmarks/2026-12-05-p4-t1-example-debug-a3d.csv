@@ -1,0 +1,7 @@
+T3D_EXAMPLE,row,t=10,fps=60.0,late=0,torn=0,cpu_ms=2.61,t3d=1,matrices=1,peak=1,passes=1,refused=0,model_heap=26112,heap=834568
+SOAK,start,resets=10
+SOAK,resets=10,heap_before=867616,heap_after=867616,delta=0,per_reset=0
+T3D_EXAMPLE,row,t=20,fps=57.3,late=0,torn=1,cpu_ms=3.17,t3d=1,matrices=1,peak=1,passes=1,refused=0,model_heap=26112,heap=867616
+T3D_EXAMPLE,validator,t=21,fps=60.0,late=0,torn=0,cpu_ms=2.29,t3d=1,matrices=1,peak=1,passes=1,refused=0,model_heap=26112,heap=867616
+T3D_EXAMPLE,end,t=26,fps=60.0,late=0,torn=0,cpu_ms=2.15,t3d=1,matrices=1,peak=1,passes=1,refused=0,model_heap=26112,heap=867616
+T3D_EXAMPLE,END

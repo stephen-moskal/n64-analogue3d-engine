@@ -4,16 +4,16 @@
 
 - The plan with every stage's acceptance: [ROADMAP_v2.md](ROADMAP_v2.md) §8.
 - The measurements: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T0".
-- The developer's guide ("CPU rendering or Tiny3D: which and how", `docs/RENDER_PATHS.md`) arrives with stage T1 and grows stage by stage.
+- The developer's guide: [RENDER_PATHS.md](RENDER_PATHS.md) ("which path, and how"; sections 1 and 4 are written, the others arrive with their stages). What a ROM links from others: [THIRD_PARTY.md](THIRD_PARTY.md).
 
-**Status on 2026-12-04, late evening:** the spike (T0) passed on the Analogue 3D. The build integration (T1) is written on its stage branch and passes CI there; it has not been reviewed, integrated or run on the console yet. Nothing of Tiny3D is on `main` except this plan and the spike's results.
+**Status on 2026-12-05:** the spike (T0) and the build integration (T1) are done and verified on the Analogue 3D. A game can switch Tiny3D on today and draw geometry it builds in C, in the same frame as the CPU path ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide; `examples/t3d` the example). Models from files, the cost table and the model API are the next stages.
 
 ## The stages
 
 | Stage | What it delivers | Status |
 |---|---|---|
 | T0 · Spike | A throwaway game that draws with Tiny3D inside the engine's frame queue, to answer eleven questions before anything is designed | ✔ passed on the console 2026-12-04: go, no libdragon upgrade needed |
-| T1 · Build integration | Tiny3D as a pinned submodule, `make T3D=1` / `GAME_T3D := 1`, the module `src/model/` (start, a pass, per-frame matrices), the example game `examples/t3d`, CI, the guide's first sections | built on its stage branch, CI green there; review, integration and the console comparison are next |
+| T1 · Build integration | Tiny3D as a pinned submodule, `make T3D=1` / `GAME_T3D := 1`, the module `src/model/` (start, a pass, per-frame matrices), the example game `examples/t3d`, CI, the guide's first sections | ✔ verified on the console 2026-12-05: a build with the module linked benchmarks within ±0.2 % of its twin (the empty scene +0.01 ms, as the twin's own repeat); the example at 60 FPS |
 | T2 · Measurement | RSP time per frame, Bench = T3D, the cost table (geometry, lights, fill classes) | planned |
 | T3 · Asset pipeline | Blender + Fast64 → `.glb` → `.t3dm` in the build, `tools/model_check.py` with a budget per game | planned (one model went through by hand in T0) |
 | T4 · Model API | `model_load` / `model_free`, a scene object that draws a model, light and fog bridges | planned |
@@ -35,7 +35,7 @@ Not answered yet: how long the RSP takes (T2 builds the measurement), how the tw
 
 ## How the two paths share a frame
 
-These are the rules the spike established. T1 turns them into the module `src/model/`; the names below are that stage's and are provisional until T4.
+These are the rules the spike established. The module `src/model/` (T1) implements them; its names are provisional until T4.
 
 | Rule | Why |
 |---|---|
@@ -50,12 +50,12 @@ These are the rules the spike established. T1 turns them into the module `src/mo
 
 ## How it is built
 
-As written on T1's stage branch (not yet on `main`):
+Since T1:
 
 - **The dependency** is the git submodule `external/tiny3d`, pinned by commit. `tools/t3d_build.sh` builds it in the libdragon container with Tiny3D's own Makefiles and installs nothing, so the container stays as every other build expects it.
 - **The switch** is `make T3D=1` for any game (its own build folder and ROM name, e.g. `engine-debug-t3d.z64`, so a twin without Tiny3D can sit beside it), or `GAME_T3D := 1` in a game's `game.mk` for a game that draws with it. Only then are `src/model/` and Tiny3D compiled and linked; `examples/minimal` builds without them.
-- **Placement.** The engine pins its render code and data to fixed cache positions, and a library linked in the middle would move everything behind it. Tiny3D and the module are therefore linked last in every section. In the stage's own check the demo with Tiny3D linked has all 3,583 symbols at the addresses of its twin without it; the console comparison (benchmarks within ±1 % of the twin) is still to run.
-- **Cost of switching it on** (the stage's figures, to be confirmed at integration): about 32 KB of static RAM and 16 KB of ROM in the demo, and 26.6 KB of heap for a scene that draws with it.
+- **Placement.** The engine pins its render code and data to fixed cache positions, and a library linked in the middle would move everything behind it. Tiny3D and the module are therefore linked last in every section. A build that switches Tiny3D on and never calls it is byte-identical to its twin. With the module linked, the pinned code and data and the hot map are unchanged and the only code that moves is a group of cold maths-library functions (`tools/layout_twin.py` checks it in CI); on the console that build benchmarks within ±0.2 % of its twin.
+- **Cost of using it:** 32 KB of static RAM and 16 KB of ROM in the demo, 26.1 KB of heap for a scene that draws with it (its matrix ring and camera matrices, freed when the scene ends) and 1 KB for the run. Tiny3D's particle program is linked only if a game calls it.
 - **The example** `examples/t3d` is one scene with the engine floor, a CPU-path pillar and a Tiny3D shape built in C; the guide quotes it, and CI checks that the quotes are the file's code.
 
 ## Assets
@@ -78,7 +78,7 @@ A model for Tiny3D is authored in Blender with [Fast64](https://github.com/Fast-
 
 Each stage is developed by an agent in its own git worktree against a written brief, reviewed by a second agent that did not write it, integrated as one commit, and accepted only after an unattended chain of ROMs on the Analogue 3D that starts with an anchor of the tree before. A stage's commit carries its docs, its README change and its roadmap row. Through the whole phase the CPU path must stay what it is: the same pinned layout, bit-identical RDP output for plain materials (a golden capture of 24 benchmark steps), and benchmarks within ±1 % in a build that links Tiny3D.
 
-**Next:** T1's review, integration and console comparison; then T2 (measurement) and T3 (assets) in parallel, with the second showcase's concept and budget sheet put to the owner for approval before any modelling.
+**Next:** T2 (measurement) and T3 (assets) in parallel, with the second showcase's concept and budget sheet put to the owner for approval before any modelling.
 
 ## Where things are
 
@@ -87,5 +87,6 @@ Each stage is developed by an agent in its own git worktree against a written br
 | The plan, the spike's eleven answers, risks | [ROADMAP_v2.md](ROADMAP_v2.md) §8 |
 | The spike's measurements and CSVs | [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · T0"; `docs/benchmarks/2026-12-04-p4-t0-*` |
 | The spike's code (`examples/t0spike`, with the Blender export script) | the local branch `stage/t0`; a throwaway, never merged |
-| T1's work in progress | the local branch `stage/t1` |
+| The guide, the example, the module | [RENDER_PATHS.md](RENDER_PATHS.md); `examples/t3d/`; `src/model/` |
+| T1's measurements | [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · T1"; `docs/benchmarks/2026-12-05-p4-t1-*` |
 | What libdragon itself does that the integration works around | [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md) |
