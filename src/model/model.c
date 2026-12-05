@@ -10,7 +10,6 @@
 // "Costs": about 9 KB of code against 12 KB at -O2). Its functions lose the
 // 32-byte alignment libdragon's backtrace uses as a last hint for a leaf
 // function without symbols (debug builds have the symbol table)
-#pragma GCC optimize ("Os")
 #include "model_internal.h"
 #include "model_ring.h"
 #include "../engine/engine.h"
@@ -317,6 +316,7 @@ bool model_pass_begin_ex(const Camera *cam, const LightConfig *light, const Mode
         if (fogged) rdpq_mode_fog(RDPQ_FOG_STANDARD);
     rdpq_mode_end();
     if (fogged) rdpq_set_fog_color(fog->color);
+    model_pass_state.fog = fogged;
 
     // The camera bridge: the engine's projection and view as they are. The
     // projection goes in first and by hand: t3d_viewport_set_projection_matrix()

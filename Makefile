@@ -238,7 +238,7 @@ CFLAGS += -DENGINE_T3D=$(T3D_ON)
 # that calls them. A measurement build: the layout check needs a twin that
 # contains Tiny3D, and the demo does not call it. A function added to
 # model.h goes here too
-T3D_KEEP_SYMBOLS := model_start model_release model_pass_begin model_pass_begin_ex model_pass_end model_frame_matrix model_frame_matrices model_matrix_srt model_matrix_st model_matrix_alloc model_matrix_free model_load model_free model_draw model_draw_translucent model_draw_srt model_draw_part model_part_find model_part_name model_part_bounds model_part_translucent model_material_find model_set_scroll model_object_draw model_draw_objects model_stats
+T3D_KEEP_SYMBOLS := model_start model_release model_pass_begin model_pass_begin_ex model_pass_end model_frame_matrix model_frame_matrices model_matrix_srt model_matrix_st model_matrix_alloc model_matrix_free model_load model_free model_draw model_draw_translucent model_draw_srt model_draw_part model_draw_part_list model_part_find model_part_name model_part_bounds model_part_translucent model_part_material model_part_triangles model_material_find model_set_scroll model_object_draw model_draw_objects model_stats
 ifeq ($(T3D_KEEP),1)
 ifeq ($(GAME_T3D),1)
 $(error GAME=$(GAME) calls the Tiny3D module (GAME_T3D := 1): it links what it calls, T3D_KEEP is for a game that does not)
@@ -425,7 +425,10 @@ endif
 # Tiny3D's headers: the module's objects and the game's own (the demo's are
 # src/main.c and src/scenes/), no other engine directory
 ifeq ($(T3D_ON),1)
-$(BUILD_DIR)/model/%.o: CFLAGS += $(T3D_CFLAGS)
+# The module is cold code (a pass and a few calls per frame): built for size,
+# which keeps it inside its static RAM budget (-Os after n64.mk's -O2 wins;
+# every other flag of the build stays)
+$(BUILD_DIR)/model/%.o: CFLAGS += $(T3D_CFLAGS) -Os
 ifeq ($(GAME),demo)
 $(BUILD_DIR)/main.o: CFLAGS += $(T3D_CFLAGS)
 $(BUILD_DIR)/scenes/%.o: CFLAGS += $(T3D_CFLAGS)

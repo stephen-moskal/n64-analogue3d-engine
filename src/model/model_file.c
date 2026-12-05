@@ -17,7 +17,6 @@
 // "Costs": about 9 KB of code against 12 KB at -O2). Its functions lose the
 // 32-byte alignment libdragon's backtrace uses as a last hint for a leaf
 // function without symbols (debug builds have the symbol table)
-#pragma GCC optimize ("Os")
 #include "model_internal.h"
 #include "../engine/engine.h"
 #include "../debug/engine_debug.h"
@@ -35,6 +34,7 @@ typedef struct {
     int16_t       rate[2];      // scroll along S, T: MATERIAL_FX_RATE units (0: still)
     uint16_t      period[2];    // Texture 0's repeat along S, T in 1/32 texels (model_scroll_period)
     bool          translucent;
+    bool          unshaded;     // its triangles carry no shade (the importer: a combiner without SHADE)
 } ModelMat;
 
 typedef struct {
@@ -107,11 +107,14 @@ static color_t not_color(color_t c) {
 
 // A material's block with its whole state: Tiny3D's draw state made to
 // differ from the material in every value it compares, so that each is set.
-// Its fog is left to the pass (the bridge decides; a material's Fast64 fog
-// switch is not used) and its vertex effect, when it has none, to the scroll
+// Its vertex effect too, "none" included: the material before it in a draw
+// may have had one (Fast64's texture generation), and a scroll is set after
+// the block. Its fog is left to the pass (the bridge decides; a material's
+// Fast64 fog switch is not used)
 static rspq_block_t *record_material(T3DMaterial *mat, bool translucent) {
     T3DModelState st = t3d_model_state_create();
     st.lastFogMode = mat->fogMode;
+    st.lastVertFXFunc = (typeof(st.lastVertFXFunc))~mat->vertexFxFunc;
     st.lastRenderFlags = ~mat->renderFlags;
     st.lastCC = ~mat->colorCombiner;
     st.lastOtherMode = ~mat->otherModeValue;
@@ -207,6 +210,7 @@ bool model_load(Model *m, const char *path) {
         ModelMat *mm = &d->mat[d->mat_count++];
         mm->mat = mat;
         mm->translucent = mat->blendMode != 0;
+        mm->unshaded = !(mat->renderFlags & T3D_FLAG_SHADED);
         mm->block = record_material(mat, mm->translucent);
         if (mat->vertexFxFunc != T3D_VERTEX_FX_NONE) d->vertex_fx = true;
         const uint32_t h[2] = {mat->textureA.texPath ? mat->textureA.textureHash : 0,
@@ -256,11 +260,12 @@ void model_free(Model *m) {
 
 enum { DRAW_OPAQUE, DRAW_TRANSLUCENT, DRAW_ONE };
 
-// Parts first .. end - 1 of the kind `which` with `matrix`, then the pass's
-// state back: the RDP mode (pushed before, popped after: whatever the
+// Parts first .. end - 1 of the kind `which` (with a list: the parts
+// list[first] .. list[end - 1], whatever their kind) with `matrix`, then the
+// pass's state back: the RDP mode (pushed before, popped after: whatever the
 // materials changed through rdpq's mode calls), Tiny3D's draw flags and its
 // vertex effect (a scroll's or a material's)
-static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int first, int end) {
+static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int first, int end, const uint16_t *list) {
     model_frame_sync();
     if (!m->data || !matrix) return;
     if (!model_pass_state.open) {
@@ -274,11 +279,20 @@ static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int f
     bool offset = false;
     uint32_t tris = 0, verts = 0;
     for (int i = first; i < end; i++) {
-        const ModelPart *p = &d->part[i];
+        const int index = list ? list[i] : i;
+        if (index >= d->part_count) continue;
+        const ModelPart *p = &d->part[index];
         if (which != DRAW_ONE && p->translucent != (which == DRAW_TRANSLUCENT)) continue;
         if (p->mat != last && p->mat != NO_MATERIAL) {
             const ModelMat *mm = &d->mat[p->mat];
             rspq_block_run(mm->block);
+            // In a fogged pass the blender reads the shade alpha, which a
+            // triangle without shade does not have (the RDP's result is
+            // undefined, libdragon's validator calls it an error): such a
+            // material's triangles are sent shaded there, as the CPU path
+            // switches to its shade formats when fog is on
+            if (mm->unshaded && model_pass_state.fog)
+                t3d_state_set_drawflags((enum T3DDrawFlags)(mm->mat->renderFlags | T3D_FLAG_SHADED));
             if (mm->rate[0] || mm->rate[1]) {
                 // Before the part's vertex loads, which add it
                 const uint64_t now = material_fx_time();
@@ -286,9 +300,6 @@ static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int f
                                         (int16_t)model_scroll_offset(mm->rate[0], now, mm->period[0]),
                                         (int16_t)model_scroll_offset(mm->rate[1], now, mm->period[1]));
                 offset = true;
-            } else if (offset) {
-                t3d_state_set_vertex_fx(T3D_VERTEX_FX_NONE, 0, 0);
-                offset = false;
             }
             last = p->mat;
         }
@@ -306,15 +317,19 @@ static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int f
 }
 
 void model_draw(const Model *m, const T3DMat4FP *matrix) {
-    if (m->parts > m->translucent_parts) draw_parts(m, matrix, DRAW_OPAQUE, 0, m->parts);
+    if (m->parts > m->translucent_parts) draw_parts(m, matrix, DRAW_OPAQUE, 0, m->parts, NULL);
 }
 
 void model_draw_translucent(const Model *m, const T3DMat4FP *matrix) {
-    if (m->translucent_parts) draw_parts(m, matrix, DRAW_TRANSLUCENT, 0, m->parts);
+    if (m->translucent_parts) draw_parts(m, matrix, DRAW_TRANSLUCENT, 0, m->parts, NULL);
 }
 
 void model_draw_part(const Model *m, int part, const T3DMat4FP *matrix) {
-    if (part >= 0 && part < m->parts) draw_parts(m, matrix, DRAW_ONE, part, part + 1);
+    if (part >= 0 && part < m->parts) draw_parts(m, matrix, DRAW_ONE, part, part + 1, NULL);
+}
+
+void model_draw_part_list(const Model *m, const uint16_t *parts, int count, const T3DMat4FP *matrix) {
+    if (parts && count > 0) draw_parts(m, matrix, DRAW_ONE, 0, count, parts);
 }
 
 const T3DMat4FP *model_draw_srt(const Model *m, const vec3_t *scale, const vec3_t *rot, const vec3_t *pos) {
@@ -354,6 +369,16 @@ bool model_part_bounds(const Model *m, int part, ModelBox *out) {
 bool model_part_translucent(const Model *m, int part) {
     const ModelPart *p = part_of(m, part);
     return p && p->translucent;
+}
+
+int model_part_material(const Model *m, int part) {
+    const ModelPart *p = part_of(m, part);
+    return (p && p->mat != NO_MATERIAL) ? p->mat : -1;
+}
+
+int model_part_triangles(const Model *m, int part) {
+    const ModelPart *p = part_of(m, part);
+    return p ? (int)p->obj->triCount : 0;
 }
 
 int model_material_find(const Model *m, const char *name) {

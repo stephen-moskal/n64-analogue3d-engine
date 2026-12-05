@@ -255,6 +255,17 @@ const T3DMat4FP *model_draw_srt(const Model *m, const vec3_t *scale, const vec3_
 // what chunk culling draws. An index out of range draws nothing
 void model_draw_part(const Model *m, int part, const T3DMat4FP *matrix);
 
+// The parts listed, in the list's order, with one matrix and in one call:
+// what a game's culling and levels of detail leave of a large model (a
+// valley of sixty parts: skip the parts outside the view, pick each prop's
+// level, draw the rest). A part's material is set only when it differs from
+// the part drawn before it, so list the parts material by material
+// (model_part_material()): a texture is then loaded once however many parts
+// show it. Opaque and translucent parts alike: translucent ones last. Against
+// one model_draw_part() per part it saves each part's matrix push, mode push
+// and pop, and every repeated material. Indices out of range are skipped.
+void model_draw_part_list(const Model *m, const uint16_t *parts, int count, const T3DMat4FP *matrix);
+
 // A part's index by its name (the importer's: the Blender object's name, a
 // second material's part with a suffix), -1 if none
 int  model_part_find(const Model *m, const char *name);
@@ -264,6 +275,10 @@ const char *model_part_name(const Model *m, int part);
 // index out of range. The world box of a drawn part: model_box_transform()
 bool model_part_bounds(const Model *m, int part, ModelBox *out);
 bool model_part_translucent(const Model *m, int part);
+// Its material's index (0 .. m->materials - 1; -1 without one or out of
+// range) and its triangle count (0 out of range)
+int  model_part_material(const Model *m, int part);
+int  model_part_triangles(const Model *m, int part);
 
 // A material's index by its Blender name, -1 if none
 int  model_material_find(const Model *m, const char *name);

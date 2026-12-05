@@ -8,7 +8,6 @@
 // "Costs": about 9 KB of code against 12 KB at -O2). Its functions lose the
 // 32-byte alignment libdragon's backtrace uses as a last hint for a leaf
 // function without symbols (debug builds have the symbol table)
-#pragma GCC optimize ("Os")
 #include "model_internal.h"
 
 // The objects the last batch drew: their callbacks in that frame draw only
