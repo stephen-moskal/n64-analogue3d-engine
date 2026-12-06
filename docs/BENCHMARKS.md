@@ -2031,3 +2031,68 @@ It is placement, not the code the stage changed. The VR4300's I-cache is 16 KB a
 - **What a game does today:** a loop takes its matrices in one call, `model_frame_matrices(n)`. The benchmark's loop does so now (the last row: 0 regressions against the anchor in 48 steps, −6.4 to +1.6 %), as `model_draw_objects()` always did. `model_frame_matrix()` per object stays correct and costs between nothing and 8 µs more per call, depending on the link.
 - **What the engine owes:** the Tiny3D path's per-object code (the module's ring and draw functions, Tiny3D's matrix functions, `rspq_block_run()`) is not pinned, unlike the CPU path's. T5a, which brings the engine's own loops for many models, decides the pinning; the plan's threshold for it (a mixed scene losing more than 3 % and 0.15 ms) is met by this finding.
 - The valley draws with one matrix and is not affected (its views above are from the build with both overlaps).
+
+## Phase 4 · T5a: the model block, the Tiny3D path's per-object code pinned (2026-12-05)
+
+Analogue 3D, 3Dos 1.7.0, Unleashed+ overclock; debug builds; one unattended chain of twelve ROMs. The anchor is `main` at `cf6a9e2` (the tree after T4's sitting), built the same evening. Records: `docs/benchmarks/2026-12-05-p4-t5apin-*`.
+
+**What changed.** T4's sitting found that a Tiny3D object cost 3 to 8 µs more in a link that put the module's ring code on the I-cache lines of libdragon's block call or of Tiny3D's matrix builder (the section above). Now everything a loop over Tiny3D objects runs per object is linked as one run of cache colours, the *model block* ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)): libdragon's `rspq_block_run()` and mode push and pop, fmath's and libm's sine and cosine in every build, Tiny3D's matrix and state calls and the code marked `MODEL_HOT` behind them. `tools/hot_text.py` fails a build in which two of them share a line.
+
+### The per-object cost no longer moves
+
+Bench = T3D (`make BENCH=1 BENCH_KIND=T3D T3D=1`), CPU ms of the sun-lit pillar steps:
+
+| Build | 32 pillars | 64 | 128 | 256 |
+|---|---|---|---|---|
+| the anchor: one call for the loop's matrices, unpinned (a link without an overlap) | 1.70 | 2.10 | 2.97 | 4.63 |
+| the model block, one call | 1.73 | 2.13 | 3.04 | 4.75 |
+| the model block, one `model_frame_matrix()` per pillar (`BENCH_T3D_PERCALL=1`) | 1.76 | 2.19 | 3.16 | 4.98 |
+| ... and the unpinned code moved by 2 KB (`LAYOUT_PAD_TEXT=2048`) | 1.72 | 2.14 | 3.09 | 4.88 |
+| before the block, one call per pillar, in T4's link (the sitting above) | 1.96 | 2.61 | 4.07 | 6.83 |
+
+- **One call per object now costs 0.9 µs more than one call for the loop** (64 pillars 2.19 against 2.13 ms; 256 pillars 4.98 against 4.75): the ring code's own instructions. Before the block the same form cost about 8 µs more per pillar in the link T4's sitting met.
+- **Moving the unpinned code does not bring the cost back**: with 2 KB of padding every pillar step is within 0.04 to 0.10 ms of the unpadded build, on the faster side.
+- **Against the anchor the pinned one-call form is 0.5 µs per pillar slower** (256 pillars +0.12 ms, +2.6 %; 64 pillars +0.03 ms). The anchor's link happened to have no overlap, so this is not the block removing a collision; the difference is of the size the padding moves (the row above) and under the 5 % gate.
+- Static matrices (step 3064: 1.45 → 1.46 ms), the fill steps (within 0.02 ms) and the CPU path's 64 pillars in this ROM (14.75 → 14.74 ms) are unchanged.
+
+### The CPU path
+
+| Compared | Result |
+|---|---|
+| anchor → pinned, `BENCH_KIND="ALL AUDIO UI"`, 52 steps | 0 regressions. The UI steps are 1.0 to 1.9 % faster, the pillar steps +0.1 % (64 pillars 14.67 → 14.68 ms), 8 textures +1.2 % (4.27 → 4.32 ms), everything else within 0.02 ms |
+| pinned plain build → pinned build with Tiny3D | 0 regressions; every step within ±1.5 % (it was ±3 % in T4's sitting) |
+| the Showcase tour (`make SHOWCASE=1`), ten views | every view 60.0 FPS in both; CPU +0.01 to +0.08 ms per view (8.09 → 8.14 ms at the least, 11.13 → 11.18 ms at the most), under 1 % |
+| audio gaps, frames shown late, torn frames | 0 in the three benchmark ROMs |
+
+The plain build changed too: the block's fixed part (3,776 bytes, libdragon's and libm's functions gathered after the warm block) is in every build, so all unpinned code moved by its size. The figures above are that move's whole effect.
+
+### The scenes
+
+- **The valley** (`make T3D=1 VALLEY=1`): eleven views at 60.0 FPS, 0 late; CPU 1.27 to 2.30 ms, RSP span 5.33 to 11.97 ms, RDP 4.97 to 10.87 ms, the parts and triangles of T4's record; 18 scene switches, the heap repeating from round 2 (1,143,624 bytes in the valley).
+- **The Tiny3D example's tour**: `heap_delta=0`, both Reset Soaks `delta=0`, no validator error, 60.0 FPS and 2.43 ms of CPU at its end.
+- **The demo's tour** (`make TOUR=1`): the Dialog Soak `opens=60`, Reset Soak `delta=0`, the Menu Sweep `items=35,options=157`, `TOUR,19,end`.
+
+### Found: many passes a frame still move with the link
+
+Bench = T3D's mixed steps draw 32 Tiny3D pillars and 32 CPU-path boxes in 1, 4 and 16 passes:
+
+| Build | 1 pass (11032) | 4 passes (12032) | 16 passes (13032) |
+|---|---|---|---|
+| the anchor | 8.00 | 9.59 | 12.88 |
+| the model block | 8.29 | 10.17 | 13.79 |
+| the model block, unpinned code moved by 2 KB | 7.86 | 9.67 | 13.24 |
+| T4's sitting, three unpinned builds | 8.00 to 8.28 | 9.77 to 10.03 | 13.31 to 13.39 |
+
+- Two of these steps are over the gate against the anchor (+6.0 and +7.1 %) and back within it with 2 KB of padding: they move by ±5 % with where the linker puts unpinned code, as they did between the unpinned builds of T4's sitting. What they pay per pass is not per-object code: beginning and ending a pass (its mode, lights and viewport, cold code of the module and of Tiny3D), and the CPU path's mesh code fetched again after each pass (`mesh_tris` 3.36 → 3.86 ms from 1 to 16 passes in the anchor: the CPU path's hot code fills the I-cache, so a Tiny3D pass always evicts part of it, wherever it is linked).
+- The block is on the mesh code's colours by design (they are the colours a Tiny3D pass does not run). In a frame of many passes that costs up to about 25 µs more per pass than the luckiest unpinned link (16 passes: 13.24 to 13.79 ms against 12.88 to 13.39).
+- **What a game does:** one Tiny3D pass a frame, as [RENDER_PATHS.md](RENDER_PATHS.md#5-mixing-the-paths-in-one-scene) says; every further pass costs 0.35 to 0.56 ms (T2) and that figure moves by a tenth with the link. The per-pass code is not pinned; it would be the next candidate if a game needed many passes.
+- Step 64 of this kind (the CPU path's 64 pillars under the 4 kHz sampler) sits on the frame's edge at 16.2 to 17.3 ms and reads 60.0 or 52.9 FPS from one build to the next, in both sittings: not a measure of anything.
+
+### What it costs
+
+| | Before | With the block |
+|---|---|---|
+| Static RAM, the plain demo | 868.0 KB | 868.0 KB |
+| Static RAM, the demo with Tiny3D | 964.0 KB | 972.0 KB (the tail's padding to the block's colour: up to 16 KB, 8 KB here) |
+| The block in Bench = T3D | none | 7.5 KB: 3.7 fixed + 3.8 marked, 3.0 KB of the cache left behind it before the pinned mode code it calls |
+| The block in the demo with Tiny3D | none | 6.3 KB: 3.7 fixed + 2.6 marked |
