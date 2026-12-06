@@ -448,6 +448,12 @@ def main():
     gp = marks["_gp"]
     starts = [s[0] for s in syms]
     by_name = {s[2]: s for s in syms}
+    # Two statics of different files may share a name (a game's `grid` beside
+    # the floor's): the linker places each by its object file, so for a pinned
+    # name the symbol that lies in its group is the engine's
+    same_name = {}
+    for sym in syms:
+        same_name.setdefault(sym[2], []).append(sym)
     phases = hot_text.phase_members(args.elf, funcs, tmarks)
 
     texts = {}
@@ -475,6 +481,12 @@ def main():
         if colour(lo) != want:
             errors.append(f"{start} at {lo:#x}: colour {colour(lo):#06x}, expected {want:#06x}")
         for name in names:
+            inside = [c for c in same_name.get(name, []) if lo <= c[0] and c[0] + c[1] <= hi]
+            if len(same_name.get(name, [])) > 1 and len(inside) == 1:
+                by_name[name] = inside[0]
+                others = ", ".join(f"{c[0]:#x}" for c in same_name[name] if c is not inside[0])
+                notes.append(f"{len(same_name[name])} symbols are named {name}: the one in {start} is checked "
+                             f"(the other at {others} is another file's static)")
             s = by_name.get(name)
             if s is None:
                 notes.append(f"{name} not in this ELF")
