@@ -640,7 +640,8 @@ While someone walks the valley, the scene logs where they are and what the frame
 | Heap in use while the valley runs | 1,060,104 bytes, of the demo's 1,536 KB budget | `VALLEY_META,heap=` [console, valley] |
 | The module's code and data | 8.9 KB of code (`-Os`) and 0.2 KB of data | [link, T4] |
 | Tiny3D's RSP programs and data, the module and Tiny3D linked | +32 KB of static RAM, +16 KB of ROM in the demo's release build | [link, T1] |
-| The demo's static RAM with Tiny3D, the valley's code and its height table | 964 of the 1,024 KB budget | `tools/rom_budget.py` in CI at commit `ea624ff` |
+| The demo's static RAM with Tiny3D, the module, the valley's code and its height table | 964 of the 1,024 KB budget, against 868 KB for the demo without Tiny3D | `tools/rom_budget.py` in CI (the release build with `T3D=1 T3D_KEEP=1`), at `ea624ff` and again at `067c068` |
+| The demo's ROM with them, the valley's model and textures included | 896 KB, against 672 KB without Tiny3D | the same |
 | The walking table | 20,370 bytes of heights, 486 of circles, 32 of boxes (read-only data) | [code] |
 
 **Rules of thumb, each from a measurement:**
