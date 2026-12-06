@@ -24,6 +24,10 @@
 #   make VALLEY=1         debug build that boots into the shrine valley and measures its
 #                         views (VALLEY rows, pictures; docs/SHOWCASE2.md), then switches
 #                         through the scenes -> engine-debug-valley.z64 (build/debug-valley)
+#   make VALLEY=1 VALLEY_FX=<mask>   ... with only the valley's effects in the mask
+#                         (src/scenes/valley_fx.h: 1 fog, 2 panorama, 4 flames, 8 fireflies,
+#                         16 shadows, 32 roof underside; default all); the options stamp
+#                         records it, so a change rebuilds
 #
 # Tiny3D, the second render path (any game; docs/RENDER_PATHS.md): T3D=1 switches it on,
 # T3D=0 off; left out, the game's default (GAME_T3D_DEFAULT in its game.mk: on for the
@@ -407,7 +411,7 @@ CFLAGS += -DENGINE_REMOTE_POLL=$(REMOTE_POLL)
 # symbol by symbol set the same one (tools/ci_build.sh, tools/layout_twin.py;
 # two files compiled in different seconds keep two time strings, 16 bytes
 # more of read-only data)
-BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) HOLD_RELEASE=$(HOLD_RELEASE) RDP_SETTLE=$(RDP_SETTLE) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS)$(if $(filter T3D,$(BENCH_KINDS)), BENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) BENCH_T3D_LONG=$(BENCH_T3D_LONG) BENCH_T3D_PERCALL=$(BENCH_T3D_PERCALL))$(if $(filter FORMATS,$(BENCH_KINDS)), BENCH_FORMATS_GROUPS=$(BENCH_FORMATS_GROUPS)))
+BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) HOLD_RELEASE=$(HOLD_RELEASE) RDP_SETTLE=$(RDP_SETTLE) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS)$(if $(filter T3D,$(BENCH_KINDS)), BENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) BENCH_T3D_LONG=$(BENCH_T3D_LONG) BENCH_T3D_PERCALL=$(BENCH_T3D_PERCALL))$(if $(filter FORMATS,$(BENCH_KINDS)), BENCH_FORMATS_GROUPS=$(BENCH_FORMATS_GROUPS)))$(if $(VALLEY_FX), VALLEY_FX=$(VALLEY_FX))
 OPTIONS_STAMP := $(BUILD_DIR)/options.stamp
 $(shell mkdir -p $(BUILD_DIR) && (echo '$(BUILD_OPTIONS)' | cmp -s - $(OPTIONS_STAMP) || echo '$(BUILD_OPTIONS)' > $(OPTIONS_STAMP)))
 # The ROM header's settings: a change rewrites the ROM, not the objects

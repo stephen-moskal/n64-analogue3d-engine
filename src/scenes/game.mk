@@ -61,6 +61,15 @@ endif
 endif
 endif
 
+# The shrine valley's effects at compile time (src/scenes/valley_fx.h), for a
+# measuring build that attributes cost per effect: make VALLEY=1 VALLEY_FX=<mask>
+# (1 fog, 2 panorama, 4 flames, 8 fireflies, 16 shadows, 32 the roof's
+# underside; unset: all). The build options stamp records it, so a change
+# rebuilds; a build without Tiny3D has no valley and ignores it
+ifneq ($(VALLEY_FX),)
+CFLAGS += -DVALLEY_FX=$(VALLEY_FX)
+endif
+
 # audioconv64 names its output after the input file: convert into a scratch
 # directory, then rename
 $(DEBUG_FS)/audio/bench/demo_raw.wav64: $(GAME_ASSETS)/audio/music/demo.wav

@@ -19,11 +19,18 @@
 // so that a texture is loaded once. The scenery carries its light in its
 // vertex colours (a dusk baked in Blender), so the pass is unlit (a NULL
 // light) unless Environ > Valley Light says otherwise, and never takes point
-// lights or fog; one pass a frame.
+// lights; it takes the time of day's fog, stretched over the valley's length
+// (valley_calc.h); one pass a frame. The shrine's roof has two levels too: its
+// near form ("shrine_roof") has an underside, its far one is the plain roof.
 //
 // The relic turns above the shrine's pedestal: a mesh of the CPU path
 // (rom:/meshes/relic_cube.mesh, the first showcase's), a scene object the
 // engine draws after the Tiny3D pass into the same Z-buffer.
+//
+// Around the pass the CPU path adds the valley's effects (valley_fx.h): the
+// sky panorama behind the ridges, the shadows and the lanterns' flames after
+// the pass, the fireflies in the post-draw. The frame: the sky, the Z clear,
+// the Tiny3D pass, the shadows, the flames, the relic, the fireflies, the HUD.
 //
 // The camera walks: the stick moves and turns, C-Left / C-Right sidestep,
 // C-Up / C-Down look, Z runs, A changes between walking and flying (flying, L
@@ -42,9 +49,15 @@
 //
 // The Start menu is the game's (game_menu.h). This scene applies: the system
 // options, Settings > Debug Text, LOD and Reset Scene, Environ > Preset (the
-// time of day: the sky and the relic's light; "Custom" is the valley's own
-// dusk), Valley Light (Baked: the scenery as authored; Sun: lit by the time
-// of day's sun), Anti-Alias and Dither (the Tiny3D pass's RDP mode).
+// time of day: the sky, the fog and the relic's light; "Custom" is the
+// valley's own dusk), Fog, Panorama, Valley Light (Baked: the scenery as
+// authored; Sun: lit by the time of day's sun), Anti-Alias and Dither (the
+// Tiny3D pass's RDP mode), Lighting > Shadows and Shadow Dark. Fog and
+// Shadows are rows the Legacy scene shares, off by default there: the valley
+// starts from its own choice (On, Projected) and gives the rows back as it
+// found them when it ends (own_rows). The flames and the fireflies are always
+// on (no row fits them); a measuring build switches every effect with
+// VALLEY_FX (valley_fx.h).
 
 #include <libdragon.h>
 #include "valley_scene.h"
@@ -56,6 +69,8 @@
 #include <string.h>
 #include "game_menu.h"
 #include "game_settings.h"
+#include "valley_calc.h"
+#include "valley_fx.h"
 #include "../collision/heightfield.h"
 #include "../collision/walker.h"
 #include "../model/model.h"
@@ -63,7 +78,11 @@
 #include "../render/atmosphere.h"
 #include "../render/mesh_load.h"
 #include "../render/mesh_textures.h"
+#include "../render/particle.h"
 #include "../render/postfx_grade.h"
+#include "../render/sky_band.h"
+#include "../render/skybox.h"
+#include "../debug/stats.h"
 #include "../input/action.h"
 #include "../ui/text.h"
 #include "../ui/menu_driver.h"
@@ -81,13 +100,19 @@
 #define MODEL_PATH   "rom:/models/valley_art.t3dm"
 #define RELIC_PATH   "rom:/meshes/relic_cube.mesh"
 #define TERRAIN_PATH "rom:/terrain/valley.hf"
-#define UNIT         64.0f              // engine units per Blender unit (MODEL_SCALE)
+#define UNIT         VALLEY_UNIT        // engine units per Blender unit (MODEL_SCALE)
+
+// The roof's near form (its underside) within this many units of the camera:
+// the overlook (21 units from the roof) and every view farther away see the
+// plain roof. VALLEY_FX without VALLEY_FX_ROOF: the plain roof everywhere
+#define ROOF_NEAR (VALLEY_FX_ON(VALLEY_FX_ROOF) ? 20.0f * UNIT : 1.0f)
 
 // Where a plainer twin takes over, in Blender units from the camera, by the
-// object's name: a pine region's, a row of lanterns'
+// object's name: a pine region's, a row of lanterns', the shrine's roof
 static const ModelLodRule valley_lod_rules[] = {
-    {.prefix = "pines",    .distance = {26.0f * UNIT}},
-    {.prefix = "lanterns", .distance = {14.0f * UNIT}},
+    {.prefix = "pines",       .distance = {26.0f * UNIT}},
+    {.prefix = "lanterns",    .distance = {14.0f * UNIT}},
+    {.prefix = "shrine_roof", .distance = {ROOF_NEAR}},
 };
 
 // Measuring builds may switch the culling off (-DVALLEY_CULL=0): what the
@@ -105,6 +130,11 @@ static const ModelLodRule valley_lod_rules[] = {
 
 #define RELIC_SCALE  34.0f
 static const float relic_at[3] = {0.0f, 73.0f, 8.45f};      // above the pedestal (Blender units)
+// Toward the sun the scenery's light was baked with (valley_art.py's SUN_DIR,
+// low from the front left of the mouth), in the engine's axes: the relic is
+// lit from there, its shadow falls away from it, and Valley Light = Sun
+// lights the scenery from there
+static const float sun_toward[3] = {-0.7625f, 0.5447f, 0.3486f};
 
 // Walking and flying
 #define EYE_HEIGHT   (1.7f * UNIT)
@@ -152,6 +182,10 @@ static const View views[] = {
     {"overlook",     { 9.0f, 92.0f, 15.0f}, {-1.0f, 34.0f,  1.0f}},
     {"ridges",       { 0.0f, 78.0f,  9.0f}, { 0.0f, 124.0f, 16.0f}},
     {"hillside",     { 8.6f, 47.5f,  4.7f}, {34.0f, 60.0f,  9.0f}},
+    // Since E2: the new content close up (after the first eleven, whose rows
+    // stay comparable): the roof's underside, the fireflies and the flames
+    {"eaves",        { 6.0f, 61.6f,  7.5f}, { 1.0f, 70.5f, 10.4f}},
+    {"fireflies",    {-0.8f, 10.0f,  1.3f}, { 0.6f, 20.0f,  0.9f}},
 };
 #define VIEW_COUNT ((int)ARRAY_LEN(views))
 
@@ -197,11 +231,49 @@ static const char *const valley_action_names[VALLEY_ACTION_COUNT] = {
 static ActionContext valley_ctx;
 
 // The Start menu here (ui/menu_driver.h): the options this scene applies; the
-// rest is greyed out while it runs
+// rest is greyed out while it runs (and so is the row of an effect a
+// measuring build left out: VALLEY_FX)
 static const SettingId valley_options[] = {
     GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE, SETTING_LOD,
     SETTING_ATMOSPHERE, SETTING_VALLEY_LIGHT, SETTING_MODEL_AA, SETTING_MODEL_DITHER,
+#if VALLEY_FX & VALLEY_FX_FOG
+    SETTING_FOG,
+#endif
+#if VALLEY_FX & VALLEY_FX_PANORAMA
+    SETTING_PANORAMA,
+#endif
+#if VALLEY_FX & VALLEY_FX_SHADOWS
+    SETTING_SHADOWS, SETTING_SHADOW_DARKNESS,
+#endif
 };
+
+// Rows the valley shares with the Legacy scene whose defaults there are not
+// the valley's (Fog Off, Shadows Off): the valley starts from its own choice
+// and keeps it while it runs; when it ends, the row goes back to what the
+// other scene had (own_rows_leave), so neither scene changes the other's look
+typedef struct {
+    SettingId id;
+    int       mine;                     // the valley's choice (a choice index), kept across visits
+    int       theirs;                   // the row's choice when the valley started
+} OwnRow;
+static OwnRow own_rows[] = {
+    {SETTING_FOG,     1, 0},            // On
+    {SETTING_SHADOWS, 2, 0},            // Projected: the relic's projected, the scenery's blobs
+};
+
+static void own_rows_enter(void) {
+    for (int i = 0; i < (int)ARRAY_LEN(own_rows); i++) {
+        own_rows[i].theirs = settings_choice(own_rows[i].id);
+        settings_set_choice(own_rows[i].id, own_rows[i].mine);
+    }
+}
+
+static void own_rows_leave(void) {
+    for (int i = 0; i < (int)ARRAY_LEN(own_rows); i++) {
+        own_rows[i].mine = settings_choice(own_rows[i].id);
+        settings_set_choice(own_rows[i].id, own_rows[i].theirs);
+    }
+}
 
 // ------------------------------------------------------------------------
 // State
@@ -230,6 +302,9 @@ static int          view, view_frames;
 static float        view_time, elapsed, free_log;
 static bool         measuring, boot_tour, tour_done;
 static bool         opt_lod, opt_lit, opt_aa, opt_dither;
+static bool         opt_fog, opt_panorama;
+static int          opt_shadows;        // ShadowMode
+static float        opt_shadow_dark;
 
 // HUD: two panels of cached text (docs/UI.md), as the Showcase's
 static HudPanel hud_top, hud_bot;
@@ -441,13 +516,19 @@ static int time_preset(void) {
     return (id >= 0 && id < ATMOSPHERE_PRESET_COUNT) ? id : ATMOSPHERE_DUSK;
 }
 
-// The time of day: the engine's preset for the sky, the sun and the relic's
-// light. No grade pass (1.6 ms of RDP) and no fog: the presets' fog ranges
-// are a courtyard's, a tenth of this valley's length
+// The time of day: the engine's preset for the sky, the fog's colour, the sun
+// and the relic's light. The presets' fog ranges are a courtyard's, a tenth of
+// this valley's length: stretched (valley_calc.h), the far ridge goes into
+// the sky's colour. No grade pass (1.6 ms of RDP)
 static void apply_time(Scene *scene) {
-    scene_apply_atmosphere(scene, &atmosphere_presets[time_preset()]);
+    const AtmospherePreset *p = &atmosphere_presets[time_preset()];
+    scene_apply_atmosphere(scene, p);
     grade_set(GRADE_OFF);
-    atmosphere_set_fog_enabled(false);
+    atmosphere_set_fog_near(valley_fog_scaled(p->fog.near_distance));
+    atmosphere_set_fog_far(valley_fog_scaled(p->fog.far_distance));
+    atmosphere_set_fog_enabled(VALLEY_FX_ON(VALLEY_FX_FOG) && opt_fog);
+    for (int i = 0; i < 3; i++) scene->lighting.direction[i] = sun_toward[i];
+    valley_fx_set_shadows(&scene->lighting, opt_shadows, opt_shadow_dark);
     if (!opt_lit) {
         // The scenery shows its baked dusk, which is brighter than the dusk
         // preset: lift what the CPU path draws (the relic) to match it
@@ -464,6 +545,10 @@ static void read_options(void) {
     opt_lit    = settings_bool(SETTING_VALLEY_LIGHT);
     opt_aa     = settings_bool(SETTING_MODEL_AA);
     opt_dither = settings_bool(SETTING_MODEL_DITHER);
+    opt_fog    = settings_bool(SETTING_FOG);
+    opt_panorama    = settings_bool(SETTING_PANORAMA);
+    opt_shadows     = settings_int(SETTING_SHADOWS);
+    opt_shadow_dark = settings_float(SETTING_SHADOW_DARKNESS);
 }
 
 // ------------------------------------------------------------------------
@@ -554,8 +639,13 @@ static void valley_init(Scene *scene) {
     action_set_names(ACTION_GAME_FIRST, valley_action_names, VALLEY_ACTION_COUNT);
     // The Start menu with this scene's options; the first update applies
     // every one of them, and the ones the first frame shows are applied here
+    own_rows_enter();
     menu_driver_begin(valley_options, ARRAY_LEN(valley_options));
     read_options();
+    // The panorama fades into the fog by the fog's far distance: over the
+    // valley's length, as the fog (docs/SKY.md; every scene_init() puts the
+    // game's range back)
+    sky_haze_set_range(valley_fog_scaled(SKY_HAZE_CLEAR_FAR_DEFAULT), valley_fog_scaled(SKY_HAZE_HIDDEN_FAR_DEFAULT));
     apply_time(scene);
 
     scene->camera.near_plane = 32.0f;
@@ -588,11 +678,24 @@ static void valley_init(Scene *scene) {
                                                 COLLISION_LAYER_ALL, NULL);
     (void)hs;                           // debugf is compiled out in release
 
+    // The effects (valley_fx.h): the flames' and fireflies' sheets, the
+    // emitters, the shadows' ground; then the panorama, as Environ > Panorama says
+    const int heap_fx = heap_used();
+    valley_fx_init(scene, &ground, &relic, relic_object);
+    const int heap_sky = heap_used();
+    valley_fx_set_panorama(opt_panorama);
+    (void)heap_fx; (void)heap_sky;      // debugf is compiled out in release
+
+    char fx[64];
     debugf("VALLEY_META,parts=%d,materials=%d,triangles=%d,file=%d,cull=%d,lod=%d,aa=%d,dither=%d,lit=%d,"
-           "hold_release=%d,terrain=%s,terrain_bytes=%u,posts=%u,boxes=%u,heap=%d,heap_scene=%d\n",
+           "hold_release=%d,terrain=%s,terrain_bytes=%u,posts=%u,boxes=%u,heap=%d,heap_scene=%d,"
+           "fx=0x%02x,fx_names=%s,fog=%d,pano=%d,shadows=%d,heap_fx=%d,heap_pano=%d\n",
            valley.parts, valley.materials, (int)valley.triangles, (int)valley.file_bytes, VALLEY_CULL, opt_lod,
            opt_aa, opt_dither, opt_lit, engine_hold_release_enabled(), heightfield_load_status_name(hs),
-           (unsigned)heightfield_bytes(&ground), ground.post_count, ground.box_count, heap_used(), heap_used() - heap0);
+           (unsigned)heightfield_bytes(&ground), ground.post_count, ground.box_count, heap_used(), heap_used() - heap0,
+           VALLEY_FX, valley_fx_names(VALLEY_FX, fx, sizeof(fx)), atmosphere_get_fog_enabled(), skybox_active(),
+           scene->lighting.shadow.mode, heap_sky - heap_fx, heap_used() - heap_sky);
+    (void)fx;
     elapsed = 0.0f;
     free_log = 0.0f;
     hud_changed = true;
@@ -602,7 +705,8 @@ static void valley_init(Scene *scene) {
     walk_part = -1;
     if (boot_tour) {                    // make VALLEY=1: the views measured first
         boot_tour = false;
-        debugf("VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms,parts,triangles\n");
+        debugf("VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms,parts,triangles,"
+               "flames,shadows,fireflies,uploads,sky_us,shadow_us,flame_us,particle_us\n");
         mode = MODE_TOUR;
         show_view(scene, 0);
     } else {
@@ -642,11 +746,17 @@ static void tour_update(Scene *scene) {
     frametime_get(&ft, engine_frame_budget_ms());
     RspSpanStats span;
     engine_rsp_span(&span);
-    debugf("VALLEY,%d,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d\n", view, views[view].name,
-           (double)ft.fps, ft.late, (double)ft.cpu_avg_ms, (double)ft.cpu_max_ms,
+    // ... and the effects' share (valley_fx.h): what they drew, the CPU-path
+    // texture uploads, their CPU time (valley_fx's averages, the profiler's)
+    const ValleyFxStats *fs = valley_fx_stats();
+    const ProfilerFrame *pf = profiler_get();
+    debugf("VALLEY,%d,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%u,%.0f,%.0f,%.0f,%.0f\n", view,
+           views[view].name, (double)ft.fps, ft.late, (double)ft.cpu_avg_ms, (double)ft.cpu_max_ms,
            (double)span.avg_us / 1000.0, (double)span.max_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
-           drawn_parts, drawn_triangles);
-    (void)ft;                           // debugf is compiled out in release
+           drawn_parts, drawn_triangles, fs->flames, fs->shadows, fs->fireflies, (unsigned)stats_get()->tex_uploads,
+           (double)pf->avg_us[PROF_SKY], (double)fs->shadow_us, (double)fs->flame_us,
+           (double)(pf->avg_us[PROF_PARTICLE_UPDATE] + pf->avg_us[PROF_PARTICLE_DRAW]));
+    (void)ft; (void)fs; (void)pf;       // debugf is compiled out in release
     remote_screenshot(views[view].name);
     if (view + 1 < VIEW_COUNT) {
         show_view(scene, view + 1);
@@ -675,7 +785,13 @@ static void valley_update(Scene *scene, float dt) {
     }
     game_menu_apply_system();
     read_options();
-    if (settings_take(SETTING_ATMOSPHERE) | settings_take(SETTING_VALLEY_LIGHT)) apply_time(scene);
+    // Fog and the shadows are applied with the time of day (the fog's range
+    // is the time's, the shadows sit in the scene's light)
+    if (settings_take(SETTING_ATMOSPHERE) | settings_take(SETTING_VALLEY_LIGHT) | settings_take(SETTING_FOG) |
+        settings_take(SETTING_SHADOWS) | settings_take(SETTING_SHADOW_DARKNESS))
+        apply_time(scene);
+    if (settings_take(SETTING_PANORAMA)) valley_fx_set_panorama(opt_panorama);
+    valley_fx_update(scene, dt);        // the flames' flicker, the fireflies
 
     if (mode == MODE_TOUR) {
         tour_update(scene);
@@ -708,19 +824,23 @@ static void valley_update(Scene *scene, float dt) {
         engine_rsp_span(&span);
         HeightFieldSample g = {0};      // the ground under the camera: its height and slope
         heightfield_sample(&ground, eye.x, eye.z, &g);
-        debugf("VALLEY_FREE,%s,%.1f,%.1f,%.1f,%.2f,%.2f,%d,%d,ground=%.2f,slope=%.2f\n",
+        const ValleyFxStats *fs = valley_fx_stats();
+        debugf("VALLEY_FREE,%s,%.1f,%.1f,%.1f,%.2f,%.2f,%d,%d,ground=%.2f,slope=%.2f,flames=%d,shadows=%d,flies=%d\n",
                mode == MODE_WALK ? "walk" : "fly", (double)(eye.x / UNIT), (double)(-eye.z / UNIT),
                (double)(eye.y / UNIT), (double)span.avg_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
-               drawn_parts, drawn_triangles, (double)(g.height / UNIT), (double)g.slope);
+               drawn_parts, drawn_triangles, (double)(g.height / UNIT), (double)g.slope, fs->flames, fs->shadows,
+               fs->fireflies);
+        (void)fs;
     }
 }
 
-// The Tiny3D pass: the parts this frame shows, chosen and drawn by the scenery
+// The Tiny3D pass: the parts this frame shows, chosen and drawn by the
+// scenery, fogged by the scene's fog (on when Environ > Fog is); then on the
+// CPU path the shadows on the scenery and the lanterns' flames (valley_fx.h)
 static void valley_draw(Scene *scene) {
-    (void)scene;
     const Camera *cam = scene_view_camera();
     const ModelPassOpts opts = MODEL_PASS_OPTS(
-        .fog = false, .point_lights = false,
+        .fog = true, .point_lights = false,
         .dither = opt_dither ? MODEL_DITHER_SQUARE : MODEL_DITHER_NONE,
         .antialias = opt_aa ? MODEL_AA_STANDARD : MODEL_AA_NONE);
     if (!model_pass_begin_ex(cam, opt_lit ? scene_view_light() : NULL, &opts)) return;
@@ -730,10 +850,20 @@ static void valley_draw(Scene *scene) {
     model_pass_end();
     drawn_parts = scenery.stats.opaque + scenery.stats.translucent;
     drawn_triangles = (int)scenery.stats.triangles;
+    valley_fx_shadows(scene);
+    valley_fx_flames();
 }
 
 static void valley_post_draw(Scene *scene) {
     (void)scene;
+    // The fireflies, after every opaque surface (Z read, no Z write); called
+    // from here and nowhere deeper: the particle phase's stack lies under this
+    // frame (tools/hot_game.py lists it)
+    if (VALLEY_FX_ON(VALLEY_FX_FIREFLIES)) {
+        PROF_BEGIN(PROF_PARTICLE_DRAW);
+        particle_draw(scene_view_camera());
+        PROF_END(PROF_PARTICLE_DRAW);
+    }
     // The HUD (Settings > Debug Text), then the Start menu over it: the
     // bottom panel rests while the menu is open (the menu's key line is there)
     if (settings_bool(SETTING_DEBUG_TEXT)) {
@@ -751,7 +881,9 @@ static void valley_cleanup(Scene *scene) {
     (void)scene;
     if (mode == MODE_TOUR) debugf("VALLEY,ABORTED,%d\n", view);
     menu_driver_end();                  // an open menu closes as Cancel
+    own_rows_leave();                   // the shared rows as the other scenes had them
     hud_free();
+    valley_fx_cleanup();                // the emitters and sheets, the flames' quad (the panorama: the manager)
     // The scenery (its table at once, its matrix later), then the model and
     // the module's ring: what frames still queued read goes back once the RDP
     // is past them (the module defers each)

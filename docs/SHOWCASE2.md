@@ -227,14 +227,16 @@ The valley is no longer a game of its own. It is the demo's fifth scene, `src/sc
 | Settings → LOD | the plainer pines and lanterns far away, on or off |
 | Settings → Frame Rate, UI Style, Latency, Rumble, VI Filter, Gamma; the Sound tab | the system options, as everywhere |
 | Settings → Reset Scene | the scene again from its start |
-| Environ → Preset | the time of day: the sky, the sun and the relic's light. "Custom" is the valley's own dusk |
+| Environ → Preset | the time of day: the sky, the fog's colour, the sun and the relic's light. "Custom" is the valley's own dusk |
+| Environ → Fog, Panorama | since E2 ("The last art pass", below): the time of day's fog over the valley's length, and the valley's dusk panorama |
 | Environ → Valley Light | "Baked": the scenery as authored in Blender. "Sun": the pass lights it with the time of day's sun |
 | Environ → Anti-Alias, Dither | the Tiny3D pass's RDP mode (anti-aliasing costs 1 to 2.7 ms of RDP time, dithering nothing) |
+| Lighting → Shadows, Shadow Dark | since E2: Off; Blob (the lanterns', the gate's posts' and the relic's); Projected (the relic projected onto the plinth, the scenery's blobs as before); their grey |
 | Debug | the engine's tab, all of it: the overlay pages (D-Up cycles them: Stats, Profiler, Memory, Frame, RSP, Input), the profiler switch, the RDP validator, the CSV dump, Reset Soak, Menu Sweep, and Scene |
 
 The three Environ rows are new and exist in builds with Tiny3D only; the Legacy scene greys them out.
 
-**Controls** are actions of the scene's own context, so the Input overlay page names them: the stick moves and turns, C-Left / C-Right sidestep, C-Up / C-Down look, Z runs, A changes between walking and flying (flying, L and R go down and up), B shows the eleven views one after another until the controller is touched, D-Left sends a picture to the PC (debug ROMs on a SummerCart64). The scene starts walking at the valley's mouth.
+**Controls** are actions of the scene's own context, so the Input overlay page names them: the stick moves and turns, C-Left / C-Right sidestep, C-Up / C-Down look, Z runs, A changes between walking and flying (flying, L and R go down and up), B shows the views one after another (thirteen since E2) until the controller is touched, D-Left sends a picture to the PC (debug ROMs on a SummerCart64). The scene starts walking at the valley's mouth.
 
 **Measured on the console** (Analogue 3D, 3Dos 1.7.0, Unleashed+; `make T3D=1 VALLEY=1`, since V1 `make VALLEY=1` → `engine-debug-valley.z64`, which boots into the valley and measures the views; anti-aliasing off, dithering on, baked light, debug text on):
 
@@ -258,24 +260,82 @@ Every view is at 60 FPS with no frame shown late; the heaviest, the overlook, ta
 
 **Levels of detail, corrected the same day.** The documentation audit found that the scene paired a plainer twin with the first part of its object's name, whatever its material: a pine region is a bark part and a foliage part of one name, so one material's two levels measured their distance from different points, and in a narrow band of distance that material was drawn twice or not at all. Every part of an object now changes level by one point ([LARGE_SCENES.md](LARGE_SCENES.md#build-the-part-table-once)). In the measured views only the hillside changes, from 15 parts and 1,511 triangles to 14 and 1,461; every view is at 60 FPS as before.
 
+## The last art pass (E2, 2026-12-06)
+
+Since its art pass the engine gained fog and light bridges, scenery tables, baked light with rays, every material class, terrain, and shadows of models; the valley used almost none of it. Stage E2 puts them into the picture, each through the engine's API, each measured and each with a switch, within the owner's limits: 60 FPS, no animation of models or characters (Phase 5), no water. The code is the scene's (`src/scenes/valley_scene.c`) and its effects module (`src/scenes/valley_fx.c/h`, with its arithmetic in `valley_calc.h`, host-tested by `tests/host/test_valley.c`); the engine is unchanged.
+
+### What was added, and with what
+
+| Feature | Engine calls | What it does | Switch: `VALLEY_FX` bit / Start menu |
+|---|---|---|---|
+| Fog | `model_pass_begin_ex()` with `.fog = true`; `atmosphere_set_fog_near()` / `_far()` / `_enabled()` | the time of day's fog colour (its preset's), its range stretched to the valley's length by `VALLEY_FOG_SCALE` (8): Dusk 1,600 to 7,200 units. From the mouth the gate is clear, the shrine two thirds fog, the far ridge the sky's colour; the relic, the flames and the fireflies fade with the scenery (the CPU path's fog); the shadows, near the camera only, are not fogged | 0x01 / Environ → Fog (the valley starts On) |
+| Sky panorama | `skybox_load("rom:/valley_sky.sprite")`, `sky_haze_set_range()` | distant dusk ranges round the horizon, the nearest with a fringe of pines, their crests lit on the sun's side, long clouds lit from below near it: `assets/valley_sky.png`, made by `assets/blender/valley_fx_assets.py` (plain Python, seamless by construction) under the contract of [SKY.md](SKY.md#panorama-contract); faded into the fog by a haze range stretched like the fog's (48 % at Dusk). Up the valley its own ridges hide it; down the valley (the overlook, the terrace looking back) it stands over the mouth's rim | 0x02 / Environ → Panorama |
+| Lantern flames | `anim_texture_load()` (`rom:/anim/valley_flame.anim`, 64 × 32 CI4: whole in TMEM, one upload a frame for every flame), an `AnimSprite` per lantern (`anim_sprite_update()` in `on_update`), `billboard_draw_at()` | a flickering flame in each lantern within 16 units and in view, cylindrical, 0.30 units, lit by an ambient of 1 (it shows its sheet's colours, as the lit paper shows its baked glow). The paper box is closed, so the flame is drawn on the camera's side of it, 0.36 units from its centre (outside its corners), over the lit paper: a flame seen through paper. Each lantern plays at its own speed and from its own point of the loop. The sheet is `flame16` with its transparent entry coloured like the flame's edge: with the black of the original, a bilinear dark outline showed on the paper | 0x04 / none: no row fits; always on |
+| Fireflies | `particle_emitter_create()` four times from one static definition (eight each, 32 at most), `particle_emitter_set_active()`, `particle_update()`, `particle_draw()` in the post-draw | yellow-green sparks by the path between the lanterns of the first two terraces: each plays the sheet's `blink` (a dot that grows to a star and shrinks) once over its life (`PARTICLE_ANIM_LIFE`), drifting; an emitter spawns while the camera is within 30 units. **Alpha-blended, not additive:** the RDP's additive sum wraps instead of saturating, and over the lantern-lit grass the additive fireflies' cores came out blue and magenta in ares | 0x08 / none: always on |
+| Shadows | `shadow_begin()`, `shadow_draw_blob_ground()`, `shadow_draw_projected_at()`, `shadow_end()`; `heightfield_sample()` once at init | blobs on the height field under the sixteen lanterns and the gate's two posts within 24 units and in view (the scenery has no proxies: a Tiny3D model's triangles live in blocks the CPU cannot read), the ground under each found once (nothing moves); the relic projected onto the level plinth (Projected) or a blob on its pedestal's top (Blob) within 16 units, its sun the direction the scenery was baked with. Blobs where the ground slopes, the projection only on level ground ([LIGHTING.md](LIGHTING.md#shadows-on-other-ground)). The bake paints no shade at the lanterns' or the posts' feet, so nothing is doubled | 0x10 / Lighting → Shadows (the valley starts Projected), Shadow Dark |
+| The roof's underside | the scenery's levels (`ModelLodRule` `"shrine_roof"`, 20 units) | the shrine's roof is an object of its own in two forms (`assets/blender/valley_art.py`): within 20 units `shrine_roof`, the tiers with their undersides, eave boards and a collar between the tiers, so that from below or the side no sky shows through the roof; farther, `shrine_roof_lod1`, the roof of the first art pass. The overlook (21 units from the roof) and the gate draw exactly the triangles they drew | 0x20 (off: the far form everywhere) / none |
+
+Fog and Shadows are rows the Legacy scene shares, off by default there: the valley starts from its own choice and keeps it while it runs, then gives each row back as it found it (`own_rows` in `valley_scene.c`), so neither scene changes the other's look. A row whose effect a measuring build leaves out is greyed out.
+
+### The measuring build
+
+`make VALLEY=1 VALLEY_FX=<mask>` builds the valley with only the effects in the mask (0x01 fog, 0x02 panorama, 0x04 flames, 0x08 fireflies, 0x10 shadows, 0x20 the roof's underside; unset: all, 0x3f); the options stamp records it, `VALLEY_META` prints it (`fx=0x3f,fx_names=...`) with the heap the effects took (`heap_fx`, `heap_pano`). Each `VALLEY` row gains what the effects drew and cost: `flames`, `shadows`, `fireflies` (alive), `uploads` (the CPU path's texture loads), `sky_us`, `shadow_us`, `flame_us`, `particle_us` (CPU, averages over about 32 frames). Two views follow the eleven, whose rows stay comparable: `eaves` (under the roof's corner, the underside and the relic's shadow) and `fireflies` (low on the path among the first lanterns); the run ends `VALLEY,END,13`.
+
+### What it costs
+
+**Measured in ares** (2026-12-06, the debug ROM, `VALLEY_FX` all against 0; ares does not time the RDP, so its span is the RSP's own work; its CPU runs this code 1.5 to 3 times slower than the console's, the scene's code nearer 1.5, the shadows' and particles' nearer 3):
+
+| View | CPU ms, none → all | RSP span ms, none → all | Triangles handed to Tiny3D | Flames, shadows, fireflies | Estimated on the console: span ms |
+|---|---|---|---|---|---|
+| mouth | 3.51 → 5.10 | 10.53 → 11.02 | 3,582 | 0, 4, 13 | 9.88 → ~10.3 |
+| gate | 3.51 → 6.28 | 11.05 → 11.86 | 4,128 | 4, 8, 13 | 9.69 → ~10.2 |
+| lanterns | 2.07 → 4.01 | 6.62 → 7.01 | 2,761 | 2, 2, 20 | 6.48 → ~6.9 |
+| stairs | 3.48 → 5.24 | 10.12 → 10.57 | 4,112 | 0, 4, 28 | 8.79 → ~9.3 |
+| terrace_back | 2.08 → 4.73 | 8.15 → 8.83 | 2,994 | 4, 4, 12 | 7.20 → ~7.6 |
+| pines | 2.00 → 3.03 | 4.64 → 4.80 | 1,800 | 0, 0, 28 | 6.40 → ~6.9 |
+| shrine_ahead | 3.33 → 5.33 | 6.54 → 7.84 | 1,994 → 2,306 | 4, 4, 13 | 7.46 → ~8.2 |
+| relic | 3.23 → 4.67 | 5.76 → 6.75 | 2,058 → 2,370 | 0, 1, 15 | 9.47 → ~10.3 |
+| **overlook** | 3.52 → 4.08 | 11.95 → 12.08 | 3,812 | 0, 0, 0 | **11.97 → ~12.3** |
+| ridges | 1.98 → 2.50 | 2.92 → 3.40 | 1,114 → 1,426 | 0, 1, 0 | 6.15 → ~6.9 |
+| hillside | 2.00 → 2.92 | 3.91 → 4.05 | 1,461 | 0, 0, 21 | 5.37 → ~5.8 |
+| eaves (new) | 3.33 → 5.67 | 5.77 → 7.14 | 2,015 → 2,327 | 3, 3, 14 | |
+| fireflies (new) | 3.50 → 6.08 | 10.64 → 11.38 | 4,087 | 4, 4, 14 | |
+
+Every view at 59.8 FPS in ares (its own pacing) with no frame late, all off and all on. The last column adds to the console's measured span of each view (the table of "A scene of the demo" above) what the effects should cost the RDP:
+
+| Effect | CPU [ares] | The RDP on the console (estimated: the arithmetic) | Heap |
+|---|---|---|---|
+| Fog | not apart (in the CPU path's draws) | 0: an opaque screen costs 1.86 ms fogged or not [console, M1]; every valley material reads the vertex colour, none its alpha, so every one is fogged | 0 |
+| Panorama | `sky_us` 421–476 against 270–290 without: +130–190 µs (the console: +32 to +57 µs [console, S9]) | **+0.27 ms** [console, S9]: six pieces of 64 rows in copy mode wherever the band is on screen, behind scenery or not | 41,328 B |
+| Flames | `flame_us` 672–994 µs for two to four (the sheet's upload with the first) | two triangles each (2 × 2.9 µs) and a few hundred texels, one 1 KB upload a frame: ≤ 0.04 ms for four | 6,696 B with the fireflies' sheet, the billboard quad and the emitters |
+| Fireflies | `particle_us` 420–1,070 µs for 12 to 28 alive | two triangles each and a small blended fill: 28 × 5.8 µs = 0.16 ms at most, one upload | (above) |
+| Shadows | `shadow_us` 220–560 µs for two to eight blobs; the relic's projection (44 triangles) about 640 µs | two triangles a blob, about 22 for the relic: 8 × 5.8 + 22 × 2.9 µs ≈ 0.11 ms at most | 0 (the casters are static data) |
+| The roof's underside | nothing per frame (three more parts in the scenery's table) | within 20 units only: +312 triangles handed to Tiny3D, of which about 100 to 150 face the camera: +0.3 to 0.45 ms where the roof is seen from below | the model's file 194,068 → 203,929 B |
+
+**The overlook stays under the rule:** it sees no flame, firefly or shadow (none within their ranges), draws the plain roof, and pays the panorama (+0.27 ms) and the fog (0): about 12.3 ms of span against 13.3, 1.0 ms of room left. The heaviest new costs land in the views that had the most room: the relic's close view about 10.3 ms, the gate's about 10.2 ms. The CPU, all on, is 6.3 ms in ares at the gate, about 2.5 to 4 ms on the console, against 13.3.
+
+**Memory.** The valley in use while it runs: 1,236,872 bytes all on, 1,180,648 all off (ares; both repeat to the byte from the second round of the switch soak on, `VALLEY_SWITCH,END,18`). The tour's valley stop holds 1,249,352 bytes, under the tour's peak (the Showcase's menu, 1,253,840), so the heap budget's figure is unchanged. A Reset Scene in the valley holds the old scene's model and panorama until the RDP is past them while the new init loads: 1,562,016 bytes at that moment in the tour's soak, 10.8 KB under 1,536 KB. Static RAM in the demo's release build: 972 → 996 KB of the 1,024 KB budget (the valley's new code and data are 9.1 KB; the rest is the alignment of the sections before Tiny3D's block, which is linked at fixed colours); 988 → 1,012 KB with every module function linked. ROM: 944 → 960 KB.
+
 ## Which path draws what
 
 | Drawn by | What | Why |
 |---|---|---|
-| Tiny3D | terrain, path, walls, stairs, the gate, the shrine's plinth, posts and roof, lanterns, pines, the near ridge | the bulk: 13 % of the CPU path's CPU time per object |
+| Tiny3D | terrain, path, walls, stairs, the gate, the shrine's plinth, posts and roof (since E2 the roof in two forms: with its underside within 20 units, plain beyond), lanterns, pines, both ridges, fogged by the time of day | the bulk: 13 % of the CPU path's CPU time per object |
 | The CPU path | the relic | Tiny3D has no specular highlight; the relic is the same mesh as in the first showcase |
-| The CPU path | the sky gradient and the dusk panorama with the far ridge | the engine's sky ([SKY.md](SKY.md)), unchanged |
-| The CPU path | a flame sprite in each lantern, up to 32 firefly particles | animated billboards and particles ([SPRITE_ANIM.md](SPRITE_ANIM.md), [PARTICLES.md](PARTICLES.md)) |
+| The CPU path | the sky gradient and, since E2, the valley's dusk panorama (distant ranges over the valley's ends; both ridges are geometry) | the engine's sky ([SKY.md](SKY.md)) |
+| The CPU path | since E2: a flame in each lantern within 16 units (animated billboards), up to 32 fireflies (one set of textured particle emitters) | animated billboards and particles ([SPRITE_ANIM.md](SPRITE_ANIM.md), [PARTICLES.md](PARTICLES.md)) |
+| The CPU path | since E2: blob shadows on the height field under the lanterns and the gate's posts within 24 units, the relic's shadow on its plinth (projected) or pedestal (blob) within 16 | shadows on other ground ([LIGHTING.md](LIGHTING.md#shadows-on-other-ground)) |
 | The CPU path | the tour's text, the HUD, the fade | the engine's UI |
 
-Frame order, as [RENDER_PATHS.md](RENDER_PATHS.md) prescribes: sky, Z clear, one Tiny3D pass, the CPU path's objects, particles, HUD.
+Frame order, as [RENDER_PATHS.md](RENDER_PATHS.md) prescribes: sky, Z clear, one Tiny3D pass, the shadows and the flames on the scenery, the CPU path's objects (the relic), the fireflies, HUD.
 
 ## What is not in it
 
-- No character (Phase 5). The camera walks on the engine's height field and walker ([TERRAIN.md](TERRAIN.md), since H1; from 2026-12-05 until then on a height table of the scene's own); the engine has no collision against the model's triangles (T5b).
+- No character (Phase 5). The camera walks on the engine's height field and walker ([TERRAIN.md](TERRAIN.md), since H1; from 2026-12-05 until then on a height table of the scene's own); colliders from the model's parts exist since T5b, but the valley walks on its height field alone.
 - No water (decided with the theme).
-- No point lights at run time, no translucent surfaces, no anti-aliasing, no colour-grade pass: the budget above has no room for them.
-- No second time of day at first: dusk only. A second one is a second set of baked vertex colours and can be added in E2 if the heap allows.
+- No point lights at run time, no translucent surfaces, no anti-aliasing by default, no colour-grade pass: the budget above has no room for them (anti-aliasing is an option, Environ → Anti-Alias, measured in "Culling and levels of detail" above).
+- No second time of day: dusk only in the vertex colours. The other times of day change the sky, the fog and the relic's light, not the scenery's bake ([LIGHTING.md](LIGHTING.md#several-times-of-day) lists the options and their memory).
+- No seamless path-to-grass blend (E2 looked at it): the engine's way, two textures blended by vertex colour in 2 cycles, needs the blend in the vertex colour, where the valley keeps its baked light (the lanterns' pools lie on exactly those strips), and the blend by vertex alpha is drawn without fog ([MATERIALS.md](MATERIALS.md#two-textures)); the grass and dirt are also two CI4 textures, which one material cannot pair. It waits for a light baked into textures or a third way.
 
 ## What it needs first, and what is uncertain
 

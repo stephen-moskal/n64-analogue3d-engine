@@ -18,6 +18,11 @@ Run Script) it builds in a new scene, "valley", and leaves the open file alone.
 
 One Blender unit is 64 engine units (MODEL_SCALE); Z is up; the valley runs up
 +Y from its mouth. Faces are wound by hand, counter-clockwise seen from outside.
+
+Since E2 (docs/SHOWCASE2.md, "The last art pass") the shrine's roof is an object
+of its own in two levels: "shrine_roof", with the undersides of both tiers, the
+eave boards and a collar between the tiers, and "shrine_roof_lod1", the plain
+roof of the first art pass; valley_scene.c switches them at 20 units.
 """
 
 import math
@@ -320,34 +325,68 @@ def build_parts():
     for xc in (-3.6, 3.6):
         S.box((xc - 0.18, sy - 3.9, 9.6), (xc + 0.18, sy + 3.9, 10.0), "wood", tile=2.0, bottom=True)
 
-    def roof_tier(r_in, r_out, z_in, z_out, lift, cols, rows):
-        """A hipped roof tier around the shrine's axis: four curved sides whose corners turn up."""
-        def point(side, u, v):                         # u -1..1 along the side, v 0 (inner) .. 1 (eave)
+    def roof_tier(R, r_in, r_out, z_in, z_out, lift, cols, vs, under=0.0):
+        """A hipped roof tier around the shrine's axis: four curved sides whose corners
+        turn up, in rows at the slope positions `vs` (0 the inner edge, 1 the eave).
+        under > 0: the tier is that thick, with its underside (dark wood, the top's
+        grid lowered and turned down) and a board closing the eave. Returns the tier's
+        point(side, u, v, drop) for the pieces built against it."""
+        def point(side, u, v, drop=0.0):               # u -1..1 along the side, v 0 (inner) .. 1 (eave)
             r = r_in + (r_out - r_in) * v
             sag = (z_in - z_out) * (v ** 0.65)
-            z = z_in - sag + lift * (abs(u) ** 3) * v
+            z = z_in - sag + lift * (abs(u) ** 3) * v - drop
             x, y = u * r, -r                           # the side that faces -y, then turned
             for _ in range(side):
                 x, y = -y, x
             return (x, sy + y, z)
         for side in range(4):
             for c in range(cols):
-                for rw in range(rows):
-                    u0, u1 = -1 + 2 * c / cols, -1 + 2 * (c + 1) / cols
-                    v0, v1 = rw / rows, (rw + 1) / rows
+                u0, u1 = -1 + 2 * c / cols, -1 + 2 * (c + 1) / cols
+                for v0, v1 in zip(vs, vs[1:]):
                     quad = [point(side, u0, v1), point(side, u1, v1), point(side, u1, v0), point(side, u0, v0)]
-                    S.face(quad, "roof", uv=[(u0 * 3, v1 * 2), (u1 * 3, v1 * 2), (u1 * 3, v0 * 2), (u0 * 3, v0 * 2)], smooth=True)
-    roof_tier(2.6, 7.4, 11.3, 9.9, 0.9, 4, 3)
-    roof_tier(0.25, 3.4, 13.4, 11.4, 0.6, 4, 2)
-    # The ceiling, seen from below: a panel between the beams and a ring out to the eaves
-    dark = (0.42, 0.42, 0.48)
+                    R.face(quad, "roof", uv=[(u0 * 3, v1 * 2), (u1 * 3, v1 * 2), (u1 * 3, v0 * 2), (u0 * 3, v0 * 2)], smooth=True)
+                    if under:
+                        corners = ((u0, v0), (u1, v0), (u1, v1), (u0, v1))
+                        R.face([point(side, u, v, under) for u, v in corners], "wood",
+                               uv=[(u * 3, v * 2) for u, v in corners], smooth=True, tint=SOFFIT)
+                if under:                              # the eave's board, from the top's edge to the underside's
+                    a, b = point(side, u0, 1.0), point(side, u1, 1.0)
+                    a2, b2 = point(side, u0, 1.0, under), point(side, u1, 1.0, under)
+                    R.face([a2, b2, b, a], "wood", uv=[(u0 * 3, 0.0), (u1 * 3, 0.0), (u1 * 3, 0.1), (u0 * 3, 0.1)],
+                           tint=EAVE_BOARD)
+        return point
+
+    # The roof has two forms (an object with a level of detail, switched by the
+    # game: valley_scene.c's rule for "shrine_roof"). Far, the roof as the first
+    # art pass made it: two tiers seen from above, a flat ring under the eaves.
+    # Near, the same tops with an underside: seen from below or from the side,
+    # the far form shows the sky between the tiers and under the lifted corners
+    SOFFIT, EAVE_BOARD, CEILING = (0.42, 0.42, 0.48), (0.6, 0.6, 0.62), (0.42, 0.42, 0.48)
+    THICK = 0.12
+    near, far = p["shrine_roof"], p["shrine_roof_lod1"]
+    roof_tier(far, 2.6, 7.4, 11.3, 9.9, 0.9, 4, (0.0, 1 / 3, 2 / 3, 1.0))
+    roof_tier(far, 0.25, 3.4, 13.4, 11.4, 0.6, 4, (0.0, 0.5, 1.0))
     c, e = 3.9, 7.3
-    S.face([(-c, sy + c, 10.0), (c, sy + c, 10.0), (c, sy - c, 10.0), (-c, sy - c, 10.0)], "wood", tile=2.0, tint=dark)
     ring_in = [(-c, sy - c, 10.0), (c, sy - c, 10.0), (c, sy + c, 10.0), (-c, sy + c, 10.0)]
     ring_out = [(-e, sy - e, 9.95), (e, sy - e, 9.95), (e, sy + e, 9.95), (-e, sy + e, 9.95)]
     for i in range(4):
         j = (i + 1) % 4
-        S.face([ring_out[j], ring_out[i], ring_in[i], ring_in[j]], "wood", tile=2.0, tint=dark)
+        far.face([ring_out[j], ring_out[i], ring_in[i], ring_in[j]], "wood", tile=2.0, tint=CEILING)
+    lower = roof_tier(near, 2.6, 7.4, 11.3, 9.9, 0.9, 4, (0.0, 1 / 3, 2 / 3, 1.0), under=THICK)
+    # The upper tier's rows: the far form's, and one where its underside passes
+    # over the lower tier's inner edge (radius 2.6), for the collar below
+    v_collar = (2.6 - 0.25) / (3.4 - 0.25)
+    upper = roof_tier(near, 0.25, 3.4, 13.4, 11.4, 0.6, 4, (0.0, 0.5, v_collar, 1.0), under=THICK)
+    # The collar: a band from the lower tier's inner edge (its underside) up to
+    # the upper tier's underside, all round, so that nothing shows between them
+    for side in range(4):
+        for k in range(4):
+            u0, u1 = -1 + 2 * k / 4, -1 + 2 * (k + 1) / 4
+            near.face([lower(side, u0, 0.0, THICK), lower(side, u1, 0.0, THICK),
+                       upper(side, u1, v_collar, THICK), upper(side, u0, v_collar, THICK)], "wood", tile=1.0, tint=CEILING)
+    # The ceiling, seen from below: a panel between the beams (the far form's ring
+    # out to the eaves above)
+    S.face([(-c, sy + c, 10.0), (c, sy + c, 10.0), (c, sy - c, 10.0), (-c, sy - c, 10.0)], "wood", tile=2.0, tint=CEILING)
     S.tube((0.0, sy, 13.3), 0.22, 0.05, 0.9, 6, "wood", tile=1.0)
     S.box((-0.7, sy - 0.7, 6.5), (0.7, sy + 0.7, 7.4), "stone", tile=1.0)
 
@@ -536,6 +575,24 @@ def srgb_to_linear(c):
 
 # ---------------------------------------------------------------- the scene
 
+# Parts whose flat faces (the roof's eave boards and collar) are welded to
+# smooth ones (the tiers and their undersides): their shared edges are marked
+# sharp, so that a smooth surface's normals, which the light is baked by, stay
+# its own at the seam and the near roof's tops are lit as the far roof's are
+SHARP_AT_SHADING_CHANGE = ("shrine_roof",)
+
+
+def sharp_where_shading_changes(me):
+    shading = {}
+    for poly in me.polygons:
+        for key in poly.edge_keys:
+            shading.setdefault(key, []).append(poly.use_smooth)
+    for e in me.edges:
+        s = shading.get(e.key, [])
+        if len(s) == 2 and s[0] != s[1]:
+            e.use_edge_sharp = True
+
+
 def build_valley():
     tpl.ensure_fast64()
     scene = tpl.setup_scene(tpl.target_scene("valley"))
@@ -573,6 +630,8 @@ def build_valley():
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
         bm.to_mesh(me)
         bm.free()
+        if part.name in SHARP_AT_SHADING_CHANGE:
+            sharp_where_shading_changes(me)
         me.update()
         assert len(me.polygons) == len(part.faces), "%s: the weld removed faces" % part.name
         # The colour layer only now: a layer made before the weld is a dead reference after it

@@ -307,8 +307,9 @@ The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the m
 
 ```c src/scenes/valley_scene.c
 static const ModelLodRule valley_lod_rules[] = {
-    {.prefix = "pines",    .distance = {26.0f * UNIT}},
-    {.prefix = "lanterns", .distance = {14.0f * UNIT}},
+    {.prefix = "pines",       .distance = {26.0f * UNIT}},
+    {.prefix = "lanterns",    .distance = {14.0f * UNIT}},
+    {.prefix = "shrine_roof", .distance = {ROOF_NEAR}},
 };
 ```
 

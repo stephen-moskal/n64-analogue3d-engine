@@ -39,11 +39,16 @@ VARIANTS = {}
 # scene: the scene callback that calls the engine's drawing function (scene
 # and object callbacks are function pointers, which the disassembly cannot
 # follow). The engine's own wrappers between the callback and its pinned loops
-# (instance_draw_shadows, scene_draw_shadows) are counted by hot_data.py
+# (instance_draw_shadows, scene_draw_shadows) are counted by hot_data.py.
+# The shrine valley (builds with Tiny3D; absent from T3D=0, a note): its
+# lanterns' flames through billboard_draw_at(), its shadows on the scenery
+# (shadow_begin(), the relic's projection through shadow_draw_projected_at()),
+# its fireflies from its post-draw (src/scenes/valley_fx.c)
 CHAINS = {
-    "mesh":        [["bench_draw"]],
+    "mesh":        [["bench_draw"], ["valley_draw", "valley_fx_flames", "billboard_draw_at"]],
     "mesh_matrix": [["showcase_draw"]],
     "floor":       [["bench_draw"], ["demo_draw"], ["showcase_draw"]],
-    "shadow":      [["bench_draw"], ["demo_draw"], ["showcase_draw"]],
-    "particle":    [["bench_post_draw"], ["demo_post_draw"], ["showcase_post_draw"]],
+    "shadow":      [["bench_draw"], ["demo_draw"], ["showcase_draw"], ["valley_draw", "valley_fx_shadows"],
+                    ["valley_draw", "valley_fx_shadows", "shadow_draw_projected_at"]],
+    "particle":    [["bench_post_draw"], ["demo_post_draw"], ["showcase_post_draw"], ["valley_post_draw"]],
 }

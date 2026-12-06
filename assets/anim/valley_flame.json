@@ -1,0 +1,11 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "valley_flame",
+  "source": {"generator": "assets/blender/valley_fx_assets.py", "from": "assets/flame16.png"},
+  "image": "valley_flame",
+  "frame_size": [16, 16],
+  "clips": [
+    {"name": "burn", "mode": "loop", "range": [0, 7], "fps": 12}
+  ]
+}
