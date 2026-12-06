@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -583,7 +583,7 @@ Gotchas:
 - **`scene_cleanup()` frees only declared textures.** A hand-loaded slot that `on_cleanup` doesn't free leaks on every Reset Scene. That was D1: the demo re-loaded its cube faces by hand in `demo_init` and never freed them, 13.5 KB per reset (measured with Reset Soak), fixed in S1 by declaring them.
 - A wrong path stops the debug ROM with libdragon's file-not-found assertion when the slot loads.
 - Every PNG in `assets/` goes into the ROM whether it's used or not (the Makefile converts `assets/*.png`), so delete unused ones; an unused 128×128 `grass_tex.png` was removed in S12 (D22). A texture larger than TMEM fails the upload assert when it is used.
-- RGBA16 unless a sidecar says otherwise (`MKSPRITE_FLAGS`); RGBA16 and CI4 keep one bit of alpha, which is all `Material.alpha_cutout` needs. A sprite with a detail texture built into it, its own sampling parameters (`--texparms`), or in RGBA32 is not kept resident: it is loaded whole at every bind and evicts everything else ([TEXTURES.md](TEXTURES.md#tmem-residency)). A sprite with mip levels (`--mipmap BOX`) is kept resident as one chain since Phase 3 S11b ([below](#add-mipmaps-to-a-ground-texture)).
+- RGBA16 unless a sidecar says otherwise (`MKSPRITE_FLAGS`); RGBA16 and CI4 keep one bit of alpha, which is all `Material.alpha_cutout` needs. Every other format works the same way (Phase 4 X1: I4, I8, IA4, IA8, IA16, CI8, RGBA32; [TEXTURES.md](TEXTURES.md#formats), and [Use a greyscale texture](#use-a-greyscale-texture)). A sprite with a detail texture built into it or its own sampling parameters (`--texparms`) is not kept resident: it is loaded whole at every bind and evicts everything else ([TEXTURES.md](TEXTURES.md#tmem-residency)). A sprite with mip levels (`--mipmap BOX`) is kept resident as one chain since Phase 3 S11b ([below](#add-mipmaps-to-a-ground-texture)), an RGBA32 one in both halves of TMEM since Phase 4 X1.
 - **A new TMEM client** (code that loads a texture outside `texture_bind()`: a blit, a font, a hand-made load like the sky band's) must call `tmem_invalidate()` (`render/tmem.h`), or the next bind trusts TMEM contents it overwrote and the wrong texture shows.
 - The engine's quads take any size: the billboards set their coordinates from the sprite at each draw, the cube from each face's sprite when `cube_init()` runs (load the faces first). A mesh of your own is made for one size: its coordinates are in texels.
 - Generated `.sprite` files are git-ignored and tied to the libdragon version: run `libdragon make clean` after a submodule change.
@@ -654,6 +654,88 @@ Gotchas:
 - **2-cycle mode:** a mipmapped surface fills at half the pixel rate, like a detail texture.
 - **Not with a detail texture or an alpha cut-out** (dropped, logged once).
 - A mipmapped sprite costs a third more RDRAM and TMEM than its first level; the TMEM owner keeps it resident as one entry.
+
+---
+
+## Use a greyscale texture
+
+**Files:** `assets/<name>.png` and its sidecar `assets/<name>.mksprite`, the material or sprite that draws it. Background: [TEXTURES.md](TEXTURES.md#formats) (what each format holds, how each drawer uses it, the TMEM table).
+
+A greyscale texture is drawn in the colour of what draws it: a material's lit colour, a billboard's `color`, a particle's colour. One texture then serves many tints, in a half (8-bit) or a quarter (4-bit) of RGBA16's TMEM: smoke, glows, light shafts, foliage and fences, lettering.
+
+1. Choose the format by what the texture needs:
+   - **I4 / I8**: intensity only, which is the alpha too. Bright is opaque, black is clear when blended: glows, smoke, light maps. I4 has 16 levels, I8 256 (smooth gradients).
+   - **IA4 / IA8 / IA16**: intensity and an alpha of its own (1, 4 or 8 bits): a shape with a cut-out (IA4) or soft edges (IA8, IA16) whose inside is not black.
+2. Draw the PNG in grey: a greyscale PNG for I (mksprite turns a colour one into its brightness, stretched to the full range), a greyscale PNG **with alpha** for IA (colour type 4). `tools/gen_texfmt_assets.py` writes each kind.
+3. Write the sidecar, one line: `--format I8` (or `I4`, `IA4`, `IA8`, `IA16`).
+4. Draw it as any texture, and give the drawer the tint:
+
+   ```c
+   // A mesh: a translucent smoke plane, blended by the texture's intensity x the opacity
+   int smoke = mesh_add_material(&plane, MATERIAL_TEX(SMOKE_SLOT, .base_color = {200, 200, 210},
+                                                      .transparency = MATERIAL_TRANSPARENCY(180)));
+   // A billboard: cut out where the alpha (or an I texture's intensity) is 0, tinted orange
+   static BillboardData flame = BILLBOARD_DATA(.texture_slot = GLOW_SLOT, .color = {255, 170, 80});
+   ```
+
+   Particles take an I or IA sheet like any sheet (`ParticleEmitterDef.sheet`): alpha-blended I8 smoke, additive I4 sparks.
+5. Look at it in ares (Bench = Formats' steps 3–11 and 20–23 show every format on boxes, billboards and particles), then on the console.
+
+Gotchas:
+
+- **An opaque material ignores alpha:** an IA texture on an opaque material shows its grey, black where its alpha is 0. Use a cut-out (`.alpha_cutout = true`) or a translucent material for the shape.
+- **I is its own alpha:** on a cut-out, only intensity 0 is dropped; on a translucent material or a particle, dark texels are see-through. That is what a glow wants, not what a dark-grey stone wants (use IA, or RGBA16).
+- The tint multiplies: white texels show the tint itself, grey ones a darker tint. A texture authored in a mid grey looks dim: stretch it to white.
+
+---
+
+## Animate a palette
+
+**Files:** a CI4 or CI8 texture (`assets/<name>.png` + `.mksprite`), the scene that animates it. Background: [TEXTURES.md](TEXTURES.md#palette-operations-phase-4-x1).
+
+1. Author the texture as an indexed PNG whose index order you choose (mksprite keeps it): the entries you will cycle side by side (water's blues in 1–8), the ones a swap replaces at the front (a team's colours in 1–3, so a swap of entries 0–3 changes them), and make every cycled entry appear in at least one texel (the palette's animated entries are those the texels use). Sidecar `--format CI4` (16 colours) or `--format CI8` (256).
+2. Load it into a slot (declared, or `texture_load_slot()` in `on_init`), then take its animation in `on_init`, set it up and keep the pointer for later operations:
+
+   ```c
+   static PaletteAnim *water;                                // the slot owns it
+   water = texture_palette(TEX_WATER);                       // NULL: not a colour-indexed slot (logged once)
+   if (water) palette_anim_cycle(water, 1, 8, PALETTE_RATE(6));
+   ```
+
+   Other operations: `palette_anim_swap(pal, colors, count)` (a table of RGBA5551 entries from 0: `PALETTE_RGBA16(r, g, b, a)`), `palette_anim_set(pal, index, colour)`, `palette_anim_tint(pal, toward, amount)` (0..255), `palette_anim_reset(pal)`.
+3. Nothing to call per frame: the engine writes each changed palette once per frame after `on_update` (`scene_update()`), where the next frame's loads read it; operations made in `on_update` show in that frame. Only a game with a frame loop of its own, outside `scene_update()`, calls `texture_palette_update()` once per frame in its update.
+4. Nothing to free: the animation goes with its slot (`texture_free_slot()`, a reload, a declared texture at `scene_cleanup()`); `texture_palette_release(slot)` gives the slot its own colours back earlier.
+5. For a sprite another renderer draws (a Tiny3D model's texture): `sprite_palette_create(sprite)`, `sprite_palette_update(pal)` every frame, `sprite_palette_free(pal)` before the sprite goes (verified in ares on the Tiny3D example's water pane; [TEXTURES.md](TEXTURES.md#palette-operations-phase-4-x1) shows how to reach a Tiny3D material's sprite).
+
+Gotchas:
+
+- **Changes show in the next frame,** never in one already queued (the slot's ring); a sprite written in place may show a change up to two frames early and, rarely, mixed for a frame ([TEXTURES.md](TEXTURES.md#when-a-change-shows-and-why-that-is-safe)).
+- **Cycles run on the effect clock:** the same colours at 60 and 30 FPS; paused by `material_fx_time_pause()`; back at offset 0 after every `scene_init()`.
+- A changed palette reloads its texture once at the next bind (texels and palette): free in today's scenes, whose HUD empties TMEM every frame anyway.
+- At most `PALETTE_MAX_CYCLES` (4) non-overlapping cycles and one tint per palette; a CI8 palette's animation holds 2.6 KB of heap.
+
+---
+
+## Add a flipbook material
+
+**Files:** the sheet (`assets/<name>.png` + `.mksprite`), the mesh's builder. Background: [RENDERING.md](RENDERING.md#flipbooks-phase-4-x1).
+
+1. Draw the frames in a grid of equal frames, row by row; the whole sheet must fit TMEM (64×32 CI4 of 4×2 frames of 16×16: 1 KB). With several columns a frame's width must be a whole number of TMEM words (a multiple of 16 texels in a 4-bit format, 8 in 8-bit, 4 in 16-bit); with several rows its height must be even.
+2. Give the material the grid and the rate, and its texture coordinates one frame:
+
+   ```c
+   int screen = mesh_add_material_fx(&monitor, MATERIAL_TEX(SCREEN_SLOT),
+                                     &MATERIAL_FX_DEF(.flip_grid = MATERIAL_FX_GRID(4, 2), .flip_fps = 8));
+   // the screen's vertices: u 0..16, v 0..16 (one 16x16 frame)
+   ```
+
+3. Look at it in ares (Bench = Formats' step 24), then on the console.
+
+Gotchas:
+
+- **C only for now:** a mesh file cannot ask for a flipbook (`tools/mesh_build.py` has no key for it yet). A loaded mesh's material can take one after `mesh_load()` with `mesh_set_material_fx()` only if the file gave it an effect, so that its record exists: `"repeat": true` is enough. On a plain material `mesh_set_material_fx()` asserts (debug builds) and returns false.
+- All the material's draws show the same frame: two materials on one sheet with different rates give two phases.
+- Not with mipmaps (dropped, logged once); a grid the sheet breaks is drawn whole (logged once).
 
 ---
 

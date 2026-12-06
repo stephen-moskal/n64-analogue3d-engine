@@ -38,7 +38,8 @@
  * (Phase 3 S1, S3), RSP (Phase 3 S2, D38), Assets (Phase 3 S4), Sky
  * (Phase 3 S9), LOD (Phase 3 S10), Shade (Phase 3 S5), Display (Phase 3
  * S11a), Anim (Phase 3 S7a), TMEM (Phase 3 S6), Alpha (Phase 3 S8),
- * Sprites (Phase 3 S7b), Material (Phase 3 S11b) and T3D (Phase 4 T2).
+ * Sprites (Phase 3 S7b), Material (Phase 3 S11b), T3D (Phase 4 T2) and
+ * Formats (Phase 4 X1).
  */
 #define BENCH_KINDS_MENU(X)                                                                             \
     X(ALL,       "all",       "All",       NO_OPS,              "Empty scene: engine baseline")         \
@@ -71,6 +72,7 @@
     X(LAYOUT,    "layout",    "Layout",    NO_OPS,              "%d: variant*1000+pillars (0 shared, 1-4 at 0/2/4/6 KB, 5 reversed)") \
     X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
     X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
+    BENCH_KIND_FORMATS(X)                                                                               \
     BENCH_KIND_T3D(X)                                                                                   \
     /* new boot-only kinds go above this line */
 
@@ -84,6 +86,18 @@
     X(T3D,       "t3d",       "T3D",       OPS(bench_t3d_ops),  "%d: variant*1000+count (0 cpu, 1-9 Tiny3D, 10 wall, 11-13 mixed, 15-19 music/A-B/Z, 20-27 fill)")
 #else
 #define BENCH_KIND_T3D(X)
+#endif
+
+// Bench = Formats (Phase 4 X1, bench_formats.c): every texel format, the
+// flipbook and the palette operations. Only in a boot benchmark that runs it
+// (make BENCH=1 BENCH_KIND=FORMATS: src/scenes/game.mk sets
+// ENGINE_BENCH_FORMATS): the demo uses the palette and format modules only
+// here, so every other build links none of them, nor the kind's own code
+#if defined(ENGINE_BENCH_FORMATS) && ENGINE_BENCH_FORMATS
+#define BENCH_KIND_FORMATS(X) \
+    X(FORMATS,   "formats",   "Formats",   OPS(bench_formats_ops), "%d: variant*1000+count (0-12 formats, 20-24 drawers, 30-35 palettes)")
+#else
+#define BENCH_KIND_FORMATS(X)
 #endif
 
 // Every kind: the menu's first (the Bench option's value is the BenchKind), then the boot-only ones

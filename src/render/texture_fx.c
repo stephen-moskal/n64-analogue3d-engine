@@ -88,8 +88,7 @@ static __attribute__((noinline)) void fx_load_planned(const TexSlot *ts, const L
         surface_t surf = sprite_get_lod_pixels(ts->sprite, k);
         rdpq_tex_upload(TILE0, &surf, &(rdpq_texparms_t){ .tmem_addr = b->addr + lv->offset[k], .palette = palette });
     }
-    if (ts->tmem.pal_colors)
-        rdpq_tex_upload_tlut(sprite_get_palette(ts->sprite), palette * 16, ts->tmem.pal_colors);
+    if (ts->tmem.pal_colors) texture_upload_palette(ts, palette * 16);
     STATS_INC(tex_misses);
     STATS_INC(tex_uploads);
     STATS_ADD(tex_upload_bytes, ts->load_bytes);
@@ -249,6 +248,64 @@ static __attribute__((noinline)) void fx_set_fog_pass(bool on) {
     rdpq_mode_blender(on ? BLENDER_PASS_THROUGH : 0);
 }
 
+// A flipbook (Phase 4 X1): TILE0 at the frame the effect clock shows, the
+// sheet's own row pitch, the frame's size (repeated within the frame when it
+// is a power of two, else clamped at its edges, so no texel of a neighbour
+// shows), scrolled within the frame. The whole sheet is resident: changing
+// frames costs a tile, never a load. False, with nothing set, for a grid the
+// sheet does not divide into frames TMEM can address (logged once): the
+// caller draws the sheet whole
+// Why a flipbook's sheet is drawn whole, each reason logged once (debug
+// builds), with what the rule asks of it
+static __attribute__((cold, noinline)) void fx_flip_note(MaterialFxFlipStatus why, int slot, int w, int h,
+                                                         uint8_t grid, int bits) {
+#if ENGINE_DEBUG
+    static bool told[MATERIAL_FX_FLIP_DEPTH + 1];
+    if ((unsigned)why > MATERIAL_FX_FLIP_DEPTH || told[why]) return;
+    told[why] = true;
+    const int cols = MATERIAL_FX_GRID_COLS(grid), rows = MATERIAL_FX_GRID_ROWS(grid);
+    debugf("texture_fx: slot %d (%dx%d, %d-bit) as a flipbook of %d x %d frames: ", slot, w, h, bits, cols, rows);
+    switch (why) {
+    case MATERIAL_FX_FLIP_DIVIDE:
+        debugf("the grid does not divide it into whole frames");
+        break;
+    case MATERIAL_FX_FLIP_WORD:
+        debugf("a frame %d texels wide does not start on 8 bytes of TMEM (with several columns a frame's width must "
+               "be a multiple of %d texels)", w / cols, bits ? 64 / bits : 0);
+        break;
+    case MATERIAL_FX_FLIP_ODD_ROWS:
+        debugf("a frame %d texels high is odd, and TMEM stores odd rows interleaved (with several rows a frame's "
+               "height must be even)", h / rows);
+        break;
+    default:
+        debugf("not a 4-, 8- or 16-bit texture");
+        break;
+    }
+    debugf(": drawn whole (logged once)\n");
+#else
+    (void)why; (void)slot; (void)w; (void)h; (void)grid; (void)bits;
+#endif
+}
+
+static __attribute__((noinline)) bool fx_set_flip_tile(const MaterialFx *fx, const TexSlot *base, const TmemBind *bb,
+                                                       uint64_t now) {
+    const int w = base->sprite->width, h = base->sprite->height;
+    const int frames = MATERIAL_FX_GRID_COLS(fx->flip_grid) * MATERIAL_FX_GRID_ROWS(fx->flip_grid);
+    const int bits = TEX_FORMAT_BITDEPTH((tex_format_t)base->fmt);
+    MaterialFxFlip f;
+    const MaterialFxFlipStatus st = material_fx_flip_at(&f, fx->flip_grid, w, h, bits, base->pitch,
+                                                        material_fx_flip_frame(fx->flip_fps, frames, now));
+    if (st != MATERIAL_FX_FLIP_OK) {
+        fx_flip_note(st, fx->base_slot, w, h, fx->flip_grid, bits);
+        return false;
+    }
+    MaterialFxTile t;
+    material_fx_tile(&t, f.w, f.h, 0, material_fx_phase(fx->scroll_s, now, f.w), material_fx_phase(fx->scroll_t, now, f.h));
+    fx_set_tile(TILE0, (tex_format_t)base->fmt, bb->addr + f.offset, base->pitch, bb->palette > 0 ? bb->palette : 0,
+                &t, true);
+    return true;
+}
+
 // What the tiles an effect bind set hold: still there while Tmem.tile is
 // TMEM_KEY_EFFECT (no bind, load, drop or other TMEM client since), for the
 // same record at the same clock time (and no record rewritten since): a scene
@@ -284,10 +341,14 @@ static __attribute__((noinline)) void fx_bind_textures(const MaterialFx *fx, con
     else                     bb = fx_bind_one(base, &lv);
 
     const int w = base->sprite->width, h = base->sprite->height;
-    if ((w & (w - 1)) || (h & (h - 1))) fx_note(NOTE_NOT_POW2, fx->base_slot, w);
     const int n = mip ? clamp_levels(lv.count) : 1;
-    fx_set_level_tiles(base, &lv, n, &bb, material_fx_phase(fx->scroll_s, now, w),
-                       material_fx_phase(fx->scroll_t, now, h), true);
+    if (fx->flip_fps && !mip && fx_set_flip_tile(fx, base, &bb, now)) {
+        // A flipbook (Phase 4 X1): TILE0 on this frame of the sheet
+    } else {
+        if ((w & (w - 1)) || (h & (h - 1))) fx_note(NOTE_NOT_POW2, fx->base_slot, w);
+        fx_set_level_tiles(base, &lv, n, &bb, material_fx_phase(fx->scroll_s, now, w),
+                           material_fx_phase(fx->scroll_t, now, h), true);
+    }
     // TILE0 holds an effect's descriptor: the next plain bind points it again
     tmem_rdp.tile = TMEM_KEY_EFFECT;
     fx_tiles = (FxTiles){ fx, now, material_fx_generation(), detail != NULL, (uint8_t)n };

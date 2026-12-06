@@ -25,7 +25,8 @@ static int blocks_of(int bytes) {
     return (bytes + TMEM_BLOCK - 1) / TMEM_BLOCK;
 }
 
-// Palette blocks: 16 entries each
+// Palette blocks: 16 entries each. A split texture (RGBA32) has none: its
+// upper-half blocks mirror its texels (TmemTexture.split)
 static int pal_blocks_of(const TmemTexture *tex) {
     return (tex->pal_colors + 15) / 16;
 }
@@ -34,6 +35,7 @@ bool tmem_fits(const TmemTexture *tex) {
     int need = blocks_of(tex->bytes);
     int pneed = pal_blocks_of(tex);
     if (need <= 0) return false;
+    if (tex->split) return need <= TMEM_PAL_BLOCK0 && pneed == 0;
     if (pneed == 0) return need <= TMEM_BLOCKS;
     // Texels in the lower half; a CI4 palette is one block anywhere in the
     // upper half, a CI8 one starts at palette 0
@@ -139,6 +141,15 @@ static Cost cost_of(const Tmem *t, const int8_t *owner, int first, int n, uint32
     return c;
 }
 
+// Two block runs one texture takes (a split texture's halves): one cost
+static void cost_add(Cost *a, const Cost *b) {
+    if (b->newest > a->newest) a->newest = b->newest;
+    a->count += b->count;
+    a->used += b->used;
+    a->victims |= b->victims;
+    a->blocked |= b->blocked;
+}
+
 // place()'s answer when every placement would evict a kept entry
 #define PLACE_FAILED TMEM_BYTES
 
@@ -174,12 +185,16 @@ static __attribute__((noinline)) TmemBind place(Tmem *t, const TmemTexture *tex,
     // or more start on 512-byte boundaries, so they leave whole CI4 slots
     const int need = blocks_of(tex->bytes);
     const int pneed = pal_blocks_of(tex);
-    const int top = pneed ? TMEM_PAL_BLOCK0 : TMEM_BLOCKS;
+    const int top = pneed || tex->split ? TMEM_PAL_BLOCK0 : TMEM_BLOCKS;
     const int step = need >= 4 ? 4 : 1;
     int at = -1;
     Cost best = {0, 0, 0, 0, false};
     for (int s = 0; s + need <= top; s += step) {
         Cost c = cost_of(t, owner, s, need, 0);
+        if (tex->split) {                  // RGBA32: the same blocks of the upper half too
+            Cost upper = cost_of(t, owner, s + TMEM_PAL_BLOCK0, need, c.victims);
+            cost_add(&c, &upper);
+        }
         if (c.blocked) continue;
         if (at < 0 || cheaper(&c, &best)) { at = s; best = c; }
     }
@@ -233,6 +248,13 @@ static __attribute__((noinline)) TmemBind place(Tmem *t, const TmemTexture *tex,
     t->count[e] = (uint8_t)need;
     t->pal_first[e] = (uint8_t)(pneed ? pal_at : 0);
     t->pal_count[e] = (uint8_t)pneed;
+    if (tex->split) {
+        // The upper half's blocks as the entry's palette blocks: evicted and
+        // dropped with it. A hit then answers palette = the texels' first
+        // block, which the RGBA32 bind (texture_split.c) does not read
+        t->pal_first[e] = (uint8_t)(at + TMEM_PAL_BLOCK0);
+        t->pal_count[e] = (uint8_t)need;
+    }
     t->stamp[e] = now;
     t->tile = tex->key;                // the load sets TILE0
 

@@ -159,6 +159,11 @@ void scene_update(Scene *scene, float dt) {
         scene->on_update(scene, dt);
     }
 
+    // The frame's texture work after the game's (Phase 4 X1: animated
+    // palettes, written at the effect clock's time): set only by a game that
+    // uses it (render/texture.h)
+    if (texture_frame_hook) texture_frame_hook();
+
     // Physics (fixed steps), then objects follow their bodies
     PROF_BEGIN(PROF_PHYSICS);
     if (scene->physics.body_count > 0) {

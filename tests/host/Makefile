@@ -51,9 +51,11 @@ ENGINE_SRCS := \
 	$(SRC)/render/mesh_load.c \
 	$(SRC)/render/mesh_lod.c \
 	$(SRC)/render/mesh_textures.c \
+	$(SRC)/render/palette.c \
 	$(SRC)/render/particle.c \
 	$(SRC)/render/postfx_grade.c \
 	$(SRC)/render/sky_band.c \
+	$(SRC)/render/texture_format.c \
 	$(SRC)/render/tmem.c \
 	$(SRC)/scene/scene_objects.c \
 	$(SRC)/scene/scene_reset.c \

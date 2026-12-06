@@ -4,15 +4,16 @@
 // A sheet's part, loaded or re-pointed (texture.c's bind_part plans it with
 // the TMEM owner; texture_internal.h says why these commands live here)
 
-void texture_part_commands(sprite_t *sprite, tex_format_t fmt, int pitch, int pal_colors, const TmemBind *b,
-                           TmemRect r, bool mipmap_off, int tlut) {
+void texture_part_commands(const TexSlot *ts, int pitch, const TmemBind *b, TmemRect r, bool mipmap_off, int tlut) {
+    const tex_format_t fmt = (tex_format_t)ts->fmt;
+    const int pal_colors = ts->tmem.pal_colors;
     const int palette = b->palette > 0 ? b->palette : 0;
     if (b->load) {
         // The palette first (the TLUT load uses libdragon's internal tile),
         // then the texels, which leave TILE0 describing them at the sheet's
         // own texture coordinates
-        if (pal_colors) rdpq_tex_upload_tlut(sprite_get_palette(sprite), palette * 16, pal_colors);
-        surface_t surf = sprite_get_pixels(sprite);
+        if (pal_colors) texture_upload_palette(ts, palette * 16);
+        surface_t surf = sprite_get_pixels(ts->sprite);
         rdpq_tex_upload_sub(TILE0, &surf, &(rdpq_texparms_t){ .tmem_addr = b->addr, .palette = palette },
                             r.s0, r.t0, r.s1, r.t1);
         int w = r.s1 - r.s0;

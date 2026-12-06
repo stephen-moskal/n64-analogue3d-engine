@@ -100,10 +100,18 @@ _Static_assert(TMEM_MAX_ENTRIES <= 16, "Tmem.keep holds one bit per entry");
 // A texture as TMEM sees it
 typedef struct {
     int16_t  key;
-    uint16_t bytes;           // texel bytes in TMEM (TMEM pitch x rows)
+    uint16_t bytes;           // texel bytes in TMEM (TMEM pitch x rows); a split texture's in each half
     uint16_t pal_colors;      // palette entries loaded with it; 0: not colour-indexed
     bool     pal_fixed;       // CI8: its palette starts at entry 0 (palette number 0)
+    // RGBA32 (X1): the RDP keeps red and green in the lower half and blue and
+    // alpha at the same place in the upper half, 0x800 above. Its texels are
+    // planned in the lower half and the same blocks of the upper half are
+    // recorded as the entry's palette blocks (pal_first = first + 16), so
+    // eviction and tmem_drop_range() see both; it has no palette.
+    // In what was padding: the struct keeps its size (TexSlot embeds it)
+    bool     split;
 } TmemTexture;
+_Static_assert(sizeof(TmemTexture) == 8, "TmemTexture lies in TexSlot, which texture_bind() (the warm block) reads");
 
 // What a bind must do
 typedef struct {

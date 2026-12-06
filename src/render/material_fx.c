@@ -75,6 +75,32 @@ void material_fx_level_tile(MaterialFxTile *out, int w, int h, int k, uint32_t p
     material_fx_tile(out, lw > 0 ? lw : 1, lh > 0 ? lh : 1, k, phase_s >> k, phase_t >> k);
 }
 
+// fps x time from whole seconds and the fraction apart (no product past
+// 2^40), floored, modulo the frames
+int material_fx_flip_frame(int fps, int frames, uint64_t time) {
+    if (fps <= 0 || frames < 2) return 0;
+    const uint64_t secs = time >> MATERIAL_FX_TIME_SHIFT;
+    const uint64_t frac = time & ((1ull << MATERIAL_FX_TIME_SHIFT) - 1);
+    const uint64_t n = (uint64_t)fps * secs + (((uint64_t)fps * frac) >> MATERIAL_FX_TIME_SHIFT);
+    return (int)(n % (uint64_t)frames);
+}
+
+MaterialFxFlipStatus material_fx_flip_at(MaterialFxFlip *out, uint8_t grid, int w, int h, int bits, int pitch,
+                                         int frame) {
+    const int cols = MATERIAL_FX_GRID_COLS(grid), rows = MATERIAL_FX_GRID_ROWS(grid);
+    *out = (MaterialFxFlip){0, 0, 0};
+    if (!(bits == 4 || bits == 8 || bits == 16)) return MATERIAL_FX_FLIP_DEPTH;
+    if (w <= 0 || h <= 0 || w % cols || h % rows) return MATERIAL_FX_FLIP_DIVIDE;
+    const int fw = w / cols, fh = h / rows;
+    if (cols > 1 && (fw * bits) % 64) return MATERIAL_FX_FLIP_WORD;     // one column always starts at 0
+    if (rows > 1 && (fh & 1)) return MATERIAL_FX_FLIP_ODD_ROWS;
+    frame %= cols * rows;
+    if (frame < 0) frame += cols * rows;
+    const int offset = (frame / cols) * fh * pitch + (frame % cols) * fw * bits / 8;
+    *out = (MaterialFxFlip){ (uint16_t)fw, (uint16_t)fh, (uint16_t)offset };
+    return MATERIAL_FX_FLIP_OK;
+}
+
 #if !defined(N64)
 // The host tests' handles: a table of records, the handle an index past
 // MATERIAL_FX_HANDLE_MIN (pointers are 8 bytes there)

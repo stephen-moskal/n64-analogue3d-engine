@@ -1,6 +1,6 @@
 # Texture System
 
-The texture system loads sprite assets from the ROM filesystem into a table of numbered slots and binds them for drawing. A *TMEM owner* (Phase 3 S6) knows what the RDP's texture memory (TMEM) will hold, so a texture that is still there is not loaded again, within a draw, across draws and across frames.
+The texture system loads sprite assets from the ROM filesystem into a table of numbered slots and binds them for drawing. A *TMEM owner* (Phase 3 S6) knows what the RDP's texture memory (TMEM) will hold, so a texture that is still there is not loaded again, within a draw, across draws and across frames. A slot may hold nine of the RDP's ten texel formats, all but YUV16 (Phase 4 X1: [Formats](#formats)), and the colours of a colour-indexed texture can be swapped, cycled, tinted and written while the game runs ([Palette operations](#palette-operations-phase-4-x1)).
 
 ## Architecture
 
@@ -23,6 +23,7 @@ The RDP has **4096 bytes** of on-chip texture memory. A texture must be in TMEM,
 The rules that decide what fits together (libdragon's `rdpq_tex.c` at this pin, and the RDP):
 
 - **Texels** of a non-indexed format (RGBA16, IA, I) may lie anywhere; each row is padded to 8 bytes. A 32×32 RGBA16 texture takes 2048 bytes: two fit.
+- **RGBA32 texels** are split: the RDP keeps each texel's red and green in the lower half and its blue and alpha 2 KB above, at the same offset. A 32×32 RGBA32 texture takes 2048 bytes in each half: all of TMEM. Since Phase 4 X1 the owner places them (both halves at once).
 - **Colour-indexed texels** (CI4, CI8) must lie in the lower half (0x000–0x7FF): the RDP reads palettes from the upper half. A 32×32 CI4 texture takes 512 bytes (16 bytes per row).
 - **Palettes** go in the upper half, as a table of 256 entries in which the RDP stores each 16-bit colour four times: 8 bytes per entry. A CI4 texture uses one 16-entry palette, *palette p* (0–15), at **0x800 + 128 × p**: `rdpq_tex_upload_tlut(colours, p * 16, n)` loads it, the tile descriptor carries p, and the CI4 texel indexes within it. So a CI4 palette costs 128 bytes of TMEM (whatever the number of colours used: unused entries are simply never sampled). A CI8 palette starts at entry 0 and takes 8 bytes per colour, all of the upper half for 256 colours.
 - Drawing a colour-indexed texture needs the TLUT render mode (`rdpq_mode_tlut(TLUT_RGBA16)`); drawing any other with it on reads garbage. The RDP validator checks both.
@@ -35,10 +36,90 @@ The owner plans in 128-byte blocks (one CI4 palette each). What fits at once wit
 | 4 × CI4 | texels at 0x000, 0x200, 0x400, 0x600; palettes 15, 14, 13, 12 (0xF80 down to 0xE00) |
 | 3 × CI4 + 1 × RGBA16 | CI4 texels at 0x000–0x5FF, the RGBA16 texture at 0x600–0xDFF, palettes 15–13 at 0xE80–0xFFF |
 | 1 × CI8 (32×32, 256 colours) + 1 × CI4 | not at once: the CI8 palette takes the whole upper half |
+| 1 × RGBA32 16×16 + 1 × CI4 | the RGBA32 texture at 0x000 and 0x800 (512 bytes each), the CI4 texels at 0x200, palette 15 |
+| 8 × I4 or IA4, 4 × I8 or IA8 | anywhere, 512 or 1024 bytes each |
 
 ## Formats
 
-Formats are chosen per asset by sidecars (below). Phase 3 S6 made the slot textures CI4 where 16 colours change nothing: each was converted both ways (`mksprite --compress 0`), decoded, and its texels compared after RGBA5551 rounding (what RGBA16 keeps):
+A texture slot takes nine of the RDP's ten texel formats, all but YUV16 (Phase 4 X1; until then the engine planned RGBA16 and CI4 and loaded RGBA32 whole at every bind). The format is chosen per texture, by the one line of its sidecar `assets/<name>.mksprite` ([Asset Pipeline](#asset-pipeline)), and nothing else changes: the same `texture_load_slot()`, the same `Material.texture_slot`, `BillboardData.texture_slot` or sheet. Fewer bits per texel is less TMEM, so more textures stay resident at once or a texture can be larger, and less RDRAM read per load.
+
+### What each format is for
+
+| Format | Bits | A texel holds | Sidecar | Source PNG | For |
+|---|---|---|---|---|---|
+| RGBA16 | 16 | 5-bit red, green, blue, 1-bit alpha | `--format RGBA16` (also the default without a sidecar) | any | colour textures, a one-bit cut-out |
+| RGBA32 | 32 | 8-bit red, green, blue, alpha | `--format RGBA32` | RGBA | full colour with smooth alpha; small (32×32 fills TMEM) |
+| CI4 | 4 | an index into 16 RGBA16 colours | `--format CI4` | at most 16 colours (an indexed PNG keeps its index order) | most textures; palette effects |
+| CI8 | 8 | an index into 256 RGBA16 colours | `--format CI8` | at most 256 colours (likewise) | many colours; long palette cycles |
+| IA4 | 4 | 3-bit intensity, 1-bit alpha | `--format IA4` | grey with alpha | tinted shapes with a cut-out: foliage, fences, lettering |
+| IA8 | 8 | 4-bit intensity, 4-bit alpha | `--format IA8` | grey with alpha | tinted soft-edged shapes: smoke, light shafts, glows |
+| IA16 | 16 | 8-bit intensity, 8-bit alpha | `--format IA16` | grey with alpha | smooth tinted shapes and gradients |
+| I4 | 4 | 4-bit intensity (the alpha too) | `--format I4` | grey (a colour one is turned into its brightness) | tinted greyscale detail; glows where bright is opaque |
+| I8 | 8 | 8-bit intensity (the alpha too) | `--format I8` | grey (likewise) | smooth greyscale: smoke, glows, light maps |
+
+mksprite keeps a grey PNG's levels as they are and turns a colour one into its luminance, stretched to the full range; an IA format needs a grey PNG with an alpha channel (colour type 4), which a paint program writes as "greyscale with alpha". Every texture of `assets/bench/formats/` is an example of its format (made by `tools/gen_texfmt_assets.py`, which shows how to write each kind of PNG).
+
+### How the drawers use them
+
+Every drawer that binds a slot draws every format: meshes (`mesh_draw()`), billboards, textured particles and sprite sheets bind through `texture_bind()`, which plans the texture with the TMEM owner whatever its format. The combiner multiplies the texel by the lit material colour (or the sprite's or particle's colour), in colour and in alpha, so:
+
+| | RGBA16, RGBA32, CI4, CI8 | I4, I8 | IA4, IA8, IA16 |
+|---|---|---|---|
+| Colour | the texel's × the lit colour | the intensity: a grey texel, tinted by the lit colour (`Material.base_color`, `BillboardData.color`, the particle's colour) | the intensity, tinted the same way |
+| Opaque material | alpha unused | alpha unused (the intensity is the colour only) | alpha unused |
+| Cut-out (`alpha_cutout`, every billboard) | texels of alpha 0 dropped | texels of intensity 0 dropped | texels of alpha 0 dropped |
+| Translucent material (`MATERIAL_TRANSPARENCY`) | blended by alpha × opacity | blended by intensity × opacity: dark is clear, a glow | blended by alpha × opacity: a soft shape |
+| Particles (alpha or additive) | colour and alpha × the particle's | intensity × the particle's colour, alpha = intensity × its alpha: soft smoke, glows | alpha × the particle's alpha |
+
+| Drawer | Takes | Not |
+|---|---|---|
+| Mesh materials | every format | — |
+| Material effects ([RENDERING.md](RENDERING.md#material-effects-phase-3-s11b)): repeat, scroll, detail, mipmaps, flipbooks | every format but RGBA32 | RGBA32 is drawn without its effects (its bind is its own; adding it to the effects' bind changes pinned code) |
+| Billboards (cut-out) | every format | — |
+| Particles, sprite sheets bound whole | every format (a sheet must fit TMEM whole for particles) | — |
+| Sheets larger than TMEM (a part at a time) | every format but RGBA32 | an RGBA32 sheet larger than TMEM is refused, as before |
+| Mip chains (`--mipmap BOX`) | 4-, 8- and 16-bit formats | RGBA32 with mip levels is loaded whole by libdragon at every bind |
+| Tiny3D models | Tiny3D's own loader (`rdpq_sprite_upload()`), any format the model checker accepts ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)) | — |
+
+### What fits in TMEM
+
+Bytes of TMEM a texture takes as the owner places it, and **×n**: how many such textures the owner holds at once (16 at most: its table), from `texture_format_tmem()` (host-tested in `tests/host/test_texture_format.c`):
+
+| Format | 16×16 | 32×32 | 64×32 | 64×64 |
+|---|---|---|---|---|
+| RGBA16, IA16 | 512 ×8 | 2,048 ×2 | 4,096 ×1 | 8,192: does not fit |
+| RGBA32 | 1,024 (512 in each half) ×4 | 4,096 ×1 | does not fit (4 KB a half) | does not fit |
+| I8, IA8 | 256 ×16 | 1,024 ×4 | 2,048 ×2 | 4,096 ×1 |
+| I4, IA4 | 128 ×16 | 512 ×8 | 1,024 ×4 | 2,048 ×2 |
+| CI4 | 128 + 128 (palette) ×16 | 512 + 128 ×4 | 1,024 + 128 ×2 | 2,048 + 128 ×1 |
+| CI8, 256 colours | 256 + 2,048 ×1 | 1,024 + 2,048 ×1 | 2,048 + 2,048 ×1 | does not fit (texels: the lower half) |
+
+A CI8 palette takes 8 bytes per colour, in blocks of 16 colours, from palette entry 0: a CI8 texture of 40 colours takes 384 bytes of the upper half and leaves the rest to CI4 palettes, but two CI8 textures never stay resident together (both palettes start at entry 0). Which of a texture's sizes is the right one is the game's trade: the larger the texture, the fewer stay resident, and every frame of today's scenes starts with an empty TMEM anyway ([What survives from one frame to the next](#what-survives-from-one-frame-to-the-next)), so what residency saves is the loads within a frame.
+
+### Asking about a format or a slot
+
+```c
+#include "../render/texture.h"
+#include "../render/texture_format.h"
+
+// What slot 9 holds, for a HUD line or a tool
+TextureSlotInfo info;
+if (texture_slot_info(9, &info)) {
+    const TextureFormatInfo *f = texture_format_info(info.fmt);   // NULL for a format slots do not draw
+    TextureTmem t;
+    texture_format_tmem(info.fmt, info.width, info.height, info.pal_colors, &t);
+    debugf("slot 9: %s %dx%d, %d bytes of TMEM, %d fit at once, %s\n", f ? f->name : "?",
+           info.width, info.height, info.tmem_bytes, t.together, f ? f->use : "");
+}
+```
+
+- `texture_format_info(fmt)` (`texture_format.h`, pure): the format's name, bits per texel, kind (`TEX_KIND_RGBA`, `_CI`, `_IA`, `_I`), where its texels go in TMEM (`TEX_TMEM_ANYWHERE`, `_LOW_HALF`, `_SPLIT`), its channel bits, its palette size, the sidecar line, the PNG it needs and what it is for. `texture_format_at(i)` walks all nine; the `TEX_FMT_*` numbers are libdragon's `tex_format_t` (a static assert in `texture_split.c` keeps them equal), so the header needs no libdragon and tools on the host can use it.
+- `texture_format_tmem(fmt, w, h, colors, &out)` (pure): pitch, texel bytes (per half for RGBA32), palette bytes, the total, whether it fits and how many fit at once, by the owner's own rules (it places copies in a scratch `Tmem`).
+- `texture_slot_info(slot, &info)` (`texture.h`): a loaded slot's format, size, palette colours, TMEM bytes, mip levels and how it is bound (`TEX_BIND_OWNER`, `_CHAIN`, `_SPLIT` for RGBA32, `_PARTS` for a sheet larger than TMEM, `_WHOLE` for a sprite libdragon loads whole at every bind). Cold code in a file of its own: a game that never asks links none of it.
+
+### RGBA16 or CI4: the demo's textures (Phase 3 S6)
+
+Phase 3 S6 made the slot textures CI4 where 16 colours change nothing: each was converted both ways (`mksprite --compress 0`), decoded, and its texels compared after RGBA5551 rounding (what RGBA16 keeps):
 
 | Texture | Colours (8-bit / RGBA5551) | CI4 against RGBA16 | Ships as |
 |---|---|---|---|
@@ -176,7 +257,9 @@ The triangles keep using TILE0 and the pinned triangle formats and vertex record
 
 LRU's weak spot: a sequence of more textures than fit, repeated, misses on every bind (16 boxes cycling through 4 RGBA16 textures: 16 loads per frame, as before S6). Drawing grouped by texture fixes it (below).
 
-**Sprites the owner does not plan for** — a detail texture or SHQ built into the sprite, `--texparms`, RGBA32 or YUV (split across both halves), a colour-indexed sprite without a palette — are loaded whole with `rdpq_sprite_upload()` at every bind, from TMEM address 0 with their own mode bits, and drop everything else from the plan. None of the shipped textures is one (a debug log line names such a slot when it loads). Mipmapped sprites were among them until Phase 3 S11b; they are planned now (below), unless they carry sampling parameters of their own. When such a sprite has mip levels or a detail texture, `rdpq_sprite_upload()` puts them on TILE1 and up, and the bind marks those tiles in libdragon's autosync (below, "Tiles past TILE0").
+**Sprites the owner does not plan for** — a detail texture or SHQ built into the sprite, `--texparms`, YUV, an RGBA32 sprite with mip levels, a colour-indexed sprite without a palette — are loaded whole with `rdpq_sprite_upload()` at every bind, from TMEM address 0 with their own mode bits, and drop everything else from the plan. None of the shipped textures is one (a debug log line names such a slot when it loads). Mipmapped sprites were among them until Phase 3 S11b; they are planned now (below), unless they carry sampling parameters of their own. When such a sprite has mip levels or a detail texture, `rdpq_sprite_upload()` puts them on TILE1 and up, and the bind marks those tiles in libdragon's autosync (below, "Tiles past TILE0").
+
+**RGBA32** (Phase 4 X1; until then loaded whole at every bind) is placed by the owner in both halves: its texels' lower-half blocks, and the same blocks of the upper half recorded as the entry's palette blocks (`TmemTexture.split`, in what was padding of the struct), so eviction and `tmem_drop_range()` see both. Its bind is its own, cold (`texture_split.c`, reached through `bind_whole()` like a chain or a sheet's part): load when not resident, else TILE0 pointed at it (the 16-bit row pitch the loader sets), TLUT and mipmapping off. `texture_bind()`'s own load and re-point know one half of TMEM, and are pinned: that is why the format takes the cold way.
 
 ### Mip chains and pairs (Phase 3 S11b)
 
@@ -239,13 +322,13 @@ int  texture_slot_format(int slot);                               // tex_format_
 - **A sheet that fits TMEM whole** is an ordinary slot: `texture_bind()` loads it whole through the owner, and the texture coordinates of the quad that shows a frame select it. One load serves every frame of the sheet.
 - **A sheet that does not** (`texture_slot_parts()`) is bound one rectangle at a time. Before each draw that binds the slot, `texture_select_part()` names the frame's texels; `texture_bind()` (unchanged: it reaches such a slot on the path of every sprite the owner does not plan whole) asks the owner with `tmem_bind_part()`. A part's entry keeps the slot's key with `TMEM_KEY_PART` set and the rectangle beside it, so a part is resident only for that exact rectangle: two draws of the same frame share one load, another frame is another entry, and a stale frame can never be drawn for the one asked. On a miss the palette is loaded first (`rdpq_tex_upload_tlut()`), then the rectangle with `rdpq_tex_upload_sub()`, which leaves TILE0 describing it at the sheet's own texture coordinates (`s0..s1 × t0..t1`); on a hit TILE0 is pointed at it again when it describes something else. Parts are placed and evicted like whole textures (LRU over binds; four 32×32 CI4 frames fit with their palettes, each part with a palette block of its own); freeing or reloading the slot drops its parts with it. Counted as `tex_uploads`, `tex_hits`, `tex_misses` like any bind; `tex_upload_bytes` is the rectangle's bytes and its palette.
 - **What it cannot hold:** a sheet larger than TMEM must be a sprite the owner can plan (not RGBA32, no mipmaps, no texparms of its own): `texture_load_sheet()` refuses another with `TEX_SLOT_NONE` and a log line. `texture_load_slot()` and `texture_load()` keep asserting on a sprite larger than TMEM: an ordinary texture that does not fit is a mistake to catch at load time.
-- **Two cases that work, slowly** (documented, not refused: the picture is right): a **CI8** sheet larger than TMEM puts every part's palette at entry 0, the whole upper half, so any two parts evict each other: one upload per draw that changes frame, however the draws are ordered. And a sheet that fits but is one the owner cannot plan (mipmaps, its own texparms, RGBA32) is loaded whole at every bind, like any such sprite ([TMEM residency](#tmem-residency)): one upload per draw. Make sheets CI4 (or a 16-bit format) without mipmaps.
+- **Two cases that work, slowly** (documented, not refused: the picture is right): a **CI8** sheet larger than TMEM puts every part's palette at entry 0, the whole upper half, so any two parts evict each other: one upload per draw that changes frame, however the draws are ordered. And a sheet that fits but is one the owner cannot plan (mipmaps, its own texparms) is loaded whole at every bind, like any such sprite ([TMEM residency](#tmem-residency)): one upload per draw. Make sheets CI4 (or a 16-bit format) without mipmaps.
 
 Uploads per frame of the game, drawing N sprites of a sheet (the frame queue and the TMEM clients above: every frame starts empty):
 
 | Sheet | Drawn | Uploads |
 |---|---|---|
-| fits whole (a sprite the owner plans: not mipmapped, not RGBA32) | any order | 1 per sheet |
+| fits whole (a sprite the owner plans: not mipmapped) | any order | 1 per sheet |
 | several that fit whole | grouped by sheet | 1 per sheet; cycling through more sheets than fit (two 1 KB CI4 sheets at once), up to one per draw |
 | larger than TMEM | grouped by the frame shown | 1 per frame shown (8 for a sheet of 8 frames) |
 | larger than TMEM | in an order that cycles through more frames than fit | up to 1 per draw |
@@ -268,6 +351,102 @@ So only the re-ordering every frame profits from residency across frames, and on
 `texture_order_table(table, n, stride, mesh_offset)` applies it to a table-driven scene's per-object table, in setup or update code: it reorders entries of up to 128 bytes that hold a `const Mesh *` (`tmem_apply_order()`, pure: whole entries move, in place). A mesh's key is the slot of its first group, in group order, that has triangles and a textured material, whatever the view culls; a mesh with several textures (the cube, one per face) is ordered by that one alone. An entry without a textured mesh counts as untextured. The pinned per-object loops (the engine's `instance_draw()` and `instance_matrix_draw()`, since Wave 5 WC8) draw the table as it is: reorder the entries, never the loop. For the engine's instance tables it is `instance_order_by_texture()` and `instance_matrix_order_by_texture()` (`render/instance.h`, [RENDERING.md](RENDERING.md#drawing-many-objects)); the benchmark exposes it to kinds as `bench_order_by_texture()` (bench_kind.h); Bench = All's Textures steps use it at setup, Bench = TMEM compares it with the unordered table.
 
 **The hook for scenes drawn from `Scene.objects`** (`scene_draw_objects()` in `scene.c`, the Legacy scene): not ordered in S6. Its loop is pinned (`ENGINE_HOT_LOOP`) and draws each object's mesh itself since Wave 5 WC8 (an object with `on_draw` draws through its callback). Since Phase 3 S8 the pinned loop walks a list the engine builds each frame (`scene_order_objects()`: the opaque objects in array order, then the translucent ones back to front; [RENDERING.md](RENDERING.md), "The draw order"). Grouping the opaque part of that list by texture with `tmem_order()` over each object's mesh key (`SceneObject.mesh`) is the step still open.
+
+## Palette operations (Phase 4 X1)
+
+**What they are for:** the colours of a CI4 or CI8 texture changed while the game runs, with no second texture and no load from the ROM: variants of one image (team colours, a red and a blue knight, lit and dark windows), colour cycling (water flowing, fire, blinking lights, a waterfall: a range of entries rotated at a rate), a fade or tint toward one colour (a damage flash, dusk, a fade to black) and one entry written (a lamp switched on). The texels stay as they are; only the 16 or 256 colours change.
+
+### The API
+
+The operations act on a `PaletteAnim` (`render/palette.h`, pure, host-tested in `tests/host/test_palette.c`), the state a palette is animated by: the texture's own colours (the *source*, never written), the *base* the effects start from, up to `PALETTE_MAX_CYCLES` cycles and a tint. What is drawn is tint(cycles(base)).
+
+| Call | Does |
+|---|---|
+| `palette_anim_swap(pal, colors, count)` | entries 0..count−1 of the base become `colors` (RGBA5551); `NULL`: the source's colours again. Variants share the image's index order: author them as copies of one indexed PNG with other colours, or as tables in C |
+| `palette_anim_set(pal, index, rgba16)` | one entry of the base |
+| `palette_anim_cycle(pal, first, count, rate)` | entries first..first+count−1 rotate at `PALETTE_RATE(entries_per_second)` (1/16 steps, ±2047.9; positive: each colour moves to the next higher entry). The same `first` again replaces the cycle, rate 0 stops it, count 0 removes it. Up to `PALETTE_MAX_CYCLES` (4) ranges per palette, which may not overlap |
+| `palette_anim_tint(pal, toward, amount)` | every entry `amount`/255 of the way toward `toward`, per 5-bit channel, its alpha bit kept (a transparent entry stays transparent) |
+| `palette_anim_reset(pal)` | the source's colours, no cycle, no tint |
+| `PALETTE_RGBA16(r, g, b, a)`, `palette_rgba16()`, `PALETTE_COLOR(color_t)` | a palette entry from 8-bit channels (as `color_to_packed16()`; the macro is a constant expression for tables) |
+
+Where the palette is shown:
+
+| Call | For |
+|---|---|
+| `texture_palette(slot)` | a texture slot's palette (meshes, billboards, particles, sheets, material effects): made at the first call (heap below), freed with the slot (`texture_free_slot()`, a reload, `texture_cleanup()`); `NULL` for an empty or non-indexed slot or when the heap is full, logged once per slot and not tried again until the slot holds another texture. Call it in `on_init` and keep the pointer |
+| `texture_palette_update()` | every slot's palette at the effect clock's time, written where the next frame's loads read it. **The engine calls it once per frame, after `on_update`** (`scene_update()`, through `texture_frame_hook`, which the first `texture_palette()` sets: a game that animates no palette links none of the module). Only a game with a frame loop of its own, outside `scene_update()`, calls it, once per frame in its update; a second call in a frame is harmless |
+| `texture_palette_release(slot)` | the slot's own colours again, its animation gone |
+| `sprite_palette_create(sprite)`, `sprite_palette_update(pal)`, `sprite_palette_free(pal)` | a sprite another renderer draws (Tiny3D's materials, `rdpq_sprite_blit()`): its own palette written in place (below); free restores its colours and must come before the sprite's own free |
+| `texture_palette_stats(&s)` | palettes written, rewrites within a frame, in-place writes, `early` (debug builds; must stay 0), the animated slots and their heap |
+
+A minimal example (water that flows, a knight in the other team's colours who flashes red when hit):
+
+```c
+#include "../render/texture.h"
+#include "../render/texture_palette.h"
+
+#define TEX_WATER  9                     // the game's slot plan: CI4 textures loaded there
+#define TEX_KNIGHT 10
+
+// Entries 0-3 of the knight's palette, as the blue team wears them
+static const uint16_t blue_team[4] = {
+    PALETTE_RGBA16(110, 110, 120, 255), PALETTE_RGBA16(20, 40, 130, 255),
+    PALETTE_RGBA16(40, 90, 220, 255),   PALETTE_RGBA16(140, 190, 255, 255),
+};
+
+static PaletteAnim *water, *knight;     // kept from on_init; the slots own them
+
+static void palettes_init(void) {                       // on_init, after the slots are loaded
+    water = texture_palette(TEX_WATER);
+    if (water) palette_anim_cycle(water, 1, 8, PALETTE_RATE(6));   // entries 1-8 flow, 6 a second
+    knight = texture_palette(TEX_KNIGHT);
+    if (knight) palette_anim_swap(knight, blue_team, 4);
+}
+
+static void palettes_update(bool knight_hit) {          // on_update, every frame
+    if (knight) palette_anim_tint(knight, PALETTE_RGBA16(255, 0, 0, 255), knight_hit ? 160 : 0);
+    // nothing more: the engine writes the frame's palettes after on_update
+}
+```
+
+A Tiny3D model's texture (Tiny3D uploads the sprite's own palette from RAM, `rdpq_sprite_upload()`): take the sprite from the model's material once its texture is loaded (Tiny3D loads it at the material's first draw: the module's `model_load()` records that draw, and a game that loads a model with Tiny3D's own `t3d_model_load()` records one itself, outside a frame):
+
+```c
+T3DMaterial *mat = t3d_model_get_material(t3d_model, "pane_water");
+PaletteAnim *water = mat ? sprite_palette_create(mat->textureA.texture) : NULL;
+if (water) palette_anim_cycle(water, 0, water->colors, PALETTE_RATE(3));
+// every frame in on_update: sprite_palette_update(water);  on_cleanup: sprite_palette_free(water);
+```
+
+Verified in ares in this stage (Phase 4 X1) with the Tiny3D example's water pane, loaded with `t3d_model_load()` and its draw recorded into a block once, beside a CPU-path box of the same texture in a slot: the sprite's entry 0 changed every second as the cycle moved, both cycles' offsets stayed equal (one clock), the pane and the box showed the same colours in every picture, and after a full turn the source colour came back. That check was a throwaway game; a check in `examples/t3d` follows once the module's `Model` hands out a material's sprite (`src/model/`: a model loaded with `model_load()` needs that accessor before its palettes can be animated).
+
+### When a change shows, and why that is safe
+
+The RDP reads a palette from RDRAM when it runs the palette load, a frame or two after the load was recorded (the frame queue: [ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)). So the colours a frame shows are those in RAM when the RDP reaches its load, not when the CPU recorded it.
+
+- **A texture slot** (`texture_palette()`): the frame's update (the engine's, after `on_update`) computes each changed palette into the next buffer of the slot's own ring (`TEXTURE_PALETTE_RING` = `ENGINE_FB_COUNT` + 1 buffers, as the sky's tinted palette, `skybox.c`), writes it back from the cache and points the slot's loads at it (`texture_slot_palette()` in `texture.c`; every load path reads it: whole textures, chains, a sheet's parts, the effects' bind). Frames recorded before keep the buffer they were recorded with, and a buffer is written again only after `ENGINE_FB_COUNT` more frames: a frame in flight holds a framebuffer, so by then the RDP has finished every frame that read it. The frames are counted by the updates themselves (`palette_frame_observe()`, `palette.h`, host-tested): each update observes the frames the engine has handed to the RSP and the frame's framebuffer, and the engine's once-a-frame update counts a frame even when both repeat, as they do with the frame queue off (`engine_set_frame_queue(false)`: the count stands still and the framebuffers come back every `ENGINE_FB_COUNT` frames). **A change made in update code shows in the next frame, whole, and never in a frame already queued.** Two changes within one frame rewrite the same buffer: a frame shows one state of a palette; the engine's update and a game's in one frame are one frame. Debug builds check every reuse: fewer than `ENGINE_FB_COUNT` counted frames since the buffer left the screen, or (queue on) a frame recorded with it that the RSP has not run, counts in `TexturePaletteStats.early` (must stay 0) with a `TEXPAL,early` line. A game whose own loop calls `texture_palette_update()` must call it every frame: with the queue off, a gap of exactly `ENGINE_FB_COUNT` frames between two of its calls is the one case no value tells apart.
+- **The TMEM owner** must not keep the old colours: each written palette drops the slot from the owner (`tmem_drop_key()`), so the next bind loads it again, exactly once, and the binds after it hit. It loads texels and palette together: the owner keeps them as one entry, and a bind that loads only the palette would have to be told so by `texture_bind()` and `tmem_bind()`, which are pinned in the warm block (a layout stage could add it). In today's scenes this costs nothing: the HUD's text empties TMEM every frame, so the first bind of each frame loads anyway.
+- **In place** (`sprite_palette_create()`, and a slot whose sprite libdragon loads whole at every bind, `TEX_BIND_WHOLE`: its upload reads the sprite's own palette): the new colours are computed apart and copied into the sprite's palette in one go. A frame already queued reads them when its load runs, so a change can show up to two frames early, and a load that runs while the CPU writes the palette back can show old and new entries mixed in one frame. A cycle that moves by an entry hides that; a swap may flicker for a frame. Nothing is freed under the RDP: the sprite stays, the copies are the CPU's.
+
+### Limits
+
+- The animated entries are those the texels use: 0 up to the highest index any texel holds (`PaletteAnim.colors`; the same count the loads use). A cycle's range must lie within them: author a texture that uses each entry of a cycled range.
+- `PALETTE_MAX_CYCLES` (4) cycles per palette, non-overlapping; one tint for the whole palette.
+- Cycles run on the effect clock (`material_fx.h`): fixed point, so 60 FPS, 30 FPS and uneven frames show the same colours at the same moment (host-tested); `material_fx_time_pause()` holds them with the scrolls, and `scene_init()` sets the clock to 0, so a scene and its reset start their cycles at offset 0.
+- A slot's animation is freed with the slot. Freeing animated slots from draw code costs two `engine_call_after_rdp()` calls each (the sprite and the ring) of the 32 a recorded frame holds: free many in update or cleanup code.
+- The Tiny3D path and `TEX_BIND_WHOLE` slots are written in place (above).
+
+### What you can configure
+
+| Name | Where | Default | Effect |
+|---|---|---|---|
+| `PALETTE_MAX_CYCLES` | `render/palette.h` (`#ifndef`) | 4 | cycles per palette (8 bytes each in every `PaletteAnim`) |
+| `TEXTURE_PALETTE_RING` | `render/texture_palette.h` | `ENGINE_FB_COUNT` + 1 | buffers per animated slot: fixed by the frames in flight |
+| `PALETTE_RATE_ONE`, `PALETTE_TINT_FULL` | `render/palette.h` | 16, 255 | units of a rate and of a tint amount (the formats: not tunables) |
+
+### Cost
+
+Heap per animated slot: (`TEXTURE_PALETTE_RING` + 1) × its entries (rounded up to 8) × 2 bytes and the state: 296 bytes for a CI4 palette (debug build, Bench = Formats' log), 2.6 KB for a CI8 one of 256 colours; `sprite_palette_create()` 3 × entries × 2 bytes and its state. Code: the palette module links only into a game that calls it (`texture.c` reaches it through a hook set at the first `texture_palette()`). Time per frame: a due check per animated slot (each cycle's offset: a few 64-bit multiplies), and per written palette a copy of its entries, the rotations and the tint per entry, and a cache write-back. Measured in ares by Bench = Formats ([below](#measured-phase-4-x1-ares-debug-rom-indicative-to-be-measured-on-the-console): 15–30 µs per written CI4 palette, about 130 µs per 256-entry CI8 one, 3 µs per unchanged animated slot); **to be measured on the console**.
 
 ## Render Mode for Textures
 
@@ -307,7 +486,65 @@ UV coordinates are passed as part of the vertex data in `TRIFMT_ZBUF_TEX` format
 
 ## Statistics
 
-Per-frame counters (`src/debug/stats.h`): `tex_uploads` (loads issued) and `tex_upload_bytes` (RDRAM bytes they read: texels, plus 2 bytes per palette colour), `tex_hits` and `tex_misses` (binds that found the texture in TMEM / loaded it; every miss is also an upload). They appear as `U:` in the demo HUD (`T:<triangles> U:<uploads> COL:… RAY:…`), on the Stats overlay page (`Tex <uploads> (<bytes>B)` and ` TMEM hit <n> miss <n>`), and as the `tex_uploads` / `tex_bytes` / `tex_hits` / `tex_misses` columns of `STATS` CSV rows ([PROFILING.md](PROFILING.md)).
+Per-frame counters (`src/debug/stats.h`): `tex_uploads` (loads issued) and `tex_upload_bytes` (RDRAM bytes they read: texels, plus 2 bytes per palette colour), `tex_hits` and `tex_misses` (binds that found the texture in TMEM / loaded it; every miss is also an upload). They appear as `U:` in the demo HUD (`T:<triangles> U:<uploads> COL:… RAY:…`), on the Stats overlay page (`Tex <uploads> (<bytes>B)` and ` TMEM hit <n> miss <n> pal <n>`), and as the `tex_uploads` / `tex_bytes` / `tex_hits` / `tex_misses` columns of `STATS` CSV rows ([PROFILING.md](PROFILING.md)).
+
+Palette loads (Phase 4 X1): `texture_palette_loads(&l)` (`texture.h`) counts every TLUT load since boot, by every bind path, and the RDRAM bytes they read; each is part of a texture's load above. The overlay's `pal <n>` is the frame before's palette loads (the counter sampled every frame, whatever page shows). `texture_palette_stats()` counts the palettes the operations wrote. Both are counters since boot rather than `EngineStats` fields: `g_stats_cur` is pinned data (`hot_data.ld`) whose size a new field would change.
+
+### Bench = Formats (Phase 4 X1)
+
+`make BENCH=1 BENCH_KIND=FORMATS` (`src/scenes/bench_formats.c`; with `BENCH_SHOTS=1` a picture per step). It exists only in a boot benchmark that runs it: the Debug tab's list of kinds is nearly full, and the demo uses the palette and format modules only here, so `src/scenes/game.mk` sets `ENGINE_BENCH_FORMATS` for such a build alone and every other build of the demo links none of them (`benchmark_scene.h`). Its textures are debug-only ROM data (`assets/bench/formats/`, made by `tools/gen_texfmt_assets.py`, built by `src/scenes/game.mk` into `rom:/texfmt/` and two sheets, packed only into its debug ROMs), so a release ROM has no steps. 29 steps by default (a 30th, the frame-queue-off check, on request), `param = variant × 1000 + count`:
+
+| Variant | Drawn |
+|---|---|
+| 0–9 | 16 boxes of one texture, opaque: RGBA16, CI4, CI8 (256 colours), I4, I8, IA4, IA8, IA16 (32×32), RGBA32 32×32 and 16×16; the I and IA boxes tinted orange by their material |
+| 10–11 | the same, translucent (opacity 200): I8 (blended by its intensity), IA8 (by its alpha) |
+| 12 | 16 boxes of four textures in four formats (I4, IA8, CI4, RGBA32 16×16), grouped by texture: what the owner keeps together |
+| 20–21 | 32 billboards (a cut-out): IA4 (a star cut by its alpha bit), I4 (rings cut where the intensity is 0, tinted) |
+| 22–23 | 64 textured particles: I8 smoke (alpha-blended, its frame by life), I4 glow (additive) |
+| 24 | 16 boxes with a flipbook material: a CI4 sheet of 4×2 frames at 8 fps ([RENDERING.md](RENDERING.md#flipbooks-phase-4-x1)) |
+| 30 | palette cycle on 1, 4, 16 CI4 textures (16 boxes, box i of slot i % k), an entry a frame |
+| 31 | palette swap of two team colours every frame, 1, 4, 16 textures |
+| 32 | palette tint changing every frame, 16 textures |
+| 33 | a 256-entry CI8 cycle, 1 and 4 textures |
+| 34 | 16 palettes attached and still (the due checks alone) |
+| 35 | 16 textures without palette operations: the reference for 30–34 |
+| 36 | a correctness step, not in the default run (`BENCH_FORMATS_GROUPS=8`): 4 cycling CI4 textures, a new palette every third frame, with the frame queue off (the frames handed to the RSP stand still, the framebuffers come back every `ENGINE_FB_COUNT` frames): no `TEXPAL,early` line may appear |
+
+`make BENCH=1 BENCH_KIND=FORMATS BENCH_FORMATS_GROUPS=<bits>` runs part of it: bit 0 the formats, bit 1 the other drawers, bit 2 the palettes, bit 3 the queue-off check (not in the default, 7). Each step prints after its `BENCH` rows:
+
+```
+BENCH_FORMATS_HDR,kind,step,param,variant,format,bind,drawer,textures,tmem_bytes,together,frames,uploads,upload_bytes,hits,misses,pal_loads,pal_bytes,pal_writes,pal_us,objects_us,draw_us,particle_us,cpu_avg_ms
+```
+
+the format and bind kind of the step's first slot (`texture_slot_info()`), its TMEM bytes and how many such textures fit at once (`texture_format_tmem()`), then per measured frame the uploads and their bytes, the owner's hits and misses, palette loads and their bytes, palettes written, the palette operations' time with `texture_palette_update()` (µs), the object loop's (the profiler's `objects`), the kind's billboards', the particles' (`particle_draw`), and the frame's CPU time.
+
+#### Measured (Phase 4 X1, ares, debug ROM: indicative; to be measured on the console)
+
+Uploads, hits and palette counts are exact and the same on the console; times in ares run about 1.4 times the console's (S11b's comparison). Every step held 59.8 FPS. Every step was also drawn with the RDP validator on (`BENCH_VALIDATOR=1`, in two runs: groups 1 and 2, then 4): no validator warning or error, only the `VI WARNING` lines the validator's own timing causes (D18).
+
+| Step | Uploads / frame (bytes) | Hits | `objects` µs | CPU ms |
+|---|---|---|---|---|
+| 16 boxes RGBA16 / CI4 / CI8 | 1 (2,048 / 544 / 1,536) | 15 | 4,374 / 4,448 / 4,415 | 6.00 / 5.97 / 6.01 |
+| 16 boxes I4 / I8 / IA4 / IA8 / IA16 | 1 (512 / 1,024 / 512 / 1,024 / 2,048) | 15 | 4,362–4,397 | 5.94–5.96 |
+| 16 boxes RGBA32 32×32 / 16×16 | 1 (4,096 / 1,024): resident across the draws (before X1, one load per draw) | 15 | 4,486 / 4,509 | 6.06 / 6.08 |
+| 16 boxes I8 / IA8 translucent | 1 | 15 | 4,663 / 4,716 | 6.31 / 6.36 |
+| 16 boxes of four formats (I4, IA8, CI4, RGBA32 16×16), grouped | 4 (3,104): all four resident together | 12 | 4,915 | 6.57 |
+| 32 billboards IA4 / I4 | 1 | 31 | 4,170 / 4,134 for the billboards (130 µs each) | 5.80 |
+| 64 particles I8 smoke / I4 glow | 1 | | 2,625 / 2,601 for the particles | 4.51 / 4.76 |
+| 16 boxes, CI4 flipbook | 1 (1,032) | 15 | 4,853: +25 µs per draw against the plain CI4 boxes (a scroll's cost) | 6.48 |
+
+Palette operations, 16 CI4 boxes over k textures (each its own slot and palette; the palette time is the operations with `texture_palette_update()`, measured in the update):
+
+| Step | k | Palettes written / frame | Palette µs / frame | CPU ms |
+|---|---|---|---|---|
+| cycle (an entry a frame) | 1 / 4 / 16 | 1 / 4 / 16 | 66 / 111 / 328 | 6.11 / 7.07 / 8.95 |
+| swap of two team colours, every frame | 1 / 4 / 16 | 1 / 4 / 16 | 45 / 89 / 265 | 6.10 / 7.05 / 8.88 |
+| tint, every frame | 16 | 16 | 502 | 9.12 |
+| CI8 cycle of 256 entries | 1 / 4 | 1 / 4 | 149 / 480 | 6.21 / 8.76 |
+| attached, still (the due checks) | 16 | 0 | 66 | 8.67 |
+| no palette work (the reference) | 16 | 0 | 22 (the measurement itself) | 8.72 |
+
+So, in ares: a written CI4 palette costs 15–30 µs (a swap the least, a tint the most: a 5-bit lerp per entry), a 256-entry CI8 one about 130 µs, an animated slot that did not change about 3 µs. Against the frame budgets (16.7 ms at 60 FPS, 13.3 ms by the engine's 80 % rule; 33.3 and 26.7 ms at 30 FPS): sixteen palettes changed every frame are 2–4 % of the 60 FPS budget, one CI8 cycle about 1 %. The loads they cause are a texture's (the changed slot loads texels and palette at its next bind): in these steps every frame starts with an empty TMEM anyway (the status line), so there are none extra. The k = 16 steps load 16 textures a frame because 16 distinct CI4 textures do not fit (4 do); the CI8 step with 4 textures loads at every one of its 16 draws (24.6 KB a frame): two CI8 palettes never stay resident together, so draw CI8 textures grouped (`texture_order_table()`).
 
 ### Bench = TMEM
 
@@ -353,16 +590,7 @@ Drop the PNG in `assets/` (it is converted on the next build), choose its format
 
 ### Size Constraints
 
-| Texture Size | Format | TMEM Usage | Fits? |
-|-------------|--------|------------|-------|
-| 32x32 | RGBA16 | 2048 B | Yes (two at once) |
-| 64x64 | RGBA16 | 8192 B | No (exceeds 4 KB) |
-| 64x32 | RGBA16 | 4096 B | Yes (exactly: alone) |
-| 32x32 | CI4 | 512 B + a 128-byte palette block | Yes (four at once) |
-| 64x64 | CI4 | 2048 B + a 128-byte palette block | Yes (alone in the lower half) |
-| 32x32 | CI8 | 1024 B + 8 B per colour (up to the whole upper half) | Yes |
-
-For larger textures, consider CI4/CI8 (indexed color) or split into tiles.
+Every format's TMEM at 16×16, 32×32, 64×32 and 64×64 is the table in [What fits in TMEM](#what-fits-in-tmem). A texture larger than TMEM asserts at `texture_load_slot()`; for a larger image use fewer bits per texel (CI4, I4, IA4 take a quarter of RGBA16's), split it into tiles, or load it as a sheet bound a part at a time ([Sheets and frames](#sheets-and-frames)).
 
 ## Source Files
 
@@ -376,5 +604,10 @@ For larger textures, consider CI4/CI8 (indexed color) or split into tiles.
 | [src/scenes/game_textures.h](../src/scenes/game_textures.h) | The demo game's slot plan and cube faces |
 | [src/render/tmem.h](../src/render/tmem.h), [tmem.c](../src/render/tmem.c) | The TMEM owner: placement, eviction, invalidation, draw order, a texture's parts (pure; `tests/host/test_tmem.c`) |
 | [src/scene/scene.c](../src/scene/scene.c) | Loads and frees each scene's declared textures |
+| [src/render/texture_format.h](../src/render/texture_format.h), [texture_format.c](../src/render/texture_format.c) | Phase 4 X1: the nine formats (`texture_format_info()`) and their TMEM arithmetic (`texture_format_tmem()`); pure, `tests/host/test_texture_format.c` |
+| [src/render/texture_split.c](../src/render/texture_split.c), [texture_info.c](../src/render/texture_info.c) | Phase 4 X1: RGBA32's bind through the owner (both halves of TMEM); `texture_slot_info()` |
+| [src/render/palette.h](../src/render/palette.h), [palette.c](../src/render/palette.c) | Phase 4 X1: palette arithmetic and `PaletteAnim` (swap, set, cycle, tint); pure, `tests/host/test_palette.c` |
+| [src/render/texture_palette.h](../src/render/texture_palette.h), [texture_palette.c](../src/render/texture_palette.c) | Phase 4 X1: a slot's palette through its ring, a sprite's in place, `texture_palette_update()` |
 | [src/scenes/bench_tmem.c](../src/scenes/bench_tmem.c) | Bench = TMEM |
-| [Makefile](../Makefile), [src/scenes/game.mk](../src/scenes/game.mk) | Asset conversion rules (PNG → sprite); the demo's RGBA16 twins (`TEX_TWINS`, debug ROMs only) |
+| [src/scenes/bench_formats.c](../src/scenes/bench_formats.c), [tools/gen_texfmt_assets.py](../tools/gen_texfmt_assets.py) | Bench = Formats and its textures (`assets/bench/formats/`, debug ROMs only) |
+| [Makefile](../Makefile), [src/scenes/game.mk](../src/scenes/game.mk) | Asset conversion rules (PNG → sprite); the demo's RGBA16 twins (`TEX_TWINS`) and Bench = Formats' textures (`TEXFMT_*`), debug ROMs only |

@@ -132,17 +132,48 @@ typedef struct {
     int8_t  base_slot;                      // its texture_slot
     uint8_t shading;                        // its shading
     uint8_t transparency;                   // its transparency
-    uint8_t reserved[2];                    // zero
+    // A flipbook (Phase 4 X1; were reserved bytes): the base texture is a
+    // sheet of equal frames, MATERIAL_FX_GRID(cols, rows), shown one at a
+    // time at flip_fps frames a second of the effect clock, row by row,
+    // looping; the mesh's texture coordinates span one frame. 0 fps: none.
+    uint8_t flip_grid;
+    uint8_t flip_fps;
 } MaterialFx;
 _Static_assert(sizeof(MaterialFx) == 16, "MaterialFx is 16 bytes (geometry block size: tools/mesh_build.py)");
 
+// A flipbook's grid: cols x rows frames, 1..16 each (MaterialFx.flip_grid).
+// The sheet must divide into it exactly; with cols > 1 a frame's width must
+// be whole TMEM words (a multiple of 16 texels for 4-bit formats, 8 for
+// 8-bit, 4 for 16-bit), with rows > 1 its height even; the sheet must fit
+// TMEM whole (texture.h). Otherwise it is drawn whole (the reason logged once).
+// Constant arguments outside 1..16 stop the build (a negative array size in
+// the check below); others are clamped by material_fx_grid(), logged once.
+#define MATERIAL_FX_GRID_MAX 16
+#define MATERIAL_FX_GRID(cols, rows) __builtin_choose_expr(                                   \
+    MATERIAL_FX_IS_CONSTANT(cols) && MATERIAL_FX_IS_CONSTANT(rows),                           \
+    (uint8_t)(MATERIAL_FX_GRID_RAW(cols, rows) +                                              \
+              0 * sizeof(char[MATERIAL_FX_GRID_OK(cols, rows) ? 1 : -1])),                    \
+    material_fx_grid((cols), (rows)))
+#define MATERIAL_FX_GRID_COLS(grid)  (((grid) & 15) + 1)
+#define MATERIAL_FX_GRID_ROWS(grid)  (((grid) >> 4) + 1)
+// The grid's parts (MATERIAL_FX_GRID's): whether a value is an integer
+// constant expression (the idiom of Linux's __is_constexpr), the range, the
+// byte
+#define MATERIAL_FX_IS_CONSTANT(x)   (sizeof(int) == sizeof(*(8 ? ((void *)((long)(x) * 0l)) : (int *)8)))
+#define MATERIAL_FX_GRID_OK(c, r)    ((c) >= 1 && (c) <= MATERIAL_FX_GRID_MAX && (r) >= 1 && (r) <= MATERIAL_FX_GRID_MAX)
+#define MATERIAL_FX_GRID_RAW(c, r)   ((uint8_t)((((r) - 1) & 15) << 4 | (((c) - 1) & 15)))
+// The grid of run-time values: each clamped to 1..MATERIAL_FX_GRID_MAX
+// (logged once, debug builds)
+uint8_t material_fx_grid(int cols, int rows);
+
 // An effect record with every field not named at its default: no scroll, no
-// detail, no mipmaps (a repeating texture). For example
+// detail, no mipmaps, no flipbook (a repeating texture). For example
 //   MATERIAL_FX_DEF(.scroll_s = MATERIAL_FX_RATE(6), .detail_slot = 9, .detail_scale = 2)
+//   MATERIAL_FX_DEF(.flip_grid = MATERIAL_FX_GRID(4, 2), .flip_fps = 12)
 // Build every MaterialFx with it (or copy one a mesh returns): one filled
 // field by field on the stack holds the toolchain's 0xFE pattern in every
 // field not set, and mesh_add_material_fx() / mesh_set_material_fx() assert
-// on its flags or reserved bytes (debug builds; release builds drop them).
+// on its flags (debug builds; release builds drop them).
 #define MATERIAL_FX_DEF(...) ((MaterialFx){.detail_slot = -1, __VA_ARGS__})
 
 // How mesh_draw() draws translucent and decal groups (Phase 3 S8, docs/RENDERING.md, "Transparency" and

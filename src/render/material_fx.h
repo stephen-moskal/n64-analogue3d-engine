@@ -81,6 +81,36 @@ void material_fx_tile(MaterialFxTile *out, int w, int h, int shift, uint32_t pha
 // the origin divided down to the level
 void material_fx_level_tile(MaterialFxTile *out, int w, int h, int k, uint32_t phase_s, uint32_t phase_t);
 
+// --- Flipbooks (Phase 4 X1) ---
+// The frame a flipbook of `frames` frames shows at clock time `time`, at
+// `fps` frames a second: 0 .. frames - 1, looping. Exact at any time (integer
+// arithmetic), so 60 FPS, 30 FPS and uneven frames show the same frame.
+int material_fx_flip_frame(int fps, int frames, uint64_t time);
+
+// Where a frame of a flipbook lies: its size in texels and its first byte
+// from the texture's TMEM address (TILE0 is pointed there, the texture's
+// own row pitch kept)
+typedef struct {
+    uint16_t w, h;
+    uint16_t offset;
+} MaterialFxFlip;
+
+// Frame `frame` of the grid MATERIAL_FX_GRID(cols, rows) over a w x h
+// texture of `bits` per texel (4, 8, 16) whose rows are `pitch` bytes apart
+// in TMEM: MATERIAL_FX_FLIP_OK, or why it cannot be shown (*out zeroed)
+typedef enum {
+    MATERIAL_FX_FLIP_OK,
+    MATERIAL_FX_FLIP_DIVIDE,    // the grid does not divide the texture into whole frames
+    MATERIAL_FX_FLIP_WORD,      // a frame's first texel would not start a TMEM word (8 bytes: the tile
+                                // address's unit): with several columns, a frame's width in bytes is not a
+                                // multiple of 8
+    MATERIAL_FX_FLIP_ODD_ROWS,  // a frame's height is odd and the grid has rows below the first (TMEM
+                                // stores odd rows interleaved: a tile must start on an even row)
+    MATERIAL_FX_FLIP_DEPTH,     // not a 4-, 8- or 16-bit texture
+} MaterialFxFlipStatus;
+MaterialFxFlipStatus material_fx_flip_at(MaterialFxFlip *out, uint8_t grid, int w, int h, int bits, int pitch,
+                                         int frame);
+
 // --- Records changing ---
 // A count the builder raises whenever it writes a record into a geometry
 // block (mesh_finalize(), mesh_set_material_fx()): the effects' bind keeps

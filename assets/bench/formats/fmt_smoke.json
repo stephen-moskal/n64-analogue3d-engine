@@ -1,0 +1,24 @@
+{
+  "format": "n64anim",
+  "version": 1,
+  "name": "fmt_smoke",
+  "source": {
+    "generator": "tools/gen_texfmt_assets.py"
+  },
+  "image": "fmt_smoke",
+  "frame_size": [
+    16,
+    16
+  ],
+  "clips": [
+    {
+      "name": "puff",
+      "mode": "loop",
+      "range": [
+        0,
+        7
+      ],
+      "fps": 8
+    }
+  ]
+}

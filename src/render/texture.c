@@ -14,16 +14,32 @@
 static TexSlot slots[TEX_MAX_SLOTS];
 static int slot_count = 0;
 
-// Sheets larger than TMEM (Phase 3 S7b): such a slot is bound one part at a
-// time, the rectangle texture_select_part() chose. Beside the slot table, not
-// in TexSlot, so texture_bind() (pinned in the warm block) reads the table as
-// before: it reaches a part slot through bind_whole(), the path of every slot
-// the owner cannot plan whole.
+// What a slot needs beside TexSlot, whose layout texture_bind() (pinned in
+// the warm block) reads as it is. Sheets larger than TMEM (Phase 3 S7b): such
+// a slot is bound one part at a time, the rectangle texture_select_part()
+// chose. RGBA32 (Phase 4 X1): planned by the owner in both halves of TMEM
+// and bound by texture_split.c. Both reach their binds through bind_whole(),
+// the path of every slot the owner cannot plan whole. And the palette a
+// colour-indexed slot's loads read (X1, texture_palette.h): NULL for the
+// sprite's own.
 typedef struct {
     bool     parts;             // the sprite does not fit TMEM: bound a part at a time
+    bool     split;             // RGBA32 the owner plans (TmemTexture.split): texture_split_bind()
     TmemRect rect;              // the part the next binds load
+    const uint16_t *palette;    // the palette loads read; NULL: the sprite's
 } TexPart;
 static TexPart tex_part[TEX_MAX_SLOTS];
+
+// TLUT loads issued since boot, by every bind path (texture.h)
+static TexturePaletteLoads palette_loads;
+
+// Told when a slot is freed or loaded over (texture_internal.h): the palette
+// module's (texture_palette.c), set when it is first used, so a game that
+// never animates a palette links none of it
+void (*texture_slot_freed_hook)(int slot);
+// Called by scene_update() once per frame (texture.h): the same module's
+// update, set the same way
+void (*texture_frame_hook)(void);
 
 // Mip chains (Phase 3 S11b): a sprite built with mksprite --mipmap is one
 // entry of the TMEM owner, all its levels (TexSlot.tmem.bytes, TexSlot.levels).
@@ -106,7 +122,10 @@ static bool describe(TexSlot *ts, int slot, bool sheet) {
     surface_t surf = sprite_get_pixels(s);
     int w = surf.width;
     if (TEX_FORMAT_BITDEPTH(fmt) == 4) w = (w + 1) & ~1;
-    int pitch = (TEX_FORMAT_PIX2BYTES(fmt, w) + 7) & ~7;
+    // RGBA32 (Phase 4 X1): a 16-bit row in each half of TMEM (rdpq_tex.c);
+    // the owner plans the lower half's bytes and mirrors them (tmem.h)
+    const bool split = fmt == FMT_RGBA32;
+    int pitch = split ? tmem_pitch(w, 16) : (TEX_FORMAT_PIX2BYTES(fmt, w) + 7) & ~7;
     bool ci = fmt == FMT_CI4 || fmt == FMT_CI8;
     int colors = ci ? palette_colors(&surf, fmt) : 0;
     int bytes = pitch * surf.height;                    // a sheet's may exceed 16 bits: then it never fits
@@ -133,7 +152,7 @@ static bool describe(TexSlot *ts, int slot, bool sheet) {
     ts->load_bytes = (uint16_t)(rdram + colors * (int)sizeof(uint16_t));
     ts->tmem = (TmemTexture){
         .key = (int16_t)slot, .bytes = (uint16_t)(bytes > 0xFFFF ? 0xFFFF : bytes),
-        .pal_colors = (uint16_t)colors, .pal_fixed = fmt == FMT_CI8,
+        .pal_colors = (uint16_t)colors, .pal_fixed = fmt == FMT_CI8, .split = split,
     };
 
     // An SHQ sprite has two levels, so the level count covers it
@@ -141,15 +160,17 @@ static bool describe(TexSlot *ts, int slot, bool sheet) {
     sprite_detail_t detail;
     bool plannable = !sprite_get_texparms(s, &own) && (sprite_get_lod_count(s) <= 1 || mip) &&
                      !sprite_get_detail_pixels(s, &detail, NULL).buffer &&
-                     fmt != FMT_RGBA32 && fmt != FMT_YUV16 && (!ci || sprite_get_palette(s));
+                     fmt != FMT_YUV16 && (!ci || sprite_get_palette(s));
     bool fits = tmem_fits(&ts->tmem);
     // A chain is not `resident` to texture_bind(): it takes bind_whole()'s way
-    // to its own bind, which plans it with the owner
-    ts->resident = plannable && fits && !mip;
+    // to its own bind, which plans it with the owner. So does an RGBA32
+    // texture (Phase 4 X1): texture_bind()'s own load and re-point know one
+    // half of TMEM
+    ts->resident = plannable && fits && !mip && !split;
     ts->levels = (uint8_t)(plannable && fits && mip ? chain.levels : 0);
-    tex_part[slot] = (TexPart){.parts = sheet && !fits};
+    tex_part[slot] = (TexPart){.parts = sheet && !fits, .split = split && plannable && fits};
     if (tex_part[slot].parts) {
-        if (!plannable) {
+        if (!plannable || split) {
             ENGINE_LOG("Texture slot %d: a %dx%d %s sheet larger than TMEM that cannot be bound a part at a time "
                        "(mipmaps, its own texparms, RGBA32 or a palette missing): not loaded\n", slot,
                        surf.width, surf.height, tex_format_name(fmt));
@@ -160,6 +181,8 @@ static bool describe(TexSlot *ts, int slot, bool sheet) {
     } else if (ts->levels) {
         debugf("Texture slot %d: %s with %d mip levels, %d bytes of TMEM\n", slot, tex_format_name(fmt),
                ts->levels, ts->tmem.bytes);
+    } else if (tex_part[slot].split) {
+        debugf("Texture slot %d: RGBA32, %d bytes in each half of TMEM\n", slot, ts->tmem.bytes);
     } else if (!ts->resident) {
         debugf("Texture slot %d: %s, loaded whole at every bind (no TMEM residency)\n", slot,
                tex_format_name(fmt));
@@ -174,8 +197,33 @@ static __attribute__((noinline)) void load(const TexSlot *ts, const TmemBind *b)
     surface_t surf = sprite_get_pixels(ts->sprite);
     int palette = b->palette > 0 ? b->palette : 0;
     rdpq_tex_upload(TILE0, &surf, &(rdpq_texparms_t){ .tmem_addr = b->addr, .palette = palette });
-    if (ts->tmem.pal_colors)
-        rdpq_tex_upload_tlut(sprite_get_palette(ts->sprite), palette * 16, ts->tmem.pal_colors);
+    if (ts->tmem.pal_colors) texture_upload_palette(ts, palette * 16);
+}
+
+// --- For texture_part.c, texture_fx.c, texture_split.c (texture_internal.h) ---
+
+uint16_t *texture_slot_palette(const TexSlot *ts) {
+    const uint16_t *own = tex_part[ts->tmem.key].palette;
+    return own ? (uint16_t *)own : sprite_get_palette(ts->sprite);
+}
+
+void texture_upload_palette(const TexSlot *ts, int first_entry) {
+    rdpq_tex_upload_tlut(texture_slot_palette(ts), first_entry, ts->tmem.pal_colors);
+    palette_loads.loads++;
+    palette_loads.bytes += ts->tmem.pal_colors * (uint32_t)sizeof(uint16_t);
+}
+
+void texture_slot_set_palette(int slot, const uint16_t *palette) {
+    if (texture_slot_valid(slot)) tex_part[slot].palette = palette;
+}
+
+bool texture_slot_unplanned(int slot) {
+    const TexSlot *ts = texture_slot_valid(slot) ? &slots[slot] : NULL;
+    return ts && ts->sprite && !ts->resident && !ts->levels && !tex_part[slot].parts && !tex_part[slot].split;
+}
+
+void texture_palette_loads(TexturePaletteLoads *out) {
+    *out = palette_loads;
 }
 
 // TILE0 onto a resident texture: the descriptor the loader set for it (whole
@@ -206,8 +254,7 @@ static __attribute__((noinline)) void bind_part(const TexSlot *ts, int slot) {
     part.bytes = (uint16_t)(pitch * (r.t1 - r.t0));
     assertf(tmem_fits(&part), "texture_bind: slot %d's part %d,%d-%d,%d does not fit TMEM", slot, r.s0, r.t0, r.s1, r.t1);
     TmemBind b = tmem_bind_part(&tmem_rdp, &part, r);
-    texture_part_commands(ts->sprite, fmt, pitch, ts->tmem.pal_colors, &b, r, mode_mipmap,
-                          ts->tlut != mode_tlut ? ts->tlut : -1);
+    texture_part_commands(ts, pitch, &b, r, mode_mipmap, ts->tlut != mode_tlut ? ts->tlut : -1);
     mode_mipmap = false;
     mode_tlut = ts->tlut;
 }
@@ -226,6 +273,16 @@ static __attribute__((noinline)) void bind_whole(const TexSlot *ts) {
     if (ts->levels) {
         texture_chain_bind(slot, (TexModeTrack){ &mode_tlut, &mode_mipmap });
         return;
+    }
+    if (tex_part[slot].split) {
+        texture_split_bind(ts, (TexModeTrack){ &mode_tlut, &mode_mipmap });
+        return;
+    }
+    // The sprite's own palette, which libdragon's upload loads (the palette
+    // operations write such a slot's palette in the sprite: texture_palette.c)
+    if (ts->tmem.pal_colors) {
+        palette_loads.loads++;
+        palette_loads.bytes += ts->tmem.pal_colors * (uint32_t)sizeof(uint16_t);
     }
     rdpq_sprite_upload(TILE0, ts->sprite, NULL);
     // Its mip levels (and detail) on TILE1 and up, which libdragon's autosync
@@ -383,6 +440,9 @@ void texture_free_stats(TextureFreeStats *out) {
 
 static void free_slot(int slot) {
     sprite_t *s = slots[slot].sprite;
+    // A palette animated on the slot goes first: it may restore the sprite's
+    // own colours (texture_palette.c)
+    if (s && texture_slot_freed_hook) texture_slot_freed_hook(slot);
     if (s) {
 #ifndef NDEBUG
         free_check_request(s, slots[slot].tmem.pal_colors);

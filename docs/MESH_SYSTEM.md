@@ -650,7 +650,7 @@ The groups tile the vertices and the indices: group 0 starts at vertex 0 and ind
 
 **Strings:** NUL-terminated ASCII. Offset 0 holds the mesh's name; the texture names follow (detail textures' too), each stored once. The table's last byte is NUL.
 
-Reserved fields and flag bits must be zero, and the loader refuses a file where they are not. Later stages add material properties in them without a new format version (S5 the shading byte; S8 the transparency in byte 10 and the decal flag bit 2; S11b the effect number in byte 11, the header flag bit 1 and the effects section); a file that uses them is refused by an older loader instead of being drawn wrong (an older loader refuses the header flag). The material record has no free byte left: a further material property goes into the effect record's reserved bytes or a new section behind another header flag.
+Reserved fields and flag bits must be zero, and the loader refuses a file where they are not. Later stages add material properties in them without a new format version (S5 the shading byte; S8 the transparency in byte 10 and the decal flag bit 2; S11b the effect number in byte 11, the header flag bit 1 and the effects section); a file that uses them is refused by an older loader instead of being drawn wrong (an older loader refuses the header flag). The material record has no free byte left: a further material property goes into the effect record's reserved bytes or a new section behind another header flag. The in-memory `MaterialFx` uses its two reserved bytes for a flipbook since Phase 4 X1 ([RENDERING.md](RENDERING.md#flipbooks-phase-4-x1)); a file's stay zero until this tool and the loader learn the flipbook.
 
 **What the loader checks,** before the builder runs:
 

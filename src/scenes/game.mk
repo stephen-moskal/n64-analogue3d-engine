@@ -15,6 +15,12 @@ GAME_ASSETS   ?= assets
 # CI4 (Bench = TMEM, rom:/tex16/<name>.sprite; it skips the RGBA16 steps
 # without them)
 TEX_TWINS := face_front face_back face_top face_bottom face_right face_left marker tree
+# Bench = Formats' sources (tools/gen_texfmt_assets.py writes them; each PNG
+# has its .mksprite sidecar beside it)
+TEXFMT_DIR    := $(GAME_ASSETS)/bench/formats
+TEXFMT_IMAGES := fmt_rgba16 fmt_ci4 fmt_ci8 fmt_i4 fmt_i8 fmt_ia4 fmt_ia8 fmt_ia16 fmt_rgba32 fmt_rgba32s \
+                 pal_water pal_team pal_fire fmt_flip
+TEXFMT_SHEETS := fmt_smoke fmt_glow
 ifeq ($(BUILD),debug)
 GAME_DEBUG_ASSETS := $(DEBUG_FS)/audio/bench/demo_raw.wav64
 ifeq ($(SND_OPUS),1)
@@ -24,6 +30,28 @@ GAME_DEBUG_ASSETS += $(TEX_TWINS:%=$(DEBUG_FS)/tex16/%.sprite)
 # Bench = Material's fallback step: the ground texture with mip levels and
 # sampling parameters of its own, a sprite the TMEM owner does not place
 GAME_DEBUG_ASSETS += $(DEBUG_FS)/fxtest/fx_ground.sprite
+endif
+
+# Bench = Formats (Phase 4 X1) exists only in a boot benchmark that runs it
+# (make BENCH=1 BENCH_KIND=FORMATS; src/scenes/benchmark_scene.h): every other
+# build links none of its code, nor the palette and format modules only it
+# uses in the demo. Its data, in its debug ROMs: a texture in every format
+# the slots draw, palette textures and a flipbook (rom:/texfmt/<name>.sprite),
+# two particle sheets (rom:/anim/<name>.anim with rom:/<name>.sprite).
+# BENCH_FORMATS_GROUPS=<bits> on the make line runs part of it (bench_formats.c:
+# 1 the formats, 2 the other drawers, 4 the palettes; the build options stamp
+# records it, so a change rebuilds)
+ifeq ($(BENCH),1)
+ifneq ($(filter FORMATS,$(BENCH_KINDS)),)
+CFLAGS += -DENGINE_BENCH_FORMATS=1
+ifneq ($(BENCH_FORMATS_GROUPS),)
+CFLAGS += -DBENCH_FORMATS_GROUPS=$(BENCH_FORMATS_GROUPS)
+endif
+ifeq ($(BUILD),debug)
+GAME_DEBUG_ASSETS += $(TEXFMT_IMAGES:%=$(DEBUG_FS)/texfmt/%.sprite) $(TEXFMT_SHEETS:%=$(DEBUG_FS)/%.sprite) \
+                     $(TEXFMT_SHEETS:%=$(DEBUG_FS)/anim/%.anim)
+endif
+endif
 endif
 
 # audioconv64 names its output after the input file: convert into a scratch
@@ -51,3 +79,22 @@ $(DEBUG_FS)/fxtest/fx_ground.sprite: $(GAME_ASSETS)/fx_ground.png
 	@mkdir -p $(dir $@)
 	@echo "    [SPRITE] $@"
 	@$(N64_MKSPRITE) --format CI4 --mipmap BOX --texparms 0,0,1,0 -o $(dir $@) "$<"
+
+# Bench = Formats: each image with the flags of its sidecar
+$(TEXFMT_IMAGES:%=$(DEBUG_FS)/texfmt/%.sprite): $(DEBUG_FS)/texfmt/%.sprite: $(TEXFMT_DIR)/%.png $(TEXFMT_DIR)/%.mksprite
+	@mkdir -p $(dir $@)
+	@echo "    [SPRITE] $@"
+	@$(N64_MKSPRITE) $$(cat "$(TEXFMT_DIR)/$*.mksprite") -o $(dir $@) "$<"
+
+# Its particle sheets: the image at the filesystem's top (a sheet names
+# rom:/<image>.sprite), the sheet checked against it by the real tool
+$(TEXFMT_SHEETS:%=$(DEBUG_FS)/%.sprite): $(DEBUG_FS)/%.sprite: $(TEXFMT_DIR)/%.png $(TEXFMT_DIR)/%.mksprite
+	@mkdir -p $(dir $@)
+	@echo "    [SPRITE] $@"
+	@$(N64_MKSPRITE) $$(cat "$(TEXFMT_DIR)/$*.mksprite") -o $(dir $@) "$<"
+
+$(TEXFMT_SHEETS:%=$(DEBUG_FS)/anim/%.anim): $(DEBUG_FS)/anim/%.anim: $(TEXFMT_DIR)/%.json $(TEXFMT_DIR)/%.png \
+                                                    $(TEXFMT_DIR)/%.mksprite tools/anim_build.py src/render/anim_sprite.h
+	@mkdir -p $(dir $@)
+	@echo "    [ANIM] $@"
+	@python3 tools/anim_build.py "$<" -o $@ --assets $(TEXFMT_DIR)

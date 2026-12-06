@@ -126,6 +126,44 @@ typedef struct {
 
 void texture_free_stats(TextureFreeStats *out);
 
+// What a loaded slot holds and how it is bound (Phase 4 X1, for tools, HUDs
+// and benchmark rows; the format's own description is texture_format.h's
+// texture_format_info(fmt))
+typedef enum {
+    TEX_BIND_NONE,              // an empty slot
+    TEX_BIND_OWNER,             // placed by the TMEM owner, resident across draws while nothing evicts it
+    TEX_BIND_CHAIN,             // the same, a mip chain (all levels in one entry)
+    TEX_BIND_SPLIT,             // the same, RGBA32 (both halves of TMEM)
+    TEX_BIND_PARTS,             // a sheet larger than TMEM: a part at a time
+    TEX_BIND_WHOLE,             // loaded whole by libdragon at every bind (its own texparms, detail, SHQ)
+} TexBindKind;
+typedef struct {
+    int      fmt;               // tex_format_t; FMT_NONE for an empty slot
+    uint16_t width, height;     // texels
+    uint16_t pal_colors;        // palette entries its texels use (0: not colour-indexed)
+    uint16_t tmem_bytes;        // TMEM it takes when resident: texels (every level; both halves for
+                                // RGBA32) and palette blocks
+    uint8_t  levels;            // mip levels (1: none)
+    uint8_t  bind;              // TexBindKind
+} TextureSlotInfo;
+bool texture_slot_info(int slot, TextureSlotInfo *out);   // false (bind NONE) for an empty slot
+
+// The engine's per-frame hook for texture work: scene_update() calls it once
+// per frame, after on_update, when it is set. The palette operations set it
+// at their first use (texture_palette.h: the frame's palettes are written
+// there), so a game that never animates a palette calls and links nothing
+extern void (*texture_frame_hook)(void);
+
+// Palette (TLUT) loads since boot (Phase 4 X1), by every bind path: how many
+// and the RDRAM bytes they read (2 per colour). Each one is also part of a
+// texture's load (EngineStats.tex_uploads); a consumer takes the difference
+// between two frames for a per-frame count (the overlay's Stats page, Bench
+// = Formats)
+typedef struct {
+    uint32_t loads, bytes;
+} TexturePaletteLoads;
+void texture_palette_loads(TexturePaletteLoads *out);
+
 // Material effects (Phase 3 S11b, docs/RENDERING.md "Material effects"):
 // binds of a material with effects since boot, how many of them found their
 // tiles still set (the same material again, nothing bound since), and how

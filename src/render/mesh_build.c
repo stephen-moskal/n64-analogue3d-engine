@@ -136,14 +136,27 @@ void mesh_set_material(Mesh *mesh, int index, Material mat) {
     if (!flag) { flag = true; debugf("mesh_add_material_fx: " __VA_ARGS__); } \
 } while (0)
 
-// Unknown MaterialFx.flags bits or non-zero reserved bytes are almost always
-// a record filled field by field on the stack, as for Material: the 0xFE
-// pattern would also scroll it backwards at -258 units in every rate not set
+// Unknown MaterialFx.flags bits are almost always a record filled field by
+// field on the stack, as for Material: the 0xFE pattern would also scroll it
+// backwards at -258 units in every rate not set
 #define ASSERT_FX_FIELDS(fx) \
-    assertf(((fx)->flags & ~MATERIAL_FX_FLAGS_KNOWN) == 0 && (fx)->reserved[0] == 0 && (fx)->reserved[1] == 0, \
-            "MaterialFx flags 0x%02x / reserved 0x%02x%02x: build a MaterialFx with MATERIAL_FX_DEF(...) " \
-            "(mesh.h); a field-by-field stack MaterialFx holds 0xFE in every field not set", \
-            (fx)->flags, (fx)->reserved[0], (fx)->reserved[1])
+    assertf(((fx)->flags & ~MATERIAL_FX_FLAGS_KNOWN) == 0, \
+            "MaterialFx flags 0x%02x: build a MaterialFx with MATERIAL_FX_DEF(...) " \
+            "(mesh.h); a field-by-field stack MaterialFx holds 0xFE in every field not set", (fx)->flags)
+
+uint8_t material_fx_grid(int cols, int rows) {
+    if (!MATERIAL_FX_GRID_OK(cols, rows)) {
+        static bool told;
+        if (!told) {
+            told = true;
+            debugf("MATERIAL_FX_GRID(%d, %d): a flipbook grid has 1..%d columns and rows: clamped (logged once)\n",
+                   cols, rows, MATERIAL_FX_GRID_MAX);
+        }
+        cols = cols < 1 ? 1 : cols > MATERIAL_FX_GRID_MAX ? MATERIAL_FX_GRID_MAX : cols;
+        rows = rows < 1 ? 1 : rows > MATERIAL_FX_GRID_MAX ? MATERIAL_FX_GRID_MAX : rows;
+    }
+    return MATERIAL_FX_GRID_RAW(cols, rows);
+}
 
 // MATERIAL_FX_RATE() keeps rates within +-MATERIAL_FX_RATE_MAX; a record
 // written otherwise can hold the one value past it
@@ -184,6 +197,13 @@ static bool fx_sanitize(Material *mat, MaterialFx *out, const MaterialFx *in) {
         out->detail_scale = out->detail_scale < MATERIAL_FX_DETAIL_SCALE_MIN ? MATERIAL_FX_DETAIL_SCALE_MIN
                                                                             : MATERIAL_FX_DETAIL_SCALE_MAX;
     }
+    // A flipbook (Phase 4 X1) moves TILE0's address a frame at a time; mip
+    // levels would need every level's frame on a TMEM word as well
+    if (out->flip_fps && (out->flags & MATERIAL_FX_MIPMAP)) {
+        FX_DROP(told_flip_mip, "a flipbook with mipmaps: the mipmaps are dropped (logged once)\n");
+        out->flags &= (uint8_t)~MATERIAL_FX_MIPMAP;
+    }
+    if (!out->flip_fps) out->flip_grid = 0;
     if (mat->alpha_cutout && ((out->flags & MATERIAL_FX_MIPMAP) || out->detail_slot >= 0)) {
         FX_DROP(told_cutout, "an alpha cut-out with mipmaps or a detail texture: the cut-out is dropped "
                 "(2-cycle mode; logged once)\n");
@@ -192,7 +212,6 @@ static bool fx_sanitize(Material *mat, MaterialFx *out, const MaterialFx *in) {
     out->base_slot = (int8_t)mat->texture_slot;
     out->shading = mat->shading;
     out->transparency = mat->transparency;
-    out->reserved[0] = out->reserved[1] = 0;
     return true;
 }
 

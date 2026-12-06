@@ -32,8 +32,7 @@ _Static_assert(sizeof(TexSlot) == 24 && __builtin_offsetof(TexSlot, pitch) == 16
 // mode and tile helpers called from a second place in texture.c would make
 // GCC outline parts of them out of texture_bind(), which is pinned at a fixed
 // I-cache colour (the warm block) and must keep its code.
-void texture_part_commands(sprite_t *sprite, tex_format_t fmt, int pitch, int pal_colors, const TmemBind *b,
-                           TmemRect r, bool mipmap_off, int tlut);
+void texture_part_commands(const TexSlot *ts, int pitch, const TmemBind *b, TmemRect r, bool mipmap_off, int tlut);
 
 // --- Phase 3 S11b: mip chains and material effects (texture_fx.c) ---
 
@@ -44,8 +43,9 @@ const TexSlot *texture_slot_entry(int slot);
 bool texture_slot_chain(int slot, TmemChain *out);
 // Whether the TMEM owner places a loaded slot's texture (texels and palette
 // where it chooses): a plain texture or a mip chain, not a sheet bound a part
-// at a time, nor a sprite loaded whole by libdragon (texparms of its own,
-// RGBA32, a detail or SHQ sprite)
+// at a time, nor an RGBA32 texture (placed by the owner since Phase 4 X1, but
+// bound by its own path: drawn without effects), nor a sprite loaded whole by
+// libdragon (texparms of its own, a detail or SHQ sprite)
 static inline bool planned(const TexSlot *ts) { return ts->resident || ts->levels; }
 
 // The mode bits texture.c tracks within mesh_draw's mode run (texture_bind's
@@ -70,5 +70,28 @@ void texture_fx_bind(int handle, int prev, TexModeTrack mode);
 // be drawn also read (mip levels, a detail texture), so whoever changes them
 // next gets its SYNC_TILE
 void texture_tiles_in_use(int tiles);
+
+// --- Phase 4 X1: palettes and RGBA32 ---
+
+// The palette a colour-indexed slot's loads read: the one the palette
+// operations published for it (texture_palette.h), else the sprite's own
+uint16_t *texture_slot_palette(const TexSlot *ts);
+// A TLUT load of the slot's palette (its pal_colors entries) at palette
+// entry `first_entry`, counted (texture_palette_loads()). Every load path
+// of a planned colour-indexed texture goes through it
+void texture_upload_palette(const TexSlot *ts, int first_entry);
+// What texture_slot_palette() answers from now on (NULL: the sprite's own)
+void texture_slot_set_palette(int slot, const uint16_t *palette);
+// Called by free_slot() for a loaded slot that is freed or loaded over,
+// before its sprite goes: NULL until the palette module is first used
+extern void (*texture_slot_freed_hook)(int slot);
+// Whether the slot's texture is loaded whole by libdragon's sprite upload at
+// every bind (its own texparms, a detail or SHQ sprite): its palette is
+// read from the sprite itself
+bool texture_slot_unplanned(int slot);
+// An RGBA32 texture through the owner (texture_split.c): its texels in both
+// halves of TMEM, loaded when not resident, TILE0 pointed at them otherwise;
+// mipmapping off, no TLUT
+void texture_split_bind(const TexSlot *ts, TexModeTrack mode);
 
 #endif

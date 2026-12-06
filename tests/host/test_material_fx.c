@@ -322,6 +322,20 @@ static void test_fx_load(void) {
     CHECK(ground && ground->scroll_t == MATERIAL_FX_RATE(-2.03125) && ground->scroll_t == -33);
     CHECK(tiled && tiled->flags == 0 && tiled->scroll_s == 0 && tiled->detail_slot == -1 && tiled->base_slot == 3);
     CHECK(m.translucent && m.fx_mask == 0xE);
+    // A flipbook on a loaded mesh (Phase 4 X1): a material the file gave an
+    // effect ("repeat": true, material 3) has the record that takes it; a
+    // plain one (material 0) has none, and mesh_set_material_fx() refuses it
+    CHECK(mesh_material_fx(&m, 0) == NULL);
+    if (tiled) {
+        MaterialFx flip = *tiled;
+        flip.flip_grid = MATERIAL_FX_GRID(4, 2);
+        flip.flip_fps = 12;
+        Material mat3 = m.materials[3];
+        mat3.flags &= (uint8_t)~MATERIAL_FX;            // the builder sets it itself
+        CHECK(mesh_set_material_fx(&m, 3, mat3, &flip));
+        tiled = mesh_material_fx(&m, 3);
+        CHECK(tiled && tiled->flip_grid == MATERIAL_FX_GRID(4, 2) && tiled->flip_fps == 12 && tiled->base_slot == 3);
+    }
     mesh_cleanup(&m);
 
     // A detail texture that does not resolve is left out; the scroll stays
@@ -373,7 +387,71 @@ static void test_fx_load_corrupt(void) {
     free(orig);
 }
 
+// Flipbooks (Phase 4 X1): the frame on the clock, a frame's place in TMEM,
+// the grids TMEM cannot address, and the builder's rules
+static void test_fx_flipbook(void) {
+    const uint64_t sec = MATERIAL_FX_TIME_ONE;
+    CHECK(material_fx_flip_frame(12, 8, 0) == 0);
+    CHECK(material_fx_flip_frame(12, 8, sec / 12 - 1) == 0 && material_fx_flip_frame(12, 8, sec / 12 + 1) == 1);
+    CHECK(material_fx_flip_frame(12, 8, sec) == 12 % 8);
+    CHECK(material_fx_flip_frame(0, 8, sec) == 0 && material_fx_flip_frame(12, 1, sec) == 0);
+    CHECK(material_fx_flip_frame(255, 7, ~0ull - 3 * sec) == material_fx_flip_frame(255, 7, ~0ull - 10 * sec));   // 7 s: 255 * 7 frames
+    // 60 and 30 FPS: the same frame at the same moment
+    uint64_t t60 = 0, t30 = 0;
+    bool same = true;
+    for (int f = 0; f < 600; f++) {
+        t60 += 2 * material_fx_time_units(1.0f / 60.0f);
+        t30 += material_fx_time_units(1.0f / 30.0f);
+        same &= material_fx_flip_frame(10, 6, t60) == material_fx_flip_frame(10, 6, t30);
+    }
+    CHECK(same);
+
+    CHECK(MATERIAL_FX_GRID_COLS(MATERIAL_FX_GRID(4, 2)) == 4 && MATERIAL_FX_GRID_ROWS(MATERIAL_FX_GRID(4, 2)) == 2);
+    CHECK(MATERIAL_FX_GRID(16, 16) == 0xFF && MATERIAL_FX_GRID(1, 1) == 0);
+    static const uint8_t constant_grid = MATERIAL_FX_GRID(3, 5);        // a constant expression for constants
+    CHECK(constant_grid == ((4 << 4) | 2));
+    // Run-time values: clamped to 1..16 (MATERIAL_FX_GRID(17, 1) with
+    // constants does not build: the negative array size)
+    volatile int cols = 17, rows = 0, ok = 6;
+    CHECK(MATERIAL_FX_GRID(cols, rows) == MATERIAL_FX_GRID(16, 1));
+    CHECK(MATERIAL_FX_GRID(ok, ok) == MATERIAL_FX_GRID(6, 6));
+    MaterialFxFlip f;
+    // 64x32 CI4 sheet of 4x2 frames of 16x16: rows of 32 bytes in TMEM
+    const uint8_t g42 = MATERIAL_FX_GRID(4, 2);
+    CHECK(material_fx_flip_at(&f, g42, 64, 32, 4, 32, 0) == MATERIAL_FX_FLIP_OK && f.w == 16 && f.h == 16 && f.offset == 0);
+    CHECK(material_fx_flip_at(&f, g42, 64, 32, 4, 32, 1) == MATERIAL_FX_FLIP_OK && f.offset == 8);
+    CHECK(material_fx_flip_at(&f, g42, 64, 32, 4, 32, 5) == MATERIAL_FX_FLIP_OK && f.offset == 16 * 32 + 8);
+    CHECK(material_fx_flip_at(&f, g42, 64, 32, 4, 32, 13) == MATERIAL_FX_FLIP_OK && f.offset == 16 * 32 + 8);   // modulo 8
+    // RGBA16: 4 texels make a word
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(8, 1), 32, 4, 16, 64, 3) == MATERIAL_FX_FLIP_OK && f.w == 4 &&
+          f.offset == 24);
+    // Refused, each with its reason: not dividing, frames off a TMEM word (8
+    // CI4 texels: 4 bytes), an odd frame height with two rows, an unknown depth
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(3, 1), 64, 32, 4, 32, 0) == MATERIAL_FX_FLIP_DIVIDE && f.w == 0);
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(8, 1), 64, 32, 4, 32, 0) == MATERIAL_FX_FLIP_WORD);
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(2, 2), 32, 30, 8, 32, 0) == MATERIAL_FX_FLIP_ODD_ROWS);
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(2, 1), 32, 15, 8, 32, 1) == MATERIAL_FX_FLIP_OK && f.offset == 16);   // one row: any height
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(2, 1), 32, 32, 32, 128, 0) == MATERIAL_FX_FLIP_DEPTH);
+    // One column starts at the texture's own address: any width (a 12-texel
+    // CI4 sheet is 6 bytes a row in RDRAM), as one row takes any height
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(1, 4), 12, 48, 4, 8, 3) == MATERIAL_FX_FLIP_OK && f.w == 12 &&
+          f.offset == 36 * 8);
+    CHECK(material_fx_flip_at(&f, MATERIAL_FX_GRID(1, 1), 12, 7, 4, 8, 0) == MATERIAL_FX_FLIP_OK && f.offset == 0);
+
+    // The builder: a flipbook drops mipmaps; no fps, no grid
+    Mesh m;
+    mesh_init(&m);
+    int a = mesh_add_material_fx(&m, MATERIAL_TEX(2), &MATERIAL_FX_DEF(.flags = MATERIAL_FX_MIPMAP,
+                                                                        .flip_grid = MATERIAL_FX_GRID(4, 2), .flip_fps = 12));
+    int b = mesh_add_material_fx(&m, MATERIAL_TEX(2), &MATERIAL_FX_DEF(.flip_grid = MATERIAL_FX_GRID(4, 2)));
+    const MaterialFx *ra = mesh_material_fx(&m, a), *rb = mesh_material_fx(&m, b);
+    CHECK(ra && ra->flags == 0 && ra->flip_fps == 12 && ra->flip_grid == MATERIAL_FX_GRID(4, 2));
+    CHECK(rb && rb->flip_grid == 0 && rb->flip_fps == 0);
+    mesh_cleanup(&m);
+}
+
 void run_material_fx_tests(void) {
+    RUN_TEST(test_fx_flipbook);
     RUN_TEST(test_fx_time_units);
     RUN_TEST(test_fx_time_frame_rates);
     RUN_TEST(test_fx_phase);

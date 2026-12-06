@@ -518,12 +518,13 @@ No Z-fighting in any view, in either mode.
 | **scroll** | water, lava, clouds, a conveyor belt, a waterfall | the tile's origin moves with the engine's effect clock: the same texels, no vertex rewritten, no reload |
 | **detail texture** | close-up grain on a magnified texture; with both scrolling, two layers of water sliding over each other | a second texture on TILE1 at its own scale (and scroll), multiplied over the first in the RDP's 2-cycle mode |
 | **mipmaps** | ground and walls that run into the distance without shimmering | the sprite's mip levels on TILE0.., the RDP picks and blends two levels per pixel (trilinear), 2-cycle mode |
+| **flipbook** (Phase 4 X1) | an animated surface: a screen, a sign, fire in a grate, a waterfall's frames, caustics | the texture is a sheet of equal frames, resident whole; TILE0 is pointed at the frame the effect clock shows: no load per frame, no vertex rewritten ([Flipbooks](#flipbooks-phase-4-x1)) |
 
 A material without effects draws exactly as before: its groups take the same path, with the same RDP commands (Bench = Mesh's golden captures), and none of this code runs. An effect material's groups go through the cold mode helper (as translucent and decal groups do) and through a cold bind at each draw; the per-triangle code is unchanged.
 
 ### The API
 
-`MaterialFx` (`mesh.h`, 16 bytes) holds a material's effects; build it with `MATERIAL_FX_DEF(...)` (every field not named at its default: no scroll, no detail, no mipmaps) and add the material with `mesh_add_material_fx()` instead of `mesh_add_material()`. The record is copied; `mesh_finalize()` puts it in the mesh's geometry block after the materials. Build it with `MATERIAL_FX_DEF(...)`, as a `Material` with its initialisers: a record filled field by field on the stack holds the toolchain's 0xFE pattern in every field not set (a scroll of −258 units in each rate), and debug builds assert on its flags or reserved bytes with that advice.
+`MaterialFx` (`mesh.h`, 16 bytes) holds a material's effects; build it with `MATERIAL_FX_DEF(...)` (every field not named at its default: no scroll, no detail, no mipmaps, no flipbook) and add the material with `mesh_add_material_fx()` instead of `mesh_add_material()`. The record is copied; `mesh_finalize()` puts it in the mesh's geometry block after the materials. Build it with `MATERIAL_FX_DEF(...)`, as a `Material` with its initialisers: a record filled field by field on the stack holds the toolchain's 0xFE pattern in every field not set (a scroll of −258 units in each rate), and debug builds assert on its unknown flags with that advice.
 
 | Field / call | Meaning |
 |---|---|
@@ -532,6 +533,7 @@ A material without effects draws exactly as before: its groups take the same pat
 | `.detail_scale` | detail texels per base texel as a power of two, −10..5: 2 means four detail texels per base texel (a 32×32 detail repeats every 8 base texels) |
 | `.detail_scroll_s`, `.detail_scroll_t` | the detail's scroll, in its own texels per second |
 | `.flags` `MATERIAL_FX_MIPMAP` | draw the base texture's mip levels (its sprite built with `--mipmap BOX`) |
+| `.flip_grid`, `.flip_fps` | a flipbook (Phase 4 X1): the base texture is a sheet of `MATERIAL_FX_GRID(cols, rows)` frames (1..16 each: constants outside that range stop the build, run-time values are clamped and logged once) shown at `flip_fps` frames a second (1..255; 0: none), row by row, looping ([Flipbooks](#flipbooks-phase-4-x1)) |
 | `mesh_add_material_fx(mesh, mat, &fx)` | adds a textured material with effects; returns its index |
 | `mesh_set_material_fx(mesh, i, mat, &fx)` | replaces a material and its effects, before or after `mesh_finalize()`, on a material added with effects (its record's room is reserved at finalize); false otherwise |
 | `mesh_material_fx(mesh, i)` | the record a material draws with, or NULL |
@@ -592,6 +594,34 @@ mesh_set_material_fx(&field, 0, mat, &fx);
 
 A record that changes makes the bind set every effect material's tiles again in that frame (the tile cache below keys on a generation that any record change bumps); the same record written again, as when a material is read back and tinted (`mesh_set_material()` on a copy of `mesh->materials[i]`, the demo's LOD tints), changes nothing and costs nothing.
 
+### Flipbooks (Phase 4 X1)
+
+**What they are for:** a mesh surface that plays frames, as billboards and particles already do with sheets ([SPRITE_ANIM.md](SPRITE_ANIM.md)): a monitor, a sign, flames in a grate, a waterfall or caustics drawn as frames. The material's texture is a sheet of equal frames in a grid; the mesh's texture coordinates span **one frame** (0..frame width × 0..frame height); the effect clock picks the frame.
+
+```c
+#include "../render/mesh.h"
+
+#define SCREEN_SLOT 11      // a 64x32 CI4 sheet of 4x2 frames of 16x16 (rom:/screen.sprite, loaded there)
+
+static Mesh monitor;
+
+static void monitor_build(void) {
+    mesh_init(&monitor);
+    int screen = mesh_add_material_fx(&monitor, MATERIAL_TEX(SCREEN_SLOT),
+                                      &MATERIAL_FX_DEF(.flip_grid = MATERIAL_FX_GRID(4, 2), .flip_fps = 8));
+    mesh_begin_group(&monitor, screen);
+    // ... the screen's quad, texture coordinates 0..16 x 0..16: one frame ...
+    mesh_end_group(&monitor);
+    mesh_finalize(&monitor);
+}
+```
+
+- **How it is drawn.** The sheet is bound whole through the TMEM owner like any effect material's texture (one load a frame at most, whatever frame shows), and TILE0 is set at the frame: its TMEM address moved to the frame's first texel (rows down by the frame's height times the sheet's TMEM row pitch, across by its width), the sheet's row pitch kept, the tile's size the frame's. A frame of power-of-two size repeats within itself (a scroll on the same material scrolls within the frame); any other size is clamped at the frame's edges, so no texel of a neighbouring frame shows, bilinear filtering included. The tiles are set once per material and frame (the effect's tile cache keys on the clock's time), in the cold tile code (`fx_set_flip_tile()`, `texture_fx.c`); the frame is `material_fx_flip_frame()` and its place `material_fx_flip_at()` (pure, `material_fx.c`, host-tested: 60 and 30 FPS show the same frame at the same moment).
+- **What the grid must be.** It divides the sheet exactly; with more than one column a frame must start on a TMEM word (8 bytes: its width a multiple of 16 texels in a 4-bit format, 8 in an 8-bit one, 4 in a 16-bit one); with more than one row a frame's height must be even (TMEM interleaves odd rows, so a tile starts on an even one); the sheet must fit TMEM whole (texture.h's sheets larger than TMEM are bound a part at a time, which this does not do). A grid that breaks a rule draws the whole sheet, and the log says which rule and what it asks for, once per rule (`texture_fx: slot 11 (64x32, 4-bit) as a flipbook of 8 x 1 frames: a frame 8 texels wide does not start on 8 bytes of TMEM ...`; `material_fx_flip_at()` returns the reason, host-tested).
+- **Combinations.** With scroll (within the frame) and a detail texture: yes. With mipmaps: the mipmaps are dropped at `mesh_add_material_fx()` (logged once; each level's frame would have to start on a TMEM word too). RGBA32 materials draw without effects ([TEXTURES.md](TEXTURES.md#how-the-drawers-use-them)).
+- **Mesh files.** The record's two former reserved bytes hold the grid and the rate; MSH1 files still require them zero (`mesh_load.c`), so a runtime mesh cannot ask for a flipbook yet: `tools/mesh_build.py` and the loader need a key for it (a later stage). Build such a material in C. A loaded mesh's material takes one after `mesh_load()` through `mesh_set_material_fx()` only when the file gave that material an effect, so that its record exists (`"repeat": true` is enough; the material's other effects go into the same record): on a plain material the call asserts (debug builds) and returns false, as for any effect (host-tested in `test_material_fx.c`, `test_fx_flipbook`).
+- **Cost:** what a scrolled material costs (the tiles once per material and frame, the mode bits per draw): Bench = Formats' variant 24, in ares +25 µs per draw against the same boxes with a plain CI4 material (S11b's scroll: +25 µs in ares, +18 µs on the console), one upload a frame for the sheet; **to be measured on the console**.
+
 ### The effects' clock
 
 Every scroll runs on one engine-wide clock (`material_fx.h`), kept in fixed point (2⁻³² s units, built from each frame's `dt` by its bits, without a float-to-integer conversion: the S7a rule), so a scroll is at the same position at 60 FPS, at 30 FPS and over uneven frames (host-tested: 600 frames of 1/60 s, 300 of 1/30 s and a mix with hitches reach the same clock and the same tile origin), and its position, rate × time modulo the texture's size, is exact however long the game runs and wraps at the texture's period with no jump.
@@ -628,6 +658,8 @@ The RDP takes a tile's origin in quarter texels (SET_TILE_SIZE's 10.2 fixed poin
 | **Detail + scroll on both** | drawn (4) | drawn, translucent (5; the pond) | expected | drawn (5; the pond) | expected | dropped |
 | **Mipmaps + scroll** | expected | expected | expected | expected | expected | dropped |
 | **Mipmaps + detail** | the detail is dropped: libdragon's mode API has no combiner for both (the level blend takes the first cycle the detail needs) |||||| 
+| **Flipbook** (1-cycle; Phase 4 X1) | drawn (Bench = Formats 24) | expected | expected | expected | expected | expected |
+| **Flipbook + mipmaps** | the mipmaps are dropped (each level's frame would have to start on a TMEM word too) ||||||
 
 "Dropped" means: `mesh_add_material_fx()` drops that part and keeps the rest, and debug builds log it once (`mesh_add_material_fx: ...`); `tools/mesh_build.py` refuses the combination in a mesh file. Other cases that draw without what cannot be drawn, each logged once by the bind (`texture_fx: ... (logged once)`), never garbage: a detail slot that is empty, a detail and a base not both colour-indexed (one TLUT mode for both tiles), a pair that never fits TMEM, a base sprite the owner cannot place (a sheet bound in parts, RGBA32, texparms of its own: drawn plain), a sprite without mip levels under `MATERIAL_FX_MIPMAP`, a side that is not a power of two (clamped there, not repeated or scrolled). Effects on an untextured material, or a mesh file's textured material whose texture does not resolve, are dropped whole.
 
@@ -647,7 +679,8 @@ Every step of Bench = Material was drawn with the RDP validator on in ares, in t
 
 | Name | Where | Default | Effect |
 |---|---|---|---|
-| `MaterialFx` fields | `mesh.h`; JSON `scroll`, `detail`, `mipmap`, `repeat` | none | the effects |
+| `MaterialFx` fields | `mesh.h`; JSON `scroll`, `detail`, `mipmap`, `repeat` (a flipbook only in C) | none | the effects |
+| `MATERIAL_FX_GRID(cols, rows)`, `.flip_fps` | `mesh.h` | none | a flipbook's grid (1..16 each) and frames per second (Phase 4 X1) |
 | `MATERIAL_FX_RATE_ONE` | `mesh.h` | 16 | rate units per texel per second (the record's and MSH1's format: not a tunable) |
 | `MATERIAL_FX_DETAIL_SCALE_MIN`, `_MAX` | `mesh.h` | −10, 5 | the detail scale's range (the RDP's tile shift) |
 | `material_fx_time_pause()`, `_set()` | `material_fx.h` | running, 0 at each `scene_init()` | the effects' clock |
