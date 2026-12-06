@@ -2,7 +2,7 @@
 // against Tiny3D and what each costs on the frame's three clocks: the CPU's
 // work, the RSP span (engine/rsp_span.h, with its status sampler running) and
 // the RDP's busy time. Boot-only, and only in a boot benchmark built with
-// Tiny3D on: make BENCH=1 BENCH_KIND=T3D T3D=1 (the Makefile raises the Tiny3D
+// Tiny3D on: make BENCH=1 BENCH_KIND=T3D (the Makefile raises the Tiny3D
 // module's MODEL_FRAME_MATRICES to 256 and MODEL_PASSES_PER_FRAME to 16 for
 // it, turns the sampler on, and sets ENGINE_BENCH_T3D, which this file and
 // the kind's line test: no other build has any of it). param = variant*1000 +

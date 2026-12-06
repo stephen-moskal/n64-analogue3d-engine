@@ -1,6 +1,6 @@
 # Render Paths: the CPU Path and Tiny3D
 
-The engine draws 3-D geometry in two ways. The **CPU path** (`src/render/`, always built) transforms and lights vertices on the VR4300 and hands triangles to the RDP; it is what every scene of the demo uses. **Tiny3D** ([HailToDodongo/tiny3d](https://github.com/HailToDodongo/tiny3d), MIT: a ROM built with it carries its notice, [THIRD_PARTY.md](THIRD_PARTY.md)) moves transform, lighting and triangle setup to the RSP; it is an optional second path that a game switches on at build time, and a scene may draw with both in one frame. This guide says what each costs, when to use which and how. It is written stage by stage through Phase 4 ([ROADMAP_v2.md](ROADMAP_v2.md) §8): the sections marked *to come* name the stage that writes them.
+The engine draws 3-D geometry in two ways. The **CPU path** (`src/render/`, always built) transforms and lights vertices on the VR4300 and hands triangles to the RDP; every scene of the demo draws with it, the shrine valley its relic only. **Tiny3D** ([HailToDodongo/tiny3d](https://github.com/HailToDodongo/tiny3d), MIT: a ROM built with it carries its notice, [THIRD_PARTY.md](THIRD_PARTY.md)) moves transform, lighting and triangle setup to the RSP; it is an optional second path that a game switches on at build time (the demo has it on by default: it boots into the valley, drawn with Tiny3D), and a scene may draw with both in one frame. This guide says what each costs, when to use which and how. It is written stage by stage through Phase 4 ([ROADMAP_v2.md](ROADMAP_v2.md) §8): the sections marked *to come* name the stage that writes them.
 
 **Status (Phase 4 T1–T4):** the build switch, the engine module `src/model/` (a pass of Tiny3D drawing inside the engine's frame, the camera and the sun bridged, per-frame matrices) and the example game `examples/t3d/` (T1); the three clocks of a frame and the cost table, [section 3](#3-budgeting-a-frame-on-three-clocks) (T2); models from Blender built into Tiny3D's model files (`.t3dm`) by the asset pipeline, [section 7](#7-asset-pipelines) (T3); the model API, [MODELS.md](MODELS.md): models loaded, drawn, lit and fogged through the module, with the scene's point lights and fog bridged, translucent parts, scrolling textures and scene objects (T4: verified on the console 2026-12-05). The example draws its lantern and water pane through that API.
 
@@ -20,7 +20,7 @@ Each figure says where it comes from:
 
 | | CPU path (`src/render/`) | Tiny3D (`src/model/` + Tiny3D) |
 |---|---|---|
-| **Built** | always | only with `make T3D=1` or `GAME_T3D := 1` in a game's `game.mk` ([4](#4-switching-tiny3d-on)) |
+| **Built** | always | only when the build switches it on: `make T3D=1`, or the game's default (`GAME_T3D_DEFAULT := 1` in its `game.mk`, the demo's: off with `make T3D=0`), or `GAME_T3D := 1` ([4](#4-switching-tiny3d-on)) |
 | **Transform, lighting, culling, triangle setup** | the CPU: a vertex cache per face group, lighting per face group or per vertex, back faces culled on the CPU, `rdpq_triangle()` | the RSP (Tiny3D's microcode): the CPU writes one command per object, a matrix and a block replay |
 | **Rasterising** | the RDP | the RDP, the same fill cost |
 | **Lighting** | Blinn-Phong: ambient, the sun, up to 4 point lights, a specular highlight; flat per face group or smooth per vertex, per material | diffuse only, per vertex: an ambient colour and up to 7 directional or point lights. The module bridges the scene's ambient, sun, point lights and fog ([MODELS.md](MODELS.md) sections 6 and 7) |
@@ -98,7 +98,7 @@ The hold can be ended at the frame's start, which removes the first term (128 pi
 
 The **RSP span** is the time from the RSP starting a frame's commands to finishing them ([PROFILING.md](PROFILING.md#the-rsp-span-the-rsps-clock)). On the console it is, to within 0.2 ms, the sum the rule is about: the RSP's time before the first release plus the RDP's busy time. It is therefore the one number to watch beside the CPU's, and it is not the RSP's work: that is not separable from it with this instrument. Debug builds only (`ENGINE_RSP_SPAN`, [CONFIG.md](CONFIG.md)).
 
-Bench = T3D (`make BENCH=1 BENCH_KIND=T3D T3D=1`) prints a `BENCH_T3D` row per step with all three (header `BENCH_T3D_HDR`). Read `rsp_avg_ms` (the span) and `rdp_avg_ms`; their difference is the time before the first release. `rsp_start_wait_ms` is the wait at the frame's start; `rsp_rest_ms` is the span less that wait, so it still contains the RDP's time. `limit` names the highest clock, `rule` whether each is under 13.3 ms (-1 when one is not measured). The steps' CPU figures include the status sampler, which costs Tiny3D 0.16 ms a frame and the CPU path 2.7 ms: take CPU costs from the two steps without it, `19064` (CPU path) and `17064` (Tiny3D). The span's own marks cost 0.03 ms of CPU a frame (`16064` against `17064`) [console, T2].
+Bench = T3D (`make BENCH=1 BENCH_KIND=T3D`, the demo with Tiny3D) prints a `BENCH_T3D` row per step with all three (header `BENCH_T3D_HDR`). Read `rsp_avg_ms` (the span) and `rdp_avg_ms`; their difference is the time before the first release. `rsp_start_wait_ms` is the wait at the frame's start; `rsp_rest_ms` is the span less that wait, so it still contains the RDP's time. `limit` names the highest clock, `rule` whether each is under 13.3 ms (-1 when one is not measured). The steps' CPU figures include the status sampler, which costs Tiny3D 0.16 ms a frame and the CPU path 2.7 ms: take CPU costs from the two steps without it, `19064` (CPU path) and `17064` (Tiny3D). The span's own marks cost 0.03 ms of CPU a frame (`16064` against `17064`) [console, T2].
 
 ### The cost table
 
@@ -192,10 +192,28 @@ A scene drawn from a model's recorded blocks releases libdragon's hold early, so
 
 ```sh
 libdragon make GAME=examples/t3d                 # the example: Tiny3D always on -> t3d-debug.z64
-libdragon make T3D=1                             # any game with Tiny3D on -> engine-debug-t3d.z64
+libdragon make                                   # the demo: Tiny3D on by default -> engine-debug.z64 (boots into the valley)
+libdragon make T3D=0                             # the demo without it -> engine-debug-plain.z64 (boots into the Showcase)
+libdragon make GAME=examples/minimal T3D=1       # a game whose default is off, with it -> minimal-debug-t3d.z64
 ```
 
-A game whose code draws with Tiny3D says so in its `game.mk`; the example's:
+The switch has three settings, and a game's `game.mk` chooses what a build without `T3D` on its command line gets:
+
+| In the game's `game.mk` | `make` | `make T3D=1` | `make T3D=0` |
+|---|---|---|---|
+| nothing (`examples/minimal`, a new game) | off | on, `-t3d` | off (the same build as `make`) |
+| `GAME_T3D_DEFAULT := 1` (the demo) | on | on (the same build as `make`) | off, `-plain` |
+| `GAME_T3D := 1` (`examples/t3d`) | on | refused: always on | refused: no build without it |
+
+**The rule for the names:** a build with the game's default has no suffix; one switched away from it builds beside it, `-t3d` when switched on, `-plain` when switched off (`T3D_KEEP=1`: `-t3dkeep`). `GAME_T3D_DEFAULT` is for a game that draws with Tiny3D but keeps a build without it, as the demo does: its scenes on Tiny3D are compiled only `#if ENGINE_T3D`, and its CPU-path scenes work in both. The demo's:
+
+```make src/scenes/game.mk
+GAME_T3D_DEFAULT := 1
+```
+
+It goes first in the `game.mk`, before any line that names `$(BUILD_DIR)` or `$(DEBUG_FS)`: the build folder's name depends on it, and the Makefile stops when a `GAME_DEBUG_ASSETS` file lies outside the variant's `$(DEBUG_FS)`.
+
+A game whose code draws with Tiny3D in every build says so with `GAME_T3D`; the example's:
 
 ```make examples/t3d/game.mk
 # The game draws with Tiny3D (example_scene.c): the module src/model/ and the
@@ -208,12 +226,14 @@ What switching it on does (the Makefile, "Tiny3D"):
 
 - `ENGINE_T3D` is 1 (0 otherwise), and the engine's module `src/model/` is compiled, into an archive (`<build>/model/libmodel.a`). Without Tiny3D it is not built, and no engine file outside it may name it except inside `#if ENGINE_T3D` (`tools/check_boundary.sh`, rule 6).
 - Tiny3D's headers (`external/tiny3d/src`) are on the include path of `src/model/` and of the game's own files only. In the engine, only `src/model/model_t3d.h` includes them (rule 5); a game includes `model/model.h`.
-- Tiny3D is built by `tools/t3d_build.sh` ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)) and linked before libdragon. Tiny3D and the module are archives, so the linker takes what the game calls and nothing else: a game with Tiny3D on that never calls it gets the image it has without Tiny3D (CI checks it: `tools/layout_twin.py --identical` on the demo built both ways). Tiny3D's particle API (`tpx_*`) and its RSP program are linked only when a game calls them.
+- Tiny3D is built by `tools/t3d_build.sh` ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)) and linked before libdragon. Tiny3D and the module are archives, so the linker takes what the game calls and nothing else: a game with Tiny3D on that never calls it gets the image it has without Tiny3D (CI checks it: `tools/layout_twin.py --identical` on the minimal example built both ways). Tiny3D's particle API (`tpx_*`) and its RSP program are linked only when a game calls them.
 - Tiny3D's code and data are linked last in each section (`src/engine/tail.ld`), and the module reads the engine's frame state through inline readers (`engine_frame_serial_inline()` and two more), so it links no engine function a game without it does not. The engine's pinned render path and anchored data keep their places, every engine and game function its address, and every variable its D-cache colour, except a few cold libm functions that Tiny3D's references make the linker take in another order ([8](#8-limits-costs-troubleshooting), [HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)).
 
-**Where the builds go.** `T3D=1` from the command line gives the build a directory and ROM of its own, so a game's builds with and without Tiny3D exist side by side: `build/debug-t3d/` and `engine-debug-t3d.z64` for the demo (`-bench-t3d` with `BENCH=1`, and so on), `build/games/<name>/debug-t3d/` for another game. A game with `GAME_T3D := 1` has no build without Tiny3D, so its directories and ROMs keep their usual names (`build/games/t3d/debug/`, `t3d-debug.z64`); `T3D=0` or `T3D=1` on its command line, or `T3D_KEEP=1`, stops with an error that says so. Switching `GAME_T3D` in a `game.mk` rebuilds that game (the options stamp records it, as `SND_OPUS`). Tiny3D itself builds once into `build/t3d/libt3d.a`, shared by every game and variant.
+**Where the builds go.** A build switched away from the game's default gets a directory and ROM of its own, so a game's builds with and without Tiny3D exist side by side: for the demo `build/debug/` and `engine-debug.z64` (Tiny3D) beside `build/debug-plain/` and `engine-debug-plain.z64` (`make T3D=0`; `-bench-plain`, `-tour-plain` and so on with the boot modes); for a game whose default is off `build/games/<name>/debug/` beside `build/games/<name>/debug-t3d/` (`make T3D=1`). A game with `GAME_T3D := 1` has no build without Tiny3D, so its directories and ROMs keep their usual names (`build/games/t3d/debug/`, `t3d-debug.z64`); `T3D=0` or `T3D=1` on its command line, or `T3D_KEEP=1`, stops with an error that says so. In any game, `T3D_KEEP=1`, `BENCH_KIND=T3D` and the demo's `VALLEY=1` need Tiny3D: with `T3D=0` they stop with an error. Switching `GAME_T3D` or `GAME_T3D_DEFAULT` in a `game.mk` rebuilds that game (the options stamp records whether Tiny3D is on, as `SND_OPUS`). Tiny3D itself builds once into `build/t3d/libt3d.a`, shared by every game and variant.
 
-**The submodule.** Tiny3D is the git submodule `external/tiny3d`, pinned by commit (`2f509c4`, v1.0.0, 2026-11-25): `git clone --recurse-submodules`, or `git submodule update --init external/tiny3d` in a checkout made without it ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)). A build with Tiny3D on in a checkout without it stops with that command. A new Tiny3D commit is taken between waves, never in a stage: the module, the example and `tools/layout_twin.py`'s report are checked against it then.
+**What the demo's default costs** (2026-12-06, the tree of stage V1; the `T3D=0` build is the demo of before, its code byte for byte the same): the release ROM 944 KB with Tiny3D against 688 KB without (the valley's model and textures, Tiny3D, the module), static RAM 972 against 868 KB of the 1,024 KB budget (`tools/rom_budget.py` in CI; 980 KB with the whole module linked, `T3D_KEEP=1`), and the valley holds 296 KB of heap while it runs (the `VALLEY_META` row's `heap_scene`; 1,085 KB of heap in use after its first init at boot). In the tour's stops the valley ends at 1,181,648 B of heap in use against the Showcase's 1,155,552 B, and the tour's peak stays the Showcase's menu, 1,253,768 B (`TOUR_HEAP` rows, ares). Against the `T3D=0` build the default's pinned code and data are where they were, but the valley and the module it links moved most cold code and data (`tools/layout_twin.py` in CI: 3,028 of 3,365 symbols at another address); on the console on 2026-12-06 the demo built with Tiny3D ran Bench = All, Audio and UI (52 steps) within −0.5 to +1.2 % of the plain anchor of the same sitting ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · X1, M1 and H1").
+
+**The submodule.** Tiny3D is the git submodule `external/tiny3d`, pinned by commit (`2f509c4`, v1.0.0, 2026-11-25): `git clone --recurse-submodules`, or `git submodule update --init external/tiny3d` in a checkout made without it ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)). A build with Tiny3D on in a checkout without it stops with that command, and for a game whose default is on adds `make T3D=0`, the build without it. A new Tiny3D commit is taken between waves, never in a stage: the module, the example and `tools/layout_twin.py`'s report are checked against it then.
 
 ### The example: one scene, both paths
 
@@ -325,9 +345,10 @@ The engine records each frame into an rspq queue and submits it at the end ([ENG
 
 | Name | Default | What it sets |
 |---|---|---|
-| `T3D` | `0` | `1`: Tiny3D on for this build (make's command line), own build directory and ROM (`-t3d`) |
+| `T3D` | the game's default | make's command line: `1` Tiny3D on, `0` off for this build; a build switched away from the game's default has its own build directory and ROM (`-t3d` on, `-plain` off) |
 | `GAME_T3D` | `0` | `1` in a game's `game.mk`: the game draws with Tiny3D, always on |
-| `T3D_KEEP` | `0` | `1` with `T3D=1`: the module's functions linked though nothing calls them (`-t3dkeep`; `T3D_KEEP_SYMBOLS` in the Makefile, checked against the module's public headers in CI): a measurement build, the twin `tools/layout_twin.py` and the console compare. Not for a `GAME_T3D` game, which links what it calls |
+| `GAME_T3D_DEFAULT` | `0` | `1` in a game's `game.mk` (first in it): Tiny3D on unless the command line says `T3D=0`, which builds the game without it (`-plain`). The demo's: it boots into the valley, drawn with Tiny3D, and its `T3D=0` build into the Showcase |
+| `T3D_KEEP` | `0` | `1` in a build with Tiny3D on (the demo's default, or `T3D=1`): the module's functions linked though nothing calls them (`-t3dkeep`; `T3D_KEEP_SYMBOLS` in the Makefile, checked against the module's public headers in CI): a measurement build, the twin `tools/layout_twin.py` and the console compare. Not for a `GAME_T3D` game, which links what it calls |
 | `MODEL_FRAME_MATRICES` | `128` | matrix slots per frame (64 bytes each, `MODEL_RING_DEPTH` frames of them) |
 | `MODEL_RING_DEPTH` | `ENGINE_FB_COUNT` (3) | frames of matrix slots; at least `ENGINE_FB_COUNT` − 1 |
 | `MODEL_PASSES_PER_FRAME` | `4` | `model_pass_begin()` calls per frame |

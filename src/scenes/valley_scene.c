@@ -36,7 +36,7 @@
 // the camera's feet on it: walls and the steep upper slopes stop it, the
 // stairs do not.
 //
-// make T3D=1 VALLEY=1 boots into the scene's measured tour (tour_update():
+// make VALLEY=1 boots into the scene's measured tour (tour_update():
 // VALLEY rows with the frame's three clocks per view, a picture of each),
 // the pattern for measuring a large scene unattended (docs/LARGE_SCENES.md).
 //
@@ -128,7 +128,7 @@ static const WalkerDef walker = WALKER_DEF(
     .slope_slack = STEP_SLACK, .max_drop = STEP_SLACK, .slide = WALKER_SLIDE_AXES,
     .steep = WALKER_STEEP_ALONG_STEP, .iterations = 1);
 
-// The boot tour (make T3D=1 VALLEY=1)
+// The boot tour (make VALLEY=1)
 #define SETTLE_S     15.0f              // the console runs slower for its first seconds (D32)
 #define VIEW_SETTLE  60                 // frames a view is shown before it is measured
 #define VIEW_MEASURE 240                // frames measured
@@ -355,7 +355,7 @@ static void free_camera(Scene *scene, float dt) {
     move_camera(scene, &in, dt);
 }
 
-// The scripted walk (make T3D=1 VALLEY=1, after the views): the walker driven
+// The scripted walk (make VALLEY=1, after the views): the walker driven
 // from the mouth by a fixed list of inputs at a fixed step, WALK_STEPS_PER_FRAME
 // steps a frame, through the gate, along the walls, into a stair's cheek and
 // up a slope; then WALK_WANDER_STEPS of a wander drawn from a fixed sequence

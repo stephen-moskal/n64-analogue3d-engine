@@ -2,6 +2,8 @@
 #
 #   make                  debug build   -> engine-debug.z64  (asserts, RDP validator, profiler)
 #   make BUILD=release    release build -> engine.z64        (debug code compiled out)
+#                         The demo builds with Tiny3D (external/tiny3d) and boots into its
+#                         shrine valley; make T3D=0 is the demo without Tiny3D (below)
 #   make GAME=examples/minimal   another game on the same engine: the minimal example
 #                         -> minimal-debug.z64 / minimal.z64 (own build dir:
 #                         build/games/minimal; docs/GETTING_STARTED.md)
@@ -19,19 +21,25 @@
 #   make SHOWCASE=1       debug build that boots into the Showcase and runs its measured
 #                         tour once -> engine-debug-showcase.z64 (build/debug-showcase;
 #                         docs/SHOWCASE.md)
+#   make VALLEY=1         debug build that boots into the shrine valley and measures its
+#                         views (VALLEY rows, pictures; docs/SHOWCASE2.md), then switches
+#                         through the scenes -> engine-debug-valley.z64 (build/debug-valley)
 #
-# Tiny3D, the second render path (any game; docs/RENDER_PATHS.md):
-#   make T3D=1            compiles src/model/ and links Tiny3D (external/tiny3d, built by
-#                         tools/t3d_build.sh) -> engine-debug-t3d.z64 (own build dir:
-#                         build/debug-t3d), beside the build without it; the demo then
-#                         has its Tiny3D scene, the shrine valley (Debug > Scene = Valley)
-#   make T3D=1 VALLEY=1   ... that boots into the valley and measures its views (VALLEY
-#                         rows, pictures; docs/SHOWCASE2.md) -> engine-debug-valley-t3d.z64
-#   GAME_T3D := 1         in a game's game.mk: the game draws with Tiny3D, always on
-#                         (make GAME=examples/t3d -> t3d-debug.z64)
-#   make T3D=1 T3D_KEEP=1 ... and the module's functions linked though no code calls
+# Tiny3D, the second render path (any game; docs/RENDER_PATHS.md): T3D=1 switches it on,
+# T3D=0 off; left out, the game's default (GAME_T3D_DEFAULT in its game.mk: on for the
+# demo, off for a game that does not set it). A build with the game's default has no
+# suffix; one switched away from it builds beside it, in a directory and ROM of its own:
+#   make T3D=0            the demo without Tiny3D (no src/model/, no valley): the CPU path
+#                         alone, booting into the Showcase -> engine-debug-plain.z64
+#                         (build/debug-plain; -bench-plain, -tour-plain ... likewise)
+#   make GAME=examples/minimal T3D=1   a game whose default is off, with Tiny3D: compiles
+#                         src/model/ and links Tiny3D (built by tools/t3d_build.sh)
+#                         -> minimal-debug-t3d.z64 (build/games/minimal/debug-t3d)
+#   GAME_T3D := 1         in a game's game.mk: the game draws with Tiny3D, always on, no
+#                         T3D on its command line (make GAME=examples/t3d -> t3d-debug.z64)
+#   make T3D_KEEP=1       ... and the module's functions linked though no code calls
 #                         them (a game that never calls them links none of Tiny3D): the
-#                         twin of a game that draws with it, for the layout check
+#                         twin of a game that draws with all of it, for the layout check
 #                         (tools/layout_twin.py) -> engine-debug-t3dkeep.z64 (build/debug-t3dkeep)
 #
 # Engine measurement builds (any game):
@@ -76,18 +84,22 @@ TOUR_SUFFIX := $(if $(filter 1,$(TOUR)),-tour,)
 # views (SHOW rows) and sends a picture of it (src/scenes/showcase_scene.c).
 # Own directory and ROM too.
 SHOWCASE_SUFFIX := $(if $(filter 1,$(SHOWCASE)),-showcase,)
-# VALLEY=1 (with T3D=1): boots into the shrine valley, which measures each of
-# its views first (VALLEY rows, a picture of each; src/scenes/valley_scene.c).
-# Own directory and ROM too.
+# VALLEY=1 (the demo, with Tiny3D): boots into the shrine valley, which
+# measures each of its views first (VALLEY rows, a picture of each;
+# src/scenes/valley_scene.c). Own directory and ROM too.
 VALLEY_SUFFIX := $(if $(filter 1,$(VALLEY)),-valley,)
-# T3D=1: Tiny3D switched on from the command line (the build switch below,
-# "Tiny3D"). Own directory and ROM too, so that the same game's builds with
-# and without it exist side by side (a twin comparison needs both ROMs);
-# T3D_KEEP=1 too (-t3dkeep)
-T3D ?= 0
+# T3D: Tiny3D switched on (1) or off (0) from the command line; left out, the
+# game's default (the build switch below, "Tiny3D"). A build with the game's
+# default has no suffix; one switched away from it has its own directory and
+# ROM, -t3d (on) or -plain (off), so that the same game's builds with and
+# without Tiny3D exist side by side (a twin comparison needs both ROMs);
+# T3D_KEEP=1 has -t3dkeep. The default is the game's GAME_T3D_DEFAULT (or
+# GAME_T3D), set in its game.mk, which is read further down: until then these
+# are recursive, and they are fixed right after it ("The game")
 T3D_KEEP ?= 0
-T3D_SUFFIX := $(if $(filter 1,$(T3D)),-t3d$(if $(filter 1,$(T3D_KEEP)),keep),)
-VARIANT_SUFFIX := $(BENCH_SUFFIX)$(TOUR_SUFFIX)$(SHOWCASE_SUFFIX)$(VALLEY_SUFFIX)$(T3D_SUFFIX)
+t3d_default    = $(if $(filter 1,$(GAME_T3D) $(GAME_T3D_DEFAULT)),1,0)
+T3D_SUFFIX     = $(if $(filter 1,$(T3D_KEEP)),-t3dkeep,$(if $(filter-out $(t3d_default),$(strip $(T3D))),$(if $(filter 1,$(T3D)),-t3d,-plain)))
+VARIANT_SUFFIX = $(BENCH_SUFFIX)$(TOUR_SUFFIX)$(SHOWCASE_SUFFIX)$(VALLEY_SUFFIX)$(T3D_SUFFIX)
 
 SOURCE_DIR = src
 
@@ -121,8 +133,15 @@ SOURCE_DIR = src
 #                      into its debug ROMs only (the demo: its benchmark's extra data)
 #   GAME_T3D           1: the game draws with Tiny3D, which is then always on for it
 #                      (the build switch below, "Tiny3D")
+#   GAME_T3D_DEFAULT   1: Tiny3D is on unless the command line says T3D=0 (the demo:
+#                      its valley is drawn with it, and its T3D=0 build, -plain, is the
+#                      game without the valley); 0 or unset: off unless it says T3D=1.
+#                      Set it (with :=) before any line of the game.mk that names
+#                      $(BUILD_DIR) or $(DEBUG_FS): the build directory's name depends on it
 #   MODEL_SCALE        engine units per Blender unit of its Tiny3D models (default 64;
 #                      "Tiny3D models" below, docs/ASSET_PIPELINE.md)
+# The game.mk is read before libdragon's n64.mk: n64.mk's variables (N64_MKSPRITE,
+# N64_AUDIOCONV ...) belong in its recipes, which make expands later.
 GAME ?= demo
 game_error = $(error GAME=$(GAME): $(1))
 ifeq ($(strip $(GAME)),)
@@ -155,8 +174,6 @@ $(call game_error,a game's directory is named with letters$(comma) digits$(comma
 endif
 endif
 
-BUILD_DIR = $(GAME_BUILD)/$(BUILD)$(VARIANT_SUFFIX)
-
 # Two game directories with the same last part would share build/games/<name>/
 # (its converted assets: one game's would ship in the other's ROM). The folder
 # remembers whose it is (written below, once every check has passed)
@@ -169,27 +186,40 @@ endif
 endif
 endif
 
+# The variant's build directory, and in it the debug-only data, built under
+# $(DEBUG_FS)/ instead of the game's asset output: a debug ROM packs a staging
+# copy of the asset output plus these files (GAME_DEBUG_ASSETS), a release ROM
+# packs the asset output alone. Recursive while the game's settings are read
+# (its GAME_T3D_DEFAULT names the directory), fixed after them
+BUILD_DIR = $(GAME_BUILD)/$(BUILD)$(VARIANT_SUFFIX)
+DEBUG_FS  = $(BUILD_DIR)/fs-debug
+DFS_STAGE = $(BUILD_DIR)/fs-stage
+
+# The game's settings, before libdragon's n64.mk, whose rules name the build
+# directory: the game's default for Tiny3D is part of the directory's name
+ifeq ($(GAME),demo)
+include $(GAME_DIR)/game.mk
+else
+-include $(GAME_DIR)/game.mk
+endif
+VARIANT_SUFFIX := $(VARIANT_SUFFIX)
+BUILD_DIR      := $(BUILD_DIR)
+DEBUG_FS       := $(DEBUG_FS)
+DFS_STAGE      := $(DFS_STAGE)
+
 # libdragon APIs still marked "preview" are allowed, but each use warns, so
 # the engine's dependence on unstable API stays visible (0 = error, 2 = silent).
 LIBDRAGON_PREVIEW = 1
 
 include $(N64_INST)/include/n64.mk
 
-# Debug-only data, built under $(DEBUG_FS)/ instead of the game's asset
-# output: a debug ROM packs a staging copy of the asset output plus these
-# files (GAME_DEBUG_ASSETS), a release ROM packs the asset output alone
-DEBUG_FS  := $(BUILD_DIR)/fs-debug
-DFS_STAGE := $(BUILD_DIR)/fs-stage
-
-# The game's settings, then the defaults for what it leaves unset. Where its
-# converted assets go: the demo's into filesystem/ (as always), another
-# game's into build/games/<name>/filesystem/, shared by its variants; that
-# folder is the root of the game's ROM filesystem (rom:/)
+# The defaults for what the game's settings leave unset. Where its converted
+# assets go: the demo's into filesystem/ (as always), another game's into
+# build/games/<name>/filesystem/, shared by its variants; that folder is the
+# root of the game's ROM filesystem (rom:/)
 ifeq ($(GAME),demo)
-include $(GAME_DIR)/game.mk
 GAME_FS := filesystem
 else
--include $(GAME_DIR)/game.mk
 GAME_FS := $(GAME_BUILD)/filesystem
 N64_MKDFS_ROOT := $(GAME_FS)
 endif
@@ -200,11 +230,20 @@ GAME_SRCS         ?= $(wildcard $(GAME_DIR)/*.c $(GAME_DIR)/*/*.c)
 GAME_ASSETS       ?= $(GAME_DIR)/assets
 GAME_DEBUG_ASSETS ?=
 GAME_T3D          ?= 0
+GAME_T3D_DEFAULT  ?= 0
+# A game.mk that named $(DEBUG_FS) before it set GAME_T3D_DEFAULT built its
+# debug files for another variant's directory
+ifneq ($(filter-out $(DEBUG_FS)/%,$(GAME_DEBUG_ASSETS)),)
+$(error GAME_DEBUG_ASSETS: $(firstword $(filter-out $(DEBUG_FS)/%,$(GAME_DEBUG_ASSETS))) is not under $(DEBUG_FS)/ (in the game.mk, set GAME_T3D_DEFAULT before any line that names $$(DEBUG_FS)))
+endif
 
 # ---- Tiny3D, the second render path (docs/RENDER_PATHS.md) ----------------
-# On with T3D=1 (any game, its own build directory: VARIANT_SUFFIX above) or
-# with GAME_T3D := 1 in a game's game.mk (a game whose code draws with it:
-# always on, no suffix, no build without it). Then:
+# On with T3D=1, off with T3D=0 (any game); left out, the game's default:
+# GAME_T3D_DEFAULT := 1 in its game.mk (the demo) puts it on, else it is off.
+# A build switched away from the default has its own build directory
+# (VARIANT_SUFFIX above: -t3d, -plain). GAME_T3D := 1 (a game whose code
+# draws with it in every build) has it always on, no suffix, no build
+# without it. Then:
 #   - ENGINE_T3D is 1 (0 otherwise) and src/model/ is compiled: the engine's
 #     module that runs Tiny3D's passes (model_*); without T3D it is not built;
 #   - Tiny3D's headers (external/tiny3d/src) are on the include path of
@@ -218,34 +257,38 @@ GAME_T3D          ?= 0
 #     (src/engine/tail.ld), so that the engine's, the game's and
 #     libdragon's code and data keep the colours they have without it
 #     (tools/layout_twin.py compares the two builds).
-ifneq ($(filter-out 0 1,$(T3D) $(GAME_T3D)),)
-$(error T3D and GAME_T3D are 0 or 1 (got T3D=$(T3D), GAME_T3D=$(GAME_T3D)))
+t3d_arg := $(strip $(T3D))
+ifneq ($(filter-out 0 1,$(t3d_arg) $(GAME_T3D) $(GAME_T3D_DEFAULT)),)
+$(error T3D, GAME_T3D and GAME_T3D_DEFAULT are 0 or 1 (got T3D=$(t3d_arg), GAME_T3D=$(GAME_T3D), GAME_T3D_DEFAULT=$(GAME_T3D_DEFAULT)))
 endif
 # A game with GAME_T3D := 1 has Tiny3D on in every build: T3D on its command
 # line could only name a second, -t3d build directory of the same build (or
 # ask for one without Tiny3D, which it cannot have)
-ifeq ($(GAME_T3D)$(origin T3D),1command line)
-ifeq ($(T3D),1)
+ifeq ($(GAME_T3D),1)
+ifeq ($(t3d_arg),1)
 $(error GAME=$(GAME) has Tiny3D always on (GAME_T3D := 1 in its game.mk): build it without T3D=1)
-else
+else ifeq ($(t3d_arg),0)
 $(error GAME=$(GAME) draws with Tiny3D (GAME_T3D := 1 in its game.mk): it has no build without it)
 endif
 endif
-T3D_ON  := $(if $(filter 1,$(T3D) $(GAME_T3D)),1,0)
+T3D_ON  := $(if $(filter 1,$(GAME_T3D)),1,$(if $(t3d_arg),$(t3d_arg),$(t3d_default)))
 T3D_DIR := external/tiny3d
 T3D_LIB :=
 ifeq ($(T3D_ON),1)
+# (a clean alone needs no Tiny3D; any other goal, `clean all` included, does)
 ifeq ($(wildcard $(T3D_DIR)/Makefile),)
-$(error T3D: $(T3D_DIR) is empty: git submodule update --init $(T3D_DIR) (docs/SETUP.md))
+ifneq ($(if $(MAKECMDGOALS),$(filter-out clean,$(MAKECMDGOALS)),all),)
+$(error T3D: $(T3D_DIR) is empty: git submodule update --init $(T3D_DIR) (docs/SETUP.md)$(if $(filter 1,$(GAME_T3D)),,$(if $(filter 1,$(t3d_default)),; or build without Tiny3D: make$(if $(filter-out demo,$(GAME)), GAME=$(GAME)) T3D=0,; or build without T3D=1)))
+endif
 endif
 T3D_LIB := build/t3d/libt3d.a
 T3D_CFLAGS := -I$(T3D_DIR)/src
 endif
 CFLAGS += -DENGINE_T3D=$(T3D_ON)
 ifeq ($(VALLEY)$(T3D_ON),10)
-$(error VALLEY=1 boots into the valley, which is drawn with Tiny3D: add T3D=1)
+$(error VALLEY=1 boots into the valley, which is drawn with Tiny3D: $(if $(filter 0,$(t3d_arg)),it has no T3D=0 build (leave T3D=0 out),add T3D=1))
 endif
-# T3D_KEEP=1 (with T3D=1): the module's public functions (src/model/model.h,
+# T3D_KEEP=1 (Tiny3D on): the module's public functions (src/model/model.h,
 # model_light.h, model_scenery.h, model_instances.h) are roots of the link, so what they
 # reach of Tiny3D is linked as in a game that calls them. A measurement
 # build: the layout check needs a twin that contains Tiny3D, and the demo does
@@ -255,8 +298,8 @@ ifeq ($(T3D_KEEP),1)
 ifeq ($(GAME_T3D),1)
 $(error GAME=$(GAME) calls the Tiny3D module (GAME_T3D := 1): it links what it calls, T3D_KEEP is for a game that does not)
 endif
-ifneq ($(T3D),1)
-$(error T3D_KEEP=1 keeps the module of a T3D=1 build: add T3D=1)
+ifneq ($(T3D_ON),1)
+$(error T3D_KEEP=1 keeps the module of a build with Tiny3D: $(if $(filter 0,$(t3d_arg)),not with T3D=0,add T3D=1))
 endif
 N64_LDFLAGS += $(addprefix --undefined=,$(T3D_KEEP_SYMBOLS))
 endif
@@ -379,16 +422,17 @@ CFLAGS += -DENGINE_BOOT_BENCHMARK=1 -DENGINE_BOOT_VALIDATOR=$(BENCH_VALIDATOR)
 CFLAGS += -DENGINE_BOOT_BENCHMARK_KINDS=$(subst $(space),$(comma),$(addprefix BENCH_,$(BENCH_KINDS)))
 CFLAGS += -DENGINE_BENCH_RDPLOG=$(BENCH_RDPLOG)
 CFLAGS += -DENGINE_BENCH_SHOTS=$(BENCH_SHOTS)
-# Bench = T3D (Phase 4 T2) measures Tiny3D: it exists only with T3D=1 and only
-# when it is among the kinds (ENGINE_BENCH_T3D: another T3D=1 benchmark build,
-# a twin that must link none of Tiny3D, has none of it), draws up to 256
+# Bench = T3D (Phase 4 T2) measures Tiny3D: it exists only with Tiny3D on (the
+# demo's default) and only when it is among the kinds (ENGINE_BENCH_T3D:
+# another benchmark build with Tiny3D, a twin that must link none of Tiny3D
+# through the kind, has none of it), draws up to 256
 # objects with a matrix of the frame each in up to 16 passes (the module's
 # limits raised for this build), and runs the RSP span's status sampler
 # (src/engine/rsp_span.h); BENCH_T3D_GROUPS runs some of its groups,
 # BENCH_T3D_LONG one step for 30 s (BENCH_MEASURE_FRAMES raised for it)
 ifneq ($(filter T3D,$(BENCH_KINDS)),)
 ifneq ($(T3D_ON),1)
-$(error BENCH_KIND=T3D measures Tiny3D: add T3D=1)
+$(error BENCH_KIND=T3D measures Tiny3D: $(if $(filter 0,$(t3d_arg)),it has no T3D=0 build (leave T3D=0 out),add T3D=1))
 endif
 CFLAGS += -DENGINE_BENCH_T3D=1 -DMODEL_FRAME_MATRICES=256 -DMODEL_PASSES_PER_FRAME=16 -DENGINE_RSP_SAMPLER=1
 CFLAGS += -DBENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) -DBENCH_T3D_PERCALL=$(BENCH_T3D_PERCALL)
@@ -564,7 +608,7 @@ ifeq ($(T3D_ON),1)
 assets_model      = $(addprefix $(MODEL_FS)/models/,$(notdir $(assets_model_glb:%.glb=%.t3dm)))
 else ifneq ($(assets_model_glb),)
 ifeq ($(filter clean,$(MAKECMDGOALS)),)
-$(info     [MODEL] note: $(words $(assets_model_glb)) model(s) in $(GAME_ASSETS)/models/ not built: Tiny3D is off (T3D=1, or GAME_T3D := 1 in the game.mk; docs/ASSET_PIPELINE.md))
+$(info     [MODEL] note: $(words $(assets_model_glb)) model(s) in $(GAME_ASSETS)/models/ not built: Tiny3D is off$(if $(filter 0,$(t3d_arg)), (T3D=0), (T3D=1, or GAME_T3D_DEFAULT := 1 or GAME_T3D := 1 in the game.mk)); docs/ASSET_PIPELINE.md)
 endif
 endif
 
@@ -760,10 +804,10 @@ $(GAME_DIR)/%.h: ;
 # Only the variants' folders: build/ also holds console logs, pictures and
 # CSVs of benchmark runs, which a clean must not take with it. Each game's
 # clean takes its own folders and ROMs only: the ROM names of every variant
-# (<rom>[-debug][-bench][-tour][-showcase][-t3d|-t3dkeep].z64), not a pattern that could
+# (<rom>[-debug][-bench][-tour][-showcase][-valley][-t3d|-t3dkeep|-plain].z64), not a pattern that could
 # match another game's. Tiny3D's own build output (build/t3d/, shared by every
 # game) stays: tools/t3d_build.sh clean
-rom_variants = $(foreach d,X -debug,$(foreach b,X -bench,$(foreach t,X -tour,$(foreach s,X -showcase,$(foreach k,X -t3d -t3dkeep,$(d)$(b)$(t)$(s)$(k))))))
+rom_variants = $(foreach d,X -debug,$(foreach b,X -bench,$(foreach t,X -tour,$(foreach s,X -showcase,$(foreach v,X -valley,$(foreach k,X -t3d -t3dkeep -plain,$(d)$(b)$(t)$(s)$(v)$(k)))))))
 GAME_ROMS    = $(foreach v,$(rom_variants),$(GAME_ROM)$(subst X,,$(v)).z64)
 ifeq ($(GAME),demo)
 clean:

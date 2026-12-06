@@ -26,10 +26,9 @@
 #include "../ui/menu.h"
 #include "../debug/debug_menu.h"
 
-// The scenes of Debug > Scene, in its order: the first is the scene the game
-// boots into and comes back to (main.c). Legacy is the original demo
+// The scenes of Debug > Scene, in its order. Legacy is the original demo
 // (demo_scene.c). The Valley is drawn with Tiny3D: the item offers it in
-// builds that have Tiny3D (make T3D=1), and only there
+// builds that have Tiny3D (the demo's default; not make T3D=0), and only there
 typedef enum {
     GAME_SCENE_SHOWCASE,
     GAME_SCENE_BENCHMARK,
@@ -40,6 +39,15 @@ typedef enum {
 #endif
     GAME_SCENE_COUNT
 } GameScene;
+
+// The scene the game boots into, comes back to after a benchmark and the
+// Scene item starts on: the valley with Tiny3D, else the Showcase. main.c's
+// home_scene_get() returns its Scene: change the two together
+#if ENGINE_T3D
+#define GAME_SCENE_HOME GAME_SCENE_VALLEY
+#else
+#define GAME_SCENE_HOME GAME_SCENE_SHOWCASE
+#endif
 
 // The demo's own Debug items. Bench: which benchmark kind Scene = Benchmark
 // runs (BenchKind; main.c reads it with the scene request). Dialog ("---" /

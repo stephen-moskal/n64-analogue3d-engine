@@ -4,6 +4,13 @@
 # games had directories of their own, which the Makefile keeps for the demo
 # alone (examples/minimal/ is a game laid out the usual way).
 
+# Tiny3D is on unless the make line says T3D=0: the demo boots into the
+# shrine valley, which it draws (src/scenes/valley_scene.c). make T3D=0 builds
+# the demo without it, the CPU path alone, booting into the Showcase
+# (-plain: build/debug-plain/, engine-debug-plain.z64). First in this file:
+# the build directory's name depends on it (the Makefile, "The game")
+GAME_T3D_DEFAULT := 1
+
 GAME_TITLE    ?= SMozN64 Engine
 GAME_ROM      ?= engine
 GAME_SAVETYPE ?= none

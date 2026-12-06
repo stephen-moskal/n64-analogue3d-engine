@@ -44,7 +44,7 @@ int main(void) {
 |---|---|
 | `scenes` | the scene manager the loop updates and draws |
 | `menu` | the Start menu; the debug overlay hides while it is open (NULL: never hidden) |
-| `on_frame(dt)` | the game's per-frame logic outside scenes, called after the scene update and the debug tooling, before rendering. The game switches scenes there (Debug → Scene, and back to the Showcase when a benchmark ends) |
+| `on_frame(dt)` | the game's per-frame logic outside scenes, called after the scene update and the debug tooling, before rendering. The game switches scenes there (Debug → Scene, and back to its home scene, the valley or in a `T3D=0` build the Showcase, when a benchmark ends) |
 
 A game of its own starts from the minimal example (`examples/minimal/main.c`, built with `make GAME=examples/minimal`): [GETTING_STARTED.md](GETTING_STARTED.md) reads it with you.
 

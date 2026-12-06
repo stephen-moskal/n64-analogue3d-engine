@@ -7,8 +7,12 @@
 #   tools/wt.sh <id> make [args...]    make in the worktree (BUILD=release, BENCH=1 ..., TOUR=1)
 #   tools/wt.sh <id> ci                the worktree's tools/ci_build.sh
 #   tools/wt.sh <id> host              the worktree's host unit tests
-#   tools/wt.sh <id> hotmap [base]     hot map of the worktree's debug ELF; with a base (another
+#   tools/wt.sh <id> hotmap [base [dir [base-dir]]]
+#                                      hot map of the worktree's debug ELF; with a base (another
 #                                      worktree id, or "main") only the difference (exit 1 if any)
+#                                      dir: the build folder (default debug: the demo with
+#                                      Tiny3D; debug-plain: without, T3D=0), base-dir the base's
+#                                      (default: dir); compare like with like
 #
 # <id> names .claude/worktrees/<id>, created by the orchestrator with
 #   git worktree add .claude/worktrees/<id> -b stage/<id> <sha>
@@ -28,7 +32,7 @@
 # background and read the log.
 set -uo pipefail
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 script_root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ ! -d "$script_root/.git" ]; then
@@ -146,11 +150,16 @@ case "$cmd" in
         logged libdragon exec make -C "$rel/tests/host" run
         ;;
     hotmap)
-        elf="$rel/build/debug/engine-debug.elf"
+        # The ELF in the folder (one per build folder: engine-debug.elf, engine-debug-plain.elf ...)
+        dir="${2:-debug}"; bdir="${3:-$dir}"
+        elf="$(ls "$rel/build/$dir"/*.elf 2>/dev/null | head -n 1)"
+        [ -n "$elf" ] || elf="$rel/build/$dir/(no ELF)"
         [ -f "$elf" ] || { echo "wt.sh: $elf not built (tools/wt.sh $id make)" >&2; exit 2; }
         if [ $# -ge 1 ]; then
-            if [ "$1" = "main" ]; then base="build/debug/engine-debug.elf"
-            else base=".claude/worktrees/$1/build/debug/engine-debug.elf"; fi
+            if [ "$1" = "main" ]; then broot="build/$bdir"
+            else broot=".claude/worktrees/$1/build/$bdir"; fi
+            base="$(ls "$broot"/*.elf 2>/dev/null | head -n 1)"
+            [ -n "$base" ] || base="$broot/(no ELF)"
             [ -f "$base" ] || { echo "wt.sh: base ELF $base not built" >&2; exit 2; }
             libdragon exec python3 tools/hot_map.py "$elf" --diff "$base"
         else

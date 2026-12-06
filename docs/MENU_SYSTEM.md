@@ -411,11 +411,11 @@ The rows, top to bottom: Overlay, Profiler, RDP Check, Dump CSV, Reset Peaks (th
 The demo's registration (`game_menu_init()`) and its use:
 
 ```c
-static const char *const scene_names[] = {"Showcase", "Benchmark", "Viewer", "Legacy"};   // GameScene
+static const char *const scene_names[] = {"Showcase", "Benchmark", "Viewer", "Legacy", "Valley"};   // GameScene; "Valley" only #if ENGINE_T3D
 static const char *const talk_options[] = {"---", "Talk!"};
 
 debug_menu_init(menu, menu_add_tab(menu, "Debug"));
-debug_menu_set_scenes(scene_names, GAME_SCENE_COUNT, GAME_SCENE_SHOWCASE);
+debug_menu_set_scenes(scene_names, GAME_SCENE_COUNT, GAME_SCENE_HOME);   // starts on the home scene: the valley, the Showcase in a T3D=0 build
 game_menu_bench  = debug_menu_add_game_item("Bench", bench_options, ARRAY_LEN(bench_options), 0);
 game_menu_dialog = debug_menu_add_game_item("Dialog", talk_options, ARRAY_LEN(talk_options), 0);
 debug_menu_game_item_set_disabled(game_menu_dialog, true);   // the Legacy scene enables it while it runs

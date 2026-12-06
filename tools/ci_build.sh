@@ -68,12 +68,29 @@ fi
 echo "T3D_KEEP_SYMBOLS: the $(echo "$keep" | wc -l) functions of $MODEL_API_HEADERS"
 echo "::endgroup::"
 
+# The demo's ROMs. Its default builds have Tiny3D (GAME_T3D_DEFAULT := 1 in
+# src/scenes/game.mk) and boot into the valley: first Tiny3D itself, the
+# submodule external/tiny3d built with its own Makefiles (the library and
+# the gltf_to_t3d importer; nothing installed), then the ROMs, the valley's
+# model converted on the way. Then the demo without Tiny3D (T3D=0, -plain),
+# the CPU path alone, booting into the Showcase. Both variants of each
 echo "::group::Debug ROM"
+t_demo=$SECONDS
+bash tools/t3d_build.sh all
 build_rom BUILD=debug
+# The valley's model, built from the committed .glb without Blender, inside
+# the demo's budget (assets/models/budget.json)
+test -s build/t3d-fs/models/valley_art.t3dm
 echo "::endgroup::"
 
 echo "::group::Release ROM"
 build_rom BUILD=release
+echo "::endgroup::"
+
+echo "::group::The demo without Tiny3D (T3D=0)"
+build_rom BUILD=debug T3D=0
+build_rom BUILD=release T3D=0
+echo "the demo: four ROMs (with Tiny3D and without, debug and release) in $((SECONDS - t_demo)) s"
 echo "::endgroup::"
 
 # The minimal example game (docs/GETTING_STARTED.md): the engine linked
@@ -96,39 +113,31 @@ build_rom GAME=$TERRAIN_EXAMPLE BUILD=release
 test -s build/games/terrain/filesystem/terrain/hills.hf
 echo "::endgroup::"
 
-# Tiny3D, the optional second render path (docs/RENDER_PATHS.md): the
-# submodule external/tiny3d built with its own Makefiles (the library and
-# the gltf_to_t3d importer; nothing installed), then
+# Tiny3D, the optional second render path (docs/RENDER_PATHS.md), built
+# above with the demo; then
 #   - the minimal game with T3D=1: Tiny3D on and never called, so the same
 #     image as its debug ROM above (layout_twin.py --identical, below);
-#   - the demo with T3D=1: its Tiny3D scene, the shrine valley, and its mesh
-#     viewer's model list call the module (a build of its own, compared like
-#     the next), and its measuring build (VALLEY=1: the views' rows and the
+#   - the demo's measuring build (VALLEY=1: the views' rows and the
 #     scene-switch soak a console sitting runs);
-#   - the demo with T3D=1 T3D_KEEP=1: the whole module linked as in a game
-#     that draws with Tiny3D, the twin the layout check compares (debug) and
-#     the static RAM the budget counts (release);
+#   - the demo with T3D_KEEP=1: the whole module linked as in a game that
+#     draws with all of Tiny3D, the twin the layout check compares (debug)
+#     and the static RAM the budget counts (release);
 #   - the Tiny3D example game, both variants (GAME_T3D := 1 in its game.mk);
 #   - the lighting example game, both variants (baked light, light probes);
 #   - the materials example (docs/MATERIALS.md), both variants and its tour;
 #   - the demo's boot benchmark Bench = T3D (Phase 4 T2: the two paths and the
 #     three clocks, src/scenes/bench_t3d.c), which exists only in that build,
-#     and a T3D=1 benchmark build without it (the twin of a console sitting:
-#     the kind and its limits must stay out of it)
+#     and a benchmark build with Tiny3D without it (the twin of a console
+#     sitting: the kind and its limits must stay out of it)
 T3D_EXAMPLE=examples/t3d
 LIGHTING_EXAMPLE=examples/lighting
 MATERIALS_EXAMPLE=examples/materials
 echo "::group::Tiny3D (external/tiny3d) and the builds with it"
 t_t3d=$SECONDS
-bash tools/t3d_build.sh all
 build_rom GAME=$MINIMAL BUILD=debug T3D=1
-build_rom BUILD=debug T3D=1
-# The valley's model, built from the committed .glb without Blender, inside
-# the demo's budget (assets/models/budget.json)
-test -s build/t3d-fs/models/valley_art.t3dm
-build_rom BUILD=debug T3D=1 VALLEY=1
-build_rom BUILD=debug T3D=1 T3D_KEEP=1
-build_rom BUILD=release T3D=1 T3D_KEEP=1
+build_rom BUILD=debug VALLEY=1
+build_rom BUILD=debug T3D_KEEP=1
+build_rom BUILD=release T3D_KEEP=1
 build_rom GAME=$T3D_EXAMPLE BUILD=debug
 build_rom GAME=$T3D_EXAMPLE BUILD=release
 # The lighting example (docs/LIGHTING.md, "Light probes"): baked light, its probes
@@ -142,13 +151,14 @@ build_rom GAME=$MATERIALS_EXAMPLE BUILD=debug
 build_rom GAME=$MATERIALS_EXAMPLE BUILD=release
 build_rom GAME=$MATERIALS_EXAMPLE BUILD=debug TOUR=1
 test -s build/games/materials/t3d-fs/models/gallery.t3dm && test -s build/games/materials/t3d-fs/models/layers.t3dm
-build_rom BENCH=1 BENCH_KIND=T3D T3D=1
-build_rom BENCH=1 BENCH_KIND=ALL T3D=1 T3D_KEEP=1
-echo "Tiny3D: the library, the importer, the models and fourteen ROMs in $((SECONDS - t_t3d)) s"
+build_rom BENCH=1 BENCH_KIND=T3D
+build_rom BENCH=1 BENCH_KIND=ALL T3D_KEEP=1
+echo "Tiny3D: the examples' models and thirteen ROMs in $((SECONDS - t_t3d)) s"
 echo "::endgroup::"
 
 echo "::group::Engine/game boundary (objects)"
 bash tools/check_boundary.sh build/debug      # nor uses or names its symbols
+bash tools/check_boundary.sh build/debug-plain
 bash tools/check_boundary.sh build/games/minimal/debug --game-objects game
 bash tools/check_boundary.sh build/games/terrain/debug --game-objects game
 bash tools/check_boundary.sh build/debug-t3dkeep
@@ -163,7 +173,11 @@ make -C tests/host run
 echo "::endgroup::"
 
 echo "::group::Budgets"
+printf 'demo (with Tiny3D, the valley): '
 python3 tools/rom_budget.py --rom engine.z64 --elf build/release/engine.elf \
+    --max-rom-kb 4096 --max-ram-kb 1024
+printf 'demo without Tiny3D (T3D=0): '
+python3 tools/rom_budget.py --rom engine-plain.z64 --elf build/release-plain/engine-plain.elf \
     --max-rom-kb 4096 --max-ram-kb 1024
 printf 'minimal game: '
 python3 tools/rom_budget.py --rom minimal.z64 --elf build/games/minimal/release/minimal.elf \
@@ -185,14 +199,19 @@ python3 tools/rom_budget.py --rom terrain.z64 --elf build/games/terrain/release/
     --max-rom-kb 4096 --max-ram-kb 1024
 echo "::endgroup::"
 
+# The demo's four ROMs: with Tiny3D (the default) and without (T3D=0)
 echo "::group::Hot text (I-cache layout)"
 python3 tools/hot_text.py build/debug/engine-debug.elf
 python3 tools/hot_text.py build/release/engine.elf
+python3 tools/hot_text.py build/debug-plain/engine-debug-plain.elf
+python3 tools/hot_text.py build/release-plain/engine-plain.elf
 echo "::endgroup::"
 
 echo "::group::Hot data (D-cache layout)"
 python3 tools/hot_data.py build/debug/engine-debug.elf
 python3 tools/hot_data.py build/release/engine.elf
+python3 tools/hot_data.py build/debug-plain/engine-debug-plain.elf
+python3 tools/hot_data.py build/release-plain/engine-plain.elf
 echo "::endgroup::"
 
 # The minimal game's layout with its own hot_game.py: no pinned code of its
@@ -239,11 +258,13 @@ for f in elf.stripped elf.sym dfs; do
 done
 echo "the minimal game's T3D=1 build: its stripped ELF, symbols and filesystem are the plain build's"
 # The module linked: what moves, debug and release (moves outside the pinned
-# and anchored layout are reported, not failed). The demo's T3D=1 build (its
+# and anchored layout are reported, not failed), each against the demo
+# without Tiny3D (T3D=0). The demo's default build (the valley and its
 # viewer's model code), then the keep twins
-python3 tools/layout_twin.py build/debug/engine-debug.elf build/debug-t3d/engine-debug-t3d.elf
-python3 tools/layout_twin.py build/debug/engine-debug.elf build/debug-t3dkeep/engine-debug-t3dkeep.elf
-python3 tools/layout_twin.py build/release/engine.elf build/release-t3dkeep/engine-t3dkeep.elf
+python3 tools/layout_twin.py build/debug-plain/engine-debug-plain.elf build/debug/engine-debug.elf
+python3 tools/layout_twin.py build/release-plain/engine-plain.elf build/release/engine.elf
+python3 tools/layout_twin.py build/debug-plain/engine-debug-plain.elf build/debug-t3dkeep/engine-debug-t3dkeep.elf
+python3 tools/layout_twin.py build/release-plain/engine-plain.elf build/release-t3dkeep/engine-t3dkeep.elf
 if git -C external/tiny3d status --porcelain 2>/dev/null | grep -q .; then
     git -C external/tiny3d status --porcelain
     echo "::error::the build left files in external/tiny3d that its .gitignore does not cover"

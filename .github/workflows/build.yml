@@ -1,6 +1,7 @@
 name: build
 
-# Builds the debug and release ROMs, runs the host unit tests and the
+# Builds the demo's debug and release ROMs (with Tiny3D, the default, and
+# without it, T3D=0) and the example games', runs the host unit tests and the
 # ROM/RAM budget check, and uploads the ROMs + symbols (ROADMAP_v2 P1.9).
 # Tiny3D (the submodule external/tiny3d) is built from the checkout inside
 # the container by tools/ci_build.sh (tools/t3d_build.sh): no other download.
@@ -45,6 +46,8 @@ jobs:
           path: |
             engine.z64
             engine-debug.z64
+            engine-plain.z64
+            engine-debug-plain.z64
             t3d.z64
             t3d-debug.z64
             build/*/*.elf.sym

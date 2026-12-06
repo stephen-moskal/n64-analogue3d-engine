@@ -79,8 +79,8 @@
 
 // Bench = T3D (Phase 4 T2, bench_t3d.c): the CPU path against Tiny3D, the
 // three clocks. Only in a boot benchmark that runs it, built with Tiny3D on
-// (make BENCH=1 BENCH_KIND=T3D T3D=1 sets ENGINE_BENCH_T3D): any other build,
-// T3D=1 benchmark twins included, calls none of Tiny3D through it, so its
+// (make BENCH=1 BENCH_KIND=T3D sets ENGINE_BENCH_T3D): any other build,
+// benchmark twins with Tiny3D included, calls none of Tiny3D through it, so its
 // image stays its twin's (tools/ci_build.sh checks it)
 #if defined(ENGINE_BENCH_T3D) && ENGINE_BENCH_T3D
 #define BENCH_KIND_T3D(X) \

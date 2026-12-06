@@ -1,5 +1,5 @@
 /* ---- The tail: Tiny3D placed last (src/engine/tail.ld, Phase 4 T1) --------
- * A build with Tiny3D switched on (make T3D=1, GAME_T3D := 1; the Makefile,
+ * A build with Tiny3D switched on (T3D=1, GAME_T3D[_DEFAULT]; the Makefile,
  * "Tiny3D") links two more archives: Tiny3D's (build/t3d/libt3d.a, packed
  * from its objects by tools/t3d_build.sh) and the engine's module that calls
  * it (src/model/, packed into <build>/model/libmodel.a). Linked where the

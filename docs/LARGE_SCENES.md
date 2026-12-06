@@ -510,13 +510,13 @@ static const WalkerDef walker = WALKER_DEF(
         feet = r.position;
 ```
 
-The feet then stay one sample inside the field (`keep_in_walk_area()`, as the first walk's table did: the outermost ring of heights only shapes the cells beside it), and the eye eases toward `feet.y + EYE_HEIGHT`, so steps and stairs are taken smoothly. The field is 97 × 105 heights with 81 posts and 4 boxes: 22,128 bytes of heap while the scene runs (it was 20,888 bytes of static data as a table in the scene before H1). Regenerate the model and the field together and commit both: they describe one ground. This is a camera that walks, not a character: no body, no gravity, no physics. `make T3D=1 VALLEY=1` walks a fixed script after its views (`VALLEY_WALK` rows): two builds whose rows agree walk alike.
+The feet then stay one sample inside the field (`keep_in_walk_area()`, as the first walk's table did: the outermost ring of heights only shapes the cells beside it), and the eye eases toward `feet.y + EYE_HEIGHT`, so steps and stairs are taken smoothly. The field is 97 × 105 heights with 81 posts and 4 boxes: 22,128 bytes of heap while the scene runs (it was 20,888 bytes of static data as a table in the scene before H1). Regenerate the model and the field together and commit both: they describe one ground. This is a camera that walks, not a character: no body, no gravity, no physics. `make VALLEY=1` walks a fixed script after its views (`VALLEY_WALK` rows): two builds whose rows agree walk alike.
 
 **The sky.** The valley shows the time of day's sky gradient behind its ridges; the engine's sky panorama ([SKY.md](SKY.md)) is not loaded there.
 
 ## 6. Measuring a scene unattended
 
-Measure every view of a large scene on the console, the same way each time, without anyone holding the controller. The valley's measuring build, `make T3D=1 VALLEY=1` (`engine-debug-valley-t3d.z64`), is the pattern.
+Measure every view of a large scene on the console, the same way each time, without anyone holding the controller. The valley's measuring build, `make VALLEY=1` (`engine-debug-valley.z64`; `make T3D=1 VALLEY=1` before the demo built with Tiny3D by default), is the pattern.
 
 **Boot into the scene in measuring mode.** `VALLEY=1` defines `ENGINE_VALLEY=1`; `src/main.c` then calls `valley_scene_boot_tour()` and switches to the valley at boot.
 
@@ -540,7 +540,7 @@ static vec3_t to_engine(const float p[3]) {
 **Settle, then measure each view**: 15 s after the reset (D32), then per view 60 frames shown and 240 measured.
 
 ```c src/scenes/valley_scene.c
-// The boot tour (make T3D=1 VALLEY=1)
+// The boot tour (make VALLEY=1)
 #define SETTLE_S     15.0f              // the console runs slower for its first seconds (D32)
 #define VIEW_SETTLE  60                 // frames a view is shown before it is measured
 #define VIEW_MEASURE 240                // frames measured
@@ -663,7 +663,7 @@ The table is the run before the level-of-detail choice went by one point per obj
 | Heap in use while the valley runs | 1,060,104 bytes, of the demo's 1,536 KB budget | `VALLEY_META,heap=` [console, valley] |
 | The module's code and data | 8.9 KB of code (`-Os`) and 0.2 KB of data | [link, T4] |
 | Tiny3D's RSP programs and data, the module and Tiny3D linked | +32 KB of static RAM, +16 KB of ROM in the demo's release build | [link, T1] |
-| The demo's static RAM with Tiny3D, the module, the valley's code and its height table (a table in the code until H1, which moved it to the heap as a height field: 20.9 KB less static data) | 964 of the 1,024 KB budget, against 868 KB for the demo without Tiny3D; unchanged by T5a (the module's scenery, instance tables and chains, 11.6 KB of code, against the valley's static table and the sections' pads) | `tools/rom_budget.py` in CI (the release build with `T3D=1 T3D_KEEP=1`), at `ea624ff` and again at `067c068` |
+| The demo's static RAM with Tiny3D, the module, the valley's code and its height table (a table in the code until H1, which moved it to the heap as a height field: 20.9 KB less static data) | 972 of the 1,024 KB budget in the demo's default release build (with Tiny3D since V1; 980 KB with the whole module linked, `T3D_KEEP=1`), against 868 KB for the demo without Tiny3D (`T3D=0`); at `ea624ff` and `067c068` the release build with `T3D=1 T3D_KEEP=1` held 964 KB, unchanged by T5a (the module's scenery, instance tables and chains, 11.6 KB of code, against the valley's static table and the sections' pads) | `tools/rom_budget.py` in CI, 2026-12-06 (the tree of V1) |
 | The demo's ROM with them, the valley's model and textures included | 896 KB, against 672 KB without Tiny3D; 912 KB since T5a (the lantern model for Bench = T3D's instance steps, and the module's code) | the same |
 | The height field for walking (H1) | 22,128 bytes of heap while the scene runs: 20,370 of heights, 1,620 of posts, 96 of boxes, the header; before H1 the same as a table in the scene, 20,888 bytes of read-only data | `VALLEY_META`'s `terrain_bytes` |
 
@@ -720,5 +720,5 @@ The table is the run before the level-of-detail choice went by one point per obj
 | [assets/terrain/valley.json](../assets/terrain/valley.json) | the valley's height field for walking, generated with the model ([TERRAIN.md](TERRAIN.md)) |
 | [assets/blender/valley_art.py](../assets/blender/valley_art.py) | the valley in Blender: parts by kind and region, twins, baked light, textures, the height field |
 | [assets/models/budget.json](../assets/models/budget.json) | the demo's model budget |
-| [src/main.c](../src/main.c) | `make T3D=1 VALLEY=1`: the boot into the valley and the scene-switch soak |
+| [src/main.c](../src/main.c) | the boot into the valley (the demo's home scene in a build with Tiny3D, `GAME_SCENE_HOME`), and with `make VALLEY=1` the measured views first and the scene-switch soak |
 | [src/model/model.h](../src/model/model.h) | the module's API ([MODELS.md](MODELS.md)); how it works inside: [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside) |

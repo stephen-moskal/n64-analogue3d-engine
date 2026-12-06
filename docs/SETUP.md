@@ -108,15 +108,17 @@ git -C external/tiny3d ls-files --eol Makefile # want: i/lf  w/lf
 ```powershell
 libdragon init      # existing project: pulls ghcr.io/dragonminded/libdragon:preview, creates the
                     # container, and compiles the vendored libdragon submodule into it (~1 min on 16 cores)
-libdragon make                  # debug build   -> engine-debug.z64 (~5 s warm)
+libdragon make                  # debug build   -> engine-debug.z64 (~5 s warm), with Tiny3D: boots into the valley
 libdragon make BUILD=release    # release build -> engine.z64
+libdragon make T3D=0            # the demo without Tiny3D -> engine-debug-plain.z64 (no submodule needed)
 ```
 
-Expected build output (a first build also converts the assets with `[SPRITE]` / `[WAV64]` lines; sizes vary, and the `[DFS]` and `[LD]` lines may come in either order):
+Expected build output (a first build also converts the assets with `[SPRITE]` / `[WAV64]` lines, builds Tiny3D once, `[T3D]` lines, and converts the valley's model, `[MODEL]`; sizes vary, and the `[DFS]` and `[LD]` lines may come in either order):
 
 ```
     [CC] src/main.c
     ... (one [CC] line per .c file under src/) ...
+    [AR] build/debug/model/libmodel.a
     [LDSCRIPT] build/debug/engine.ld
     [DFS] build/debug/engine-debug.dfs
     [LD] build/debug/engine-debug.elf
@@ -125,13 +127,15 @@ Expected build output (a first build also converts the assets with `[SPRITE]` / 
     [Z64] engine-debug.z64
 ```
 
-The release build goes to `build/release/`; `libdragon make BENCH=1` (a ROM that boots into the benchmark) to `build/debug-bench/` and `engine-debug-bench.z64`.
+The release build goes to `build/release/`; `libdragon make BENCH=1` (a ROM that boots into the benchmark) to `build/debug-bench/` and `engine-debug-bench.z64`; `T3D=0` adds `-plain` to the folder and the ROM (`build/debug-plain/`, `engine-debug-plain.z64`, `engine-debug-bench-plain.z64` ...).
 
 `libdragon make` does **not** rebuild libdragon itself; after changing the submodule (or its commit) run `libdragon install`, then `libdragon make clean` so the generated assets are rebuilt with the matching tools.
 
 ### Tiny3D (the second render path)
 
-[Tiny3D](https://github.com/HailToDodongo/tiny3d) (MIT) is the optional second render path ([RENDER_PATHS.md](RENDER_PATHS.md)): the git submodule `external/tiny3d`, pinned by commit. Only builds that switch it on need it (`libdragon make T3D=1`, `libdragon make GAME=examples/t3d`, a game with `GAME_T3D := 1`); the default build never reads it.
+[Tiny3D](https://github.com/HailToDodongo/tiny3d) (MIT) is the optional second render path ([RENDER_PATHS.md](RENDER_PATHS.md)): the git submodule `external/tiny3d`, pinned by commit. Builds that switch it on need it, and **the demo's default build is one of them**: `libdragon make` builds the demo with Tiny3D, which draws the shrine valley it boots into (its `src/scenes/game.mk` says `GAME_T3D_DEFAULT := 1`). So do `libdragon make GAME=examples/t3d` and every game with `GAME_T3D := 1` or `GAME_T3D_DEFAULT := 1`, and `T3D=1` on any game's command line. A game that leaves Tiny3D off (`examples/minimal`, a game of your own unless it says otherwise) never reads it.
+
+**Without the submodule** (a checkout made without `--recurse-submodules`, or no network for the clone): `libdragon make T3D=0` builds the demo without Tiny3D, the CPU path alone, into `engine-debug-plain.z64` (`build/debug-plain/`; `BUILD=release` → `engine-plain.z64`): the four scenes without the valley, booting into the Showcase. It is the demo as it was before the valley became the default, byte for byte the same code.
 
 ```powershell
 git submodule update --init external/tiny3d     # a checkout cloned without --recurse-submodules
@@ -143,7 +147,7 @@ libdragon make GAME=examples/t3d                # builds Tiny3D the first time, 
 
 There is nothing to install. `tools/t3d_build.sh` (the Makefile runs it in the container when the library is missing or older than Tiny3D's sources, the script or the installed libdragon) builds Tiny3D with its own Makefile in its own tree and packs its objects into `build/t3d/libt3d.a`; `libdragon exec bash tools/t3d_build.sh importer` builds its glTF importer, `gltf_to_t3d`, the same way (CI builds both: `all`). It never runs Tiny3D's `make install`, so the container stays as every other checkout expects it. Tiny3D writes generated headers and objects into its own tree, all covered by its `.gitignore`: `git -C external/tiny3d status` stays clean. After a libdragon upgrade (`libdragon install`) the next build starts Tiny3D clean by itself; `libdragon exec bash tools/t3d_build.sh clean` removes its output by hand (`libdragon make clean` leaves it).
 
-A build with Tiny3D on in a checkout without the submodule stops with `T3D: external/tiny3d is empty: git submodule update --init external/tiny3d`.
+A build with Tiny3D on in a checkout without the submodule stops with `T3D: external/tiny3d is empty: git submodule update --init external/tiny3d (docs/SETUP.md)`; for the demo (and any game whose default is on) the message adds `; or build without Tiny3D: make T3D=0`. `libdragon make clean` works without it.
 
 **Models from Blender** (optional, to author Tiny3D models only): Blender 5.2 and the Fast64 add-on, installed as [BLENDER_SETUP.md](BLENDER_SETUP.md#installing-fast64) says. The build never runs Blender: the Makefile builds the importer when a game with Tiny3D on has models (`<assets>/models/*.glb`) and converts them from the committed files ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)).
 
@@ -159,7 +163,7 @@ The ROM prints `SMozN64 Dev Engine` at startup (after the texture/audio load lin
 
 ### 9. VS Code
 
-`.vscode/tasks.json` has per-OS commands: **Build ROM** (`Ctrl+Shift+B`), **Clean Build**, **Rebuild**, **Run in ares**, **Upload to SummerCart64**, **Debug (USB Log)**. Restart VS Code after installing tools so its terminals see the new PATH.
+`.vscode/tasks.json` has per-OS commands: **Build ROM** (`Ctrl+Shift+B`), **Build ROM (debug, without Tiny3D)** (`T3D=0`), **Clean Build**, **Rebuild**, **Run in ares** (also without Tiny3D), **Upload to SummerCart64**, **Debug (USB Log)**. Restart VS Code after installing tools so its terminals see the new PATH.
 
 The `.devcontainer/` config (image `ghcr.io/dragonminded/libdragon:preview`) is an alternative for editing with IntelliSense inside the container; it uses the same image tag as `.libdragon/config.json` and CI (`:preview`). An existing checkout that still has a `:latest` container switches with `libdragon init -i ghcr.io/dragonminded/libdragon:preview`, then `libdragon make clean`. The container is only a toolchain; `sc64deployer` and ares always run on the Windows host.
 

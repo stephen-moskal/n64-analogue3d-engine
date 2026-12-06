@@ -49,7 +49,7 @@ void game_menu_init(Menu *menu) {
     // Tab 5: the engine's Debug tab (src/debug/debug_menu.h), with the demo's
     // scenes, then its two items right after the Scene item
     debug_menu_init(menu, menu_add_tab(menu, "Debug"));
-    debug_menu_set_scenes(scene_names, GAME_SCENE_COUNT, GAME_SCENE_SHOWCASE);
+    debug_menu_set_scenes(scene_names, GAME_SCENE_COUNT, GAME_SCENE_HOME);
     game_menu_bench = debug_menu_add_game_item("Bench", bench_options, ARRAY_LEN(bench_options), 0);
     game_menu_dialog = debug_menu_add_game_item("Dialog", talk_options, ARRAY_LEN(talk_options), 0);
     debug_menu_game_item_set_disabled(game_menu_dialog, true);

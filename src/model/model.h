@@ -4,8 +4,8 @@
 // The Tiny3D module (Phase 4 T1, T4; docs/MODELS.md, docs/RENDER_PATHS.md):
 // draws with Tiny3D, the engine's second, optional render path, in the same
 // frame as the CPU path of render/. Compiled only when a build switches
-// Tiny3D on (make T3D=1, or GAME_T3D := 1 in a game's game.mk; ENGINE_T3D is
-// 1 then). What it offers:
+// Tiny3D on (T3D=1, or GAME_T3D_DEFAULT or GAME_T3D := 1 in a game's game.mk;
+// ENGINE_T3D is 1 then). What it offers:
 //   - the pass: Tiny3D's drawing inside the engine's frame, with the scene's
 //     camera, sun, point lights and fog bridged (or unlit), and options;
 //   - per-frame matrices (a ring) and matrix builders;

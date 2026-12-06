@@ -49,6 +49,41 @@
             }
         },
         {
+            "label": "Build ROM (debug, without Tiny3D)",
+            "type": "shell",
+            "command": "libdragon make T3D=0",
+            "group": "build",
+            "problemMatcher": {
+                "owner": "c",
+                "fileLocation": ["relative", "${workspaceFolder}"],
+                "pattern": {
+                    "regexp": "^(.*):(\\d+):(\\d+):\\s+(warning|error):\\s+(.*)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "severity": 4,
+                    "message": 5
+                }
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            }
+        },
+        {
+            "label": "Run in ares (debug, without Tiny3D)",
+            "type": "shell",
+            "command": "open -a ares \"${workspaceFolder}/engine-debug-plain.z64\"",
+            "windows": {
+                "command": "ares \"${workspaceFolder}/engine-debug-plain.z64\""
+            },
+            "dependsOn": "Build ROM (debug, without Tiny3D)",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "silent"
+            }
+        },
+        {
             "label": "Clean Build",
             "type": "shell",
             "command": "libdragon make clean",

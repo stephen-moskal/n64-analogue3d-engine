@@ -67,7 +67,7 @@ Parts of libdragon carry notices of their own, in their source files:
 
 ### Tiny3D (`external/tiny3d`, a git submodule)
 
-Linked only into a game that switches Tiny3D on (`make T3D=1`, `GAME_T3D := 1`; [RENDER_PATHS.md](RENDER_PATHS.md)), and then only what the game calls: `examples/t3d` links it, the demo and `examples/minimal` do not. Its terms, from `external/tiny3d/LICENSE`:
+Linked only into a game that switches Tiny3D on (`make T3D=1`, `GAME_T3D_DEFAULT := 1`, `GAME_T3D := 1`; [RENDER_PATHS.md](RENDER_PATHS.md)), and then only what the game calls: the demo's default build (its valley, since 2026-12-06), `examples/t3d`, `examples/lighting` and `examples/materials` link it; the demo built with `T3D=0` and `examples/minimal` do not. Its terms, from `external/tiny3d/LICENSE`:
 
 ```text
 Copyright (c) 2023 Max Bebök

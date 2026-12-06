@@ -158,7 +158,7 @@ The `.glb` is deterministic: the example's lantern exported twice from its scrip
 
 ## 6. What the build does
 
-`make` (any game, the demo included) converts every `<assets>/models/*.glb` when the build has Tiny3D on (`make T3D=1`, or `GAME_T3D := 1` in the game's `game.mk`), in this order per model:
+`make` (any game, the demo included) converts every `<assets>/models/*.glb` when the build has Tiny3D on (`make T3D=1`, or `GAME_T3D_DEFAULT := 1` (the demo's default build) or `GAME_T3D := 1` in the game's `game.mk`), in this order per model:
 
 1. `tools/model_check.py` on the `.glb`: the rules of [section 7](#7-the-checkers-rules). An error stops the build.
 2. Tiny3D's importer, `gltf_to_t3d` (built once by `tools/t3d_build.sh importer` in the submodule's tree), with `--base-scale=$(MODEL_SCALE) --asset-path=<assets>`, run from the repository, so a texture `lantern_stone.png` becomes `rom:/lantern_stone.sprite`.
@@ -168,10 +168,10 @@ The `.glb` is deterministic: the example's lantern exported twice from its scrip
 The `.t3dm` files are built into `build/games/<name>/t3d-fs/models/` (the demo's: `build/t3d-fs/models/`), not into the game's filesystem folder, and packed into the ROMs of Tiny3D builds only: a build without Tiny3D packs none, even after a Tiny3D build of the same game, and prints a note:
 
 ```
-[MODEL] note: 1 model(s) in examples/x/assets/models/ not built: Tiny3D is off (T3D=1, or GAME_T3D := 1 in the game.mk; docs/ASSET_PIPELINE.md)
+[MODEL] note: 1 model(s) in examples/x/assets/models/ not built: Tiny3D is off (T3D=1, or GAME_T3D_DEFAULT := 1 or GAME_T3D := 1 in the game.mk); docs/ASSET_PIPELINE.md
 ```
 
-A note, not an error: a game may draw its models only in its `T3D=1` build (its model code inside `#if ENGINE_T3D`) and build without Tiny3D too.
+In a `T3D=0` build of a game whose default is on (the demo's `engine-debug-plain.z64`) it ends `Tiny3D is off (T3D=0); docs/ASSET_PIPELINE.md`. A note, not an error: a game may draw its models only in its builds with Tiny3D (its model code inside `#if ENGINE_T3D`) and build without Tiny3D too, as the demo does.
 
 A model is rebuilt when its `.glb`, the importer, the checker, the budget file, any PNG under the game's assets folder (subfolders too: the importer searches them all) or any sidecar, or `MODEL_SCALE` changes; `make clean` removes the outputs; generated `.t3dm` files are never committed (`build/` is ignored).
 
@@ -305,7 +305,7 @@ A game's files include `model/model.h` only: no Tiny3D header is needed to hold 
 
 | Symptom | Cause and fix |
 |---|---|
-| `[MODEL] note: ... not built: Tiny3D is off` | the build has Tiny3D off: `make T3D=1`, or `GAME_T3D := 1` in the game's `game.mk` |
+| `[MODEL] note: ... not built: Tiny3D is off` | the build has Tiny3D off: `make T3D=1`, or `GAME_T3D_DEFAULT := 1` or `GAME_T3D := 1` in the game's `game.mk` (a `T3D=0` build is off on purpose) |
 | the build stops at `[MODEL]` with `model_check: ... error [...]` | the rule's message names what to change; export again with the script (it fixes most) |
 | `gltf_to_t3d failed on ...` | the importer stopped on something the checker does not know: its output is printed above; report it with the `.glb` |
 | the model draws in the wrong place | its origin is Blender's world origin ([3](#3-units-and-axes)); `--origin object` exports around the first object's origin |

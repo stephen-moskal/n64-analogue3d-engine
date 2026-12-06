@@ -101,7 +101,7 @@ The tree holds the engine and the demo game together. Which directories are whic
 
 ```
 main.c                       [the demo game: the Start menu, the scene manager, scene switches;
-│                             boots into the Showcase]
+│                             boots into the valley; T3D=0: the Showcase]
 ├── engine/engine            [init, frame loop, frame queue, pacing, display options: ENGINE.md]
 │   ├── engine/display_opts  [VI filter and gamma choices, the change tracker (pure): DISPLAY.md]
 │   ├── input/input          [input core: joypad, fresh-read wait, vblank sampling, rumble, lag: INPUT.md]
@@ -229,7 +229,7 @@ engine_run(app), every frame:
       camera_update(), colliders follow their objects, collision_test_all()
   debug_menu_update(), testbed_update()        Debug tab, D-Up/D-Down shortcuts, Reset Soak, Menu Sweep
   app->on_frame(dt)                            the game's logic: scene switches from the Debug tab,
-                                               back to the Showcase when a benchmark ends
+                                               back to the home scene when a benchmark ends
   input_end_frame()                            rumble out to the pads
   rdpq_attach(fb, engine_zbuf())
   frame_record_begin()                         record into a queue from the pool
@@ -514,7 +514,7 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 
 | File | Purpose |
 |------|---------|
-| `src/main.c` | The demo game: the Start menu (built by `game_menu_init()`) and the scene manager, boots into the Showcase, switches scenes (`app_frame`, the engine's `on_frame`) |
+| `src/main.c` | The demo game: the Start menu (built by `game_menu_init()`) and the scene manager, boots into its home scene (`GAME_SCENE_HOME`: the shrine valley in a build with Tiny3D, the default; the Showcase in a `T3D=0` build), switches scenes (`app_frame`, the engine's `on_frame`) |
 | **Engine core** | ([ENGINE.md](ENGINE.md)) |
 | `src/engine/engine.c/h` | Hardware and subsystem init, the variable-timestep frame loop, the frame queue (`engine_call_after_rdp()`), frame-rate cap and pacing, display options (`engine_set_vi_filter()`, `engine_set_gamma()`), presented-frame and input-lag tracking, `make HEAP_PAD=N` |
 | `src/engine/engine_setup.c/h` | `EngineConfig`: what `engine_init_ex()` sets up, `ENGINE_CONFIG(...)`, the range checks (pure, host-tested; [ENGINE.md](ENGINE.md#configuration-engineconfig)) |
@@ -597,7 +597,8 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/scenes/game_sounds.c/h` | The demo's sound bank (`SoundId`, `game_sounds[]`), registered with `snd_set_bank()` in `main()` |
 | `src/scenes/game_textures.c/h` | The demo's texture slot plan and the cube's face sprites |
 | `src/scenes/game.mk` | The demo's build settings: ROM title and names, debug-only data |
-| `src/scenes/showcase_scene.c/h` | The Showcase, the scene the game boots into: the courtyard, lights, particles, LOD, controls, HUD, the measured tour ([SHOWCASE.md](SHOWCASE.md)) |
+| `src/scenes/showcase_scene.c/h` | The Showcase, the scene a build without Tiny3D (`T3D=0`) boots into: the courtyard, lights, particles, LOD, controls, HUD, the measured tour ([SHOWCASE.md](SHOWCASE.md)) |
+| `src/scenes/valley_scene.c/h` | The shrine valley, the scene the game boots into in a build with Tiny3D (the default; compiled to nothing with `T3D=0`): one Tiny3D model drawn by part through the engine's scenery, the relic on the CPU path, a camera walking on a height field, its measured views (`make VALLEY=1`) ([SHOWCASE2.md](SHOWCASE2.md), [LARGE_SCENES.md](LARGE_SCENES.md)) |
 | `src/scenes/showcase_view.c/h` | Its pure logic: layout, times of day, views, the tour's sequencing, HUD lines and log rows (host-tested) |
 | `src/scenes/demo_scene.c/h` | The Legacy scene (the original demo): mesh objects, billboards, selection, menu semantics, HUD, dialog |
 | `src/scenes/demo_controls.c/h` | The Legacy scene's actions, default bindings and action names (host-tested) |

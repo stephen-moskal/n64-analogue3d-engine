@@ -4,9 +4,9 @@ A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/Dra
 
 **Verified on real hardware.** Every stage of the [roadmap](docs/ROADMAP_v2.md) is measured on an Analogue 3D (through a SummerCart64) before it is committed ([BENCHMARKS.md](docs/BENCHMARKS.md)); the ares emulator is the development loop. Developed on Windows 11 and macOS.
 
-![The showcase courtyard by day, the scene the game boots into: the relic cube on a round pedestal between stone columns, an arch behind it, barrels, a crate and pines, snow-capped mountains on the horizon](docs/images/showcase-hero.png)
+![The shrine valley from its gate at dusk, the scene the game boots into: stone lanterns either side of a dirt path that leads to stairs and a red gate, pines and green hillsides, the HUD showing 60 FPS](docs/images/valley-scene-gate.png)
 
-The **Showcase**, the scene the game boots into: 22 props made in Blender around the relic cube, at 60 FPS on the console.
+The **shrine valley**, the scene the game boots into: a valley of 6,800 triangles made in Blender, drawn by Tiny3D on the RSP with the relic turning under the shrine's roof on the CPU path, at 60 FPS on the console (from the gate: 4,128 triangles, 2.3 ms of CPU). The demo builds with Tiny3D by default; `libdragon make T3D=0` builds it without, booting into the Showcase courtyard below.
 
 **New here?** [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) builds a small game of your own on the engine and reads its source with you ([Start your own game](#start-your-own-game) below). [docs/INDEX.md](docs/INDEX.md) finds the page for a task.
 
@@ -17,6 +17,10 @@ The **Showcase**, the scene the game boots into: 22 props made in Blender around
 ### A scene made in Blender
 
 Meshes are modelled in Blender, exported as JSON, checked and packed at build time and loaded from the ROM at run time (`mesh_load()`). A mesh can carry a chain of levels of detail, and each material chooses flat or smooth (Gouraud) shading, a texture, transparency. Around the scene: a 360-degree horizon panorama over the sky gradient, colour grades, fog, up to four animated point lights, and particles that play a sprite sheet.
+
+![The showcase courtyard by day: the relic cube on a round pedestal between stone columns, an arch behind it, barrels, a crate and pines, snow-capped mountains on the horizon](docs/images/showcase-hero.png)
+
+The **Showcase** (Start → Debug → Scene = Showcase; the scene a build without Tiny3D boots into): 22 props made in Blender around the relic cube, drawn by the CPU path at 60 FPS on the console.
 
 | | |
 |---|---|
@@ -29,12 +33,11 @@ Meshes are modelled in Blender, exported as JSON, checked and packed at build ti
 
 ### The shrine valley: a large environment on the second render path
 
-In builds with Tiny3D (`libdragon make T3D=1`) the demo has a fifth scene, the **Valley** (Start → Debug → Scene = Valley; [SHOWCASE2.md](docs/SHOWCASE2.md)): a valley of 6,800 triangles made in Blender, drawn by Tiny3D on the RSP, with the relic of the Showcase turning under the shrine's roof on the CPU path, in one frame. Each frame the scene skips the parts outside the view, picks plainer pines and lanterns far away, and draws the rest through the engine's model API ([MODELS.md](docs/MODELS.md)). It can be walked and flown through, it has the same Start menu and Debug tab as every scene, and every view runs at 60 FPS on the console with 1,100 to 4,100 triangles handed to Tiny3D after culling. How to build a scene like it, from Blender to a measured frame, with the valley's code quoted step by step: [LARGE_SCENES.md](docs/LARGE_SCENES.md).
+The game boots into its fifth scene, the **Valley** ([SHOWCASE2.md](docs/SHOWCASE2.md); Start → Debug → Scene = Valley comes back to it), in every build with Tiny3D, the demo's default: a valley of 6,800 triangles made in Blender, drawn by Tiny3D on the RSP, with the relic of the Showcase turning under the shrine's roof on the CPU path, in one frame. Each frame the scene skips the parts outside the view, picks plainer pines and lanterns far away, and draws the rest through the engine's model API ([MODELS.md](docs/MODELS.md)). It can be walked and flown through, it has the same Start menu and Debug tab as every scene, and every view runs at 60 FPS on the console with 1,100 to 4,100 triangles handed to Tiny3D after culling. How to build a scene like it, from Blender to a measured frame, with the valley's code quoted step by step: [LARGE_SCENES.md](docs/LARGE_SCENES.md).
 
-| | |
-|---|---|
-| ![The valley from its gate at dusk: stone lanterns either side of a dirt path that leads to stairs and a red gate, pines and green hillsides, the HUD showing 60 FPS](docs/images/valley-scene-gate.png) | ![The shrine's blue tiled roof from above, the valley running down to the gate between pine-covered slopes, the HUD showing 60 FPS](docs/images/valley-scene-overlook.png) |
-| **From the gate**: 4,128 triangles, 60 FPS; the CPU needs 2.3 ms, the RSP and the RDP 9.7 ms | **The overlook**, the heaviest view: 3,812 triangles after culling, 12.0 ms beside the CPU |
+![The shrine's blue tiled roof from above, the valley running down to the gate between pine-covered slopes, the HUD showing 60 FPS](docs/images/valley-scene-overlook.png)
+
+**The overlook**, the heaviest view: 3,812 triangles after culling, 12.0 ms beside the CPU. From the gate (the picture at the top of this page) 4,128 triangles at 60 FPS: the CPU needs 2.3 ms, the RSP and the RDP 9.7 ms.
 
 ### Baked light, and light probes for what moves through it
 
@@ -166,13 +169,15 @@ What a game supplies, and what it gets for it:
 
 The engine draws 3-D geometry in two ways. The **CPU path** (`src/render/`) transforms and lights each vertex on the console's CPU and hands the triangles to the RDP; it draws everything above, in every build. **[Tiny3D](https://github.com/HailToDodongo/tiny3d)**, a second and optional path, does transform, lighting and triangle setup on the RSP, so the CPU only names an object's matrix and replays its recorded commands. On the console, 64 pillars cost 14.6 ms of CPU on the CPU path and 2.0 ms on Tiny3D, both at 60 FPS with the RDP equally busy: with Tiny3D the RDP's fill rate becomes the limit, not the CPU ([BENCHMARKS.md](docs/BENCHMARKS.md), "Phase 4 · T0").
 
-A game switches Tiny3D on at build time, and one scene may draw with both paths in one frame. A game that leaves it off is built exactly as before, and one that switches it on but never calls it links none of it. [docs/RENDER_PATHS.md](docs/RENDER_PATHS.md) compares the two paths and shows how to draw with Tiny3D; [examples/t3d/](examples/t3d/) is a game that does, a cube drawn by Tiny3D beside a pillar drawn by the CPU path, and a lantern modelled in Blender and drawn by Tiny3D:
+A game switches Tiny3D on at build time, and one scene may draw with both paths in one frame. A game that leaves it off is built exactly as before, and one that switches it on but never calls it links none of it. The demo has it on by default (its `game.mk` says `GAME_T3D_DEFAULT := 1`) and boots into the valley; `T3D=0` builds it with the CPU path alone, as it was before, booting into the Showcase. [docs/RENDER_PATHS.md](docs/RENDER_PATHS.md) compares the two paths and shows how to draw with Tiny3D; [examples/t3d/](examples/t3d/) is a game that does, a cube drawn by Tiny3D beside a pillar drawn by the CPU path, and a lantern modelled in Blender and drawn by Tiny3D:
 
 ```powershell
 git submodule update --init external/tiny3d   # Tiny3D, if the clone was made without --recurse-submodules
 libdragon make GAME=examples/t3d              # -> t3d-debug.z64: the example (GAME_T3D := 1 in its game.mk)
-libdragon make T3D=1                          # -> engine-debug-t3d.z64: any game with Tiny3D switched on; the demo gains its Valley scene
-libdragon make T3D=1 VALLEY=1                 # -> engine-debug-valley-t3d.z64: boots into the valley, measures its views, then switches through the scenes
+libdragon make                                # -> engine-debug.z64: the demo, with Tiny3D: boots into the valley
+libdragon make T3D=0                          # -> engine-debug-plain.z64: the demo without Tiny3D (no valley), boots into the Showcase
+libdragon make VALLEY=1                       # -> engine-debug-valley.z64: boots into the valley, measures its views, then switches through the scenes
+libdragon make GAME=examples/minimal T3D=1    # -> minimal-debug-t3d.z64: a game whose default is off, with Tiny3D switched on
 ```
 
 ![The Tiny3D example on the console: a stone lantern modelled in Blender and a shaded cube, both drawn by Tiny3D, beside a pillar drawn by the CPU path, over the engine's checkered floor](docs/images/t3d-example.png)
@@ -210,7 +215,7 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 | **Engine core** | Hardware bring-up configured by the game (`EngineConfig`: audio, fonts, title, boot display) and the frame loop; each frame recorded into a queue and handed to the RSP whole; frame pacing (throughput or low latency), 30/60 FPS cap, presented-frame and input-lag tracking | [ENGINE.md](docs/ENGINE.md) |
 | **Display options** | VI filter (Off, Bilinear, AA, AA+Dedither) and gamma (Off, On, On+Dither), changed at run time at a frame boundary; 320×240, 16-bit, triple-buffered | [DISPLAY.md](docs/DISPLAY.md) |
 | **Rendering** | Software 3D transforms (a vertex cache: each visible face group's vertices transformed once) + hardware RDP rasterization, Z-buffer; flat or smooth (Gouraud) shading, transparency and decals per material; material effects (repeating and scrolling textures, a detail texture multiplied over the base, mipmaps, flipbooks); the per-object draw loops owned by the engine (scene objects, instance tables); render hot path pinned in the I- and D-caches | [RENDERING.md](docs/RENDERING.md), [HARDWARE.md](docs/HARDWARE.md) |
-| **Tiny3D (optional)** | A second render path, switched on per game at build time (`make T3D=1`, `GAME_T3D := 1`): Tiny3D's transform and lighting on the RSP, drawn in the same frame as the CPU path; the engine module `src/model/` runs its pass (camera, sun, point lights, fog, RDP mode, TMEM) and hands out per-frame matrices; linked last, so the CPU path's pinned layout stays put; models from Blender (Fast64 → `.glb` → `.t3dm`) checked and built by `make`, with a budget per game, and loaded, drawn and freed through the model API (by part, translucent parts apart, scrolling textures, scene objects), large models culled by part with levels of detail (scenery) and many copies drawn from instance tables; every material class (two textures, vertex-alpha and vertex-colour blends, mip levels, environment maps, decals, additive, cel shading, outlines, tints) | [RENDER_PATHS.md](docs/RENDER_PATHS.md), [ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md), [MODELS.md](docs/MODELS.md), [MATERIALS.md](docs/MATERIALS.md) |
+| **Tiny3D (optional)** | A second render path, switched on per game at build time (`make T3D=1` / `T3D=0`, `GAME_T3D_DEFAULT := 1` (the demo's default), `GAME_T3D := 1`): Tiny3D's transform and lighting on the RSP, drawn in the same frame as the CPU path; the engine module `src/model/` runs its pass (camera, sun, point lights, fog, RDP mode, TMEM) and hands out per-frame matrices; linked last, so the CPU path's pinned layout stays put; models from Blender (Fast64 → `.glb` → `.t3dm`) checked and built by `make`, with a budget per game, and loaded, drawn and freed through the model API (by part, translucent parts apart, scrolling textures, scene objects), large models culled by part with levels of detail (scenery) and many copies drawn from instance tables; every material class (two textures, vertex-alpha and vertex-colour blends, mip levels, environment maps, decals, additive, cel shading, outlines, tints) | [RENDER_PATHS.md](docs/RENDER_PATHS.md), [ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md), [MODELS.md](docs/MODELS.md), [MATERIALS.md](docs/MATERIALS.md) |
 | **Mesh System** | Mesh builder, shape library (cube, pillar, platform, pyramid, sphere), runtime meshes loaded from the ROM (`mesh_load()`: exported from Blender as JSON, built into MSH1 files at build time), geometry placed at fixed D-cache colours | [MESH_SYSTEM.md](docs/MESH_SYSTEM.md), [BLENDER_MCP.md](docs/BLENDER_MCP.md) |
 | **Levels of detail** | Chains of up to four meshes per object, chosen by distance over size with hysteresis, in the scene's update | [LOD.md](docs/LOD.md) |
 | **Camera** | Orbital/fixed/follow camera, perspective projection, collision, frustum culling | [CAMERA.md](docs/CAMERA.md) |
@@ -237,10 +242,10 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 
 ## The Scenes in the ROM
 
-The ROM holds four scenes, five in a build with Tiny3D (`make T3D=1`); Start → Debug → **Scene** switches between them (Showcase / Benchmark / Viewer / Legacy / Valley). The Showcase, the Legacy scene, the viewer and the valley offer the Start menu; the benchmark has none and comes back to the Showcase when it ends.
+The ROM holds five scenes, four in a build without Tiny3D (`make T3D=0`: no Valley); Start → Debug → **Scene** switches between them (Showcase / Benchmark / Viewer / Legacy / Valley). The game boots into the valley, or into the Showcase in a build without Tiny3D. The Showcase, the Legacy scene, the viewer and the valley offer the Start menu; the benchmark has none and comes back to the scene the game boots into when it ends.
 
-- **Showcase** ([SHOWCASE.md](docs/SHOWCASE.md)), the scene the game boots into: a shrine courtyard of 22 props made in Blender, with levels of detail, smooth-shaded stone and bronze, the relic cube turning over its pedestal, four times of day (Day, Sunset, Dusk, Night), each an atmosphere preset with its colour grade from Sunset on, four animated point lights, torch flames from an animated sprite sheet and sparkles, the sky panorama, ten named views and a measured auto tour. 60 FPS on the console in every view, 8.0–11.1 ms of CPU.
-- **Valley** ([SHOWCASE2.md](docs/SHOWCASE2.md), builds with Tiny3D): the shrine valley, a large environment drawn by Tiny3D with the relic on the CPU path. The stick walks and turns, C-Left / C-Right sidestep, C-Up / C-Down look, Z runs, A changes between walking and flying (L / R: down and up), B shows its eleven views in turn. Environ → Preset is its time of day; Environ → Valley Light, Anti-Alias and Dither are its own options.
+- **Showcase** ([SHOWCASE.md](docs/SHOWCASE.md)), the scene a build without Tiny3D boots into: a shrine courtyard of 22 props made in Blender, with levels of detail, smooth-shaded stone and bronze, the relic cube turning over its pedestal, four times of day (Day, Sunset, Dusk, Night), each an atmosphere preset with its colour grade from Sunset on, four animated point lights, torch flames from an animated sprite sheet and sparkles, the sky panorama, ten named views and a measured auto tour. 60 FPS on the console in every view, 8.0–11.1 ms of CPU.
+- **Valley** ([SHOWCASE2.md](docs/SHOWCASE2.md), builds with Tiny3D: the default), the scene the game boots into: the shrine valley, a large environment drawn by Tiny3D with the relic on the CPU path. The stick walks and turns, C-Left / C-Right sidestep, C-Up / C-Down look, Z runs, A changes between walking and flying (L / R: down and up), B shows its eleven views in turn. Environ → Preset is its time of day; Environ → Valley Light, Anti-Alias and Dither are its own options.
 - **Legacy** (the original demo, `src/scenes/demo_scene.c`): the scene where every option of the Start menu applies.
   - Textured rotating cube, pillars, pyramid, platform, a sphere and four boulders with levels of detail, billboard trees, a spinning crystal (an animated billboard) whose glint plays on its events, a pond whose two layers of water scroll over each other and a mipmapped stone path running into the distance (Environ → Water FX)
   - Orbital, fixed and follow cameras; the analog stick orbits, the C-buttons zoom and shift the view
@@ -281,13 +286,15 @@ cd n64-analogue3d-engine
 # external/tiny3d/, then re-checkout the working trees (SETUP.md step 6)
 
 libdragon init                       # first time: create the container and build libdragon into it
-libdragon make                       # -> engine-debug.z64 (debug build: logs, asserts, profiler)
+libdragon make                       # -> engine-debug.z64 (debug build: logs, asserts, profiler), with Tiny3D: boots into the valley
+libdragon make T3D=0                 # -> engine-debug-plain.z64: the demo without Tiny3D (no submodule needed), boots into the Showcase
 libdragon make BUILD=release         # -> engine.z64 (debug code compiled out)
 libdragon make BENCH=1               # -> engine-debug-bench.z64: boots straight into the benchmark
-libdragon make BENCH=1 BENCH_KIND=T3D T3D=1   # -> engine-debug-bench-t3d.z64: the CPU path against Tiny3D on three clocks
+libdragon make BENCH=1 BENCH_KIND=T3D         # -> engine-debug-bench.z64: the CPU path against Tiny3D on three clocks
 libdragon make BENCH=1 BENCH_KIND=FORMATS      # every texel format, flipbooks and palette operations (docs/TEXTURES.md)
 libdragon make SHOWCASE=1            # -> engine-debug-showcase.z64: the Showcase's measured tour at boot
-libdragon make TOUR=1                # -> engine-debug-tour.z64: the scripted screenshot tour
+libdragon make TOUR=1                # -> engine-debug-tour.z64: the scripted screenshot tour (ends in the valley; T3D=0: -tour-plain)
+libdragon make VALLEY=1              # -> engine-debug-valley.z64: the valley's measured views at boot, then the scene-switch soak
 libdragon make GAME=examples/minimal # -> minimal-debug.z64: the minimal example game (docs/GETTING_STARTED.md)
 libdragon make GAME=examples/t3d     # -> t3d-debug.z64: the Tiny3D example (docs/RENDER_PATHS.md)
 libdragon make GAME=examples/lighting   # -> lighting-debug.z64: baked light and light probes (docs/LIGHTING.md)
@@ -345,7 +352,7 @@ In menus and the dialog box: D-pad or stick to move (repeats while held), L/R to
 ```
 n64-analogue3d-engine/
 ├── src/
-│   ├── main.c                 # The demo game: Start menu, scene manager, scene switches; boots into the Showcase
+│   ├── main.c                 # The demo game: Start menu, scene manager, scene switches; boots into the valley (T3D=0: the Showcase)
 │   ├── engine/                # engine.c/h (init, frame loop, frame queue, pacing, display options), display_opts,
 │   │                          # engine_setup (EngineConfig), engine_options, engine_config.h, frame_queue.h,
 │   │                          # frame_rate.h, instance_table (pinned per-object draw table),
@@ -465,8 +472,8 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Mesh System](docs/MESH_SYSTEM.md) | Mesh builder API, shape library, runtime meshes (JSON, MSH1, `mesh_load()`), geometry placement |
 | [Levels of Detail](docs/LOD.md) | LOD chains, distance selection with hysteresis, chains from files |
 | [Mesh Viewer](docs/VIEWER.md) | Looking at a mesh before it goes into a scene: counts, load cost, draw time |
-| [Showcase](docs/SHOWCASE.md) | The scene the game boots into: courtyard, times of day, measured tour, cost |
-| [Showcase 2: the shrine valley](docs/SHOWCASE2.md) | Phase 4's large environment on Tiny3D: the concept and its budget, the measurements on the console from blocks to the art pass, culling and levels of detail, and the valley as a scene of the demo (its menu, controls and costs) |
+| [Showcase](docs/SHOWCASE.md) | The courtyard on the CPU path, the scene a build without Tiny3D boots into: times of day, measured tour, cost |
+| [Showcase 2: the shrine valley](docs/SHOWCASE2.md) | Phase 4's large environment on Tiny3D, the scene the game boots into: the concept and its budget, the measurements on the console from blocks to the art pass, culling and levels of detail, and the valley as a scene of the demo (its menu, controls and costs) |
 | [Particles](docs/PARTICLES.md) | Emitters, effect definitions, the batch renderer |
 | [Billboards](docs/BILLBOARDS.md) | Camera-facing textured quads |
 | [Animated Sprites](docs/SPRITE_ANIM.md) | Sprite sheets, their player, and drawing them on billboards and particles |

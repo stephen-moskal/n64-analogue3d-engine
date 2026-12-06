@@ -31,7 +31,7 @@ The tab is the engine's (`src/debug/debug_menu.h`), and a game fills part of it:
 | 3 | RDP Check | engine | Off / On | runtime RDP validator (debug) |
 | 4 | Dump CSV | engine | --- / Dump! | writes STATS, PROF, RDP, RSP, FT, FTP, MEM rows to the log, 120 frames (~2 s) after the menu closes so the averages no longer include the menu |
 | 5 | Reset Peaks | engine | --- / Reset! | clears profiler peaks, frame-time window, heap baseline |
-| 6 | Scene | engine item, the game's scenes | Showcase / Benchmark / Viewer / Legacy | switches scene with a fade (Showcase: the scene the game boots into, [SHOWCASE.md](SHOWCASE.md); Viewer: the mesh viewer, below; Legacy: the original demo with every option). The demo registers the names (`debug_menu_set_scenes()`, `src/scenes/game_menu.c`) and `main.c` turns a request into a switch (`debug_consume_scene_request()`) |
+| 6 | Scene | engine item, the game's scenes | Showcase / Benchmark / Viewer / Legacy / Valley (the Valley in builds with Tiny3D, the default) | switches scene with a fade (Valley: the shrine valley, the scene the game boots into, [SHOWCASE2.md](SHOWCASE2.md); Showcase: the courtyard, where a `T3D=0` build boots, [SHOWCASE.md](SHOWCASE.md); Viewer: the mesh viewer, below; Legacy: the original demo with every option). The demo registers the names and the choice the item starts on, its home scene (`debug_menu_set_scenes()`, `GAME_SCENE_HOME`, `src/scenes/game_menu.c`) and `main.c` turns a request into a switch (`debug_consume_scene_request()`) |
 | 7 | Bench | game | the benchmark kinds of `BENCH_KINDS_MENU` (`benchmark_scene.h`): All, Objects, Particles, ... (the boot-only kinds, `BENCH_KINDS_BOOT`: Layout, RSP, Display, run from a `make BENCH=1 BENCH_KIND=<NAME>` ROM) | which benchmark Scene = Benchmark runs (BENCHMARKS.md); `main.c` reads it with the scene request |
 | 8 | Dialog | game | --- / Talk! | starts the conversation in the text box once the menu has closed (`[debug] Dialog requested`); greyed out except in the Legacy scene, which enables it and asks `debug_menu_game_item_fired()` ([DIALOG.md](DIALOG.md)) |
 | 9 | RDP Log | engine | --- / Capture! | logs two frames of RDP commands (debug) |
@@ -67,7 +67,7 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 
 ## Screenshot tour
 
-`libdragon make TOUR=1` builds `engine-debug-tour.z64`: the game walks itself through a fixed list of states on a timer, no controller needed (`src/scenes/demo_tour.c`). This ROM boots into the Legacy scene, whose options most stops show, and ends in the Showcase. A stop that starts a test (Reset Soak, Menu Sweep) lasts at least its seconds and until the test is through. Each state logs `TOUR,<step>,<name>,<seconds since boot>` as it begins:
+`libdragon make TOUR=1` builds `engine-debug-tour.z64`: the game walks itself through a fixed list of states on a timer, no controller needed (`src/scenes/demo_tour.c`). This ROM boots into the Legacy scene, whose options most stops show, and ends where the game boots: in the valley in a build with Tiny3D (the default), in the Showcase in a `T3D=0` build (`engine-debug-tour-plain.z64`, which has no valley stops). A stop that starts a test (Reset Soak, Menu Sweep) lasts at least its seconds and until the test is through. Each state logs `TOUR,<step>,<name>,<seconds since boot>` as it begins:
 
 | Step | Seconds | On screen |
 |---|---|---|
@@ -84,10 +84,12 @@ Debug tab → **Scene → Viewer** opens the mesh viewer (`src/scenes/viewer_sce
 | showcase_menu | 97–102 | the Start menu in the Showcase, on the Debug tab |
 | showcase_soak | 102–122 | the menu closed, Reset Soak in the Showcase (`SOAK` rows) |
 | legacy_again | 122–127 | Scene = Legacy again: the scene that offers every option |
-| menu_sweep | 127–~179 | Menu Sweep: every option of every tab applied once (`SWEEP` rows, ending in `SWEEP,END,items=<n>,options=<n>`); the stop ends with the sweep |
+| menu_sweep | 127–~179 | Menu Sweep: every option of every tab applied once (`SWEEP` rows, ending in `SWEEP,END,items=<n>,options=<n>`: `items=38,options=163` in a build with Tiny3D, which adds the valley's three Environ rows, `items=35,options=157` in a `T3D=0` build); the stop ends with the sweep |
 | viewer_arch | ~179–185 | Scene = Viewer on the arch, a mesh made in Blender, with its counts, load time, heap and draw time |
 | viewer_relic | ~185–190 | the viewer on the relic cube: textured faces in a smooth-shaded frame |
-| showcase_end | ~190–196 | Scene = Showcase: the tour ends where the game boots (`TOUR,19,end`) |
+| showcase_end | ~190–196 | Scene = Showcase: a `T3D=0` build's tour ends here, where that build boots (`TOUR,19,end`) |
+| valley | ~196–204 | builds with Tiny3D: Scene = Valley, the fade, then the valley's mouth (the scene starts walking there), its picture and its `TOUR_HEAP` row |
+| valley_soak | ~204–224 | Reset Soak in the valley (`SOAK` rows: the model, its scenery, the height field and the module's ring loaded and freed ten times; `delta=0`); the stop ends with the soak, the tour ends here (`TOUR,21,end`) |
 
 The README's pictures are the console's own framebuffer: the tour ROM, `make SHOWCASE=1` and `make BENCH=1 BENCH_KIND="..." BENCH_SHOTS=1` send one picture per stop, view or step over USB ("Pictures of the screen", below); `tools\a3d_shots.ps1` names them and `libdragon exec python3 tools/png_scale.py <in.png> docs/images/<name>.png` enlarges each three times with sharp pixels (320×240 → 960×720), so they are readable on a modern display without a browser's smoothing. The minimal example game sends none: its picture came from a scratch copy with one `remote_screenshot()` call. Re-shoot them after a visible change, and compare a tour run before and after a change that should not alter the picture. The tour only sets options and the Debug tab through their public calls (`settings_set_choice`, `debug_menu_set_item`, `debug_menu_game_item_set_value`), so it also checks that those paths still reach the scene.
 

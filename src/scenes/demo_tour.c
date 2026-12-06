@@ -114,8 +114,8 @@ static void benchmark(void) {
     debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_BENCHMARK);
 }
 
-// The scene the game boots into (the tour starts in the Legacy scene): the
-// Debug tab's request cuts the benchmark short
+// The Showcase, where a build without Tiny3D boots (the tour starts in the
+// Legacy scene): the Debug tab's request cuts the benchmark short
 static void showcase(void) {
     debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_SHOWCASE);
 }
@@ -154,10 +154,24 @@ static void viewer_relic(void) {
     viewer_scene_request("relic_cube");
 }
 
-// The tour ends where the game boots
+// The Showcase again: where a build without Tiny3D boots, and its tour ends
 static void showcase_end(void) {
     debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_SHOWCASE);
 }
+
+#if ENGINE_T3D
+// A build with Tiny3D boots into the valley, and its tour ends there: the
+// scene from its start (the walk's first view at the valley's mouth), then
+// ten resets of it (SOAK rows: the model, its scenery, the height field and
+// the module's ring loaded and freed each time)
+static void valley(void) {
+    debug_menu_set_item(DBG_ITEM_SCENE, GAME_SCENE_VALLEY);
+}
+
+static void valley_soak(void) {
+    debug_menu_set_item(DBG_ITEM_RESET_SOAK, 1);
+}
+#endif
 
 static void done(void) { }
 
@@ -185,6 +199,10 @@ static const struct {
     {"viewer_arch",    6.0f, viewer_arch},
     {"viewer_relic",   5.0f, viewer_relic},
     {"showcase_end",   6.0f, showcase_end},
+#if ENGINE_T3D
+    {"valley",         8.0f, valley},        // the fade, then the valley's mouth
+    {"valley_soak",   20.0f, valley_soak},   // about 20 s: it ends with the soak
+#endif
     {"end",            1.0f, done},
 };
 

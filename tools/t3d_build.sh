@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tiny3D for the builds that switch it on (make T3D=1 or GAME_T3D := 1;
+# Tiny3D for the builds that switch it on (T3D=1, GAME_T3D_DEFAULT := 1 or GAME_T3D := 1;
 # docs/RENDER_PATHS.md, "Switching Tiny3D on"). Runs inside the libdragon
 # container (it needs $N64_INST), from any directory:
 #

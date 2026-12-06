@@ -162,12 +162,14 @@ bash tools/wt.sh s4a make            # or: make BUILD=release, make BENCH=1 BENC
 bash tools/wt.sh s4a host            # host unit tests
 bash tools/wt.sh s4a ci              # everything CI runs; log in build/wt/s4a-ci.log
 bash tools/wt.sh s4a hotmap main     # hot-layout difference against the main checkout's debug build
+bash tools/wt.sh s4a hotmap main debug-plain   # ... of the demo without Tiny3D (T3D=0); main debug debug-plain:
+                                     # a worktree from before V1 (its build/debug is the plain demo) against main
 git worktree remove .claude/worktrees/s4a && git branch -D stage/s4a    # when the stage is integrated
 ```
 
 **Never run the `libdragon` CLI with a worktree as the working directory.** It finds its project by the nearest `.libdragon/config.json`, which a worktree has, and its container by `<root>/.git/libdragon-docker-container`, which a worktree lacks (its `.git` is a file). It then creates a second container and fails on the empty submodule. `tools/wt.sh` always runs the CLI from the main root against the worktree's path, takes a lock so one heavy build runs at a time, and refuses to run from a worktree's own copy. Likewise `libdragon install` and anything that changes the submodule change the one toolchain every checkout shares: do them on `main`, between waves.
 
-`seed` also gives the worktree the submodule `external/tiny3d`, which `git worktree add` leaves empty and the builds with Tiny3D on need ([RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on)): borrowed from the main checkout's copy when it has one, else cloned from its URL, and checked out with LF line endings. A worktree builds its own Tiny3D (`build/t3d/` and the submodule's ignored build folders) the first time a build needs it.
+`seed` also gives the worktree the submodule `external/tiny3d`, which `git worktree add` leaves empty and the builds with Tiny3D on need, the demo's default build among them ([RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on)): borrowed from the main checkout's copy when it has one, else cloned from its URL, and checked out with LF line endings. A worktree builds its own Tiny3D (`build/t3d/` and the submodule's ignored build folders) the first time a build needs it.
 
 Build outputs (`build/`, `filesystem/`, `*.z64`, `tests/host/build/`) are per checkout. Shared between checkouts, and therefore serial: the container's toolchain, the emulator (`tools/ares_run.ps1` lets one ares run at a time), Blender's MCP connection, the SummerCart64's COM port and the console.
 
@@ -179,7 +181,7 @@ The render path's code and data sit at fixed cache positions with a few hundred 
 
 1. Stage branches all start from the same commit of `main`. Integration happens on a local branch `wave/<n>` in its own worktree (`.claude/worktrees/int`); `main` does not move until a stage has passed on the console.
 2. Per stage, hot-neutral ones first: review, then rebase the stage onto `wave/<n>`, rerun CI, and `git merge --squash` it as one commit. A later fix is a fixup commit, never a second squash of the same branch.
-3. Build one boot-to-benchmark ROM per stage commit (ROM k holds stages 1..k), each with a `LAYOUT_PAD=448` twin, plus an **anchor** ROM of the last committed stage so every comparison has a baseline from the same sitting. Boot each ROM in ares first.
+3. Build one boot-to-benchmark ROM per stage commit (ROM k holds stages 1..k), each with a `LAYOUT_PAD=448` twin, plus an **anchor** ROM of the last committed stage so every comparison has a baseline from the same sitting. An anchor and the ROMs compared with it are built with the same Tiny3D switch: since 2026-12-06 (V1) the demo builds with Tiny3D by default, and an anchor, CSV or record from before that date is the plain demo, so compare it with a `T3D=0` build (`make BENCH=1 T3D=0`, `make SHOWCASE=1 T3D=0`), whose code is the old default's byte for byte. Boot each ROM in ares first.
 4. Run the sitting (below), then commit each stage that passed to `main` in order, with its BENCHMARKS section, CSVs and roadmap status.
 
 ### A console sitting

@@ -1,9 +1,10 @@
 // The demo game: the Start menu, the scenes and the switches between them.
 // The engine core (src/engine/engine.c) brings the hardware up and runs the
-// frame loop. The game boots into the Showcase and comes back to it when a
-// benchmark ends; the other scenes (the mesh viewer, the original demo as
-// the Legacy scene, and in builds with Tiny3D the shrine valley) are chosen
-// with Debug > Scene.
+// frame loop. The game boots into its home scene and comes back to it when a
+// benchmark ends: the shrine valley in a build with Tiny3D (the demo's
+// default), the Showcase in one without it (make T3D=0); the other scenes
+// (the Showcase or the valley, the mesh viewer, the original demo as the
+// Legacy scene) are chosen with Debug > Scene.
 
 #include <libdragon.h>
 #include <stdio.h>
@@ -37,9 +38,9 @@ static SceneManager scene_mgr;
 // engine-debug-bench.z64 (the debug build: release compiles debugf out and
 // prints no CSV). The kinds run one after another after one reset, each with
 // its own BENCH_META ... BENCH,END block; a BENCH_PLAYLIST,END row (kinds
-// started, kinds planned, their names) ends the run, then the Showcase comes
-// back. Fewer started than planned: the run was aborted (Start) or the Debug
-// tab took over; an aborted kind's own BENCH,ABORTED row follows the fade.
+// started, kinds planned, their names) ends the run, then go_home(). Fewer
+// started than planned: the run was aborted (Start) or the Debug tab took
+// over; an aborted kind's own BENCH,ABORTED row follows the fade.
 #ifndef ENGINE_BOOT_BENCHMARK_KINDS
 #define ENGINE_BOOT_BENCHMARK_KINDS BENCH_ALL
 #endif
@@ -78,7 +79,7 @@ static bool boot_playlist_next(void) {
 #endif
 
 #if ENGINE_T3D && defined(ENGINE_VALLEY) && ENGINE_VALLEY
-// make T3D=1 VALLEY=1, once the valley has measured its views: the game's
+// make VALLEY=1, once the valley has measured its views: the game's
 // scenes one after another through the Debug tab's Scene item, the valley
 // between each two, three times round. A VALLEY_SWITCH row per stop holds the
 // scene that ran and the heap in use as it ends: every round's figures equal
@@ -106,15 +107,24 @@ static void valley_switch_soak(float dt) {
 }
 #endif
 
-// The scene the game boots into and comes back to
+// The scene the game boots into and comes back to, the Scene of
+// GAME_SCENE_HOME (game_menu.h; the valley or the Showcase): change both
+static Scene *home_scene_get(void) {
+#if ENGINE_T3D
+    return valley_scene_get();
+#else
+    return showcase_scene_get();
+#endif
+}
+
 static void go_home(void) {
-    debug_menu_set_active_scene(GAME_SCENE_SHOWCASE);
-    scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
+    debug_menu_set_active_scene(GAME_SCENE_HOME);
+    scene_manager_switch(&scene_mgr, home_scene_get(), TRANSITION_FADE_BLACK, 3.0f);
 }
 
 // Game logic that runs once per frame after the scene update: scene switches
 // requested from the Debug tab (every scene with the Start menu is left that
-// way), and back to the Showcase when a benchmark ends
+// way), and back to the home scene when a benchmark ends
 static void app_frame(float dt) {
     (void)dt;
 #if defined(ENGINE_TOUR) && ENGINE_TOUR
@@ -187,18 +197,26 @@ int main(void) {
     debug_menu_set_active_scene(GAME_SCENE_LEGACY);
     scene_manager_switch(&scene_mgr, demo_scene_get(), TRANSITION_CUT, 0);
 #elif ENGINE_T3D && defined(ENGINE_VALLEY) && ENGINE_VALLEY
-    // make T3D=1 VALLEY=1: the valley measures its views once after the boot
+    // make VALLEY=1: the valley measures its views once after the boot
     // settle (VALLEY rows, a picture of each; docs/SHOWCASE2.md), then goes on
     valley_scene_boot_tour();
     debug_menu_set_active_scene(GAME_SCENE_VALLEY);
     scene_manager_switch(&scene_mgr, valley_scene_get(), TRANSITION_CUT, 0);
+#elif ENGINE_T3D && !(defined(ENGINE_SHOWCASE) && ENGINE_SHOWCASE)
+    // The game boots into the valley (the Scene item starts on it: game_menu.c)
+    scene_manager_switch(&scene_mgr, home_scene_get(), TRANSITION_CUT, 0);
 #else
 #if defined(ENGINE_SHOWCASE) && ENGINE_SHOWCASE
     // make SHOWCASE=1: the Showcase's tour runs once after the boot settle,
-    // measuring and picturing each view (docs/SHOWCASE.md)
+    // measuring and picturing each view (docs/SHOWCASE.md), whatever the
+    // build's home scene
     showcase_scene_boot_tour();
+#if ENGINE_T3D
+    debug_menu_set_active_scene(GAME_SCENE_SHOWCASE);
 #endif
-    // The game boots into the Showcase (the Scene item's first choice)
+#endif
+    // Without Tiny3D the game boots into the Showcase (the Scene item's first
+    // choice, where it starts)
     scene_manager_switch(&scene_mgr, showcase_scene_get(), TRANSITION_CUT, 0);
 #endif
 #if defined(ENGINE_TOUR) && ENGINE_TOUR

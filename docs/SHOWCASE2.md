@@ -215,7 +215,7 @@ This is a camera that walks, not a character: there is nobody to see, no jumping
 
 ## A scene of the demo (2026-12-05)
 
-The valley is no longer a game of its own. It is the demo's fifth scene, `src/scenes/valley_scene.c`, reached like the others: **Start → Debug → Scene = Valley**, with the usual fade, and back the same way to the Showcase, the Benchmark, the Viewer or the Legacy scene. It exists in builds with Tiny3D (`libdragon make T3D=1` → `engine-debug-t3d.z64`); a build without Tiny3D is the demo as it was, without the scene, its option rows or its code. The measuring game of the sections above (`examples/valley`) is retired; its model, textures, Blender script and ground table moved into the demo (`assets/models/valley_art.glb`, `assets/valley_*.png`, `assets/blender/valley_art.py`, `src/scenes/valley_ground.inc`, which H1 replaced with `assets/terrain/valley.json`).
+The valley is no longer a game of its own. It is the demo's fifth scene, `src/scenes/valley_scene.c`, reached like the others: **Start → Debug → Scene = Valley**, with the usual fade, and back the same way to the Showcase, the Benchmark, the Viewer or the Legacy scene. It exists in builds with Tiny3D only. **Since 2026-12-06 (stage V1) it is the scene the game boots into** and comes back to when a benchmark ends: the demo builds with Tiny3D by default (`libdragon make` → `engine-debug.z64`, `GAME_T3D_DEFAULT := 1` in `src/scenes/game.mk`). `libdragon make T3D=0` (→ `engine-debug-plain.z64`, `build/debug-plain/`) is the demo as it was before, without the scene, its option rows or its code, booting into the Showcase; it needs no Tiny3D submodule ([RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on)). The measuring game of the sections above (`examples/valley`) is retired; its model, textures, Blender script and ground table moved into the demo (`assets/models/valley_art.glb`, `assets/valley_*.png`, `assets/blender/valley_art.py`, `src/scenes/valley_ground.inc`, which H1 replaced with `assets/terrain/valley.json`).
 
 **It is written on the engine's API**, not by hand: the model is loaded with `model_load()`, and each frame the scene culls its 68 parts by their bounds, picks each pine grove's and lantern row's level of detail, and hands the list to `model_draw_part_list()`, which sets a material only when it changes ([MODELS.md](MODELS.md)). The scene's own code for the model is the part table and that loop, about sixty lines.
 
@@ -236,7 +236,7 @@ The three Environ rows are new and exist in builds with Tiny3D only; the Legacy 
 
 **Controls** are actions of the scene's own context, so the Input overlay page names them: the stick moves and turns, C-Left / C-Right sidestep, C-Up / C-Down look, Z runs, A changes between walking and flying (flying, L and R go down and up), B shows the eleven views one after another until the controller is touched, D-Left sends a picture to the PC (debug ROMs on a SummerCart64). The scene starts walking at the valley's mouth.
 
-**Measured on the console** (Analogue 3D, 3Dos 1.7.0, Unleashed+; `make T3D=1 VALLEY=1`, which boots into the valley and measures the views; anti-aliasing off, dithering on, baked light, debug text on):
+**Measured on the console** (Analogue 3D, 3Dos 1.7.0, Unleashed+; `make T3D=1 VALLEY=1`, since V1 `make VALLEY=1` → `engine-debug-valley.z64`, which boots into the valley and measures the views; anti-aliasing off, dithering on, baked light, debug text on):
 
 | View | FPS | Late | CPU ms | RSP span ms | RDP ms | Parts | Triangles |
 |---|---|---|---|---|---|---|---|
