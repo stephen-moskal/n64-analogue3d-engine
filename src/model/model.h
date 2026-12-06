@@ -299,7 +299,7 @@ void model_free(Model *m);
 // pass; outside one it draws nothing (logged once). An empty m or a NULL
 // matrix draws nothing and is not counted; a draw is counted in model_stats().
 // Each call costs a matrix push and pop, a mode push and pop and the draw
-// flags (its CPU cost on the console: docs/MODELS.md, section 16).
+// flags (its CPU cost on the console: docs/MODELS.md, section 19).
 void model_draw(const Model *m, const T3DMat4FP *matrix);
 
 // Draws m's translucent parts: blended, Z read without Z write, so what is
@@ -502,6 +502,16 @@ void model_draw_outline(const Model *m, int part, const T3DMat4FP *matrix, color
 //     unlit when that pass was (light NULL), so the translucent parts of an
 //     unlit, unfogged or dithered scene look like its pass; in a frame that
 //     has begun no pass, the defaults and the scene's light.
+// Its shadow (Phase 4 T5b, model_shadow.h, docs/MODELS.md section 15): the
+// object's SceneObject.mesh is its shadow proxy, a low-polygon runtime mesh
+// of the model's shape (or model_shadow_box()). The engine never draws it
+// (on_draw draws the model); with SCENE_OBJ_CASTS_SHADOW the scene's shadow
+// pass casts it (scene_draw_shadows(), shadow_ground_draw_scene()):
+//   SCENE_OBJECT(.position = p, .flags = SCENE_OBJ_CASTS_SHADOW, .mesh = &lamp_proxy, MODEL_OBJECT(&lamp))
+// Two consequences: a proxy with a translucent material moves the object into
+// the translucent order (scene_object_translucent() reads the mesh): give
+// proxies opaque materials; and an on_draw of the game's that draws
+// obj->mesh (a selection highlight) would draw the proxy, not the model.
 #define MODEL_OBJECT(model)  .on_draw = model_object_draw, .data = (void *)(model)
 
 // The on_draw callback (scene.h's signature): the engine calls it; a game

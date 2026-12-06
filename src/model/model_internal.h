@@ -59,8 +59,9 @@ struct ModelData {
     uint16_t   part_count, mat_count;
     bool       vertex_fx;       // a material sets a vertex effect of its own (Fast64's texture generation)
     uint16_t   generation;      // model_set_material() counts it up when a part changes between opaque
-                                //   and translucent: a scenery or an instance table built before reads it
-                                //   at its selection and logs that it is stale (model_generation())
+                                //   and translucent, model_hide_parts() when it hides parts: a scenery or
+                                //   an instance table built before reads it at its selection and logs that
+                                //   it is stale (model_generation())
     rspq_block_t *fog_on;       // Tiny3D's fog on again after a fogless material (NULL: the model has none).
                                 //   A block: -Os keeps t3d_fog_set_enabled() out of line, and the marked
                                 //   draws call nothing unmarked per part (model_hot.h)
@@ -130,9 +131,10 @@ static inline unsigned model_draw_extra_mask(void) {
     return model_pass_state.fog ? MODEL_MAT_SCROLL | MODEL_MAT_FOGGED : MODEL_MAT_SCROLL;
 }
 
-// Which of m's parts are translucent, as a count model_set_material() moves on
-// (ModelData.generation; 0 for an empty model). A table built from m keeps the
-// value it saw and compares it at its selection (cold)
+// Which of m's parts are drawn and translucent, as a count model_set_material()
+// and model_hide_parts() move on (ModelData.generation; 0 for an empty model).
+// A table built from m keeps the value it saw and compares it at its
+// selection (cold)
 static inline uint16_t model_generation(const Model *m) {
     return (m && m->data) ? m->data->generation : 0;
 }

@@ -1,12 +1,12 @@
 # Models: Tiny3D Models in a Scene
 
-A **model** is a file made in Blender and built into `rom:/models/<name>.t3dm` by the asset pipeline ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)), drawn by Tiny3D, the engine's optional second render path ([RENDER_PATHS.md](RENDER_PATHS.md)). The engine's module `src/model/` (`model/model.h`) loads it safely, draws it inside a Tiny3D pass with the scene's camera, sun, point lights and fog, draws its translucent parts apart, scrolls its textures, and lets a scene object carry it. A game needs no Tiny3D header for any of it.
+A **model** is a file made in Blender and built into `rom:/models/<name>.t3dm` by the asset pipeline ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)), drawn by Tiny3D, the engine's optional second render path ([RENDER_PATHS.md](RENDER_PATHS.md)). The engine's module `src/model/` (`model/model.h`) loads it safely, draws it inside a Tiny3D pass with the scene's camera, sun, point lights and fog, draws its translucent parts apart, scrolls its textures, lets a scene object carry it, casts its shadow through the CPU path and gives the collision world its parts' shapes. A game needs no Tiny3D header for any of it.
 
-**Status (Phase 4 T5a):** the model API, the pass options and the light and fog bridges, the scene-object helper, the statistics, models in the mesh viewer (T4: verified on the Analogue 3D on 2026-12-05, [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"); and since T5a the engine's culling, levels of detail and instance tables for models: **scenery**, one large model drawn by part ([section 12](#12-scenery-one-large-model-drawn-by-part)), **instance tables**, many copies of small models ([section 13](#13-instance-tables-many-copies-of-small-models)), and **LOD chains** of models ([section 14](#14-lod-chains)), built and verified in ares, the console's figures to come. Shadows and colliders from models come with T5b; skinned and animated models with Phase 5.
+**Status (Phase 4 T5b):** the model API, the pass options and the light and fog bridges, the scene-object helper, the statistics, models in the mesh viewer (T4: verified on the Analogue 3D on 2026-12-05, [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"); since T5a the engine's culling, levels of detail and instance tables for models: **scenery**, one large model drawn by part ([section 12](#12-scenery-one-large-model-drawn-by-part)), **instance tables**, many copies of small models ([section 13](#13-instance-tables-many-copies-of-small-models)), and **LOD chains** of models ([section 14](#14-lod-chains)); since T5b **shadows of models**, blobs from their boxes and projected shadows of proxy meshes, on the floor and on other ground ([section 15](#15-shadows-of-models)), **colliders from a model's parts** ([section 16](#16-colliders-from-a-models-parts)) and **parts that are never drawn** ([section 17](#17-parts-that-are-not-drawn)), built and verified in ares, the console's figures to come. Skinned and animated models come with Phase 5.
 
 **A large scene** drawn from one model of many parts, culled and with levels of detail chosen per frame, the shrine valley as the worked example: [LARGE_SCENES.md](LARGE_SCENES.md). How the module works inside, for a maintainer: [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside).
 
-**Contents:** [1. The API at a glance](#1-the-api-at-a-glance) · [2. A whole example](#2-a-whole-example) · [3. Loading and freeing](#3-loading-and-freeing) · [4. Drawing](#4-drawing) · [5. The pass and its options](#5-the-pass-and-its-options) · [6. The fog bridge](#6-the-fog-bridge) · [7. The light bridge](#7-the-light-bridge) · [8. Translucent parts](#8-translucent-parts) · [9. Scrolling textures](#9-scrolling-textures) · [10. Scene objects](#10-scene-objects) · [11. Parts, bounds and statistics](#11-parts-bounds-and-statistics) · [12. Scenery](#12-scenery-one-large-model-drawn-by-part) · [13. Instance tables](#13-instance-tables-many-copies-of-small-models) · [14. LOD chains](#14-lod-chains) · [15. Limits](#15-limits) · [16. Costs](#16-costs) · [17. Troubleshooting](#17-troubleshooting)
+**Contents:** [1. The API at a glance](#1-the-api-at-a-glance) · [2. A whole example](#2-a-whole-example) · [3. Loading and freeing](#3-loading-and-freeing) · [4. Drawing](#4-drawing) · [5. The pass and its options](#5-the-pass-and-its-options) · [6. The fog bridge](#6-the-fog-bridge) · [7. The light bridge](#7-the-light-bridge) · [8. Translucent parts](#8-translucent-parts) · [9. Scrolling textures](#9-scrolling-textures) · [10. Scene objects](#10-scene-objects) · [11. Parts, bounds and statistics](#11-parts-bounds-and-statistics) · [12. Scenery](#12-scenery-one-large-model-drawn-by-part) · [13. Instance tables](#13-instance-tables-many-copies-of-small-models) · [14. LOD chains](#14-lod-chains) · [15. Shadows of models](#15-shadows-of-models) · [16. Colliders from a model's parts](#16-colliders-from-a-models-parts) · [17. Parts that are not drawn](#17-parts-that-are-not-drawn) · [18. Limits](#18-limits) · [19. Costs](#19-costs) · [20. Troubleshooting](#20-troubleshooting)
 
 Figures carry their source: **[ares, T4]** / **[ares, T5a]** were measured in the emulator in those stages (CPU timings indicative only, the RDP costs nothing), **[console, T4]** on the Analogue 3D in T4's sitting ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"), **[console, T2]** on the Analogue 3D in stage T2 ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)), **[link, T4]** / **[link, T5a]** read from those stages' linker output.
 
@@ -42,6 +42,10 @@ Everything is in `model/model.h` (which includes `model/model_calc.h`, the modul
 | `model_scenery_build()`, `model_scenery_draw()`, `_draw_translucent()`, `_free()` (`model/model_scenery.h`) | `on_init`; in the pass; `on_cleanup` | One large model drawn by part: culled per part, levels of detail per object, one part list a frame ([section 12](#12-scenery-one-large-model-drawn-by-part)) |
 | `model_instances_init()`, `_add_model()` / `_add_chain()`, `_add()`, `_set()`, `_draw()`, `_draw_translucent()`, `_free()` (`model/model_instances.h`) | `on_init`; update code; in the pass; `on_cleanup` | Many copies of small models: culled, levels chosen, grouped by model, matrices in one ring call ([section 13](#13-instance-tables-many-copies-of-small-models)) |
 | `model_lod_chain_load()`, `_add()`, `_set_ratio()`, `_free()` (`model/model_instances.h`) | `on_init`; `on_cleanup` | Up to four models as the levels of one object, from `<name>.t3dm`, `<name>_lod1.t3dm` ... ([section 14](#14-lod-chains)) |
+| `SceneObject.mesh` of a `MODEL_OBJECT` | `on_init` | Its shadow proxy: never drawn, cast by the scene's shadow pass with `SCENE_OBJ_CASTS_SHADOW` ([section 15](#15-shadows-of-models)) |
+| `bool model_shadow_caster(&caster, m, part, proxy, &world)`, `bool model_shadow_box(&mesh, m, part)` (`model/model_shadow.h`) | anywhere; `on_init` | A CPU-path `ShadowCaster` from a model's box and its float matrix (a blob, or the proxy projected); a box mesh as the proxy without an asset ([section 15](#15-shadows-of-models)) |
+| `int model_colliders_add(world, m, &placement, &def, handles, max)`, `model_colliders_remove()`, `int model_object_collider(scene, index, &def)` (`model/model_collider.h`) | `on_init`; `on_cleanup` | Boxes or spheres in a collision world from a model's parts (by index, the whole model, or every part of a name prefix), placed by its matrix; one that moves with a model scene object ([section 16](#16-colliders-from-a-models-parts)) |
+| `int model_hide_parts(m, prefix)`, `model_hidden_parts()`, `model_part_next()`, `model_part_box()`, `model_part_label()` (`model/model_parts.h`) | `on_init`, right after the load | Parts that are never drawn (a collider's shape, `col_...`), still found by name ([section 17](#17-parts-that-are-not-drawn)) |
 
 A `Model` is held by value: `data` (the module's, `NULL` when empty), `bounds` (`ModelBox`: the model's box in engine units around its origin), `parts`, `translucent_parts`, `materials`, `textures`, `triangles`, `vertices`, `file_bytes`. A zeroed `Model`, or one whose load failed, is empty: drawing and freeing it do nothing. **Start from `MODEL_EMPTY` or static storage:** `model_load()` frees what the `Model` holds first, so a local or `malloc`'d `Model` left uninitialised hands it a garbage pointer, freed later in a deferred call where the crash no longer points at the cause (`Model m = MODEL_EMPTY;`, `*p = MODEL_EMPTY;`). **Do not copy a loaded `Model`:** both copies point at one `ModelData`, and freeing both frees it twice; pass a pointer.
 
@@ -57,19 +61,20 @@ Loading, in the scene's `on_init` after `model_start()`. A missing file leaves i
     model_set_scroll(&pane, model_material_find(&pane, "pane_water"), WATER_FLOW_S, WATER_FLOW_T);
 ```
 
-A static prop gets a matrix of its own, written once (the cheapest object to draw), and scene objects carry the models: the translucent pane is flagged so that the engine draws its water after every opaque object:
+A static prop gets a matrix of its own, written once (the cheapest object to draw), and the same placement as floats for its shadow ([section 15](#15-shadows-of-models)); scene objects carry the models: the translucent pane is flagged so that the engine draws its water after every opaque object, and the lantern casts a shadow from its proxy:
 
 ```c examples/t3d/example_model.c
+    const vec3_t one = {1.0f, 1.0f, 1.0f}, turn = {0.0f, LANTERN_YAW, 0.0f}, at = {0.0f, FLOOR_Y, 0.0f};
     lantern_matrix = model_matrix_alloc();
-    if (lantern_matrix) {
-        model_matrix_srt(lantern_matrix, &(vec3_t){1.0f, 1.0f, 1.0f}, &(vec3_t){0.0f, LANTERN_YAW, 0.0f},
-                         &(vec3_t){0.0f, FLOOR_Y, 0.0f});
-    }
+    if (lantern_matrix) model_matrix_srt(lantern_matrix, &one, &turn, &at);
+    mat4_from_srt(&lantern_world, &one, turn.x, turn.y, turn.z, &at);
     // Scene objects: the pass draws their opaque parts (model_draw_objects), the
-    // engine the pane's water after every opaque object (SCENE_OBJ_TRANSLUCENT)
+    // engine the pane's water after every opaque object (SCENE_OBJ_TRANSLUCENT).
+    // The lantern's mesh is its shadow proxy: never drawn, cast by the scene's
+    // shadow pass (SCENE_OBJ_CASTS_SHADOW)
     scene_add_object(scene, &SCENE_OBJECT(
         .position = {150.0f, FLOOR_Y, -90.0f}, .rotation = {0.0f, -0.8f, 0.0f}, .scale = {0.8f, 0.8f, 0.8f},
-        MODEL_OBJECT(&lantern)));
+        .flags = SCENE_OBJ_CASTS_SHADOW, .mesh = &lantern_proxy, MODEL_OBJECT(&lantern)));
     scene_add_object(scene, &SCENE_OBJECT(
         .position = {70.0f, FLOOR_Y, 80.0f}, .flags = SCENE_OBJ_TRANSLUCENT, MODEL_OBJECT(&pane)));
 ```
@@ -78,6 +83,7 @@ Drawing, in the scene's pass at the start of `on_draw` (`examples/t3d/example_sc
 
 ```c examples/t3d/example_scene.c
         example_models_draw();          // the lantern, the row's opaque parts
+        example_world_draw();           // the gate (its collider parts hidden)
         model_draw_objects(scene);      // the opaque parts of the scene's model objects
 ```
 
@@ -99,7 +105,7 @@ And freeing, in `on_cleanup`, before `model_release()`:
     lantern_matrix = NULL;
 ```
 
-The example's debug build checks the API unattended with `make GAME=examples/t3d TOUR=1` (`example_check.c`): ten loads and frees of the lantern (`T3D_MODELS,...,heap_delta=0`), the pane's parts, boxes and scrolls (`T3D_PANE`, `T3D_PART`, `T3D_SCROLL`), a missing file (`T3D_MISSING`), a scroll at two clock times, the fog and point-light bridges, the point-light falloff (`T3D_CALIB`), LOD chains, a full instance table of three kinds drawn ordered and in table order, and a scenery, then a table of more moving lanterns than the frame's ring holds (`T3D_SHORT,...,ok=1`: the ones past its slots left out, the rest in one batch), all freed to the byte (`T3D_CHAIN`, `T3D_TABLE`, `T3D_TABLE_DRAW`, `T3D_TABLE_FREE,heap_delta=0`), two Reset Soaks, the RDP validator (as the scene is, with the fog, with the point light: `T3D_VALIDATOR` rows), `T3D_EXAMPLE,END`.
+The example's debug build checks the API unattended with `make GAME=examples/t3d TOUR=1` (`example_check.c`): ten loads and frees of the lantern (`T3D_MODELS,...,heap_delta=0`), the pane's parts, boxes and scrolls (`T3D_PANE`, `T3D_PART`, `T3D_SCROLL`), a missing file (`T3D_MISSING`), a scroll at two clock times, the fog and point-light bridges, the point-light falloff (`T3D_CALIB`), LOD chains, a full instance table of three kinds drawn ordered and in table order, and a scenery, then a table of more moving lanterns than the frame's ring holds (`T3D_SHORT,...,ok=1`: the ones past its slots left out, the rest in one batch), all freed to the byte (`T3D_CHAIN`, `T3D_TABLE`, `T3D_TABLE_DRAW`, `T3D_TABLE_FREE,heap_delta=0`), since T5b the shadows and colliders of models (the slope's blob where it must be, `T3D_SHADOW_GROUND,...,ok=1`; the proxy in the model's units, `T3D_PROXY,...,ok=1`; what each kind of shadow costs, `T3D_SHADOW_COST` rows, each with `ok=1` when it drew what it must; where each view's CPU time goes, `T3D_PROFILE` rows (the profiler's shadows, mesh, floor and objects slots, averaged); the geometry blocks of the ramp and the proxies, `T3D_BLOCKS`; the gate's hidden parts, its colliders, the ball between its posts and a collision that must and one that must not happen, `T3D_GATE,...,ok=1`, `T3D_QUERY`; a moving model object's collider, `T3D_MOVER,...,ok=1`; pictures of the Shadows view in both modes and of the Gate view), two Reset Soaks, the RDP validator in the Shadows view (as the scene is, with the fog, with the point light and projected shadows: `T3D_VALIDATOR` rows), `T3D_EXAMPLE,END`.
 
 ## 3. Loading and freeing
 
@@ -228,7 +234,7 @@ A `SceneObject` draws a model when its `on_draw` is `model_object_draw` and its 
 - **Then the engine calls each object's `on_draw`** (after `on_draw`, among the CPU path's objects): it draws what the batch did not, in a pass of its own: an object's translucent parts, or the whole model of an object the batch did not draw (a scene that never calls `model_draw_objects()`, or an object added after it; debug builds hint once). Flag an object with translucent parts `SCENE_OBJ_TRANSLUCENT`: the engine calls it after every opaque object, back to front with the scene's other translucent objects. Each such pass costs a pass and counts against `MODEL_PASSES_PER_FRAME`: keep these objects few, or draw them in one pass of your own after the CPU path (`on_post_draw`, before the HUD; a scene with a colour grade then draws the grade itself, `grade_set_deferred()`).
 - **That pass looks like the scene's:** it takes the options of the frame's last pass begun before it (`model_pass_begin_ex()`'s `ModelPassOpts`: fog, point lights, dithering, anti-aliasing, cull) and is unlit when that pass was (its light `NULL`), so the translucent parts of objects in an unlit, unfogged or dithered scene come out unlit, unfogged or dithered like their opaque parts. In a frame that has begun no pass it uses the defaults and the scene's light (`scene_view_light()`, which the engine hands each object's `on_draw`). A scene with two passes of different options gets the options of the later one: begin the pass whose look the objects should share last, or draw the objects' translucent parts yourself (`model_draw_translucent()` in a pass of your own).
 - **The ring** is not freed for the game at scene end: call `model_release()` in `on_cleanup`. A call from the engine's scene code would need an engine-to-module dependency the optional module must not have (it would link the module into every Tiny3D build; RENDER_PATHS.md section 8); a scene that forgets it leaves its 26 KB to the next scene, which reuses them.
-- **Not yet:** shadows of model objects (T5b), colliders from a model's box (T5b; `model_box_transform()` gives the world box today). Scene objects are not culled: an instance table is ([section 13](#13-instance-tables-many-copies-of-small-models)).
+- **Shadows and colliders** (T5b): a model object's `SceneObject.mesh` is its shadow proxy, which the scene's shadow pass casts when the object carries `SCENE_OBJ_CASTS_SHADOW` ([section 15](#15-shadows-of-models)); `model_object_collider()` gives it a collider that moves with it ([section 16](#16-colliders-from-a-models-parts)). Scene objects are not culled: an instance table is ([section 13](#13-instance-tables-many-copies-of-small-models)).
 
 ## 11. Parts, bounds and statistics
 
@@ -295,7 +301,7 @@ The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the m
 
 `model/model_scenery.h`. For a model of many parts that the camera moves through: a valley, a town, a cave. Built once after the load, a **scenery** gives every part a culling sphere, puts the parts in material order and pairs the levels of detail; every frame it chooses each object's level, skips the parts outside the view and draws the rest with one `model_draw_part_list()`. It is what [LARGE_SCENES.md](LARGE_SCENES.md) section 4 used to have a game write by hand, and the demo's valley draws through it.
 
-**Authoring.** A part is one Blender object in one material; every part of an object carries the object's name ([section 11](#11-parts-bounds-and-statistics)). An object's plainer versions are objects of their own named `<name>_lod1`, `<name>_lod2`, `<name>_lod3` in the same file. **An object changes level as a whole:** all its parts, at every level and in every material, go by one point, the centre of the box around its level-0 parts, and one set of distances, so its materials never show at two levels at once (the defect the valley had before T4's sitting: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"). A level after a missing one (a `_lod2` without a `_lod1`) is never drawn; a `_lod1` without its full object is drawn always, as a name of its own; the build's `SCENERY` row counts both. A level's suffix ends the name: `_lod` and one digit from 1 to 3, nothing after it. A name with `_lod` and a digit that is not such a suffix (Blender's duplicate `pines_0l_lod1.001`, `foo_lod1x`, `tree_lod4`) is no level but an object of its own, drawn always beside its full level; the `SCENERY` row counts such names as `suspect=` (rename them in Blender: [section 17](#17-troubleshooting)).
+**Authoring.** A part is one Blender object in one material; every part of an object carries the object's name ([section 11](#11-parts-bounds-and-statistics)). An object's plainer versions are objects of their own named `<name>_lod1`, `<name>_lod2`, `<name>_lod3` in the same file. **An object changes level as a whole:** all its parts, at every level and in every material, go by one point, the centre of the box around its level-0 parts, and one set of distances, so its materials never show at two levels at once (the defect the valley had before T4's sitting: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"). A level after a missing one (a `_lod2` without a `_lod1`) is never drawn; a `_lod1` without its full object is drawn always, as a name of its own; the build's `SCENERY` row counts both. A level's suffix ends the name: `_lod` and one digit from 1 to 3, nothing after it. A name with `_lod` and a digit that is not such a suffix (Blender's duplicate `pines_0l_lod1.001`, `foo_lod1x`, `tree_lod4`) is no level but an object of its own, drawn always beside its full level; the `SCENERY` row counts such names as `suspect=` (rename them in Blender: [section 20](#20-troubleshooting)).
 
 **The valley's** (`src/scenes/valley_scene.c`): its switching distances by name, then the build in `on_init`:
 
@@ -346,7 +352,7 @@ and in the pass, its options from the game's menu, one call, the figures for the
 
 **Options at run time** (fields of the `ModelScenery`, read by the next selection): `lod` (false: every object at its full level, a game's LOD option), `cull` (false: no frustum test, to measure what culling saves), `bias` (distances are multiplied by it: above 1 the coarser levels come nearer). **Figures** (`s->stats`, the last selection's): `opaque` and `translucent` parts listed, `triangles` handed to Tiny3D (before it drops back faces), `culled` parts, `objects_at[4]` objects at each level.
 
-**The choice, per frame** (`model_scenery_pick()`, a placed loop, [section 16](#16-costs)): each object with levels by its squared distance times `bias`², from the level it had (the hysteresis); then every part at its object's level tested with `camera_sphere_visible()`; the survivors listed in the table's order, the translucent ones ordered back to front. A linear test of every part: the valley's 68 spheres; no hierarchy (whether one pays is not measured).
+**The choice, per frame** (`model_scenery_pick()`, a placed loop, [section 19](#19-costs)): each object with levels by its squared distance times `bias`², from the level it had (the hysteresis); then every part at its object's level tested with `camera_sphere_visible()`; the survivors listed in the table's order, the translucent ones ordered back to front. A linear test of every part: the valley's 68 spheres; no hierarchy (whether one pays is not measured).
 
 **Hysteresis and the valley's views.** With hysteresis 0 an object's level is the number of switch points its distance is above, the valley's own rule before T5a; its point is not the same: the scenery measures from the centre of the box around the object's level-0 parts, the valley's loop measured from its first full part's centre. In the valley the two points lie 19 to 40 units apart (at most 2.4 % of a switching distance) [ares, T5a]. The eleven measured views hand Tiny3D the parts and triangles of T4's console record, 50/3,582 to 14/1,461, and so do they with the valley's hysteresis of 0.1, because each view is a camera cut that resets the levels [ares, T5a]; a camera within those 2.4 % of a switch may see the other level than the old loop chose ([LARGE_SCENES.md](LARGE_SCENES.md#per-frame-choose-cull-draw-in-one-call)). Walking at a switching distance, an object keeps its level within ±10 % of it.
 
@@ -410,7 +416,7 @@ and `model_instances_free(&row)` in `on_cleanup`, before `model_free()` of its m
 
 **A change between the choice and the draw.** A choice is kept for the frame and camera it was made for, until the table changes: an add, a set, a show or hide, a remove, a kind added or `model_instances_reset_levels()` clears it, and the next draw chooses again (in the same frame without counting a moved static instance's ring frames down a second time). The placement also reads only what a choice can have given: a slot freed, taken again, hidden or out of range since, or a level the kind does not have, is left out, never indexed (host-tested: `test_changed_between` in `tests/host/test_model_select.c`).
 
-**What an instance costs where.** In update code, `model_instances_set()` builds its matrix: `mat4_from_srt()` (a scale and a translation without sines when it is not turned) and Tiny3D's conversion to fixed point. Per frame, in the draw: the sphere test, the level, a group count, a 64-byte copy into the ring (moving) or nothing (static), and one matrix set and block run per part. Heap: about 116 bytes per instance and 96 per kind in one block, and once an instance is static 64 bytes of uncached memory per instance of the capacity [code]. The CPU figures per instance are measured by Bench = T3D's group 128 ([section 16](#16-costs)).
+**What an instance costs where.** In update code, `model_instances_set()` builds its matrix: `mat4_from_srt()` (a scale and a translation without sines when it is not turned) and Tiny3D's conversion to fixed point. Per frame, in the draw: the sphere test, the level, a group count, a 64-byte copy into the ring (moving) or nothing (static), and one matrix set and block run per part. Heap: about 116 bytes per instance and 96 per kind in one block, and once an instance is static 64 bytes of uncached memory per instance of the capacity [code]. The CPU figures per instance are measured by Bench = T3D's group 128 ([section 19](#19-costs)).
 
 **Limits.** At most `MODEL_INSTANCE_KINDS_MAX` (32) kinds per table and 65,535 instances. An instance's matrix elements, its position among them, must stay within ±32,767 (Tiny3D's fixed point): an add or set out of range leaves the instance undrawn until a set in range (logged once). Rotations turn the bounding sphere's centre with the model (exact); its radius takes the largest axis scale. All of a frame's moving instances take their ring slots in one `model_frame_matrices()` call. When fewer are left of `MODEL_FRAME_MATRICES` (the frame's other draws count), the table takes what is left: the moving instances past those slots, in table order, are left out in one pass before the placement, so the rest keep their groups and each group's materials are still set once; the static ones are drawn as always. `stats.dropped` counts the ones left out, and the table logs it once (`model_instances_draw: N moving instances in view and M slots left in the frame's ring ...`); the table's own draw is never refused. Having taken every slot left, it leaves none for the model draws after it in that frame: a scene object's matrix, `model_draw_srt()`, another table's moving instances find the ring full and are refused (the module's `refused` count, the ring's log line once). Which instances are left out depends on the table's order, not on distance, and what draws after it loses out too: keep `MODEL_FRAME_MATRICES` above a frame's moving objects. The example's tour checks it with 144 moving lanterns (`T3D_SHORT,...,refused_own=0,refused_later=60,ok=1`: its water pane, drawn after the table, refused in each of the check's 60 frames).
 
@@ -428,7 +434,146 @@ A **LOD chain** (`ModelLodChain`, `model/model_instances.h`) is up to four model
 - **Every level is measured from level 0's sphere**, so the measure does not change with the level drawn, and level 0's sphere culls every level.
 - **Free** with `model_lod_chain_free()` after the tables that draw it: it frees the levels it loaded, never the caller's. Hold a chain in static storage or start from `MODEL_LOD_CHAIN_EMPTY`; do not copy one that loaded models.
 
-## 15. Limits
+## 15. Shadows of models
+
+`model/model_shadow.h`, with the CPU path's shadow pass (`render/shadow.h`; on ground other than the floor, `render/shadow_ground.h`, [LIGHTING.md](LIGHTING.md#shadows-on-other-ground)). A Tiny3D model's triangles live in blocks the CPU cannot read, so its shadow is drawn by the CPU path from what stands in for it: a **blob** sized from the model's box, or a **projected shadow of a proxy**, a low-polygon runtime mesh of the same shape that the pass flattens along the sun with the model's own matrix. The shadow is drawn after the ground it lies on and depth-tested against everything drawn before it, the Tiny3D pass included, so a model hides the part of its shadow behind it ([RENDER_PATHS.md](RENDER_PATHS.md#5-mixing-the-paths-in-one-scene), step 3). Which kind a caster gets is the scene's `ShadowConfig.mode` (`SHADOW_BLOB`, `SHADOW_PROJECTED`; a caster without a proxy is a blob in both) unless the game calls a kind by name.
+
+**A scene object that draws a model** needs no call of the module: its `SceneObject.mesh` is its proxy. The object's `on_draw` (`MODEL_OBJECT`) draws the model and never the mesh; the scene's shadow pass, `scene_draw_shadows(scene)` on the floor or `shadow_ground_draw_scene(scene, &ground)` on other ground, casts every visible object with `SCENE_OBJ_CASTS_SHADOW` and a mesh, model objects and CPU-path objects alike:
+
+```c examples/t3d/example_model.c
+    scene_add_object(scene, &SCENE_OBJECT(
+        .position = {150.0f, FLOOR_Y, -90.0f}, .rotation = {0.0f, -0.8f, 0.0f}, .scale = {0.8f, 0.8f, 0.8f},
+        .flags = SCENE_OBJ_CASTS_SHADOW, .mesh = &lantern_proxy, MODEL_OBJECT(&lantern)));
+```
+
+The pass takes the object's position, rotation and scale, as it does for a CPU-path object: the blob is centred under `position` (where the blob's cut-off is judged), sized by the proxy's bounding radius times the wider horizontal scale; the projection uses the object's matrix, the one `model_draw_objects()` draws the model with. A proxy without an asset is `model_shadow_box(&mesh, &model, MODEL_SHADOW_WHOLE)`, a closed box around the model's box (a part's with its index), which the example gives the lantern on its ramp:
+
+```c examples/t3d/example_world.c
+    const Model *lantern = example_lantern();
+    model_shadow_box(&lantern_box, lantern, MODEL_SHADOW_WHOLE);
+```
+
+**A model drawn with a matrix of the game's** (`model_draw(&m, matrix)`): keep the float matrix the `T3DMat4FP` was built from (`mat4_from_srt()` with the values `model_matrix_srt()` got, [section 2](#2-a-whole-example)), and in a shadow pass after the floor hand `model_shadow_caster()`'s caster to the shadow call of your choice: `shadow_draw_projected()` (it needs a proxy), `shadow_draw_blob()`, or `shadow_draw_grounded()` for the ground under it. The example's lantern at the origin:
+
+```c examples/t3d/example_model.c
+    ShadowCaster c;
+    if (model_shadow_caster(&c, &lantern, MODEL_SHADOW_WHOLE, &lantern_proxy, &lantern_world))
+        shadow_draw_projected(cam, light, &c);
+```
+
+inside the example's shadow pass, which casts the scene's objects on the ground under each first:
+
+```c examples/t3d/example_world.c
+    shadow_begin(cam, light);
+    // Every scene object with SCENE_OBJ_CASTS_SHADOW on the ground under it:
+    // the ramp where it is (a height field in the scene's world), else the floor
+    shadow_ground_casters(scene, cam, light, &ground);
+```
+
+`model_shadow_caster()` fills `position` with the centre of the bottom of the model's box under the matrix (or a part's, drawn or hidden: a `model_part_next()` index) and `bound_radius` with half the horizontal diagonal of that world box, so a blob covers the model's footprint; `mesh` is the proxy (`NULL`: blobs only; never hand such a caster to `shadow_draw_projected()`), `model` the matrix, which must outlive the call. Instance tables and the scenery have no shadow call: a game that wants shadows for some of their objects loops over its own placements with `model_shadow_caster()`.
+
+### The proxy: authoring and the units rule
+
+A proxy is an ordinary runtime mesh ([MESH_SYSTEM.md](MESH_SYSTEM.md), "Runtime meshes"), never drawn, only projected. What it needs to coincide with its model:
+
+- **The same units and origin.** A model's file is in world coordinates (the export's default `--origin world`) times `MODEL_SCALE`, 64 engine units per Blender unit, drawn at scale 1; a runtime mesh is in its Blender object's *local* coordinates times the mesh exporter's `--scale`. So the proxy's object has **no transform of its own** (build it at the origin, or Object › Apply › All Transforms) and is exported with **`--scale` equal to `MODEL_SCALE`** (64 unless the game's `game.mk` sets another). Then the one matrix places both. Both exporters turn Blender's Z-up into the engine's Y-up the same way.
+- **A closed shape with its faces culled from behind** (the material's Backface Culling on): the projection then draws only the faces turned to the sun, which cover the silhouette exactly. Overlapping closed pieces (a post standing in a plinth) are fine: a shadow is one opaque grey, overlaps do not darken it.
+- **Shaded smooth:** its faces share their corners, so the projection transforms each corner once (the lantern's proxy: 29 vertices; flat faces would give it 88) and its geometry block stays inside the mesh colour window. A proxy is never lit; the projection tests a smooth group's triangles by their winding, not their normals.
+- **Few triangles:** each costs the projection's per-triangle work (section 19). Leave out what a shadow does not show (a step, a finial), merge what touches. A shape of many small faces is decimated instead: a duplicate with Blender's Decimate modifier (Collapse), applied, as long as it stays closed.
+
+The example's proxy is made by a script, in background mode with folders of its own ([BLENDER_SETUP.md](BLENDER_SETUP.md#batch-runs); no Fast64 needed):
+
+```
+blender --background --factory-startup --python examples/t3d/assets/blender/lantern_proxy.py \
+    -- --save build/lantern_proxy.blend
+blender --background --factory-startup build/lantern_proxy.blend --python tools/blender_mesh_export.py \
+    -- --object lantern_proxy --json --name lantern_proxy --scale 64 \
+       --out examples/t3d/assets/meshes/lantern_proxy.json
+```
+
+`make` builds `<assets>/meshes/lantern_proxy.json` into `rom:/meshes/lantern_proxy.mesh`; the game loads it after `model_start()` with `mesh_load(&lantern_proxy, "rom:/meshes/lantern_proxy.mesh", NULL, NULL)` and frees it with `mesh_cleanup()` (the CPU reads it while it records the frame: nothing waits for the RDP). A missing file leaves an empty mesh (no triangles, bound 0) and nothing breaks, but what it casts depends on the call: projected it casts nothing; `shadow_ground.h`'s calls (`shadow_draw_grounded()`, `shadow_ground_draw_scene()`) refuse a caster of bound 0 and draw nothing; the pinned `scene_draw_shadows()` in `SHADOW_BLOB` draws a scene object whose proxy is empty as a blob of the full `ShadowConfig.blob_radius` (`shadow.c` reads a bound of 0 as "no size given", its `bound_radius > 0` test). `model_shadow_caster()` takes its size from the model's box, so its blobs do not depend on the proxy. The example's tour checks the rule: `T3D_PROXY,proxy=-32.0..32.0/0.0..115.2/-32.0..32.0,model=-32.0..32.0/0.0..123.0/-32.0..32.0,shadow_tris=22,ok=1` (the proxy inside the model's box with the same footprint; exported at `--scale 1` it would be 1/64 of it) [ares, T5b].
+
+### On sloped ground
+
+On a height field or any ground the finder of `render/shadow_ground.h` returns ([LIGHTING.md](LIGHTING.md#shadows-on-other-ground)):
+
+- **A blob lies in the slope**: at the ground's height under the caster, tilted to the ground's normal there (a height field's sample), lifted `ShadowGroundConfig.lift` along it. On a planar slope it is exact (the example's ramp: `T3D_SHADOW_GROUND,...,corners_on_surface=1,ok=1`); on a curved one its corners leave the tangent plane by the curve over the blob's half side, and sink into the ground where it curves up (raise `lift`, or keep blobs small).
+- **A projected shadow lies on the horizontal plane at the ground's height under the caster**, because the pinned projection (`shadow_draw_projected()`) flattens onto a level plane. On a slope its uphill part sinks into the ground (the depth test hides it), its downhill part hangs above the ground, and past an edge of the ground it hangs in the air (the example's Shadows view in the projected mode, the ramp's lantern). It is right on level ground at any height (a platform, a box top) and close on gentle slopes (the error at a distance d from the caster's foot is d × the slope); **use blobs on slopes**. Projecting onto the sloped plane itself costs no more per vertex (the same one matrix, its shear built from the plane's normal instead of the vertical), but that matrix is built inside `shadow.c`'s pinned code, so it waits for a layout stage (the change: the plane's normal and height in place of `floor_y` in `shadow_draw_projected()`'s shear matrix; a few instructions per caster, none per vertex).
+
+### Limits
+
+- A proxy holds at most `MESH_MAX_VERTICES` (512) vertices; the projection's scratch is pinned for that many.
+- Shadows fall on one plane per caster: the floor, or the plane of the ground under it; not on other objects, not on the caster itself.
+- They are opaque grey (`ShadowConfig.darkness`), unfogged, like every CPU-path shadow ([LIGHTING.md](LIGHTING.md#how-they-look-and-their-limits)).
+- Ground shadows want the scene's `SHADOW_DEPTH_OFFSET` (the default): in the decal mode they show only where a surface lies in their own plane.
+- A scene object's blob is sized from its proxy's bounding radius (its sphere, height included), a `model_shadow_caster()` blob from the box's footprint: the same model can get two sizes; `ShadowConfig.blob_radius` (per scene) scales both, clamped to 0.5–2 × (`SHADOW_BLOB_REFERENCE_BOUND`, compile-time).
+
+## 16. Colliders from a model's parts
+
+`model/model_collider.h`. A model's parts carry boxes (the file's, in the model's units around its origin): `model_colliders_add()` puts the boxes of the parts it selects into a collision world, placed by the float matrix the model is drawn with, as boxes or spheres, on the layers the game names. Then everything that uses the world meets the model: `collision_overlap_sphere()` and `collision_raycast()`, `collision_test_all()` (the pairs in the results), the walker's push-out and its ground (box tops), a physics body's ground ray, the camera's collision, the shadows' ground finder.
+
+The example's gate: its collider parts are two boxes on its posts, `col_post_l` and `col_post_r`, hidden at load ([section 17](#17-parts-that-are-not-drawn)) and made the world's boxes on a layer of the game's, so that a ball rolls through the opening under the lintel and bounces off the posts, where the box of the whole gate would hold it at the opening:
+
+```c examples/t3d/example_world.c
+    model_load(&gate, EXAMPLE_GATE_PATH);
+    world.gate_hidden = model_hide_parts(&gate, "col_");
+    const vec3_t one = {1.0f, 1.0f, 1.0f}, still = {0.0f, 0.0f, 0.0f}, at = {GATE_X, FLOOR_Y, GATE_Z};
+    gate_matrix = model_matrix_alloc();
+    if (gate_matrix) model_matrix_srt(gate_matrix, &one, &still, &at);
+    mat4_from_srt(&gate_world, &one, still.x, still.y, still.z, &at);
+    world.gate_colliders = model_colliders_add(&scene->collision, &gate, &gate_world,
+                                               &MODEL_COLLIDER_DEF(.prefix = "col_", .layer = GATE_LAYER),
+                                               gate_handles, GATE_COLLIDERS);
+```
+
+and the ball's update, one query against the gate's layer:
+
+```c examples/t3d/example_world.c
+    int hit[GATE_COLLIDERS];
+    if (collision_overlap_sphere(&scene->collision, ball->position, BALL_RADIUS, GATE_LAYER, hit, GATE_COLLIDERS)) {
+```
+
+| `ModelColliderDef` field (`MODEL_COLLIDER_DEF(...)`) | Default | What it sets |
+|---|---|---|
+| `.prefix` | `NULL` | every part, drawn or hidden, whose name starts with it (`"col_"`; an object's name selects every part of that object); `NULL`: `.part` alone |
+| `.part` | `MODEL_COLLIDER_WHOLE` | with no prefix: one part by index, or the model's box (the box around its drawn parts) |
+| `.shape` | `MODEL_COLLIDER_AUTO` | `MODEL_COLLIDER_BOX`: the axis-aligned box around the placed part; `MODEL_COLLIDER_SPHERE`: the sphere around it (centre, half the box's diagonal times the largest axis scale); `AUTO`: the box while the placement does not turn the part (exact), else the smaller of the two by volume |
+| `.layer`, `.mask` | `COLLISION_LAYER_ENV`, `COLLISION_LAYER_ALL` | the collider's layers, and the layers `collision_test_all()` tests it against. The walker, the physics ground ray and the shadows' ground finder look at `COLLISION_LAYER_ENV` by default: put colliders that must not be ground (a model's own boxes under its shadow) elsewhere |
+| `.is_static`, `.is_trigger` | `true`, `false` | static colliders are not tested against each other; a trigger reports overlaps and is no wall or ground |
+| `.userdata` | `NULL` | `Collider.userdata` of every collider added |
+
+**A turned placement.** The collision world's boxes are axis-aligned ([COLLISION.md](COLLISION.md)): a part turned by its placement becomes the box around the turned box (`model_box_transform()`: a square part turned by 45° gives a box 1.41 × as wide), or the sphere around it. `AUTO` picks the tighter by volume; a long thin part turned 45° stays a loose box either way: split it into more parts in Blender (`col_wall_a`, `col_wall_b`) or use the height field's boxes, which are axis-aligned too.
+
+**A scene object that moves:** `model_object_collider(scene, index, &def)` adds one collider (the first part `def` selects, or the model's box) from the object's position, rotation and scale now, and attaches it with `scene_object_set_collider()`, replacing (and removing) the collider the object had: the scene moves it with the object every update and removes it with the object. It is never static, whatever `def` says: `collision_test_all()` skips static pairs, so a static collider on a moving object would never report touching a static prop. It keeps its offset from the object's position: it follows the object's moves, not its turns, so an object that turns takes a `MODEL_COLLIDER_SPHERE` centred near its axis. The example's tour moves the ramp's lantern with one: `T3D_MOVER,...,followed=1,ok=1`.
+
+**Removal.** `model_colliders_remove(world, handles, n)` with the `n` the add returned frees the slots and sets the handles to -1 (the add sets the handles it did not fill to -1, so removing all `max_handles` of them is safe too); a scene's colliders also go with its world at the next `scene_init()`. A model freed with its colliders still in the world leaves them there (they hold boxes, not the model).
+
+**Which route when** ([COLLISION.md](COLLISION.md), [TERRAIN.md](TERRAIN.md#solids-posts-and-boxes)):
+
+| Need | Route |
+|---|---|
+| A few props, a gate, a wall, a crate a ball or a character meets | colliders from the model's parts (this section): placed with the model, named in Blender, one world slot each |
+| Ground to walk and stand on, with slopes | a height field ([TERRAIN.md](TERRAIN.md)), from the same `.blend` |
+| Many static obstacles on a terrain (a forest's trunks, a town's walls) | the height field's posts and boxes: no world slot each (the world has `COLLISION_MAX_COLLIDERS`, 64, which every query and walker step goes through) |
+| Something that moves with a model scene object | `model_object_collider()` |
+
+**Limits.** The world's 64 slots, shared with everything else of the scene. Boxes and spheres only: no triangle-mesh collider, so a part's collider is its box however the part is shaped (model a collider part as the box you want). The boxes are the file's (16-bit corners, whole engine units). A scene object takes one collider.
+
+## 17. Parts that are not drawn
+
+`model/model_parts.h`. A part of a model can be a shape for the game rather than something to see: a collider (`col_...`), a footprint. Name such objects with a prefix in Blender, export them with the model (each object named, as the gate's `--object gate --object col_post_l --object col_post_r`), and hide them right after the load:
+
+```c
+model_load(&gate, "rom:/models/gate.t3dm");
+model_hide_parts(&gate, "col_");          // 2: the posts' boxes, drawn by nothing from now on
+```
+
+- **What it changes:** the hidden parts move behind the model's part count, so `model_draw()`, `model_draw_translucent()`, `model_draw_part()` and `model_draw_part_list()` (an index past `m->parts` draws nothing), `model_draw_objects()`, the instance tables, the scenery and `model_draw_outline()` no longer reach them, and the model's figures become those of its drawn parts (`parts`, `translucent_parts`, `triangles`, `vertices`, and `bounds`, the box around the drawn parts). Nothing per frame changes: the drawing loops run as they did over fewer parts (no marked code changed).
+- **What stays:** their names and boxes, through calls that see every part: `model_part_next(m, prefix, from)` (the next part from `from` on whose name starts with the prefix, drawn or hidden: indices `m->parts` .. `m->parts + model_hidden_parts(m) - 1` are the hidden ones), `model_part_box()`, `model_part_label()`. `model_colliders_add()` with a prefix and `model_shadow_caster()` with such an index use them.
+- **When:** load-time code, right after `model_load()` (and `model_set_material()`), before building a scenery or an instance table from the model or keeping a part index: the drawn parts keep their order, but their indices close up over the hidden ones. More calls hide more; loading the model again draws every part again.
+- **What a hidden part costs:** what a drawn one does at load: its share of the file and its block, about 700 bytes of heap ([section 3](#3-loading-and-freeing)). Keep collider parts simple: a box is 12 triangles. The example's gate: 60 triangles in the file, 36 drawn (`MODEL_HIDE,prefix=col_,hidden=2,drawn=1,tris=36`).
+
+## 18. Limits
 
 | Limit | Value | Where |
 |---|---|---|
@@ -446,10 +591,13 @@ A **LOD chain** (`ModelLodChain`, `model/model_instances.h`) is up to four model
 | Instances per table | 65,535; a table made from `MODEL_INSTANCES_DEF()` without them: `MODEL_INSTANCES_DEFAULT_CAPACITY` 64, `MODEL_INSTANCES_DEFAULT_KINDS` 4 | `model_instances.h` (`#ifndef`) |
 | An instance's or a scenery's placement | every element of its matrix, the position among them, within ±32,767 (Tiny3D's 16.16 fixed point; past it the float-to-integer conversion would trap): refused and logged once | `model_instances.c`, `model_scenery.c` |
 | Parts per scenery | the model's (no fixed table: sized to it, on the heap or in `ModelSceneryDef.memory`) | `model_scenery.c` |
+| Shadow proxies | a runtime mesh: `MESH_MAX_VERTICES` (512); one shadow plane per caster (the floor's, or the level of the ground under it for a projection) | `mesh.h`; section 15 |
+| Colliders from parts | boxes and spheres in the world's `COLLISION_MAX_COLLIDERS` (64); a scene object takes one; boxes axis-aligned | `collision.h`; section 16 |
+| A shadow box's thinnest side | `MODEL_SHADOW_BOX_MIN`, 1 engine unit (a flat part's box is made that thick) | `model_shadow.h` (`#ifndef`) |
 
-**Not in this stage:** a hierarchy over the parts (the scenery tests each part's sphere: 68 in the valley; whether a tree pays is not measured); the sun's excess brightness carried through Tiny3D's exposure (section 7); shadows and colliders from models (T5b); skinned and animated models (Phase 5); **a texture cache shared by the two paths**: a sprite used by a CPU-path mesh and a Tiny3D model is loaded twice today (the engine's texture slots and Tiny3D's own cache, keyed by the path's hash). Sharing it would take a resolver hook in Tiny3D's `set_texture()` (Tiny3D has none at the pin: its `dynTextureCb` serves only Fast64's texture references) or loading the sprites into the module's own cache before recording and handing them to Tiny3D through the material's `texture` pointer, which `t3d_model_free()` would then free through Tiny3D's cache: a change to the ownership of both, for a later stage.
+**Not in this stage:** a hierarchy over the parts (the scenery tests each part's sphere: 68 in the valley; whether a tree pays is not measured); the sun's excess brightness carried through Tiny3D's exposure (section 7); shadows of instance-table and scenery objects (a game loops over its own placements, section 15) and projected shadows onto a sloped plane (a layout stage: section 15, "On sloped ground"); skinned and animated models (Phase 5); **a texture cache shared by the two paths**: a sprite used by a CPU-path mesh and a Tiny3D model is loaded twice today (the engine's texture slots and Tiny3D's own cache, keyed by the path's hash). Sharing it would take a resolver hook in Tiny3D's `set_texture()` (Tiny3D has none at the pin: its `dynTextureCb` serves only Fast64's texture references) or loading the sprites into the module's own cache before recording and handing them to Tiny3D through the material's `texture` pointer, which `t3d_model_free()` would then free through Tiny3D's cache: a change to the ownership of both, for a later stage.
 
-## 16. Costs
+## 19. Costs
 
 | Item | Cost | Source |
 |---|---|---|
@@ -469,8 +617,12 @@ A **LOD chain** (`ModelLodChain`, `model/model_instances.h`) is up to four model
 | An instance table per frame | per instance a sphere test, a level, a 64-byte copy into the ring when it moves; per group one draw (the materials once); **about 12 µs per static instance in view and 17 to 22 µs more for one that turns** (64 lanterns: 1.99 ms of CPU static, 3.06 ms turning; 207 in view: 3.73 and 8.27 ms) [console, T5a]; 256 lanterns are 14,900 triangles and run at 30 FPS, held by the RSP and the RDP (14.1 ms busy), not by the table; measured by Bench = T3D's group 128 (`make BENCH=1 BENCH_KIND=T3D BENCH_T3D_GROUPS=128`: 64 and 256 lanterns static, turning, with two levels, of four kinds ordered and in table order) | |
 | Ordering by kind | four kinds of 64 lanterns interleaved: 4 draws a frame ordered against 64 in table order (`stats.batches`); each draw runs every material's block, so in table order a texture is uploaded once per instance: 64 lanterns of four kinds take 2.00 ms of CPU ordered and 3.2 to 3.4 ms in table order (60 against 52.9 FPS), 207 in view 3.76 against 6.9 to 7.6 ms (30 against 17 FPS). The table-order figures are ranges: a draw per instance reads its model's records from the heap each time, and its cost moves ±3 % with where the heap put them; the ordered draws do not move | [console, T5a; the ranges: BENCHMARKS.md, "Phase 4 · X1, M1 and H1"] |
 | Heap | a scenery: 26 bytes per part, 68 per part named as a level 1 (the bound on its objects with levels), 4 per translucent part, and a 64-byte matrix (the valley: 3,008 + 64 bytes; while it builds, 36 bytes per part more). An instance table: about 116 bytes per instance and 96 per kind, and 64 bytes of uncached memory per instance of the capacity once one is static | [code], [ares, T5a] |
+| Shadows and colliders, linked (T5b) | release builds: the demo with every module function linked (`T3D_KEEP=1`, the keep twin) 980.0 → 988.0 KB of the 1,024 KB static-RAM budget (+5.3 KB of code: `model_collider.o` 2.2 KB, `model_shadow.o` 1.7 KB, `model_parts.o` 1.4 KB); `render/shadow_ground.o` 3.0 KB of code and 0.3 KB of data in a game that calls it. The Tiny3D example 652 → 684 KB: of its +32 KB, 7.8 KB are the code above, 17.3 KB what its ramp and proxy call besides (the height field 12.5 KB, the mesh loader 3.2 KB, the walker's ground query 1.6 KB), the rest its own code and data (`example_world.c` 3.6 KB of code and 2.5 KB of data: the ramp's and the box proxy's `Mesh` structs). A build without Tiny3D (the demo's `make T3D=0`, `-plain`; any game without `GAME_T3D`) links none of it: its image is the one before T5b, byte for byte | [link, T5b] |
+| A model's shadow | per caster [ares, T5b], indicative: ares runs this code about 3 × slower than the console (the pinned floor blob, 22 µs a caster on the console, takes 62 to 69 µs here; four runs). The caster's arithmetic (a matrix with a turn and `model_shadow_caster()`) 20 to 27 µs; a blob on the floor (`shadow_draw_blob()`, pinned) 62 to 69 µs, on given ground (`shadow_draw_blob_ground()`, cold) 63 to 66 µs (within the four runs' spread of the pinned one), with the ground found in the collision world (`shadow_draw_grounded()`) 94 to 107 µs; the lantern's proxy projected (42 triangles, 29 vertices, about 22 drawn) 470 to 472 µs on the floor, 483 to 484 µs onto another plane. Against a 60 FPS frame's 13.3 ms (the 80 % rule): ten blobs on a terrain about 1 ms in ares (7.5 %), one proxy 0.47 ms (3.6 %); against 30 FPS (26.7 ms) half those shares. The console's figures: the tour's `T3D_SHADOW_COST` rows | [ares, T5b] |
+| Colliders from parts | at the add, 90 to 111 µs for the gate's two parts (four runs); per frame nothing of their own: each query of the world tests them (a sphere's overlap test against the example's five colliders 4.0 µs, the shadows' ground query 12.4 µs; `T3D_QUERY` row) | [ares, T5b] |
+| Hidden parts, proxies | a hidden part: nothing per frame, its block at load (about 700 bytes); a proxy: its geometry block (the lantern's, 29 vertices and 42 triangles: about 1.3 KB), `model_shadow_box()` about 1.1 KB; `ShadowGroundConfig` and the colliders take no heap (the world's slots) | [code] |
 
-## 17. Troubleshooting
+## 20. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
@@ -499,6 +651,15 @@ A **LOD chain** (`ModelLodChain`, `model/model_instances.h`) is up to four model
 | An object turned by the same angles faces another way than on the CPU path | Tiny3D's `t3d_mat4fp_from_srt_euler()` turns in another order: use `model_matrix_srt()` |
 | More than 4 passes refused (`refused` in `model_stats()`) | scene objects with translucent parts each take a pass: fewer of them, or one pass of your own for them |
 | In a part list, an opaque part is drawn over by what lies behind it | a translucent part listed before it turned Z writes off for the rest of the call (section 11): list translucent parts last |
+| A model scene object casts no shadow | no `SCENE_OBJ_CASTS_SHADOW`, no `.mesh` (its proxy), the scene's `ShadowConfig.mode` is `SHADOW_OFF`, or the scene's `on_draw` calls no shadow pass (`scene_draw_shadows()`, `shadow_ground_draw_scene()`) |
+| A model's projected shadow is offset from it, or far smaller | the proxy was exported at another scale or with a transform of its own: `--scale` equal to `MODEL_SCALE`, its transforms applied (section 15); the tour's `T3D_PROXY` row checks it |
+| A shadow hangs in the air past the edge of a slope | a projected shadow lies on the level of the ground under its caster (section 15, "On sloped ground"): use blobs on slopes |
+| A blob on a terrain is cut by the ground | the ground curves up under it: raise `ShadowGroundConfig.lift`, or keep blobs small |
+| A model's shadow lies on its own collider's top | that collider is on a layer the ground finder reads (`COLLISION_LAYER_ENV`): another layer for it, or a smaller `ShadowGroundConfig.reach` |
+| A collider from a part blocks an opening | a part's collider is its box: make the colliders parts of their own in Blender (`col_...`, hidden: sections 16, 17) |
+| A turned model's collider is too large | the world's boxes are axis-aligned: `MODEL_COLLIDER_SPHERE`, or more, smaller parts |
+| A scene object's collider stays put when the object turns | the scene follows its moves, not its turns: a sphere about its axis |
+| A collider part is drawn | not hidden (`model_hide_parts()` right after the load), or its name does not start with the prefix (case counts) |
 
 ## Source files
 
@@ -514,8 +675,14 @@ A **LOD chain** (`ModelLodChain`, `model/model_instances.h`) is up to four model
 | [src/model/model_select.h](../src/model/model_select.h), [model_select.c](../src/model/model_select.c) | the selection arithmetic of both: names and levels, switches with hysteresis, the scenery's table, the instances' slots and the plan of their order (pure, host-tested, `tests/host/test_model_select.c`) |
 | [src/model/model_scenery_pick.c](../src/model/model_scenery_pick.c), [model_instances_pick.c](../src/model/model_instances_pick.c), [model_batch.c](../src/model/model_batch.c) | the placed per-object loops, each file linked only by a game that uses it: the scenery's choice; the instances' choice and placement (pure, host-tested); the batch draw of many copies |
 | [src/model/model_ring.c](../src/model/model_ring.c) | the ring's arithmetic (host-tested) |
+| [src/model/model_shadow.h](../src/model/model_shadow.h), [model_shadow.c](../src/model/model_shadow.c) | shadows of models: the caster from a model's box, a box proxy (section 15) |
+| [src/model/model_collider.h](../src/model/model_collider.h), [model_collider.c](../src/model/model_collider.c) | colliders from a model's parts (section 16) |
+| [src/model/model_parts.h](../src/model/model_parts.h), [model_parts.c](../src/model/model_parts.c) | parts that are not drawn (section 17) |
+| [src/model/model_shapes.h](../src/model/model_shapes.h) | the pure arithmetic of sections 15 and 16: names by prefix, footprints, the collider a box becomes (host-tested, `tests/host/test_model_shapes.c`) |
 | [src/model/model_t3d.h](../src/model/model_t3d.h), [src/model/model_internal.h](../src/model/model_internal.h) | the one header that includes Tiny3D's; what the module's files share ([TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside)) |
 | [src/scenes/valley_scene.c](../src/scenes/valley_scene.c) | a large model culled part by part, levels of detail, one part list a frame ([LARGE_SCENES.md](LARGE_SCENES.md)) |
 | [examples/t3d/example_model.c](../examples/t3d/example_model.c) | the example's models |
 | [examples/t3d/example_check.c](../examples/t3d/example_check.c) | the example's unattended checks |
 | [examples/t3d/assets/blender/pane.py](../examples/t3d/assets/blender/pane.py) | the pane model's Blender script (translucent, scrolling water) |
+| [examples/t3d/example_world.c](../examples/t3d/example_world.c) | the example's shadows and colliders: a ramp with a lantern on its slope, the gate and its ball, the shadow pass, the views |
+| [examples/t3d/assets/blender/gate.py](../examples/t3d/assets/blender/gate.py), [lantern_proxy.py](../examples/t3d/assets/blender/lantern_proxy.py) | the gate with its collider parts; the lantern's shadow proxy (a runtime mesh) |

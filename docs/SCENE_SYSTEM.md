@@ -293,7 +293,8 @@ typedef struct SceneObject {
     void (*on_draw)(struct SceneObject *obj, const Camera *cam,
                     const LightConfig *light);   // NULL: the engine draws `mesh`
 
-    const Mesh *mesh;        // what the engine draws and casts a shadow from; orders the object (S8)
+    const Mesh *mesh;        // what the engine draws (no on_draw) and casts a shadow from; orders the
+                             //   object (S8); a model object's shadow proxy, never drawn (T5b)
     float sort_offset;       // added to its sort key in the translucent pass (world units)
 } SceneObject;               // 80 bytes on the N64 (static assert: the pinned loops index the array)
 ```
@@ -305,6 +306,9 @@ An object with a `mesh` and no `on_draw` is drawn by the engine (Wave 5 WC8): af
 `on_draw` is the exception, for an object that needs more than its mesh: the Legacy scene's selected object (its mesh with a brighter copy of the lighting; the scene sets the callback on the selected object only), a billboard (`billboard_draw`, [BILLBOARDS.md](BILLBOARDS.md)). The engine calls it instead of drawing the mesh, with the frame's camera and lighting. A callback runs between two `mesh_draw()` calls for every object that has it: a few objects cost nothing to speak of, but a callback set on dozens of objects lands wherever the linker puts it and can evict the mesh code twice per object (D35). Such a callback either keeps to a few objects, or is pinned as the Legacy scene's was until WC8 (`ENGINE_HOT` and a root in the game's `hot_game.py`; [EXTENDING.md](EXTENDING.md#add-per-triangle-render-code)). **Its stack frame is not in the layout model:** the data check (`tools/hot_data.py`) models the mesh phase's stack from the engine's loop down, and a callback's frame lies between `scene_draw_objects()` and `mesh_draw()`, so it pushes every frame below it deeper than the model knows. Keep it small (the Legacy scene's `selected_draw()` is 344 bytes, most of it its copy of the lighting; `billboard_draw()` 144), or list the path in your `hot_game.py`, `"mesh": [["scene_draw_objects", "my_callback"]]`, so the check models it.
 
 **Shadows.** `scene_draw_shadows(scene)`, called from the scene's `on_draw` after the floor and before the objects, draws nothing when the frame's lighting has `shadow.mode` `SHADOW_OFF`, else the shadow of every visible object with `SCENE_OBJ_CASTS_SHADOW` and a mesh, in array order: projected (the mesh's silhouette along the sun's direction, with the object's matrix) or a blob, sized by the mesh's bounding radius times the wider of `scale.x` and `scale.z` (the footprint: a tall pillar's blob is as wide as the pillar). Objects added at run time take part as soon as they carry the flag (the demo's ball, D20). The pass is pinned beside the shadow code and profiled as "shadows". `scene_shadow_casters(scene, cam, light)` is the loop alone, to draw the scene's casters and an instance table's (`instance_shadow_casters()`) between one `shadow_begin()` and `shadow_end()`.
+
+**An object with an `on_draw` and a `mesh` (a model object's shadow proxy, Phase 4 T5b).** With `on_draw` set, the engine never draws `mesh`: it calls the callback. The mesh still counts where only the mesh is read: the shadow pass casts it, and the draw order reads it. A Tiny3D model object (`MODEL_OBJECT(&model)`, [MODELS.md](MODELS.md#10-scene-objects)) uses this: its `mesh` is its **shadow proxy**, a low-polygon runtime mesh of the model's shape (or `model_shadow_box()`), never drawn, which `scene_draw_shadows()` casts when the object carries `SCENE_OBJ_CASTS_SHADOW` ([MODELS.md](MODELS.md#15-shadows-of-models)). Two consequences: a proxy whose material is translucent makes `scene_object_translucent()` true and moves the object into the translucent order (back to front, after every opaque object), so give proxies opaque materials; and an `on_draw` of the game's own that draws `obj->mesh` (a selection highlight that redraws the selected object's mesh) would draw the proxy, not the model, so such a callback checks for a model object (`obj->on_draw == model_object_draw`) first. On ground other than the floor, `shadow_ground_draw_scene(scene, &cfg)` takes the place of `scene_draw_shadows()` ([LIGHTING.md](LIGHTING.md#shadows-on-other-ground)); an object whose mesh is empty (a proxy that did not load: bound 0) casts nothing there, while the pinned pass gives it a blob of the full `ShadowConfig.blob_radius` in `SHADOW_BLOB`.
+
 
 ```c
 static void my_draw(Scene *scene) {
@@ -383,7 +387,7 @@ scene_object_set_body(scene, idx, physics_body_add(&scene->physics, &PHYSICS_DEF
 
 | Flag | Meaning |
 |------|---------|
-| `SCENE_OBJ_CASTS_SHADOW` | drawn by the shadow pass (`scene_draw_shadows()`), with its mesh |
+| `SCENE_OBJ_CASTS_SHADOW` | drawn by the shadow pass (`scene_draw_shadows()`, or `shadow_ground_draw_scene()` on other ground), with its mesh (a model object's: its shadow proxy) |
 | `SCENE_OBJ_SELECTABLE` | can be picked (the demo's object mode) |
 | `SCENE_OBJ_TRANSLUCENT` | drawn in the translucent pass (Phase 3 S8): for an object that blends without a translucent `mesh` (one with a translucent `mesh` is there anyway) |
 | `SCENE_OBJ_FLAG_USER` and up | free for game-specific use |

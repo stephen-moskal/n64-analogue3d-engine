@@ -252,7 +252,7 @@ The cube is Tiny3D vertices in uncached memory (the RSP reads them at every draw
     }
 ```
 
-Each frame draws the Tiny3D pass first, then the CPU path. In the pass: the cube with this frame's matrix, the lantern with its own, the opaque parts of a row of lanterns from an instance table, and the opaque parts of the scene's model objects ([MODELS.md](MODELS.md)); the row's translucent parts follow in `on_post_draw`, after every opaque surface:
+Each frame draws the Tiny3D pass first, then the CPU path. In the pass: the cube with this frame's matrix, the lantern with its own, the opaque parts of a row of lanterns from an instance table, the gate (its collider parts hidden), and the opaque parts of the scene's model objects ([MODELS.md](MODELS.md)). Then the CPU path: the floor, a ramp the example builds from a height field, and the shadows of every caster on the ground under it, the models' among them ([MODELS.md](MODELS.md#15-shadows-of-models)); the row's translucent parts follow in `on_post_draw`, after every opaque surface:
 
 ```c examples/t3d/example_scene.c
 static void example_draw(Scene *scene) {
@@ -272,13 +272,21 @@ static void example_draw(Scene *scene) {
             t3d_matrix_pop(1);
         }
         example_models_draw();          // the lantern, the row's opaque parts
+        example_world_draw();           // the gate (its collider parts hidden)
         model_draw_objects(scene);      // the opaque parts of the scene's model objects
         example_check_draw();           // debug builds: the self-check's drawing
         model_pass_end();
     }
-    // Then the CPU path: the floor, and after on_draw the scene's objects (the
-    // pillar, then the pane's water: translucent, after everything opaque)
+    // Then the CPU path: the floor and the ramp, the shadows on them (after
+    // the ground they lie on, before the CPU path's objects), and after
+    // on_draw the scene's objects (the pillar, the ball, then the pane's
+    // water: translucent, after everything opaque)
+    PROF_BEGIN(PROF_FLOOR);             // the Profile page's floor_us
     floor_draw(scene_view_camera(), scene_view_light());
+    PROF_END(PROF_FLOOR);
+    example_world_ground();             // the ramp
+    example_world_shadows(scene);       // every caster on the ground under it
+    example_check_shadows();            // debug builds: the shadows' costs
 }
 ```
 
@@ -292,11 +300,12 @@ And everything the frames still queued may read goes back to the heap after them
     if (cube_verts) engine_call_after_rdp(free_verts, cube_verts);
     cube_block = NULL;
     cube_verts = NULL;
+    example_world_free(scene);
     example_models_free();
     model_release();
 ```
 
-Build and run it: `libdragon make GAME=examples/t3d` → `t3d-debug.z64` (`BUILD=release` → `t3d.z64`). The debug build logs a `T3D_EXAMPLE,row,...` row every 10 seconds (frame rate, frames shown late, the module's matrices, passes, heap, and what the models submitted); `libdragon make GAME=examples/t3d TOUR=1` → `t3d-debug-tour.z64` checks itself unattended: a picture of the screen to the PC (SC64), the model API's checks ([MODELS.md](MODELS.md#2-a-whole-example)), two Reset Soaks (`SOAK,...,delta=`), 300 frames with the RDP validator on (a third of them with the fog, a third with a point light), and `T3D_EXAMPLE,END`. On the console (T4, 2026-12-05): 60 FPS, ten loads and frees and both soaks `delta=0`, no validator error with the scene as it is, with the fog or with the point light ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4").
+Build and run it: `libdragon make GAME=examples/t3d` → `t3d-debug.z64` (`BUILD=release` → `t3d.z64`). The debug build logs a `T3D_EXAMPLE,row,...` row every 10 seconds (frame rate, frames shown late, the module's matrices, passes, heap, and what the models submitted); `libdragon make GAME=examples/t3d TOUR=1` → `t3d-debug-tour.z64` checks itself unattended: a picture of the screen to the PC (SC64), the model API's checks ([MODELS.md](MODELS.md#2-a-whole-example)), the shadows and colliders of models (T5b: `T3D_SHADOW_GROUND`, `T3D_PROXY`, `T3D_SHADOW_COST`, `T3D_GATE`, `T3D_QUERY`, `T3D_MOVER` rows, three pictures), two Reset Soaks (`SOAK,...,delta=`), 300 frames with the RDP validator on in the shadows' view (a third of them with the fog, a third with a point light and projected shadows), and `T3D_EXAMPLE,END`. The Start menu's View option (Overview, Shadows, Gate) and Shadows option (Blob, Projected, Off) show the same by hand. On the console (T4, 2026-12-05): 60 FPS, ten loads and frees and both soaks `delta=0`, no validator error with the scene as it is, with the fog or with the point light ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4").
 
 ### The module's API (`src/model/model.h`)
 
@@ -353,7 +362,7 @@ The engine records each frame into an rspq queue and submits it at the end ([ENG
 | `MODEL_RING_DEPTH` | `ENGINE_FB_COUNT` (3) | frames of matrix slots; at least `ENGINE_FB_COUNT` − 1 |
 | `MODEL_PASSES_PER_FRAME` | `4` | `model_pass_begin()` calls per frame |
 | `MODEL_MATRIX_STACK` | `8` | levels of Tiny3D's matrix stack (`t3d_matrix_push()`), 64 bytes each |
-| `MODEL_MAX_MATERIALS` | `64` | materials of one model (at most 254); a model with more is refused at load ([MODELS.md](MODELS.md#15-limits)) |
+| `MODEL_MAX_MATERIALS` | `64` | materials of one model (at most 254); a model with more is refused at load ([MODELS.md](MODELS.md#18-limits)) |
 | `MODEL_POINT_SIZE_PER_RADIUS` | `0.65f` | the point-light bridge's falloff, in `model_calc.h` ([MODELS.md](MODELS.md#7-the-light-bridge)) |
 | `MODEL_LOD_DEFAULT_RATIO`, `MODEL_LOD_DEFAULT_HYSTERESIS` | `8.0f`, `0.1f` | a scenery's and an instance table's levels of detail: level 1 from this many radii, the switches' hysteresis, in `model_select.h` ([MODELS.md](MODELS.md#12-scenery-one-large-model-drawn-by-part)) |
 | `MODEL_INSTANCES_DEFAULT_CAPACITY`, `MODEL_INSTANCES_DEFAULT_KINDS` | `64`, `4` | an instance table made from `MODEL_INSTANCES_DEF()` without them, in `model_instances.h` ([MODELS.md](MODELS.md#13-instance-tables-many-copies-of-small-models)) |
@@ -372,7 +381,7 @@ A scene draws with both paths in one frame. What decides where each draw goes is
 |---|---|---|
 | 1 | `scene_draw()` | the sky (or the background colour), then the Z clear (`engine_clear_z()`) |
 | 2 | `on_draw`, first | **the Tiny3D pass**: everything opaque Tiny3D draws (`model_draw()`, `model_draw_objects()`, blocks of your own) |
-| 3 | `on_draw`, after the pass | the CPU path's opaque drawing: the floor, shadows, instance tables |
+| 3 | `on_draw`, after the pass | the CPU path's opaque drawing: the floor and any other ground (a terrain mesh), then the shadows, the models' among them: a model's shadow is drawn by the CPU path from its box (a blob) or its proxy mesh (projected), after the ground it lies on, depth-tested against the Tiny3D models drawn before it ([MODELS.md](MODELS.md#15-shadows-of-models); on ground other than the floor, [LIGHTING.md](LIGHTING.md#shadows-on-other-ground)); then instance tables |
 | 4 | after `on_draw` | the scene's objects: the opaque ones in array order, then those flagged `SCENE_OBJ_TRANSLUCENT` (or with a translucent mesh) back to front; a model object's `on_draw` draws its translucent parts here in a pass of its own ([MODELS.md](MODELS.md#10-scene-objects)) |
 | 5 | `scene_draw()` | the colour grade |
 | 6 | `on_post_draw` | anything translucent that must come after every object (a pass of your own with `model_draw_translucent()`, the grade drawn by the scene then: `grade_set_deferred()`), particles, then the HUD and menus |

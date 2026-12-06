@@ -1,6 +1,7 @@
 // The Tiny3D example game (docs/RENDER_PATHS.md, "Switching Tiny3D on"):
-// the engine without audio, a Start menu with one option, and one scene that
-// draws with both render paths (example_scene.c). Its game.mk switches Tiny3D
+// the engine without audio, a Start menu with three options (frame rate, the
+// camera's view, the shadows' mode), and one scene that draws with both
+// render paths (example_scene.c). Its game.mk switches Tiny3D
 // on: `make GAME=examples/t3d` builds t3d-debug.z64.
 
 #include <libdragon.h>
@@ -15,6 +16,10 @@
 
 static const char *const fps_names[]  = {"60", "30"};
 static const int         fps_values[] = {0, 30};          // 0: the display's rate
+static const char *const view_names[] = {"Overview", "Shadows", "Gate"};
+static const int         view_values[] = {VIEW_OVERVIEW, VIEW_SHADOWS, VIEW_GATE};
+static const char *const shadow_names[] = {"Blob", "Projected", "Off"};
+static const int         shadow_values[] = {SHADOW_BLOB, SHADOW_PROJECTED, SHADOW_OFF};
 
 enum { TAB_OPTIONS };
 static const char *const tabs[] = {"Options"};
@@ -23,7 +28,16 @@ static const SettingDef options[OPT_COUNT] = {
     [OPT_FRAME_RATE] = { .tab = TAB_OPTIONS, .label = "Frame Rate",
                          .choices = fps_names, .count = ARRAY_LEN(fps_names), .default_choice = 0,
                          .type = SETTING_TYPE_INT, .values = fps_values, .value_count = ARRAY_LEN(fps_values) },
+    // Where the camera looks: the whole scene, the shadows, the gate and its ball
+    [OPT_VIEW]       = { .tab = TAB_OPTIONS, .label = "View",
+                         .choices = view_names, .count = ARRAY_LEN(view_names), .default_choice = 0,
+                         .type = SETTING_TYPE_INT, .values = view_values, .value_count = ARRAY_LEN(view_values) },
+    // The scene's ShadowConfig.mode: what its shadow pass draws for each caster
+    [OPT_SHADOWS]    = { .tab = TAB_OPTIONS, .label = "Shadows",
+                         .choices = shadow_names, .count = ARRAY_LEN(shadow_names), .default_choice = 0,
+                         .type = SETTING_TYPE_INT, .values = shadow_values, .value_count = ARRAY_LEN(shadow_values) },
 };
+_Static_assert(ARRAY_LEN(view_names) == VIEW_COUNT, "one View choice per view");
 static const SettingsTable settings = {
     .options = options, .count = OPT_COUNT, .tabs = tabs, .tab_count = ARRAY_LEN(tabs), .controls = NULL,
 };

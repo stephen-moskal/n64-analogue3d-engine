@@ -3,12 +3,16 @@
 // matrix of its own and again as a scene object, a water pane in a stone
 // frame, a scene object with a translucent, scrolling part, and a row of
 // lanterns and a pane behind them from one instance table (docs/MODELS.md,
-// "Instances"). This is all a game writes for its models.
+// "Instances"); the lantern's shadow proxy, a runtime mesh the CPU path
+// projects as its shadow (docs/MODELS.md, "Shadows of models"). This is all a
+// game writes for its models.
 
 #include "example.h"
 #include "model/model.h"
 #include "model/model_instances.h"
+#include "model/model_shadow.h"
 #include "render/floor.h"
+#include "render/mesh_load.h"
 
 #define LANTERN_YAW   0.5f              // radians: turned to show two sides
 #define WATER_FLOW_S  6.0f              // the pane's water, texels per second
@@ -24,6 +28,8 @@
 
 static Model          lantern, pane;    // empty until loaded, and after a failed load: draw nothing
 static T3DMat4FP     *lantern_matrix;   // never changes: a matrix of its own, no ring slot
+static mat4_t         lantern_world;    // the same placement as floats: what the shadow pass reads
+static Mesh           lantern_proxy;    // the lantern's shape in 42 triangles: projected as its shadow
 static ModelInstances row;              // the row: culled, ordered by model, drawn in one call
 static int            row_lantern[ROW_LANTERNS];  // their indices in the table
 
@@ -33,19 +39,23 @@ void example_models_load(Scene *scene) {
     model_load(&lantern, EXAMPLE_LANTERN_PATH);
     model_load(&pane, EXAMPLE_PANE_PATH);
     model_set_scroll(&pane, model_material_find(&pane, "pane_water"), WATER_FLOW_S, WATER_FLOW_T);
+    // The lantern's shadow proxy: a runtime mesh in the model's units (exported
+    // with --scale 64, MODEL_SCALE); a missing file leaves it empty, no shadow
+    mesh_load(&lantern_proxy, EXAMPLE_PROXY_PATH, NULL, NULL);
 
     // The lantern on the floor between the pillar and the cube, at scale 1:
     // the file's units are world units (MODEL_SCALE, 64 per Blender unit)
+    const vec3_t one = {1.0f, 1.0f, 1.0f}, turn = {0.0f, LANTERN_YAW, 0.0f}, at = {0.0f, FLOOR_Y, 0.0f};
     lantern_matrix = model_matrix_alloc();
-    if (lantern_matrix) {
-        model_matrix_srt(lantern_matrix, &(vec3_t){1.0f, 1.0f, 1.0f}, &(vec3_t){0.0f, LANTERN_YAW, 0.0f},
-                         &(vec3_t){0.0f, FLOOR_Y, 0.0f});
-    }
+    if (lantern_matrix) model_matrix_srt(lantern_matrix, &one, &turn, &at);
+    mat4_from_srt(&lantern_world, &one, turn.x, turn.y, turn.z, &at);
     // Scene objects: the pass draws their opaque parts (model_draw_objects), the
-    // engine the pane's water after every opaque object (SCENE_OBJ_TRANSLUCENT)
+    // engine the pane's water after every opaque object (SCENE_OBJ_TRANSLUCENT).
+    // The lantern's mesh is its shadow proxy: never drawn, cast by the scene's
+    // shadow pass (SCENE_OBJ_CASTS_SHADOW)
     scene_add_object(scene, &SCENE_OBJECT(
         .position = {150.0f, FLOOR_Y, -90.0f}, .rotation = {0.0f, -0.8f, 0.0f}, .scale = {0.8f, 0.8f, 0.8f},
-        MODEL_OBJECT(&lantern)));
+        .flags = SCENE_OBJ_CASTS_SHADOW, .mesh = &lantern_proxy, MODEL_OBJECT(&lantern)));
     scene_add_object(scene, &SCENE_OBJECT(
         .position = {70.0f, FLOOR_Y, 80.0f}, .flags = SCENE_OBJ_TRANSLUCENT, MODEL_OBJECT(&pane)));
 
@@ -84,6 +94,14 @@ void example_models_draw(void) {
     model_instances_draw(&row, scene_view_camera());
 }
 
+void example_models_shadow(const Camera *cam, const LightConfig *light) {
+    // In the scene's shadow pass: the lantern's proxy flattened along the sun
+    // with the lantern's own placement, whatever the scene's shadow mode
+    ShadowCaster c;
+    if (model_shadow_caster(&c, &lantern, MODEL_SHADOW_WHOLE, &lantern_proxy, &lantern_world))
+        shadow_draw_projected(cam, light, &c);
+}
+
 void example_models_draw_translucent(void) {
     // After every opaque surface (on_post_draw): the row's translucent parts,
     // the pane's water, in a pass of their own; none in view, no pass
@@ -102,4 +120,9 @@ void example_models_free(void) {
     model_free(&pane);
     model_matrix_free(lantern_matrix);
     lantern_matrix = NULL;
+    mesh_cleanup(&lantern_proxy);
 }
+
+const Model  *example_lantern(void) { return &lantern; }
+const Mesh   *example_lantern_proxy(void) { return &lantern_proxy; }
+const mat4_t *example_lantern_world(void) { return &lantern_world; }

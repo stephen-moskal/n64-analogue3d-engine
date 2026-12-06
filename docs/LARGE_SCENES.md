@@ -15,7 +15,7 @@ Every figure carries its source. All console figures are from the Analogue 3D on
 | [console, valley] | the same section, "The valley as a scene of the demo, on the model API": `make T3D=1 VALLEY=1`, the scene as it is in the tree (`docs/benchmarks/2026-12-05-p4-e1-valley-demo-scene-a3d.txt`) |
 | [build] | the `MODEL` and `MODEL_MAT` rows `make T3D=1` prints for `valley_art.glb` (at commit `067c068`) |
 | [code] | read from the code: `src/scenes/valley_scene.c`, `assets/blender/valley_art.py`, `src/model/` |
-| [link, T1], [link, T4] | the linker output of those stages ([RENDER_PATHS.md](RENDER_PATHS.md) section 1, [MODELS.md](MODELS.md) section 16) |
+| [link, T1], [link, T4] | the linker output of those stages ([RENDER_PATHS.md](RENDER_PATHS.md) section 1, [MODELS.md](MODELS.md) section 19) |
 
 **Contents:** [1. Why Tiny3D for large scenery](#1-why-tiny3d-for-large-scenery) · [2. The frame on three clocks](#2-the-frame-on-three-clocks) · [3. Authoring the scenery in Blender](#3-authoring-the-scenery-in-blender) · [4. The scene, step by step](#4-the-scene-step-by-step) · [5. What the engine does not do yet](#5-what-the-engine-does-not-do-yet) · [6. Measuring a scene unattended](#6-measuring-a-scene-unattended) · [7. What the valley costs](#7-what-the-valley-costs) · [8. Limits and pitfalls](#8-limits-and-pitfalls) · [9. Before you call a view done](#9-before-you-call-a-view-done)
 
@@ -311,7 +311,7 @@ An object no rule names switches at eight times its radius (`MODEL_SCENERY_DEF(.
 #endif
 ```
 
-- **The table is sized to the model** and lives on the heap (the valley's: 3,008 bytes for 68 parts and 9 objects with levels; or in memory of the game's, `MODEL_SCENERY_DEF(.memory = ...)`). A debug build logs what it found: `SCENERY,parts=68,opaque=68,translucent=0,objects=9,ruled=9,unpaired=0,skipped=0,suspect=0,bytes=3008` for the valley [ares, T5a]: `ruled` objects took a rule's distances; `unpaired` parts are named as a coarser level of an object without its full level (drawn always), `skipped` ones follow a missing level (never drawn); `suspect` parts have `_lod` and a digit in their name but are no level (a Blender duplicate's `pines_0l_lod1.001`, `foo_lod1x`, `tree_lod4`): each is an object of its own, drawn always beside its full level. Anything but 0 there is a naming mistake ([MODELS.md](MODELS.md#17-troubleshooting)).
+- **The table is sized to the model** and lives on the heap (the valley's: 3,008 bytes for 68 parts and 9 objects with levels; or in memory of the game's, `MODEL_SCENERY_DEF(.memory = ...)`). A debug build logs what it found: `SCENERY,parts=68,opaque=68,translucent=0,objects=9,ruled=9,unpaired=0,skipped=0,suspect=0,bytes=3008` for the valley [ares, T5a]: `ruled` objects took a rule's distances; `unpaired` parts are named as a coarser level of an object without its full level (drawn always), `skipped` ones follow a missing level (never drawn); `suspect` parts have `_lod` and a digit in their name but are no level (a Blender duplicate's `pines_0l_lod1.001`, `foo_lod1x`, `tree_lod4`): each is an object of its own, drawn always beside its full level. Anything but 0 there is a naming mistake ([MODELS.md](MODELS.md#20-troubleshooting)).
 
 ### Per frame: choose, cull, draw in one call
 

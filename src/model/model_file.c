@@ -762,15 +762,17 @@ void model_draw_outline(const Model *m, int part, const T3DMat4FP *matrix, color
     model_pass_state.draws++;
 }
 
-// A table built from a model before model_set_material() moved a part
-// between opaque and translucent (model_internal.h)
+// A table built from a model before its parts changed: model_set_material()
+// moved a part between opaque and translucent, or model_hide_parts() hid parts
+// (model_internal.h)
 void model_table_stale(const char *who) {
 #if ENGINE_DEBUG
     static bool logged;
     if (logged) return;
     logged = true;
-    ENGINE_LOG("%s: built before model_set_material() changed which parts of its model are translucent: rebuild it "
-               "(set a model's materials before building tables from it; docs/MATERIALS.md; logged once)\n", who);
+    ENGINE_LOG("%s: built before its model's parts changed (model_set_material() made parts translucent or opaque, "
+               "or model_hide_parts() hid parts): rebuild it (set materials and hide parts before building tables "
+               "from a model; docs/MATERIALS.md, docs/MODELS.md section 17; logged once)\n", who);
 #else
     (void)who;
 #endif

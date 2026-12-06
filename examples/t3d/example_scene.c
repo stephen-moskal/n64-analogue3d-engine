@@ -3,10 +3,13 @@
 // pillar the CPU path draws, models from Blender drawn by Tiny3D
 // (example_model.c: a lantern with a matrix of its own, a second lantern and a
 // water pane as scene objects, a row of lanterns and a pane from an instance
-// table), and a line of text. Each frame draws the Tiny3D pass first
+// table), their shadows and colliders (example_world.c: a ramp with a lantern
+// on its slope, a gate whose hidden parts are the colliders a ball rolls
+// between), and a line of text. Each frame draws the Tiny3D pass first
 // (scene_draw() has drawn the sky and cleared Z before on_draw), then the CPU
-// path: the floor here, the pillar (a scene object) after on_draw, then the
-// pane's translucent water, then in on_post_draw the row's.
+// path: the floor and the ramp here, the shadows on them, the pillar and the
+// ball (scene objects) after on_draw, then the pane's translucent water, then
+// in on_post_draw the row's.
 
 #include "example.h"
 #include "engine/engine.h"
@@ -15,7 +18,9 @@
 #include "render/floor.h"
 #include "render/mesh_defs.h"
 #include "ui/menu_driver.h"
+#include "ui/settings.h"
 #include "ui/text.h"
+#include "debug/profiler.h"
 
 #define CUBE_HALF   32                  // the cube's half edge in vertex units (Tiny3D's are 16-bit integers)
 #define CUBE_SIZE   40.0f               // ... and in world units: the model matrix scales one to the other
@@ -61,6 +66,13 @@ static bool cube_build(void) {
     return true;
 }
 
+// The Start menu's view and shadow mode. Taken when they change, and once at
+// the end of on_init: a scene reset draws its first frame before an update
+static void apply_options(Scene *scene, bool all) {
+    if (settings_take(OPT_VIEW) || all) example_view(scene, settings_int(OPT_VIEW));
+    if (settings_take(OPT_SHADOWS) || all) scene->lighting.shadow.mode = (uint8_t)settings_int(OPT_SHADOWS);
+}
+
 static void example_init(Scene *scene) {
     mesh_defs_init();                   // the CPU path's built-in shapes
     scene_add_object(scene, &SCENE_OBJECT(
@@ -75,21 +87,25 @@ static void example_init(Scene *scene) {
         cube_block = rspq_block_end();
     }
     // The models from Blender (assets/models/*.glb, which the build turns into
-    // rom:/models/*.t3dm) and the scene objects that draw them
+    // rom:/models/*.t3dm) and the scene objects that draw them, then the
+    // ground and the colliders their shadows and a ball meet
     example_models_load(scene);
+    example_world_load(scene);
     spin = 0.0f;
 
     action_context_init(&controls, "Tiny3D", 0, CTX_CONSUME, bindings, ARRAY_LEN(bindings));
     action_push_context(0, &controls);
     menu_driver_begin(NULL, 0);
+    apply_options(scene, true);
 }
 
 static void example_update(Scene *scene, float dt) {
-    (void)scene;
     bool menu_open = menu_driver_update(ACT_MENU, true);
     engine_options_apply(&example_engine_options);
+    apply_options(scene, false);
     if (!menu_open) spin += SPIN_SPEED * dt;
     example_models_update(spin);        // the row's turning lanterns
+    if (!menu_open) example_world_update(scene, dt);   // the ball
 }
 
 static void example_draw(Scene *scene) {
@@ -109,13 +125,21 @@ static void example_draw(Scene *scene) {
             t3d_matrix_pop(1);
         }
         example_models_draw();          // the lantern, the row's opaque parts
+        example_world_draw();           // the gate (its collider parts hidden)
         model_draw_objects(scene);      // the opaque parts of the scene's model objects
         example_check_draw();           // debug builds: the self-check's drawing
         model_pass_end();
     }
-    // Then the CPU path: the floor, and after on_draw the scene's objects (the
-    // pillar, then the pane's water: translucent, after everything opaque)
+    // Then the CPU path: the floor and the ramp, the shadows on them (after
+    // the ground they lie on, before the CPU path's objects), and after
+    // on_draw the scene's objects (the pillar, the ball, then the pane's
+    // water: translucent, after everything opaque)
+    PROF_BEGIN(PROF_FLOOR);             // the Profile page's floor_us
     floor_draw(scene_view_camera(), scene_view_light());
+    PROF_END(PROF_FLOOR);
+    example_world_ground();             // the ramp
+    example_world_shadows(scene);       // every caster on the ground under it
+    example_check_shadows();            // debug builds: the shadows' costs
 }
 
 static void example_post_draw(Scene *scene) {
@@ -130,7 +154,6 @@ static void free_block(void *block) { rspq_block_free(block); }
 static void free_verts(void *verts) { free_uncached(verts); }
 
 static void example_cleanup(Scene *scene) {
-    (void)scene;
     menu_driver_end();
     action_pop_context(0, &controls);
     // Frames still queued run the block and read the vertices: both go back
@@ -140,6 +163,7 @@ static void example_cleanup(Scene *scene) {
     if (cube_verts) engine_call_after_rdp(free_verts, cube_verts);
     cube_block = NULL;
     cube_verts = NULL;
+    example_world_free(scene);
     example_models_free();
     model_release();
     mesh_defs_cleanup();

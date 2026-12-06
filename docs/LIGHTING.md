@@ -20,6 +20,8 @@ Related pages, not repeated here:
 | `src/debug/light_probe_view.h`, `light_probe_view.c` | `light_probe_view_draw()`: the probes on screen, for tuning |
 | `tools/blender_bake_light.py`, `tools/probe_build.py` | the bake in Blender (vertex colours and probes); the probe set's build (JSON → `rom:/probes/<name>.lpb`) |
 | `src/render/shadow.h`, `shadow.c` | `ShadowCaster`; `shadow_begin()`, `shadow_draw_blob()`, `shadow_draw_projected()`, `shadow_end()` |
+| `src/render/shadow_ground.h`, `shadow_ground.c`, `shadow_ground_calc.h` | shadows on ground other than the floor plane (Phase 4 T5b, [below](#shadows-on-other-ground)): `ShadowGround`, `ShadowGroundConfig`; `shadow_draw_blob_ground()`, `shadow_draw_projected_at()`, `shadow_draw_grounded()`, `shadow_ground_world()`, `shadow_ground_casters()`, `shadow_ground_draw_scene()`. The arithmetic (`shadow_ground_calc.h`) is pure; host-tested: `tests/host/test_shadow_ground.c` |
+| `src/model/model_shadow.h`, `model_shadow.c` | shadows of Tiny3D models: `model_shadow_caster()`, `model_shadow_box()` ([MODELS.md](MODELS.md#15-shadows-of-models); builds with Tiny3D on) |
 | `src/render/floor.h`, `floor.c` | `floor_draw()` and `FLOOR_Y`: the checkered ground grid |
 | `src/render/atmosphere.h`, `atmosphere.c`, `atmosphere_preset.c` | `FogConfig`, `SkyConfig`, `AtmospherePreset`; fog and sky setters and getters; `atmosphere_apply()`; `fog_calculate_factor()`, `fog_blend_color()`; `sky_draw()`, `sky_covers_screen()`. `atmosphere_preset.c` holds the seven built-in presets (`atmosphere_presets[]`) and `atmosphere_preset_light()`, without rendering code. Host-tested: `tests/host/test_atmosphere.c` |
 | `src/render/postfx.h`, `postfx.c` | the full-screen blended rectangle: `postfx_fill()`, `postfx_draw_grade()`, `postfx_draw_fade()`, `postfx_scene_grade()`, `postfx_stats_take()` |
@@ -49,11 +51,15 @@ scene_draw()                                   engine (scene.c)
   sky_draw(cam, L)  if sky_covers_screen()     the background; else rdpq_clear(scene->bg_color)
   rdpq_clear_z()
   scene->on_draw(scene)                        yours, in this order:
+    (a Tiny3D pass: models, first)               with Tiny3D on (RENDER_PATHS.md, section 5)
     floor_draw(cam, L)                           the floor (Z read and write)
+    (other ground: a terrain mesh)               before the shadows that lie on it
     scene_draw_shadows(scene)                    shadows (Z read, no Z write) of the scene's objects,
-                                                   and/or instance_draw_shadows(cam, L), or your own:
+                                                   model objects through their proxies (MODELS.md, 15),
+                                                   or shadow_ground_draw_scene(scene, &ground) on other
+                                                   ground, and/or instance_draw_shadows(cam, L), or your own:
     shadow_begin(cam, L)                           shadow_begin(), one draw per caster, shadow_end()
-      shadow_draw_blob() / shadow_draw_projected()
+      shadow_draw_blob() / shadow_draw_projected() / shadow_draw_grounded()
     shadow_end()
     instance_draw(cam, L), mesh_draw(...)        an instance table, objects you draw yourself
   the scene's objects                          Scene.objects: the engine draws each mesh (or its on_draw)
@@ -530,9 +536,52 @@ Which objects cast is the scene's choice. The engine's convention is the `SCENE_
 ### How they look, and their limits
 
 - A shadow is an **opaque** dark grey, not a darkening of what is under it: each of R and G is 5 + 40 × (1 − darkness), B is 4 more, whatever the floor's colour, the light or the fog. Shadows are not fogged, so in thick fog they stand out against the fogged floor.
-- Shadows fall only on the plane `y = floor_y`: not on other objects, not on the caster itself, not on uneven ground. A projected shadow passes through anything between the caster and the plane (the Showcase's relic casts its shadow beside its pedestal, not on it).
+- The functions of `shadow.h` lay shadows on the plane `y = floor_y` only: not on other objects, not on the caster itself, not on uneven ground. A projected shadow passes through anything between the caster and the plane (the Showcase's relic casts its shadow beside its pedestal, not on it). On ground other than the floor (a height field, a platform, a box top) use `shadow_ground.h` ([below](#shadows-on-other-ground)).
 - The projected shadow's scratch holds `MESH_MAX_VERTICES` (512) vertices, the most a mesh has.
 - **How a shadow meets the floor** is the scene's choice (`ShadowConfig.depth_mode`, Phase 3 S8). By default a shadow lies `offset` (0.01) units above `floor_y` and the floor pushes its own depth back by `FLOOR_Z_BIAS` (0.005 of the depth range), so the shadow wins the depth test without Z-fighting at most distances, over the floor or anything else below it. `floor_shadow_decal(&scene->lighting)` (`floor.h`) draws the shadows in the floor's own plane in the RDP's decal Z mode instead: no Z-fighting at any distance, but a shadow then shows only where the floor was drawn before it ([RENDERING.md](RENDERING.md#shadows-offset-or-decal)). The Showcase, the Legacy scene, the viewer and the minimal example use decals.
+
+### Shadows of models
+
+A Tiny3D model's shadow is drawn by this same pass (Phase 4 T5b; [MODELS.md](MODELS.md#15-shadows-of-models)): a model scene object's `SceneObject.mesh` is its **proxy**, a low-polygon runtime mesh of its shape that the pass projects with the object's matrix and never draws, so `scene_draw_shadows()` casts model objects with `SCENE_OBJ_CASTS_SHADOW` as it casts CPU-path objects; a model drawn with a matrix of the game's gets its `ShadowCaster` from `model_shadow_caster()` (its box: a blob; its proxy: projected). `model_shadow_box()` makes a box proxy without an asset. The shadow is depth-tested against the models the Tiny3D pass drew before it, so a model hides the part of its shadow behind it.
+
+### Shadows on other ground
+
+`render/shadow_ground.h` (Phase 4 T5b). The functions above lay every shadow on the plane `floor_y`; a scene with other ground (a height field, a platform, a box top) lays each shadow on the ground under its caster instead. A **finder** says where that is: `shadow_ground_world()` reads the collision world (the highest ground under the caster among its height fields and the tops of its boxes and posts on the config's layers, `walker_ground()`), or a function of the game's (`ShadowGroundFn`: a point of the ground and its normal under `x, z`, at or below a height). Where it finds nothing the shadow falls on the floor plane as `shadow.h` draws it.
+
+- **A blob** (`shadow_draw_blob_ground()`) lies in the ground's plane: at the ground's height under the caster, tilted to the ground's normal (a height field's sample), its square the floor blob's dropped onto the slope (seen from above it covers what the floor's blob covers), lifted `lift` along the normal. Its size and its cut-off with height are `shadow_draw_blob()`'s (`ShadowConfig.blob_radius`, the caster's `bound_radius`, none more than `SHADOW_BLOB_MAX_HEIGHT` above the ground); `shrink` also lets it shrink with height. Ground steeper than about 78° (`SHADOW_GROUND_MIN_NORMAL_Y`) holds none.
+- **A projected shadow** (`shadow_draw_projected_at()`) is `shadow_draw_projected()` onto the horizontal plane at the ground's height under the caster: exact on level ground at any height; on a slope its uphill part sinks into the ground and its downhill part hangs above it, past an edge in the air ([MODELS.md](MODELS.md#on-sloped-ground) says why and what would change that). Use blobs on slopes.
+- **`shadow_draw_grounded(cam, light, &caster, &cfg)`** does both by `ShadowConfig.mode` (a caster without a mesh is a blob in either mode), and **`shadow_ground_draw_scene(scene, &cfg)`** is `scene_draw_shadows()` on the ground (call one of the two passes, not both); `shadow_ground_casters()` is its loop, for a pass of the game's own.
+
+The Tiny3D example's ramp is a height field in the scene's world; its shadows find it there:
+
+```c examples/t3d/example_world.c
+    ramp_collider = collision_add_heightfield(&scene->collision, &ramp, COLLISION_LAYER_ENV, COLLISION_LAYER_ALL, NULL);
+    ground = SHADOW_GROUND_CONFIG(.find = shadow_ground_world, .ctx = &scene->collision);
+```
+
+and its shadow pass, after the floor and the ramp's own triangles:
+
+```c examples/t3d/example_world.c
+    shadow_begin(cam, light);
+    // Every scene object with SCENE_OBJ_CASTS_SHADOW on the ground under it:
+    // the ramp where it is (a height field in the scene's world), else the floor
+    shadow_ground_casters(scene, cam, light, &ground);
+```
+
+| `ShadowGroundConfig` field (`SHADOW_GROUND_CONFIG(...)`) | Default | What it sets |
+|---|---|---|
+| `.find`, `.ctx` | `NULL`: no finder, the floor plane only | the ground under a caster; `shadow_ground_world` with `ctx` = the `CollisionWorld` (`&scene->collision`) |
+| `.mask` | `COLLISION_LAYER_ENV` | handed to the finder: `shadow_ground_world()`'s layers of ground. Keep colliders that are not ground (a model's own boxes) on other layers |
+| `.reach` | `SHADOW_GROUND_REACH_DEFAULT`, 16 | the ground is looked for at or below the caster's `position.y` + this: a caster standing a little in the ground (its base on a slope) still finds it, a box top higher above it (its own collider, a roof) does not |
+| `.lift` | `SHADOW_GROUND_LIFT_DEFAULT`, 1 | world units along the ground's normal: against the depth test with the ground's triangles, and on a curved ground how far a blob's corners may sink |
+| `.shrink` | 0 | 0..1: a blob at `SHADOW_BLOB_MAX_HEIGHT` is (1 − shrink) of its size (0: the floor blob's rule, the size up to the cut-off) |
+| `.floor_fallback` | `true` | where the finder finds nothing: the floor plane (`shadow.h`), or no shadow |
+
+**Depth.** Ground shadows want `SHADOW_DEPTH_OFFSET` (the default): lifted along the normal, tested as usual. In the decal mode (`floor_shadow_decal()`) they show only where a surface lies in their own plane (the floor, a planar ramp drawn at their height), never on a curved ground. A terrain drawn without a depth bias of its own (the floor has `FLOOR_Z_BIAS`) relies on `lift` alone: 1 world unit is several depth steps at the engine's camera at a few hundred units (about 0.15 to 0.4 units a step from 300 to 1,000 units away with its near plane of 20); the example's ramp shows no fighting in ares from about 350 units [ares, T5b]. Raise `lift` for ground seen from farther away.
+
+**Cost** [ares, T5b] per caster, indicative (ares runs the pinned floor blob, 22 µs on the console, in 62 to 69 µs; four runs): the floor blob 62 to 69 µs, a blob on given ground 63 to 66 µs (`shadow_draw_blob_ground()`, cold code), a blob with the ground found in the collision world 94 to 107 µs (`shadow_draw_grounded()`; the ground query alone 12 µs in the example's world of five colliders), a projected proxy of 42 triangles 470 to 472 µs on the floor and 483 to 484 µs onto another plane (the copy of the lighting with the plane moved). The ground query grows with the world: `walker_ground()` looks at every collider on the mask's layers. Console figures: the Tiny3D example's tour (`T3D_SHADOW_COST` rows).
+
+**Why cold, and what a layout stage would change.** `shadow.c` is pinned by object file name, so this code lives in `shadow_ground.c`, unpinned: a blob on the ground costs its two triangles plus a cold call (63 to 66 against 62 to 69 µs for the pinned floor blob [ares]: within the spread of four runs). A layout stage could (a) give `shadow_draw_projected()` a plane of any normal (its shear matrix built from the plane's normal and height instead of `floor_y`: a few instructions per caster, none per vertex), which would lay projected shadows into slopes; (b) take a per-caster ground into the pinned blob and pin `shadow_ground_casters()` beside `scene_shadow_casters()` (`ENGINE_HOT_HEAD`), which would save the cold call per caster; (c) neither needs `LightConfig`, `ShadowCaster` or `SceneObject` to change size if the plane travels as an argument.
 
 ## The floor
 
@@ -876,12 +925,14 @@ void my_custom_atmosphere(Scene *scene) {
 | Light probes | a grid of up to 64 per side and 8,192 in all, or 256 loose points; 9 bytes a probe | `LIGHT_PROBE_MAX_*`, `light_probe.h` | [Light probes, Limits](#limits-1); the CPU path takes one sample per frame |
 | Specular | white, from the sun only | `lighting.c` | point lights are diffuse only |
 | Shininess | a power of two for smooth materials | `lighting_spec_squarings()` | debug builds assert |
-| Shadow planes | 1, `y = shadow.floor_y` | `ShadowConfig` | shadows fall on nothing else |
+| Shadow planes | `shadow.h`: 1, `y = shadow.floor_y`; `shadow_ground.h`: the ground under each caster (a blob in its plane, a projection on its level) | `ShadowConfig`, `ShadowGroundConfig` | shadows fall on nothing else ([Shadows on other ground](#shadows-on-other-ground)) |
 | Shadow lift above the plane | 0.01 in the offset mode, 0 as decals | `SHADOW_OFFSET_DEFAULT`, `lighting.h`; `floor_shadow_decal()` | per scene in `ShadowConfig.offset` |
 | Blob size | 80 by default | `SHADOW_BLOB_RADIUS_DEFAULT`, `lighting.h` (`#ifndef`) | per scene in `ShadowConfig.blob_radius` |
 | Blob sizing and range | radius × `bound_radius / 80`, clamped 0.5–2×; caster at most 400 above the plane | `SHADOW_BLOB_REFERENCE_BOUND`, `SHADOW_BLOB_MAX_HEIGHT`, `shadow.h` (`#ifndef`; pinned code: compile-time, the cautions of the floor's defines apply) | the clamp is a literal |
 | Projected-shadow cut-off | sun `direction[1] < 0.05`: no shadow | literal in `shadow_draw_projected()` | |
 | Projected-shadow vertices | 512 | `MESH_MAX_VERTICES`, `mesh.h` | the scratch is pinned in the D-cache |
+| Ground shadows | ground steeper than a normal's y of 0.2 (about 78°) holds no blob; the ground is looked for up to 16 above a caster's position, the shadow lifted 1 along the normal | `SHADOW_GROUND_MIN_NORMAL_Y` (`shadow_ground_calc.h`), `SHADOW_GROUND_REACH_DEFAULT`, `SHADOW_GROUND_LIFT_DEFAULT` (`shadow_ground.h`), all `#ifndef` | per call in `ShadowGroundConfig.reach`, `.lift` |
+| A projection onto another plane | `shadow_draw_projected_at()` hands the pinned projection a copy of the frame's lighting with the plane moved, 216 bytes of unpinned static data (`plane_light` in `shadow_ground.c`), which the projection reads per face group: its D-cache colour moves with the link, unlike the frame's own pinned copy | `shadow_ground.c` | the plane as an argument of the pinned code would remove it (a layout stage, [above](#shadows-on-other-ground)) |
 | Floor | 10 × 10 tiles, ±500, y = −100, two greys, depth bias 0.005 | `FLOOR_Y`, `FLOOR_HALF_SIZE`, `FLOOR_TILES`, `FLOOR_LIGHT_*`, `FLOOR_DARK_*`, `FLOOR_Z_BIAS` (`floor.h`, `#ifndef`) | one floor, engine-wide; size and plane compile-time, the two colours at run time (`floor_set_colors()`, WC8) ([The floor](#the-floor)); the grid is pinned data |
 | Sky bands | 5 | `SKY_MAX_BANDS`, `atmosphere.h` | a larger `band_count` is clamped (debug builds log it once) |
 | Sky strip height | 4 pixels | `SKY_STRIP_H`, `sky_band.h` | |
@@ -903,6 +954,7 @@ Measured on the Analogue 3D (3Dos 1.7.0, Unleashed+ overclock), debug ROMs, CPU 
 | Fog on meshes | flat spheres 20.6 → 24.1 µs per drawn triangle (+17 %), smooth 19.3 → 20.5 µs | "Phase 3 · S5" (Bench = Shade) |
 | Blob shadows | 16 casters: +0.36 ms CPU (32 triangles), RDP busy 2.46 → 3.47 ms | Bench = All, Shadows steps (as for the lights) |
 | Projected shadows | 16 pillars: +2.78 ms CPU (256 shadow triangles, about 11 µs each), RDP busy 2.46 → 4.02 ms; the Showcase's relic: 0.31 ms (22 triangles) | Bench = All, Shadows steps; the Showcase tour, `2026-12-03-p3-s6-showcase-debug-a3d.csv` (`shadows_us`) |
+| Shadows on other ground, of models | per caster [ares, T5b], indicative (ares: the floor blob 62 to 69 µs): a blob on given ground 63 to 66 µs, with the ground found in the collision world 94 to 107 µs, a model's proxy of 42 triangles projected 470 to 472 µs (the floor) and 483 to 484 µs (another plane) | [Shadows on other ground](#shadows-on-other-ground); the Tiny3D example's tour, `T3D_SHADOW_COST` rows |
 | Floor, per-tile path (fog and point lights) | 1.79–2.11 ms with all 200 triangles on screen, 1.26–1.78 ms with 132–166; fog and 1–4 point lights | the Showcase tour, same file (`floor_us`) |
 | Floor, batched path (no fog, no point lights) | no current console figure; 2.79 ms at the Phase 1 baseline (2026-09-23, before Phase 2 and in the console's earlier timing mode: an upper bound) | [BENCHMARKS.md](BENCHMARKS.md#baseline--cpu-profile-demo-scene-2026-09-23-commit-after-p13-debug-build-analogue-3d) |
 | Sky gradient | about 200 µs CPU (28 rectangles); with the panorama 230–255 µs and +0.27 ms of RDP | [BENCHMARKS.md](BENCHMARKS.md#phase-3--s9-sky-panorama-and-colour-grade-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S9" |

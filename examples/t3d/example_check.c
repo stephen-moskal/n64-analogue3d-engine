@@ -30,12 +30,27 @@
 //     after it in those frames find the ring full and are refused (later=,
 //     the module's refused count in the rows that follow);
 //     all freed, the heap back to where it was (T3D_TABLE_FREE,heap_delta=0);
+//   - shadows and colliders of models (T5b, example_world.c): the shadows'
+//     view, blobs (a picture, a T3D_PROFILE row: where its CPU time goes),
+//     the proxy in the model's units (T3D_PROXY,...,ok=1); what a shadow
+//     costs (T3D_SHADOW_COST rows: per call of each kind, COST_N casters of
+//     each a frame for COST_FRAMES frames, the caster's own arithmetic apart,
+//     ok=1 when each drew its triangles); the shadow on the slope where it
+//     must be (T3D_SHADOW_GROUND,...,ok=1: on the ramp's surface under the
+//     caster, in its plane, and drawn); projected shadows (a picture); the gate's view (a
+//     picture) with the ball between its posts (T3D_GATE,...,ok=1: the hidden
+//     parts not drawn, their colliders, the ball turned at the posts and never
+//     past them, a query at a post that must meet it and one in the opening
+//     that must not, T3D_QUERY rows with their costs); a moving model object's
+//     collider (T3D_MOVER,...,ok=1: it follows the object);
 //   - two Reset Soaks (debug/testbed.h: ten scene resets each, a SOAK row
 //     with the heap's difference: what comes once, the allocator settling,
-//     shows only in the first), 300 frames with the RDP validator on (its findings
-//     are libdragon's lines in the log): 100 as the scene is, 100 with the
-//     fog, 100 with the point light (T3D_VALIDATOR rows say which began);
-//     300 frames without it, and T3D_EXAMPLE,END.
+//     shows only in the first), 300 frames with the RDP validator on in the
+//     shadows' view (its findings are libdragon's lines in the log): 100 as
+//     the scene is (blobs on the floor and the slope, the lantern's projected
+//     proxy), 100 with the fog, 100 with the point light and projected
+//     shadows (T3D_VALIDATOR rows say which began); 300 frames without it,
+//     and T3D_EXAMPLE,END.
 
 #include "example.h"
 #include "debug/engine_debug.h"
@@ -43,14 +58,21 @@
 #if ENGINE_DEBUG
 #include "model/model_instances.h"
 #include "model/model_scenery.h"
+#include "model/model_shadow.h"
+#include "model/model_collider.h"
 #include "engine/engine.h"
+#include "engine/hot.h"                  // the mesh colour window's bounds (the T3D_BLOCKS row)
 #include "debug/debug_menu.h"
 #include "debug/frametime.h"
 #include "debug/remote.h"
+#include "debug/stats.h"
+#include "debug/profiler.h"
 #include "debug/testbed.h"
 #include "render/atmosphere.h"
 #include "render/floor.h"
 #include "render/material_fx.h"
+#include "ui/settings.h"
+#include <string.h>
 
 #define ROW_PERIOD_S 10.0f          // between two T3D_EXAMPLE rows
 
@@ -128,8 +150,20 @@ static const float calib_d[CALIB_QUADS] = {40.0f, 60.0f, 80.0f, 120.0f};
 #define SHORT_SCALE   0.3f
 #define SHORT_FRAMES  60
 _Static_assert(SHORT_SIDE * SHORT_SIDE >= SHORT_COUNT, "the shortfall grid holds its instances");
+// The shadows and colliders (T5b): each view held for VIEW_FRAMES (a picture
+// half-way); the costs measured over COST_FRAMES with COST_N casters of each
+// kind a frame (example_check_shadows()); the collider queries timed
+// QUERIES at a time
+#define VIEW_FRAMES   300
+#define COST_FRAMES   120
+#define COST_N        8
+#define COST_SCALE    0.4f          // the measured casters: small lanterns
+#define QUERIES       100
+#define MOVER_SHIFT   30.0f         // how far the mover check moves its object (world x)
+#define GROUND_EPS    0.05f         // world units: a corner on the ramp's surface (float rounding)
 enum { STEP_WAIT, STEP_LOADS, STEP_FREED, STEP_MISSING, STEP_SCROLL, STEP_FOG, STEP_POINT, STEP_CALIB,
-       STEP_TABLE, STEP_SHORT, STEP_TABLE_FREE, STEP_SOAK, STEP_SOAK2, STEP_VALIDATOR, STEP_SETTLE, STEP_DONE };
+       STEP_TABLE, STEP_SHORT, STEP_TABLE_FREE, STEP_SHADOW_BLOB, STEP_SHADOW_COST, STEP_SHADOW_PROJECTED,
+       STEP_GATE, STEP_MOVER, STEP_SOAK, STEP_SOAK2, STEP_VALIDATOR, STEP_SETTLE, STEP_DONE };
 static int step, step_frames, loads, heap0, loaded_ok;
 static Model probe;                 // the checks' model: the lantern, or empty after the missing file
 static color_t bg_saved;
@@ -336,12 +370,346 @@ static void point_on(void) {
     L->point_light_count = 1;
 }
 
+// --- Shadows and colliders (T5b) ---
+
+// What each kind of shadow costs: COST_N small lanterns of each kind a frame,
+// drawn after the scene's shadow pass, each call timed with its caster's
+// arithmetic (a matrix and model_shadow_caster(), which COST_CASTER times
+// alone). Blobs and projections on the floor plane (shadow.c, pinned); a blob
+// in the ramp's plane given its ground (cold), the same with the ground found
+// in the collision world (shadow_draw_grounded()), the proxy projected onto
+// the plane at the ramp's height (shadow_draw_projected_at())
+enum { COST_CASTER, COST_BLOB_FLOOR, COST_BLOB_GROUND, COST_GROUNDED, COST_PROJ_FLOOR, COST_PROJ_PLANE, COST_KINDS };
+static const char *const cost_name[COST_KINDS] = {
+    "caster_only", "blob_floor", "blob_ground", "grounded_blob", "projected_floor", "projected_plane",
+};
+static bool     measuring;
+static uint64_t cost_ticks[COST_KINDS];
+static uint32_t cost_calls[COST_KINDS], cost_tris[COST_KINDS];
+static uint32_t cost_refused;       // model_shadow_caster() refusals (none for the lantern)
+static uint32_t grounded_off;       // shadow_draw_grounded() calls on the ramp that did not draw a blob in its plane
+static mat4_t   cost_matrix;        // one caster's at a time: static, not a frame of them on the stack
+static ShadowGround cost_ground[COST_N];
+static float    cost_x[COST_N], cost_z[COST_N];
+
+// Where the measured casters stand: a row on the floor in front of the
+// ramp, a row up its slope; each on-ramp one's ground from the field
+static void cost_places(bool on_ramp) {
+    const ExampleWorld *w = example_world();
+    for (int i = 0; i < COST_N; i++) {
+        cost_x[i] = on_ramp ? -290.0f + 18.0f * (float)i : -130.0f + 26.0f * (float)i;
+        cost_z[i] = on_ramp ? -35.0f + 12.0f * (float)(i & 3) : 110.0f;
+        HeightFieldSample s = {.height = FLOOR_Y, .normal = {0.0f, 1.0f, 0.0f}};
+        if (on_ramp) heightfield_sample(w->ramp, cost_x[i], cost_z[i], &s);
+        cost_ground[i] = (ShadowGround){.point = {cost_x[i], s.height, cost_z[i]}, .normal = s.normal};
+    }
+}
+
+void example_check_shadows(void) {
+    if (!measuring) return;
+    const Camera *cam = scene_view_camera();
+    const LightConfig *light = scene_view_light();
+    const ExampleWorld *w = example_world();
+    const vec3_t scale = {COST_SCALE, COST_SCALE, COST_SCALE};
+    shadow_begin(cam, light);
+    for (int kind = 0; kind < COST_KINDS; kind++) {
+        const bool on_ramp = kind == COST_BLOB_GROUND || kind == COST_GROUNDED || kind == COST_PROJ_PLANE;
+        cost_places(on_ramp);
+#if ENGINE_STATS
+        const uint32_t tris0 = g_stats_cur.tris_shadow;
+#endif
+        const uint32_t t0 = TICKS_READ();
+        for (int i = 0; i < COST_N; i++) {
+            const ShadowGround *g = &cost_ground[i];
+            mat4_from_srt(&cost_matrix, &scale, 0.0f, 0.4f * (float)i, 0.0f, &g->point);
+            ShadowCaster c;
+            if (!model_shadow_caster(&c, example_lantern(), MODEL_SHADOW_WHOLE, example_lantern_proxy(), &cost_matrix)) {
+                cost_refused++;         // no lantern: nothing to cast (and no proxy to project)
+                continue;
+            }
+            switch (kind) {
+            case COST_BLOB_FLOOR:  shadow_draw_blob(cam, light, &c); break;
+            case COST_BLOB_GROUND: shadow_draw_blob_ground(cam, light, &c, g, w->ground); break;
+            case COST_GROUNDED:    grounded_off += shadow_draw_grounded(cam, light, &c, w->ground) != SHADOW_CAST_BLOB; break;
+            case COST_PROJ_FLOOR:  shadow_draw_projected(cam, light, &c); break;
+            case COST_PROJ_PLANE:  shadow_draw_projected_at(cam, light, &c, g->point.y, w->ground->lift); break;
+            default: break;
+            }
+        }
+        cost_ticks[kind] += TICKS_DISTANCE(t0, TICKS_READ());
+        cost_calls[kind] += COST_N;
+#if ENGINE_STATS
+        cost_tris[kind] += g_stats_cur.tris_shadow - tris0;
+#endif
+    }
+    shadow_end();
+}
+
+// What a kind must have drawn: 2 triangles a call for a blob (all the
+// measured casters are on screen), some for a projection, none for the
+// caster alone
+static bool cost_drew(int k) {
+    if (cost_calls[k] == 0) return false;
+    if (k == COST_CASTER) return cost_tris[k] == 0;
+    if (k == COST_PROJ_FLOOR || k == COST_PROJ_PLANE) return cost_tris[k] > 0;
+    return cost_tris[k] == 2 * cost_calls[k];
+}
+
+static void cost_rows(void) {
+    const double base = cost_calls[COST_CASTER] ? (double)TICKS_TO_US(cost_ticks[COST_CASTER]) / cost_calls[COST_CASTER] : 0.0;
+    for (int k = 0; k < COST_KINDS; k++) {
+        const double us = cost_calls[k] ? (double)TICKS_TO_US(cost_ticks[k]) / cost_calls[k] : 0.0;
+        const bool ok = cost_drew(k) && cost_refused == 0 && (k != COST_GROUNDED || grounded_off == 0);
+        debugf("T3D_SHADOW_COST,%s,calls=%lu,us_per_call=%.1f,net_us=%.1f,tris_per_call=%.1f,ok=%d\n", cost_name[k],
+               (unsigned long)cost_calls[k], us, k == COST_CASTER ? us : us - base,
+               cost_calls[k] ? (double)cost_tris[k] / cost_calls[k] : 0.0, ok);
+    }
+    const Mesh *proxy = example_lantern_proxy();
+    debugf("T3D_SHADOW_COST,proxy,tris=%d,verts=%d,model_tris=%lu,refused=%lu,grounded_off_field=%lu\n",
+           proxy->draw ? proxy->index_count / 3 : 0, proxy->draw ? proxy->vertex_count : 0,
+           (unsigned long)example_lantern()->triangles, (unsigned long)cost_refused, (unsigned long)grounded_off);
+}
+
+// The shadow on the slope where it must be: the lantern on the ramp finds the
+// ramp under it in the scene's world, and its blob's corners lie on the
+// ramp's surface (lifted along its normal), centred under the lantern; the
+// lantern on the floor finds no ground there (the floor plane, shadow.h's
+// blob). And the draws happened (after the cost step): the blobs in the
+// ramp's plane drew 2 triangles a call, given the ground or finding it, every
+// found one a blob in the ramp's plane, and the projection onto the ramp's
+// level drew some
+static void ground_row(void) {
+    const ExampleWorld *w = example_world();
+    const SceneObject *o = scene_get_object(example_scene_get(), w->ramp_lantern);
+    const ShadowGroundConfig *cfg = w->ground;
+    ShadowGround g = {0};
+    const bool found = o && shadow_ground_world(cfg->ctx, cfg->mask, o->position.x, o->position.z,
+                                                o->position.y + cfg->reach, &g);
+    float field_y = 0.0f;
+    const bool on_field = o && heightfield_height(w->ramp, o->position.x, o->position.z, &field_y);
+    vec3_t q[4] = {0};
+    bool quad = false, on_surface = true;
+    float cx = 0.0f, cz = 0.0f;
+    if (found) {
+        const float sx = fabsf(o->scale.x), sz = fabsf(o->scale.z);
+        const float half = shadow_blob_half(scene_view_light()->shadow.blob_radius,
+                                            o->mesh->bound_radius * (sx > sz ? sx : sz), SHADOW_BLOB_REFERENCE_BOUND);
+        quad = shadow_ground_quad(&g, o->position.x, o->position.z, half, cfg->lift, q);
+        vec3_t n = {0.0f, 1.0f, 0.0f};
+        shadow_ground_unit_normal(&g, &n);
+        for (int k = 0; k < 4 && quad; k++) {
+            float y = 0.0f;
+            on_surface &= heightfield_height(w->ramp, q[k].x - cfg->lift * n.x, q[k].z - cfg->lift * n.z, &y) &&
+                          fabsf(q[k].y - cfg->lift * n.y - y) < GROUND_EPS;
+            cx += 0.25f * q[k].x;
+            cz += 0.25f * q[k].z;
+        }
+        cx -= cfg->lift * n.x;
+        cz -= cfg->lift * n.z;
+    }
+    ShadowGround floor_g;
+    const bool floor_found = shadow_ground_world(cfg->ctx, cfg->mask, 150.0f, -90.0f, FLOOR_Y + cfg->reach, &floor_g);
+    // ... and the draws happened (the cost step ran before this row): the blobs
+    // in the ramp's plane drew 2 triangles a call, given the ground or finding
+    // it, every found ground the ramp's, and the projection onto the ramp's
+    // level drew some
+    const bool drew = cost_drew(COST_BLOB_GROUND) && cost_drew(COST_GROUNDED) && cost_drew(COST_PROJ_PLANE) &&
+                      grounded_off == 0;
+    const bool ok = found && on_field && fabsf(g.point.y - field_y) < GROUND_EPS && quad && on_surface && o &&
+                    fabsf(cx - o->position.x) < GROUND_EPS && fabsf(cz - o->position.z) < GROUND_EPS && !floor_found &&
+                    drew;
+    debugf("T3D_SHADOW_GROUND,found=%d,ground_y=%.2f,field_y=%.2f,normal=%.3f/%.3f/%.3f,centre_dx=%.3f,centre_dz=%.3f,"
+           "corners_on_surface=%d,floor_lantern_ground=%d,blob_ground_tris=%lu/%lu,grounded_tris=%lu/%lu,"
+           "projected_plane_tris=%lu,grounded_off_field=%lu,ok=%d\n", found, (double)g.point.y, (double)field_y,
+           (double)g.normal.x, (double)g.normal.y, (double)g.normal.z, (double)(o ? cx - o->position.x : 0.0f),
+           (double)(o ? cz - o->position.z : 0.0f), on_surface && quad, floor_found,
+           (unsigned long)cost_tris[COST_BLOB_GROUND], (unsigned long)cost_calls[COST_BLOB_GROUND],
+           (unsigned long)cost_tris[COST_GROUNDED], (unsigned long)cost_calls[COST_GROUNDED],
+           (unsigned long)cost_tris[COST_PROJ_PLANE], (unsigned long)grounded_off, ok);
+}
+
+// The units rule: the proxy (a runtime mesh exported with --scale 64) lies
+// inside the lantern's box with the same footprint
+static void proxy_row(void) {
+    const Mesh *p = example_lantern_proxy();
+    const Model *m = example_lantern();
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    const MeshDraw *d = p->draw;
+    for (int i = 0; d && i < d->vertex_count; i++) {
+        for (int k = 0; k < 3; k++) {
+            const float v = d->vertices[i].position[k];
+            lo[k] = v < lo[k] ? v : lo[k];
+            hi[k] = v > hi[k] ? v : hi[k];
+        }
+    }
+    bool ok = d && d->vertex_count > 0;
+    for (int k = 0; k < 3 && ok; k++) {
+        ok = lo[k] >= m->bounds.min[k] - 0.5f && hi[k] <= m->bounds.max[k] + 0.5f;     // inside the model's box
+        if (k != 1) ok = ok && fabsf(lo[k] - m->bounds.min[k]) < 0.5f && fabsf(hi[k] - m->bounds.max[k]) < 0.5f;
+    }
+    // ... and the lantern's projected shadow drew triangles in the last frame
+    const int drawn = example_world()->lantern_shadow_tris;
+    ok = ok && drawn > 0;
+    debugf("T3D_PROXY,proxy=%.1f..%.1f/%.1f..%.1f/%.1f..%.1f,model=%.1f..%.1f/%.1f..%.1f/%.1f..%.1f,"
+           "shadow_tris=%d,ok=%d\n", (double)lo[0], (double)hi[0], (double)lo[1], (double)hi[1], (double)lo[2],
+           (double)hi[2], (double)m->bounds.min[0], (double)m->bounds.max[0], (double)m->bounds.min[1],
+           (double)m->bounds.max[1], (double)m->bounds.min[2], (double)m->bounds.max[2], drawn, ok);
+}
+
+// The gate: its col_ parts hidden (one part drawn), two colliders from them;
+// the ball met the posts and never got past their inner faces; a query at a
+// post meets it, one in the opening does not, where the box of the whole gate
+// would; the costs of the queries involved
+static void gate_rows(void) {
+    Scene *scene = example_scene_get();
+    const ExampleWorld *w = example_world();
+    const Model *gate = w->gate;
+    ModelBox posts[2];
+    int found = 0;
+    for (int p = model_part_next(gate, "col_", 0); p >= 0 && found < 2; p = model_part_next(gate, "col_", p + 1))
+        model_part_box(gate, p, &posts[found++]);
+    const float gx = w->gate_world->m[3][0], gy = w->gate_world->m[3][1], gz = w->gate_world->m[3][2];
+    const float inner_l = gx + (found == 2 ? (posts[0].max[0] < posts[1].max[0] ? posts[0].max[0] : posts[1].max[0]) : 0.0f);
+    const float inner_r = gx + (found == 2 ? (posts[0].min[0] > posts[1].min[0] ? posts[0].min[0] : posts[1].min[0]) : 0.0f);
+    const float r = 10.0f;          // the ball's radius (example_world.c)
+    int hits[2];
+    const vec3_t at_post = {inner_r - r + 0.5f, gy + r, gz}, in_opening = {gx, gy + r, gz};
+    const int must = collision_overlap_sphere(&scene->collision, at_post, r, w->gate_layer, hits, 2);
+    const int must_not = collision_overlap_sphere(&scene->collision, in_opening, r, w->gate_layer, hits, 2);
+    const ModelBox *whole = &gate->bounds;
+    const bool whole_holds = in_opening.x >= gx + whole->min[0] && in_opening.x <= gx + whole->max[0];
+    const bool range = w->ball_x_min >= inner_l + r - 0.5f && w->ball_x_max <= inner_r - r + 0.5f;
+    const bool ok = gate->parts == 1 && w->gate_hidden == 2 && w->gate_colliders == 2 && found == 2 &&
+                    w->contacts > 0 && range && must == 1 && must_not == 0 && whole_holds;
+    debugf("T3D_GATE,drawn_parts=%u,hidden=%d,colliders=%d,tris=%lu,contacts=%d,ball_x=%.1f..%.1f,posts_inner=%.1f..%.1f,"
+           "at_post=%d,in_opening=%d,whole_box_holds_opening=%d,ok=%d\n", gate->parts, w->gate_hidden,
+           w->gate_colliders, (unsigned long)gate->triangles, w->contacts, (double)w->ball_x_min,
+           (double)w->ball_x_max, (double)inner_l, (double)inner_r, must, must_not, whole_holds, ok);
+    // What a query costs: the ball's overlap test against the gate's layer, the
+    // shadows' ground query on the ramp, the gate's colliders added to a world
+    uint32_t t0 = TICKS_READ();
+    int n = 0;
+    for (int q = 0; q < QUERIES; q++)
+        n += collision_overlap_sphere(&scene->collision, at_post, r, w->gate_layer, hits, 2);
+    const double overlap_us = (double)TICKS_TO_US(TICKS_DISTANCE(t0, TICKS_READ())) / QUERIES;
+    const SceneObject *o = scene_get_object(scene, w->ramp_lantern);
+    ShadowGround g;
+    t0 = TICKS_READ();
+    for (int q = 0; q < QUERIES && o; q++)
+        n += shadow_ground_world(&scene->collision, COLLISION_LAYER_ENV, o->position.x, o->position.z,
+                                 o->position.y + w->ground->reach, &g);
+    const double ground_us = (double)TICKS_TO_US(TICKS_DISTANCE(t0, TICKS_READ())) / QUERIES;
+    static CollisionWorld scratch;  // 5 KB: static, not on the stack
+    collision_world_init(&scratch);
+    int handles[2];
+    t0 = TICKS_READ();
+    const int added = model_colliders_add(&scratch, gate, w->gate_world, &MODEL_COLLIDER_DEF(.prefix = "col_"), handles, 2);
+    const double add_us = (double)TICKS_TO_US(TICKS_DISTANCE(t0, TICKS_READ()));
+    debugf("T3D_QUERY,overlap_us=%.1f,ground_us=%.1f,colliders_add_us=%.1f,added=%d,colliders_in_world=%d,n=%d\n",
+           overlap_us, ground_us, add_us, added, scene->collision.count, n);
+}
+
+// A scene object that draws a model and moves: its collider from its model
+// (a sphere: it turns), attached, moved with it by the scene
+static int mover_handle;
+static vec3_t mover_from, mover_centre0;
+
+static void mover_start(void) {
+    Scene *scene = example_scene_get();
+    const int idx = example_world()->ramp_lantern;
+    SceneObject *o = scene_get_object(scene, idx);
+    // The default def (static) on purpose: an attached collider is never static
+    mover_handle = o ? model_object_collider(scene, idx, &MODEL_COLLIDER_DEF(.shape = MODEL_COLLIDER_SPHERE,
+                                                                          .layer = 1 << 5)) : -1;
+    if (mover_handle < 0) return;
+    mover_from = o->position;
+    mover_centre0 = scene->collision.colliders[mover_handle].shape.sphere.center;
+    o->position.x += MOVER_SHIFT;   // the scene moves the collider at its next update
+}
+
+static void mover_end(void) {
+    Scene *scene = example_scene_get();
+    const int idx = example_world()->ramp_lantern;
+    SceneObject *o = scene_get_object(scene, idx);
+    const Collider *c = mover_handle >= 0 ? &scene->collision.colliders[mover_handle] : NULL;
+    const bool followed = c && c->active && c->type == COLLIDER_SPHERE &&
+                          fabsf(c->shape.sphere.center.x - (mover_centre0.x + MOVER_SHIFT)) < 0.01f &&
+                          fabsf(c->shape.sphere.center.y - mover_centre0.y) < 0.01f;
+    const bool attached = o && o->collider_handle == mover_handle;
+    const bool moving = c && !c->is_static;
+    debugf("T3D_MOVER,handle=%d,attached=%d,static=%d,centre_from=%.1f,centre_now=%.1f,radius=%.1f,followed=%d,ok=%d\n",
+           mover_handle, attached, c ? c->is_static : -1, (double)mover_centre0.x,
+           (double)(c ? c->shape.sphere.center.x : 0.0f), (double)(c ? c->shape.sphere.radius : 0.0f), followed,
+           mover_handle >= 0 && attached && followed && moving);
+    if (o) {
+        scene_object_set_collider(scene, idx, -1);      // removed with it
+        o->position = mover_from;
+    }
+}
+
+// Where a view's CPU time goes: the profiler's slots (debug builds have it on
+// by default), the frame before each, summed over a window and averaged:
+// the shadow pass (shadows_us), mesh_draw()'s work (mesh_us: cull, light,
+// triangles: the pillar, the ball, the ramp), the floor, the scene objects'
+// draw (objects_us: the model objects' callbacks and the CPU-path meshes)
+enum { PROF_WINDOW_SKIP = 30 };     // frames after a change of view left out (the camera, the levels)
+static uint64_t prof_sum[5];
+static uint32_t prof_frames;
+
+static void prof_reset(void) {
+    memset(prof_sum, 0, sizeof(prof_sum));
+    prof_frames = 0;
+}
+
+static void prof_add(void) {
+    if (step_frames <= PROF_WINDOW_SKIP) return;
+    const ProfilerFrame *pf = profiler_get();
+    const uint32_t mesh = pf->last_us[PROF_MESH_CULL] + pf->last_us[PROF_MESH_LIGHT] + pf->last_us[PROF_MESH_TRIS];
+    const uint32_t v[5] = {pf->last_us[PROF_SHADOWS], mesh, pf->last_us[PROF_FLOOR], pf->last_us[PROF_OBJECTS],
+                           pf->last_us[PROF_DRAW]};
+    for (int i = 0; i < 5; i++) prof_sum[i] += v[i];
+    prof_frames++;
+}
+
+static void prof_row(const char *view_name, const char *mode) {
+    const double n = prof_frames ? (double)prof_frames : 1.0;
+    debugf("T3D_PROFILE,%s,%s,frames=%lu,shadows_us=%.0f,mesh_us=%.0f,floor_us=%.0f,objects_us=%.0f,draw_us=%.0f,"
+           "cpu_ms=%.2f\n", view_name, mode, (unsigned long)prof_frames, (double)prof_sum[0] / n,
+           (double)prof_sum[1] / n, (double)prof_sum[2] / n, (double)prof_sum[3] / n, (double)prof_sum[4] / n,
+           (double)profiler_cpu_ms());
+    prof_reset();
+}
+
+// The ramp mesh's geometry block (mesh.h: a block over the 2,560-byte colour
+// window runs onto the vertex cache's colours) and the shadow proxy's
+// A finalized mesh's geometry block: from its draw header to the end of its
+// indices, the last thing in it (mesh.h); 0 for an empty mesh
+static size_t block_bytes(const Mesh *m) {
+    return m->draw ? (size_t)((const char *)(m->draw->indices + m->index_count) - (const char *)m->draw) : 0;
+}
+
+static void blocks_row(void) {
+    const ExampleWorld *w = example_world();
+    debugf("T3D_BLOCKS,ramp=%lu,ramp_tris=%d,ramp_verts=%d,proxy=%lu,box=%lu,window=%d\n",
+           (unsigned long)block_bytes(w->ramp_mesh), w->ramp_mesh->index_count / 3, w->ramp_mesh->vertex_count,
+           (unsigned long)block_bytes(example_lantern_proxy()), (unsigned long)block_bytes(w->lantern_box),
+           ENGINE_GEOMETRY_COLOUR_HI - ENGINE_GEOMETRY_COLOUR_LO);
+}
+
+static void view(int v, int shadow_choice) {
+    settings_set_choice(OPT_VIEW, v);                   // applied by the scene's update
+    settings_set_choice(OPT_SHADOWS, shadow_choice);    // 0 Blob, 1 Projected, 2 Off (main.c)
+}
+
 static void tour_frame(void) {
     step_frames++;
     switch (step) {
     case STEP_WAIT:                     // after the first row: the picture, then the loads
+        prof_add();                     // the overview's profile
         if (elapsed < ROW_PERIOD_S) return;
         remote_screenshot("t3d_example");  // the picture on screen, to the PC (an SC64 only)
+        prof_row("overview", "blob");
+        blocks_row();
         heap0 = heap_used();
         break;
     case STEP_LOADS:                    // one load and free a frame (update code: outside the recording)
@@ -462,6 +830,48 @@ static void tour_frame(void) {
     case STEP_TABLE_FREE:               // what went to the RDP-deferred calls is back
         if (step_frames < FREE_FRAMES) return;
         debugf("T3D_TABLE_FREE,heap_before=%d,heap_after=%d,heap_delta=%d\n", heap0, heap_used(), heap_used() - heap0);
+        view(VIEW_SHADOWS, 0);          // blobs: on the floor, and in the ramp's slope
+        prof_reset();
+        debugf("T3D_SHADOW,view=shadows,mode=blob,t=%.1f\n", (double)elapsed);
+        break;
+    case STEP_SHADOW_BLOB:
+        prof_add();
+        if (step_frames == VIEW_FRAMES / 2) remote_screenshot("t3d_shadow_blob");
+        if (step_frames < VIEW_FRAMES) return;
+        prof_row("shadows", "blob");
+        proxy_row();
+        measuring = true;               // example_check_shadows() from the next frame's draw on
+        debugf("T3D_SHADOW,cost,casters=%d,frames=%d,t=%.1f\n", COST_N, COST_FRAMES, (double)elapsed);
+        break;
+    case STEP_SHADOW_COST:
+        if (step_frames < COST_FRAMES) return;
+        measuring = false;
+        cost_rows();
+        ground_row();                   // its ok needs the cost step's draws
+        view(VIEW_SHADOWS, 1);          // projected: the proxies, the slope lantern's box at the ground's level
+        prof_reset();
+        debugf("T3D_SHADOW,view=shadows,mode=projected,t=%.1f\n", (double)elapsed);
+        break;
+    case STEP_SHADOW_PROJECTED:
+        prof_add();
+        if (step_frames == VIEW_FRAMES / 2) remote_screenshot("t3d_shadow_projected");
+        if (step_frames < VIEW_FRAMES) return;
+        prof_row("shadows", "projected");
+        view(VIEW_GATE, 0);
+        debugf("T3D_SHADOW,view=gate,mode=blob,t=%.1f\n", (double)elapsed);
+        break;
+    case STEP_GATE:                     // the ball between the posts all along
+        prof_add();
+        if (step_frames == VIEW_FRAMES / 2) remote_screenshot("t3d_gate");
+        if (step_frames < VIEW_FRAMES) return;
+        prof_row("gate", "blob");
+        gate_rows();
+        mover_start();
+        break;
+    case STEP_MOVER:                    // the scene's update has moved the collider with its object
+        if (step_frames < 2) return;
+        mover_end();
+        view(VIEW_OVERVIEW, 0);
         testbed_request_reset_soak();
         break;
     case STEP_SOAK:                     // testbed.c logs SOAK,...,delta=; then a second soak: what
@@ -469,12 +879,14 @@ static void tour_frame(void) {
         if (step_frames < 2 || testbed_busy()) return;
         testbed_request_reset_soak();
         break;
-    case STEP_SOAK2:                    // then the validator
+    case STEP_SOAK2:                    // then the validator, in the shadows' view
         if (step_frames < 2 || testbed_busy()) return;
         debug_menu_set_item(DBG_ITEM_RDP_CHECK, 1);      // started at the next frame boundary
+        view(VIEW_SHADOWS, 0);
         debugf("T3D_VALIDATOR,plain\n");
         break;
-    case STEP_VALIDATOR:                // a third as the scene is, a third fogged, a third with the light
+    case STEP_VALIDATOR:                // a third as the scene is, a third fogged, a third with the
+                                        // light and projected shadows
         if (step_frames == STEP_FRAMES / 3) {
             fog_on();
             debugf("T3D_VALIDATOR,fog\n");
@@ -482,10 +894,12 @@ static void tour_frame(void) {
         if (step_frames == 2 * STEP_FRAMES / 3) {
             bridges_off();
             point_on();
-            debugf("T3D_VALIDATOR,point\n");
+            view(VIEW_SHADOWS, 1);
+            debugf("T3D_VALIDATOR,point_projected\n");
         }
         if (step_frames < STEP_FRAMES) return;
         bridges_off();
+        view(VIEW_OVERVIEW, 0);
         debug_menu_set_item(DBG_ITEM_RDP_CHECK, 0);
         row("validator");
         break;
@@ -502,6 +916,7 @@ static void tour_frame(void) {
 }
 #else
 void example_check_draw(void) {}
+void example_check_shadows(void) {}
 #endif
 
 void example_check_frame(float dt) {
@@ -518,4 +933,5 @@ void example_check_frame(float dt) {
 #else
 void example_check_frame(float dt) { (void)dt; }
 void example_check_draw(void) {}
+void example_check_shadows(void) {}
 #endif

@@ -44,7 +44,7 @@ python3 tools/png_scale.py --selftest
 python3 tools/layout_twin.py --selftest
 python3 tools/model_check.py --selftest      # every rule of the Tiny3D model check, a bad .glb per rule
 python3 tools/heightfield_build.py --selftest   # the height field source's rules and the HFD1 layout
-python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py assets/blender/valley_art.py examples/materials/assets/blender/gallery.py tools/blender_bake_light.py examples/lighting/assets/blender/room.py
+python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py examples/t3d/assets/blender/gate.py examples/t3d/assets/blender/lantern_proxy.py assets/blender/valley_art.py examples/materials/assets/blender/gallery.py tools/blender_bake_light.py examples/lighting/assets/blender/room.py
 python3 -m py_compile tools/blender_heightfield.py examples/terrain/assets/blender/hills.py
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame without the wait after it (D48)
@@ -55,7 +55,7 @@ python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/R
 # the headers it includes for a game, and the headers a game includes beside
 # it; a new public header of the module is added here): a function added
 # there and not to the Makefile's list would leave the twin without it
-MODEL_API_HEADERS="src/model/model.h src/model/model_light.h src/model/model_scenery.h src/model/model_instances.h"
+MODEL_API_HEADERS="src/model/model.h src/model/model_light.h src/model/model_scenery.h src/model/model_instances.h src/model/model_shadow.h src/model/model_collider.h src/model/model_parts.h"
 keep="$(sed -n 's/^T3D_KEEP_SYMBOLS := //p' Makefile | tr ' ' '\n' | grep . | sort)"
 # shellcheck disable=SC2086
 declared="$(grep -hoE '^[A-Za-z_][A-Za-z0-9_ *]*[ *]model_[a-z0-9_]+\(' $MODEL_API_HEADERS | grep -oE 'model_[a-z0-9_]+' | sort -u)"

@@ -1,0 +1,156 @@
+// Shadows on ground other than the floor plane (shadow_ground.h; docs/LIGHTING.md,
+// "Shadows on other ground"). Cold code, in a file of its own: shadow.c's code
+// is pinned by object file name (src/engine/hot_text.ld), so nothing here may
+// join it, and a game that never calls these links none of it. The blob's
+// arithmetic is shadow_ground_calc.h's (pure, host-tested); the projection of a
+// mesh stays shadow.c's pinned shadow_draw_projected(), given a plane at
+// another height.
+
+#include "shadow_ground.h"
+#include "../scene/scene.h"
+#include "../collision/walker.h"
+#include "../debug/stats.h"
+#include "../debug/profiler.h"
+#include "../engine/engine_config.h"
+#include "../engine/hot.h"            // ENGINE_NOINIT only: nothing here is pinned
+#include <math.h>
+
+static const ShadowGroundConfig ground_defaults = {SHADOW_GROUND_CONFIG_DEFAULT_FIELDS};
+
+bool shadow_ground_world(const void *world, uint16_t mask, float x, float z, float below_y, ShadowGround *out) {
+    if (!world) return false;
+    const WalkerDef def = WALKER_DEF(.mask = mask);
+    WalkerGround g;
+    if (!walker_ground(&def, world, x, z, below_y, &g)) return false;
+    out->point = (vec3_t){x, g.y, z};
+    out->normal = g.normal;
+    return true;
+}
+
+// One corner on screen as shadow_draw_blob() projects it; false behind the
+// camera, outside the guard band, or not finite (rdpq_triangle() converts the
+// coordinates to fixed point, which traps on NaN and overflow)
+static bool project(const Camera *cam, const vec3_t *p, float half_depth, float out[3]) {
+    vec4_t clip;
+    mat4_mul_vec3(&clip, &cam->vp, p);
+    if (!shadow_ground_finite(clip.w) || clip.w < 1.0f) return false;
+    const float inv_w = 1.0f / clip.w;
+    const float x = (clip.x * inv_w * 0.5f + 0.5f) * (float)ENGINE_SCREEN_W;
+    const float y = (1.0f - (clip.y * inv_w * 0.5f + 0.5f)) * (float)ENGINE_SCREEN_H;
+    float depth = clip.z * inv_w * 0.5f + half_depth;
+    if (!shadow_ground_finite(x) || !shadow_ground_finite(y) || !shadow_ground_finite(depth)) return false;
+    if (x < ENGINE_GUARD_X_MIN || x > ENGINE_GUARD_X_MAX || y < ENGINE_GUARD_Y_MIN || y > ENGINE_GUARD_Y_MAX)
+        return false;
+    if (depth < 0.0f) depth = 0.0f;
+    if (depth > 1.0f) depth = 1.0f;
+    out[0] = x;
+    out[1] = y;
+    out[2] = depth;
+    return true;
+}
+
+void shadow_draw_blob_ground(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
+                             const ShadowGround *ground, const ShadowGroundConfig *cfg) {
+    const ShadowGroundConfig *c = cfg ? cfg : &ground_defaults;
+    // No size (an empty proxy's bound): no blob. shadow_draw_blob() draws a
+    // bound of 0 at the full blob_radius instead (its "bound_radius > 0" test)
+    if (!shadow_ground_finite(caster->bound_radius) || !(caster->bound_radius > 0.0f)) return;
+    const float cx = caster->position.x, cz = caster->position.z;
+    float plane_y;
+    if (!shadow_ground_plane_y(ground, cx, cz, &plane_y)) return;
+    const float scale = shadow_blob_height_scale(caster->position.y - plane_y, SHADOW_BLOB_MAX_HEIGHT, c->shrink);
+    if (scale <= 0.0f) return;
+    const float half = shadow_blob_half(light->shadow.blob_radius, caster->bound_radius, SHADOW_BLOB_REFERENCE_BOUND) *
+                       scale;
+    vec3_t q[4];
+    if (!shadow_ground_quad(ground, cx, cz, half, c->lift, q)) return;
+    // The depth formula of shadow.c: x * 0.5 + 0.5 + the scene's depth bias
+    const float half_depth = 0.5f + light->shadow.depth_bias;
+    float s[4][3];
+    for (int k = 0; k < 4; k++) {
+        if (!project(cam, &q[k], half_depth, s[k])) return;     // the whole blob, as shadow_draw_blob()
+    }
+    rdpq_triangle(&TRIFMT_ZBUF, s[0], s[1], s[2]);
+    rdpq_triangle(&TRIFMT_ZBUF, s[0], s[2], s[3]);
+    STATS_ADD(tris_shadow, 2);
+}
+
+// The lighting the pinned projection reads, its plane moved. Static rather
+// than a local: 216 bytes more of this function's frame would put
+// shadow_draw_projected()'s own frame, which its per-vertex loop reads, that
+// much lower on the stack's D-cache lines than tools/hot_data.py's model of
+// the shadow phase has it (the example's hot_game.py lists this chain)
+static LightConfig plane_light;
+
+void shadow_draw_projected_at(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
+                              float plane_y, float lift) {
+    if (!shadow_ground_finite(plane_y) || !shadow_ground_finite(lift)) return;
+    plane_light = *light;
+    plane_light.shadow.floor_y = plane_y;
+    plane_light.shadow.offset = light->shadow.offset + lift;
+    shadow_draw_projected(cam, &plane_light, caster);
+}
+
+int shadow_draw_grounded(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
+                         const ShadowGroundConfig *cfg) {
+    const ShadowGroundConfig *c = cfg ? cfg : &ground_defaults;
+    const int mode = light->shadow.mode;
+    if (mode != SHADOW_BLOB && mode != SHADOW_PROJECTED) return SHADOW_CAST_NONE;
+    // A caster of no size (a proxy that did not load: an empty mesh, bound 0)
+    // casts nothing here, in either mode, on the floor too
+    const vec3_t *at = &caster->position;
+    if (!shadow_ground_finite(caster->bound_radius) || !(caster->bound_radius > 0.0f) || !shadow_ground_finite(at->x) ||
+        !shadow_ground_finite(at->y) || !shadow_ground_finite(at->z))
+        return SHADOW_CAST_NONE;
+    // A caster without a mesh has nothing to project: a blob in either mode
+    const bool projected = mode == SHADOW_PROJECTED && caster->mesh && caster->model;
+    const vec3_t *p = &caster->position;
+    ShadowGround g;
+    if (c->find && shadow_ground_finite(p->y + c->reach) && c->find(c->ctx, c->mask, p->x, p->z, p->y + c->reach, &g)) {
+        if (projected) {
+            shadow_draw_projected_at(cam, light, caster, g.point.y, c->lift);
+            return SHADOW_CAST_PROJECTED;
+        }
+        shadow_draw_blob_ground(cam, light, caster, &g, c);
+        return SHADOW_CAST_BLOB;
+    }
+    if (!c->floor_fallback) return SHADOW_CAST_NONE;
+    // No ground found: the floor plane, as the scene's own pass draws it
+    if (projected) {
+        shadow_draw_projected(cam, light, caster);
+        return SHADOW_CAST_PROJECTED | SHADOW_CAST_ON_FLOOR;
+    }
+    shadow_draw_blob(cam, light, caster);
+    return SHADOW_CAST_BLOB | SHADOW_CAST_ON_FLOOR;
+}
+
+// scene_shadow_casters()'s choice of casters and their sizes, cold: one
+// ground query per caster comes on top of the shadow itself
+void shadow_ground_casters(const Scene *scene, const Camera *cam, const LightConfig *light,
+                           const ShadowGroundConfig *cfg) {
+    for (int i = 0; i < scene->object_count; i++) {
+        const SceneObject *obj = &scene->objects[i];
+        if (!obj->visible || !(obj->flags & SCENE_OBJ_CASTS_SHADOW) || !obj->mesh) continue;
+        mat4_t model ENGINE_NOINIT;     // mat4_from_srt() writes all of it: no pattern fill per caster
+        mat4_from_srt(&model, &obj->scale, obj->rotation.x, obj->rotation.y, obj->rotation.z, &obj->position);
+        const float sx = fabsf(obj->scale.x), sz = fabsf(obj->scale.z);
+        const ShadowCaster caster = {
+            .mesh = obj->mesh,
+            .model = &model,
+            .position = obj->position,
+            .bound_radius = obj->mesh->bound_radius * (sx > sz ? sx : sz),
+        };
+        shadow_draw_grounded(cam, light, &caster, cfg);
+    }
+}
+
+void shadow_ground_draw_scene(const Scene *scene, const ShadowGroundConfig *cfg) {
+    const LightConfig *light = scene_view_light();
+    if (light->shadow.mode == SHADOW_OFF) return;
+    const Camera *cam = scene_view_camera();
+    PROF_BEGIN(PROF_SHADOWS);
+    shadow_begin(cam, light);
+    shadow_ground_casters(scene, cam, light, cfg);
+    shadow_end();
+    PROF_END(PROF_SHADOWS);
+}

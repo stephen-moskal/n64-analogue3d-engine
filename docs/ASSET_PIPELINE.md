@@ -233,7 +233,8 @@ What the importer does with each mistake, checked against `gltf_to_t3d` at the p
   },
   "models": {
     "lantern": { "triangles": 100, "parts": 4 },
-    "pane": { "triangles": 60, "parts": 4, "translucent_materials": 1 }
+    "pane": { "triangles": 60, "parts": 4, "translucent_materials": 1 },
+    "gate": { "triangles": 60, "parts": 4 }
   },
   "total": {
     "triangles": 400,

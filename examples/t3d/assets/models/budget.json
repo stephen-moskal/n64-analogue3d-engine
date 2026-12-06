@@ -1,5 +1,5 @@
 {
-  "_comment": "The Tiny3D example's model budget, enforced by the build (tools/model_check.py; docs/ASSET_PIPELINE.md, 'The budget file'). 'model' limits each model, 'models' one model by name, 'total' all of them together; null or a missing key: the default. The pane's water is the one translucent material (docs/MODELS.md, 'Translucent parts').",
+  "_comment": "The Tiny3D example's model budget, enforced by the build (tools/model_check.py; docs/ASSET_PIPELINE.md, 'The budget file'). 'model' limits each model, 'models' one model by name, 'total' all of them together; null or a missing key: the default. The pane's water is the one translucent material (docs/MODELS.md, 'Translucent parts'); the gate's two col_ boxes are collider parts the game never draws (docs/MODELS.md, 'Colliders from a model's parts').",
   "model": {
     "triangles": 200,
     "materials": 4,
@@ -12,7 +12,8 @@
   },
   "models": {
     "lantern": { "triangles": 100, "parts": 4 },
-    "pane": { "triangles": 60, "parts": 4, "translucent_materials": 1 }
+    "pane": { "triangles": 60, "parts": 4, "translucent_materials": 1 },
+    "gate": { "triangles": 60, "parts": 4 }
   },
   "total": {
     "triangles": 400,

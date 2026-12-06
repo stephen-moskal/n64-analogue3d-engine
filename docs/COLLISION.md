@@ -98,6 +98,12 @@ Terrain: a grid of heights loaded from the ROM, with the posts and boxes that st
 
 It is an **external** kind: `Collider.shape.external` holds a pointer to the shape and a `ColliderShapeOps` (its ray and sphere tests), so `Collider` keeps its 64 bytes and a game that registers none links none of its code. A new kind adds a `COLLIDER_*` value after `COLLIDER_HEIGHTFIELD` and calls `collision_add_external(world, type, data, &ops, bounds, layer, mask, userdata)`; a call without the shape or without both tests is refused (-1, logged once).
 
+### From a model's parts (Phase 4 T5b)
+
+A Tiny3D model's parts carry boxes; `model_colliders_add(world, &model, &placement, &MODEL_COLLIDER_DEF(...), handles, n)` (`model/model_collider.h`, builds with Tiny3D on) turns the parts it selects (by index, the whole model, or every part whose name starts with a prefix such as `col_`) into spheres and boxes of this world, placed by the model's matrix; `model_object_collider()` gives a model scene object one collider that moves with it. Parts that exist only as colliders are hidden from drawing at load (`model_hide_parts()`). The boxes stay axis-aligned: a turned part becomes the box around it, or the sphere around it. How, with the Tiny3D example's gate: [MODELS.md](MODELS.md#16-colliders-from-a-models-parts).
+
+**Which route when:** a few props a ball or a character meets (a gate, a wall, a crate): colliders from the model's parts, one slot of the 64 each. Ground with slopes: a height field. Many static obstacles on a terrain (trunks, walls of a town): the height field's posts and boxes ([TERRAIN.md](TERRAIN.md#solids-posts-and-boxes)), which take no slot. Shadows find their ground in this world too (`shadow_ground_world()`, [LIGHTING.md](LIGHTING.md#shadows-on-other-ground)): keep colliders that are not ground off its layers.
+
 ## Collision Layers
 
 Layers use 16-bit bitmasks to control which colliders interact:

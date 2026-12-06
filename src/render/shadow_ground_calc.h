@@ -1,0 +1,113 @@
+#ifndef SHADOW_GROUND_CALC_H
+#define SHADOW_GROUND_CALC_H
+
+// The arithmetic of shadows on ground other than the floor plane (Phase 4
+// T5b; shadow_ground.h, docs/LIGHTING.md "Shadows on other ground"): the
+// blob's size and its fade with height, as shadow_draw_blob() has them, and
+// its corners in the plane of a ground point and normal. No rendering calls:
+// header-only (static inline), host-tested in tests/host/test_shadow_ground.c.
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include <math.h>
+#include "../math/vec3.h"
+
+// A point of the ground under a caster and the ground's normal there,
+// pointing up (y > 0; any length: it is normalised where it is used). What a
+// height field's sample gives (heightfield_sample(): height and normal), or a
+// box's top (normal straight up)
+typedef struct {
+    vec3_t point;
+    vec3_t normal;
+} ShadowGround;
+
+// Ground steeper than this (the normal's y once normalised: about 78
+// degrees) holds no blob: the square dropped onto it would reach five times
+// its size up and down the slope. Compile-time: -D in CFLAGS
+#ifndef SHADOW_GROUND_MIN_NORMAL_Y
+#define SHADOW_GROUND_MIN_NORMAL_Y 0.2f
+#endif
+
+// Whether a float is finite, from its bits: -ffast-math may fold an
+// isfinite() or a NaN compare away (CLAUDE.md, "unchecked floats")
+static inline bool shadow_ground_finite(float f) {
+    uint32_t u;
+    memcpy(&u, &f, sizeof(u));
+    return (u & 0x7F800000u) != 0x7F800000u;
+}
+
+// The blob's half side, shadow_draw_blob()'s rule: blob_radius times the
+// caster's bound over `reference` (SHADOW_BLOB_REFERENCE_BOUND), that ratio
+// clamped to 0.5..2; a bound of 0 or less (or not finite): blob_radius
+static inline float shadow_blob_half(float blob_radius, float bound, float reference) {
+    float r = blob_radius;
+    if (bound > 0.0f && reference > 0.0f && shadow_ground_finite(bound)) {
+        float s = bound / reference;
+        if (s < 0.5f) s = 0.5f;
+        if (s > 2.0f) s = 2.0f;
+        r *= s;
+    }
+    return r;
+}
+
+// What a blob's size is multiplied by for a caster `height` above the
+// ground: 1 on the ground (and below it: a caster that stands in the ground
+// up to its base), falling in a straight line to 1 - shrink at max_height;
+// 0 above max_height or for a height that is not finite: no blob, the
+// cut-off shadow_draw_blob() has (SHADOW_BLOB_MAX_HEIGHT). shrink 0 keeps
+// the size up to the cut-off, as the floor's blob does; it is clamped to 0..1
+static inline float shadow_blob_height_scale(float height, float max_height, float shrink) {
+    if (!shadow_ground_finite(height) || !(height <= max_height)) return 0.0f;
+    if (height <= 0.0f || !(shrink > 0.0f) || !(max_height > 0.0f)) return 1.0f;
+    if (shrink > 1.0f) shrink = 1.0f;
+    return 1.0f - shrink * (height / max_height);
+}
+
+// The ground's unit normal; false when it is not finite, has no length or is
+// steeper than SHADOW_GROUND_MIN_NORMAL_Y (or points down)
+static inline bool shadow_ground_unit_normal(const ShadowGround *g, vec3_t *out) {
+    const vec3_t n = g->normal;
+    if (!shadow_ground_finite(n.x) || !shadow_ground_finite(n.y) || !shadow_ground_finite(n.z)) return false;
+    const float len2 = n.x * n.x + n.y * n.y + n.z * n.z;
+    if (!(len2 > 1e-12f) || !shadow_ground_finite(len2)) return false;
+    const float inv = 1.0f / sqrtf(len2);
+    *out = (vec3_t){n.x * inv, n.y * inv, n.z * inv};
+    return out->y >= SHADOW_GROUND_MIN_NORMAL_Y;
+}
+
+// The height of the ground's plane above (x, z): the plane through g->point
+// with g->normal. False where shadow_ground_unit_normal() is false
+static inline bool shadow_ground_plane_y(const ShadowGround *g, float x, float z, float *out_y) {
+    vec3_t n;
+    if (!shadow_ground_unit_normal(g, &n)) return false;
+    *out_y = g->point.y - (n.x * (x - g->point.x) + n.z * (z - g->point.z)) / n.y;
+    return shadow_ground_finite(*out_y);
+}
+
+// The blob's four corners: the floor blob's square of half side `half`
+// around (cx, cz), dropped straight down (or up) onto the ground's plane, so
+// that seen from above it covers what the floor's blob covers, then moved
+// `lift` along the unit normal (above the surface, against the depth test).
+// Corner order as shadow_draw_blob()'s: -x-z, +x-z, +x+z, -x+z (two triangles
+// 0-1-2, 0-2-3). False (out unchanged) where shadow_ground_unit_normal() is
+// false or a corner is not finite
+static inline bool shadow_ground_quad(const ShadowGround *g, float cx, float cz, float half, float lift,
+                                      vec3_t out[4]) {
+    vec3_t n;
+    if (!shadow_ground_unit_normal(g, &n)) return false;
+    const float gx = -n.x / n.y, gz = -n.z / n.y;     // the plane's rise along x and z
+    vec3_t q[4];
+    for (int k = 0; k < 4; k++) {
+        const float x = cx + ((k == 1 || k == 2) ? half : -half);
+        const float z = cz + ((k >= 2) ? half : -half);
+        const float y = g->point.y + gx * (x - g->point.x) + gz * (z - g->point.z);
+        q[k] = (vec3_t){x + lift * n.x, y + lift * n.y, z + lift * n.z};
+        if (!shadow_ground_finite(q[k].x) || !shadow_ground_finite(q[k].y) || !shadow_ground_finite(q[k].z))
+            return false;
+    }
+    memcpy(out, q, sizeof(q));
+    return true;
+}
+
+#endif
