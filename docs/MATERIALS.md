@@ -355,7 +355,7 @@ A frame's budget beside the CPU is the RSP's time before the first release plus 
 | 2-cycle: detail, blends, mip levels, fogged or not | 2.60 | 5.1 | 10.2 |
 | translucent in the fog | 3.19 | 4.1 | 8.3 |
 
-A scene is never one class, so read the table as prices. The shrine valley's fullest view (the overlook) takes 10.87 ms of RDP time and 11.98 ms of RSP span at 60 FPS: it has 1.3 ms left under the rule, half a screen of water or of a 2-cycle ground blend. At 30 FPS the same view has 14.7 ms left: five screens of 2-cycle ground and glass. That is the trade the 30 FPS lock buys: about twice the overdraw and the expensive classes on large surfaces. Turning one screen of opaque ground into a detail-textured or blended one costs 0.74 ms, into a mipmapped one the same; a screen of water over it 2.44 ms (3.19 in the fog).
+A scene is never one class, so read the table as prices. The shrine valley's fullest view (the overlook) takes 11.11 ms of RDP time and 12.27 ms of RSP span at 60 FPS with every effect of its last art pass on (10.87 and 11.98 ms before it) ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · E2"): 13.3 − 12.27 = 1.0 ms left under the rule, less than half a screen of water or of a 2-cycle ground blend. At 30 FPS the same view has 26.7 − 12.27 = 14.4 ms left: five screens of 2-cycle ground and glass. That is the trade the 30 FPS lock buys: about twice the overdraw and the expensive classes on large surfaces. Turning one screen of opaque ground into a detail-textured or blended one costs 0.74 ms, into a mipmapped one the same; a screen of water over it 2.44 ms (3.19 in the fog).
 
 ## 9. Troubleshooting
 

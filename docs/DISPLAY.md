@@ -137,7 +137,7 @@ ares, no validator, 5-s steps (indicative only): all twelve modes 59.8 FPS, CPU 
 
 ## Judging the modes on the TV
 
-1. Boot the debug ROM (the Showcase) with the A3D's own picture settings as you normally use them; write them down.
+1. Boot the debug ROM and go to the Showcase (Start → Debug → Scene = Showcase; a `T3D=0` ROM boots into it, the default ROM into the shrine valley) with the A3D's own picture settings as you normally use them; write them down.
 2. Start → Settings, scroll down to **VI Filter** and **Gamma** (the last two rows). Options apply live while the menu is open, but the panel covers the middle of the picture: change a value with Left/Right, close the menu with A to look, open it again to go on. B closes it and puts back the values it opened with.
 3. **Bilinear → Off**: look at the HUD text and the vertical edges of the pillars and arches. Off should be crisper, with hard pixel steps; Bilinear softer. Off also moves the picture by half a dot, rightwards left of x ≈ 256 and leftwards right of it ([D44](#off-and-the-pictures-position-d44): its own two-step check), and its rightmost column may show the next line's first pixel.
 4. **Bilinear → AA → AA+Dedither**: expect no difference on the 3D edges (no RDP anti-aliasing, above). Look at the HUD and the debug overlay text (D-Up / D-Down cycles the pages) for smeared or doubled edges: they use plain fonts and should not change. Look at the sky's gradient bands with AA+Dedither: steps the same or slightly softer. In the Bench = Display run (step 8), watch the two status lines at the bottom in the AA modes: they use the outlined debug font, drawn with RDP anti-aliasing, the one place the VI's AA pass may show (above).

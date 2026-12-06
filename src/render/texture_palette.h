@@ -53,7 +53,7 @@
  * sprite libdragon loads whole at every bind (texparms of its own, a detail
  * or SHQ sprite: TEX_BIND_WHOLE) are written in place the same way.
  *
- * Cost (to be measured on the console, Bench = Formats): a due check per
+ * Cost (measured on the console, Bench = Formats; docs/TEXTURES.md): a due check per
  * animated slot per update; a computed palette costs a copy of its entries,
  * the rotations and the tint per entry, and a cache write-back; a slot
  * changed in a frame loads its texels again only if they were still in TMEM

@@ -32,7 +32,7 @@ sc64deployer debug                                    # second terminal: the ROM
 
 **What the log says** (debug build), in order: `Minimal example` (the title the game gave the engine), the display's boot rows (`DISPLAY_HDR`, `DISPLAY,boot,...`), `Audio: off (EngineConfig.audio): ...` (the game asked for no audio), `Scene loaded: Minimal (5 objects)` and its `SCENE,switch` row, then the engine's banner and its per-second `BOOT` rows.
 
-**What is in the ROM:** the engine and the example's two `.c` files; its filesystem holds the engine's two UI fonts and nothing else. The release ROM is 384 KB and needs 588 KB of static RAM (code, data and the cache-layout pads), against 640 KB and 852 KB for the demo (Phase 3 S7b, D47; CI prints both under "Budgets").
+**What is in the ROM:** the engine and the example's two `.c` files; its filesystem holds the engine's two UI fonts and nothing else. The release ROM is 400 KB and needs 596 KB of static RAM (code, data and the cache-layout pads), against 976 KB and 988 KB for the demo with Tiny3D (its default) and 704 KB and 868 KB for the demo without it (`T3D=0`) (CI prints them under "Budgets": `tools/rom_budget.py`, the tree of 2026-12-06).
 
 ## 2. Read the source
 
@@ -240,7 +240,9 @@ The options apply live while the menu is open; B (Cancel) puts them back. Menu s
 | move things with physics and collisions | [PHYSICS.md](PHYSICS.md), [COLLISION.md](COLLISION.md) | — |
 | change a limit, a build option or what the engine sets up | [CONFIG.md](CONFIG.md), [ENGINE.md](ENGINE.md#configuration-engineconfig) | — |
 | measure and debug on the console | [DEBUGGING.md](DEBUGGING.md), [PROFILING.md](PROFILING.md) | — |
-| see everything the engine can do in one scene | [SHOWCASE.md](SHOWCASE.md) (the demo's courtyard: how a scene like it is built) | — |
+| draw many objects or a large scene with Tiny3D, the second render path, and choose which path draws what | [RENDER_PATHS.md](RENDER_PATHS.md) (the two paths, a decision guide by kind of object, a frame budgeted on three clocks), [MODELS.md](MODELS.md), [LARGE_SCENES.md](LARGE_SCENES.md) | [Switch Tiny3D on or off](EXTENDING.md#switch-tiny3d-on-or-off), [Draw with Tiny3D in a scene](EXTENDING.md#draw-with-tiny3d-in-a-scene), [Add a Tiny3D model from Blender](EXTENDING.md#add-a-tiny3d-model-from-blender) |
+| give the scene ground to walk on, bake its light | [TERRAIN.md](TERRAIN.md), [LIGHTING.md](LIGHTING.md#baking-light) | [Add terrain to a scene](EXTENDING.md#add-terrain-to-a-scene), [Bake light into a model](EXTENDING.md#bake-light-into-a-model) |
+| see everything the engine can do in one scene | [SHOWCASE2.md](SHOWCASE2.md) (the shrine valley, the scene the demo boots into: Tiny3D scenery with the CPU path's relic, shadows, flames and fireflies; how it is built: [LARGE_SCENES.md](LARGE_SCENES.md)), [SHOWCASE.md](SHOWCASE.md) (the courtyard on the CPU path alone: how a scene like it is built) | — |
 
 ## 4. Start your own game
 

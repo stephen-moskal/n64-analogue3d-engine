@@ -126,7 +126,13 @@ main.c                       [the demo game: the Start menu, the scene manager, 
 │   └── collision/collision, physics/physics
 ├── scenes/game_menu         [the demo's Start menu: builds it, its sounds, its system options (engine/engine_options)]
 │   └── ui/menu_driver       [the Start menu in a scene: ui/menu_view, ui/ui_style, ui/ui_layer]
-├── scenes/showcase_scene    [the Showcase, the boot scene: SHOWCASE.md]
+├── scenes/valley_scene      [the shrine valley, the boot scene in a build with Tiny3D: SHOWCASE2.md, LARGE_SCENES.md]
+│   ├── model/model, model/model_scenery   [one Tiny3D pass, the scenery culled and drawn by part: MODELS.md]
+│   ├── scenes/valley_fx     [its CPU-path effects: panorama, flames, fireflies, shadows]
+│   │                         ── scenes/valley_calc, scenes/valley_rows (pure)
+│   ├── collision/heightfield, collision/walker   [the ground it walks on: TERRAIN.md]
+│   └── render/mesh_load, render/shadow_ground, render/billboard, render/particle, render/skybox
+├── scenes/showcase_scene    [the Showcase, the boot scene of a T3D=0 build: SHOWCASE.md]
 │   ├── scenes/showcase_view [its layout, times of day, views, tour, rows (pure)]
 │   ├── render/mesh_load, render/mesh_lod, render/light_anim, render/floor, render/shadow,
 │   │   render/particle, render/skybox, ui/ui_hud, render/instance
@@ -139,7 +145,7 @@ main.c                       [the demo game: the Start menu, the scene manager, 
 ├── scenes/viewer_scene      [the mesh viewer: VIEWER.md] ── scenes/asset_view (pure), render/mesh_load
 └── scenes/benchmark_scene   [the benchmark: BENCHMARKS.md] ── scenes/bench_kind.h ── bench_mesh, bench_assets,
                               bench_sky, bench_lod, bench_shade, bench_display, bench_anim, bench_tmem, bench_alpha,
-                              bench_material
+                              bench_material; in their own boot ROMs only bench_formats, bench_terrain, bench_t3d
 
 Under every scene's drawing:
 render/mesh       [mesh_draw(): culling, lighting, the vertex cache, submission: RENDERING.md]
@@ -148,6 +154,13 @@ render/mesh_build [the builder and mesh_finalize(): MESH_SYSTEM.md]; render/mesh
 render/anim_sprite [sprite sheets and the player (no RDP use, host-tested): SPRITE_ANIM.md]
   └── render/anim_texture [a sheet with its image in a texture slot; drawn by render/billboard
                            and render/particle (Phase 3 S7b)]
+render/texture_palette ── render/palette (pure)   [palette operations on CI textures: TEXTURES.md]
+render/shadow_ground [shadows on ground other than the floor: LIGHTING.md]; render/light_probe [light
+                  probes, pure: LIGHTING.md]
+collision/heightfield, collision/walker   [terrain: queries, a collider kind, walking (pure): TERRAIN.md]
+model/*           [builds with Tiny3D only: the pass, per-frame matrices, models, scenery, instance
+                   tables, a light per object, shadows and colliders of models: RENDER_PATHS.md, MODELS.md]
+  └── Tiny3D (external/tiny3d, linked last: src/engine/tail.ld)
 engine/hot.h, hot_text.ld, hot_data.ld   [I-cache placement of the render hot path, D-cache
                                           placement of its static data (HARDWARE.md)]
 ```
@@ -183,8 +196,10 @@ main() continues (the game)
                                     debug_menu_init() on tab 5, the demo's scenes and Debug items;
                                     menu_driver_setup(menu, the demo's sounds)
   scene_manager_init(), testbed_init()                        Reset Soak, Menu Sweep
-  scene_manager_switch(showcase)    the Showcase; the benchmark in a BENCH=1 build, the Legacy
-                                    scene in a TOUR=1 build
+  scene_manager_switch(home)        the home scene: the shrine valley in a build with Tiny3D (the
+                                    default), the Showcase in a T3D=0 build; the benchmark in a BENCH=1
+                                    build, the Legacy scene in a TOUR=1 build, the valley's measured
+                                    tour in a VALLEY=1 build
   engine_run(&app)                  profiler_init(), then the frame loop (never returns)
 
 scene_manager: the old scene's scene_cleanup() (its on_cleanup, its declared textures freed), then
@@ -237,7 +252,9 @@ engine_run(app), every frame:
     scene_draw(current)
       view copies of the camera and lighting
       sky_draw() or rdpq_clear(bg_color); rdpq_clear_z()
-      scene->on_draw()                         floor, shadows, instance tables, the scene's own 3D
+      scene->on_draw()                         a Tiny3D pass first (model_pass_begin() ... model_pass_end(),
+                                               builds with Tiny3D), then floor, shadows, instance tables,
+                                               the scene's own 3D
       the scene's objects                      each mesh drawn by the engine, or the object's on_draw (billboards)
       postfx_scene_grade()                     the colour grade, unless the scene defers it
       scene->on_post_draw()                    particles, (the grade), HUD, dialog box, Start menu
@@ -282,15 +299,18 @@ RDP: Rasterize -> Texture Sample -> Z-Test -> (fog blend) -> Framebuffer
 - Textures bind through the TMEM owner: a texture still in TMEM is not loaded again, within a draw, across draws and across frames ([TEXTURES.md](TEXTURES.md#tmem-residency))
 - Mesh draws read only the mesh's draw header, at a fixed D-cache colour ([MESH_SYSTEM.md](MESH_SYSTEM.md)); the per-triangle code and data are pinned in the caches ([HARDWARE.md](HARDWARE.md))
 
+**The second, optional path: Tiny3D** (Phase 4, in builds that switch it on; the demo's default). In one pass at the start of `on_draw` the CPU writes a matrix and replays a model's recorded blocks per object; the RSP runs Tiny3D's microcode, which transforms, lights and clips each vertex and sets up each triangle; the RDP draws into the same Z-buffer. The pass sets the whole RDP mode, bridges the scene's camera, sun, point lights and fog, and ends with `tmem_invalidate()`; the CPU path draws after it. 64 pillars cost the CPU 1.98 ms on Tiny3D against 14.73 ms on the CPU path, and the RDP becomes the limit: [RENDER_PATHS.md](RENDER_PATHS.md) (which path for which object, the three clocks, mixing the paths), [MODELS.md](MODELS.md).
+
 ## Lighting, Shadows and the Floor
 
 Full reference (every type and function, the call order, a minimal scene, limits and cost): [LIGHTING.md](LIGHTING.md).
 
 - **Lighting** is Blinn-Phong on the CPU with one directional sun, an ambient colour and up to 4 point lights (`MAX_POINT_LIGHTS`, diffuse only, smooth quadratic falloff to zero at their radius), configured per scene in `Scene.lighting` (`LightConfig`, reset by `lighting_init()` at every scene init). Each material is lit **flat** (once per planar face group; once per triangle on curved groups) or **smooth** (Gouraud since Phase 3 S5: once per vertex, interpolated by the RDP; `Material.shading`, [RENDERING.md](RENDERING.md#smooth-shading-gouraud)). The lit colour multiplies the material's base colour and texture. Point lights can be animated in the update ([LIGHT_ANIM.md](LIGHT_ANIM.md)).
-- **Shadows** lie on one plane (`ShadowConfig.floor_y`): blob shadows (a dark square under the caster) or projected silhouettes (the caster's light-facing faces flattened along the sun's direction, each vertex projected once). They are drawn after the floor and before the objects, with Z read and no Z write, between `shadow_begin()` and `shadow_end()`: the engine's passes draw the casters, `scene_draw_shadows()` for the scene objects that carry `SCENE_OBJ_CASTS_SHADOW` and `instance_draw_shadows()` for an instance table, and a scene may draw shadows of its own between the two calls.
+- **Shadows** lie on one plane (`ShadowConfig.floor_y`): blob shadows (a dark square under the caster) or projected silhouettes (the caster's light-facing faces flattened along the sun's direction, each vertex projected once). They are drawn after the floor and before the objects, with Z read and no Z write, between `shadow_begin()` and `shadow_end()`: the engine's passes draw the casters, `scene_draw_shadows()` for the scene objects that carry `SCENE_OBJ_CASTS_SHADOW` and `instance_draw_shadows()` for an instance table, and a scene may draw shadows of its own between the two calls. Since Phase 4 a shadow can also lie on the ground under its caster (`render/shadow_ground.h`: a blob in a height field's slope, round or square; a projection on the level of the ground under it), and a Tiny3D model casts one from its box or a proxy mesh ([LIGHTING.md](LIGHTING.md#shadows-on-other-ground), [MODELS.md](MODELS.md#15-shadows-of-models)).
+- **Baked light and light probes** (Phase 4): scenery drawn by Tiny3D carries light baked in Blender in its vertex colours (`tools/blender_bake_light.py`) and is drawn unlit; light probes baked with it light what moves, per object on Tiny3D and with one sample for the frame on the CPU path ([LIGHTING.md](LIGHTING.md#baking-light)).
 - **The floor** is a checkered grid, by default 10 × 10 tiles at `FLOOR_Y` (−100), ±500 units: lit by the sun once per frame and by point lights per tile, fogged per tile on the CPU, 200 triangles. Its height, size and tile count are compile-time defines a game sets in its `game.mk`; its two colours are set at run time (`floor_set_colors()`).
 
-Draw order: background → floor → shadows → objects → particles → (grade) → HUD → menu
+Draw order: background → (a Tiny3D pass, in builds with it) → floor → shadows → objects → particles → (grade) → HUD → menu
 
 ## Particle System
 
@@ -355,7 +375,7 @@ See [COLLISION.md](COLLISION.md) for full documentation.
 ### Summary
 
 - Layer-based collision with bitmask filtering
-- Sphere and AABB collider types
+- Sphere and AABB collider types, and height fields (Phase 4 H1: ground from Blender as a collider kind, with posts and boxes standing on it, and the walker that moves on it: [TERRAIN.md](TERRAIN.md)); boxes and spheres from a Tiny3D model's parts ([MODELS.md](MODELS.md#16-colliders-from-a-models-parts))
 - Broadphase AABB culling + narrowphase shape tests
 - Raycasting (sphere, AABB, triangle)
 - Overlap queries
@@ -392,12 +412,12 @@ See [SCENE_SYSTEM.md](SCENE_SYSTEM.md) for full documentation.
 - **Soft reset**: set `scene->reset_requested = true` to trigger cleanup + reinit next frame (reusable for game logic: level restarts, death screens, debug reset)
 - Up to 32 objects and 16 declared textures per scene; declared textures load before `on_init` and are released after `on_cleanup` (each sprite is freed once the RDP is past the frames that use it)
 - Per-object update/draw callbacks via SceneObject
-- Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (floor, shadows, instance tables) → the scene's objects (each mesh drawn by the engine, or the object's on_draw) → the colour grade (unless the scene defers it) → on_post_draw (particles → HUD → dialog box → menu)
+- Draw order: background (sky or colour clear, by `scene_draw`) → on_draw (a Tiny3D pass first in a scene that draws with it, then floor, shadows, instance tables) → the scene's objects (each mesh drawn by the engine, or the object's on_draw) → the colour grade (unless the scene defers it) → on_post_draw (particles → HUD → dialog box → menu)
 - `scene_init()` restarts the mesh geometry placement, so a scene's meshes take the same D-cache colours after every boot and reset
-- The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. The scenes that offer the Start menu (the Showcase, the Legacy scene and the mesh viewer) drive it through the menu driver (`ui/menu_driver.c`)
+- The engine polls input once per frame before the scene update; each scene reads actions from the contexts it pushed. The scenes that offer the Start menu (the shrine valley, the Showcase, the Legacy scene and the mesh viewer) drive it through the menu driver (`ui/menu_driver.c`)
 - Engine-wide state a scene changes (fog, sky, grade, panorama, the shading override, the action names, rumble, the floor's colours) is put back to the game's defaults by the scene manager before the next scene's `on_init`, unless that scene inherits it (`Scene.inherit`, Wave 5 F23; [SCENE_SYSTEM.md](SCENE_SYSTEM.md#what-a-scene-starts-from))
 - Support for both independent and shared-coordinate scenes
-- The ROM's scenes: the Showcase (boots first), the Legacy scene, the benchmark and the mesh viewer, switched from Start → Debug → Scene
+- The ROM's scenes: the shrine valley (builds with Tiny3D only, where it boots first), the Showcase (boots first in a `T3D=0` build), the Legacy scene, the benchmark and the mesh viewer, switched from Start → Debug → Scene
 
 ## Camera System
 
@@ -468,7 +488,9 @@ Measured on the Analogue 3D and in ares, debug build ([BENCHMARKS.md](BENCHMARKS
 |----------|------|-------|
 | Framebuffer x3 | 460,800 B | 320x240 x 2 bytes x 3, heap-allocated by `display_init()` |
 | Z-buffer | 153,600 B | 320x240 x 2 bytes, `display_get_zbuf()` (called by `engine_init()`) takes it from the top of the heap |
-| Heap in use | 1,066 KB in the Showcase (console, `SHOW` rows' `heap_kb`); 915,984–948,584 B in the Legacy scene (ares) | Includes the framebuffers and Z-buffer, the frame queues, meshes, sprites, the panorama, cached HUD text, audio |
+| Heap in use | 1,066 KB in the Showcase (console, `SHOW` rows' `heap_kb`); 915,984–948,584 B in the Legacy scene (ares); 1,251,296 B in the shrine valley, and the tour's peak (the heap budget's figure, of 1,572,864 bytes, 1,536 KB) 1,264,024 bytes at the valley's stop (console, [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · E2") | Includes the framebuffers and Z-buffer, the frame queues, meshes, sprites, the panorama, cached HUD text, audio |
+| A scene that draws with Tiny3D | 26,112 B: its matrix ring and camera matrices (`MODEL_RING_DEPTH` × (`MODEL_FRAME_MATRICES` + 2 × `MODEL_PASSES_PER_FRAME`) × 64 B), freed with the scene; then each model's file, blocks and textures | the valley's model file 203,937 B ([SHOWCASE2.md](SHOWCASE2.md#the-re-bake)); [MODELS.md](MODELS.md#3-loading-and-freeing) |
+| A height field | 2 B per height, 20 per post, 24 per box: the valley's 22,128 B | [TERRAIN.md](TERRAIN.md) |
 | Frame queues | ~160 KB in the Showcase; ~61 KB in the demo when measured in Phase 3 S2b | Each keeps its largest recorded frame (~100 B per triangle); released on scene switches ([ENGINE.md](ENGINE.md#frame-queue-phase-3-s2-d38)) |
 | Textures (sprites) | 32x32: 2,048 B of pixels as RGBA16, 512 B + a 16-colour palette as CI4 | The cube faces, marker and tree ship as CI4 since Phase 3 S6 ([TEXTURES.md](TEXTURES.md#formats)) |
 | Sky panorama | ~41 KB while a scene shows it | 40,960 B of CI4 pixels, the sprite header and a palette ring ([SKY.md](SKY.md#memory-and-the-tmem)) |
@@ -476,7 +498,7 @@ Measured on the Analogue 3D and in ares, debug build ([BENCHMARKS.md](BENCHMARKS
 | TMEM | 4KB | RDP on-chip texture memory, planned by the TMEM owner |
 | Stack | 64 KB reserved | Peak use ~3 KB (~4.5 KB with the RDP validator) |
 
-Static code and data come on top (`tools/rom_budget.py` reports text + data + bss; CI fails above 1 MB). The Analogue 3D reports an Expansion Pak (8 MB), but design for 4 MB. Shared resources (framebuffers, Z-buffer) persist across scene transitions. Per-scene textures load/unload with the scene.
+Static code and data come on top (`tools/rom_budget.py` reports text + data + bss; CI fails above 1 MB): the demo's release build 988 KB with Tiny3D and the valley, 868 KB without (`T3D=0`) ([BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · E2", "Phase 4 · V1"). The Analogue 3D reports an Expansion Pak (8 MB), but design for 4 MB. Shared resources (framebuffers, Z-buffer) persist across scene transitions. Per-scene textures load/unload with the scene.
 
 ## Optimization Notes
 
@@ -528,6 +550,8 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/engine/hot_text.ld`, `hot_data.ld` | I-cache placement of the render hot path (the hot-text link order) and D-cache placement of its static data ([HARDWARE.md](HARDWARE.md)) |
 | `src/engine/engine_ld.awk` | Builds `build/<variant>/engine.ld` from libdragon's `n64.ld` with both fragments |
 | `src/engine/layout_pad.c` | `make LAYOUT_PAD=N`: moves every unpinned function and static variable (layout-stability test) |
+| `src/engine/tail.ld` | Tiny3D, the module and the RSP span's code and data linked last in every section, so a build with Tiny3D keeps the pinned layout of its twin without it ([TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#why-linked-last-and-why--os)) |
+| `src/engine/rsp_span.c/h`, `rsp_span_track.c/h` | The RSP span: each frame timed on the RSP from a syncpoint before the frame's commands to one after them, in an SP interrupt (debug builds; the bookkeeping pure, host-tested; [PROFILING.md](PROFILING.md#the-rsp-span-the-rsps-clock)) |
 | `src/engine/util.h` | `ARRAY_LEN()` |
 | **Rendering** | ([RENDERING.md](RENDERING.md)) |
 | `src/render/camera.c/h`, `camera_limits.c` | Multi-mode camera, 3D math, frustum culling, collision; the per-camera orbit limits in a file of their own, so their float constants stay out of `camera.o`'s pinned block (host-tested; [CAMERA.md](CAMERA.md)) |
@@ -561,9 +585,21 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/render/particle_internal.h` | Particle state shared by the two particle files |
 | `src/render/anim_sprite.c/h` | Sprite sheets (ANM1), the animation player and frames without a player (`AnimClipTime`) (host-tested; [SPRITE_ANIM.md](SPRITE_ANIM.md)) |
 | `src/render/anim_texture.c/h` | A sheet and its image in a texture slot, loaded, checked and freed together (Phase 3 S7b; [SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b)) |
+| `src/render/texture_format.c/h`, `texture_slot.h`, `texture_info.c`, `texture_split.c`, `texture_hooks.c` | The nine texel formats (Phase 4 X1; [TEXTURES.md](TEXTURES.md#formats)): what a format and a size take in TMEM (pure, host-tested), the slot table's inline reads, `texture_slot_info()`, RGBA32 through the TMEM owner in both halves of TMEM, the palette-load counter and the palette module's hooks |
+| `src/render/palette.c/h`, `texture_palette.c/h` | Palette operations (Phase 4 X1): swap, cycle on the effect clock, tint, one entry (`palette.c`, pure, host-tested), shown on a texture slot from a ring of buffers, or written in place in a sprite another renderer draws ([TEXTURES.md](TEXTURES.md#palette-operations-phase-4-x1)) |
+| `src/render/shadow_ground.c/h`, `shadow_ground_calc.h` | Shadows on ground other than the floor (Phase 4 T5b): a blob in the ground's plane, square or round, the ground found in the collision world, a projection onto a level plane at another height; cold code (the calc header pure, host-tested; [LIGHTING.md](LIGHTING.md#shadows-on-other-ground)) |
+| `src/render/light_probe.c/h` | Light probes (Phase 4 L1): sets loaded from `rom:/probes/*.lpb`, sampled (a grid trilinear, loose points weighted), smoothed, applied to a `LightConfig` (pure, host-tested; [LIGHTING.md](LIGHTING.md#light-probes)) |
 | **World** | |
 | `src/math/vec3.h` | Vector math library (header-only) |
 | `src/collision/collision.c/h` | Collision detection, raycasting, overlap queries (host-tested; [COLLISION.md](COLLISION.md)) |
+| `src/collision/heightfield.c/h`, `heightfield_load.c` | Height fields (Phase 4 H1): HFD1 files from `rom:/terrain/`, height, sample and ray queries, posts and boxes, the collider kind (pure, host-tested; [TERRAIN.md](TERRAIN.md)) |
+| `src/collision/walker.c/h` | The walker: moving on the ground with slope, step, drop and ledge rules, slides, push-out, sub-steps (pure, host-tested; [TERRAIN.md](TERRAIN.md#walking)) |
+| **The Tiny3D module** | (builds with Tiny3D on only; [RENDER_PATHS.md](RENDER_PATHS.md), [MODELS.md](MODELS.md)) |
+| `src/model/model.h`, `model.c`, `model_file.c`, `model_object.c` | The API: Tiny3D's start, the pass and its bridges, the per-frame matrix ring, models loaded, drawn and freed, scene objects that draw a model, the statistics |
+| `src/model/model_scenery.c/h`, `model_instances.c/h`, `model_select.c/h`, `model_scenery_pick.c`, `model_instances_pick.c`, `model_batch.c` | Scenery (a large model culled by part, levels of detail by object), instance tables and LOD chains of models; their choice pure and host-tested; the per-object loops pinned in the model block (`model_hot.h`) |
+| `src/model/model_shadow.c/h`, `model_collider.c/h`, `model_parts.c/h`, `model_shapes.h` | Shadows of models, colliders from a model's parts, parts never drawn (Phase 4 T5b; `model_shapes.h` pure, host-tested) |
+| `src/model/model_light.c/h` | A light per object from a light probe's sample (Phase 4 L1) |
+| `src/model/model_calc.h`, `model_ring.c/h`, `model_t3d.h`, `model_internal.h`, `model_hot.h` | The pure arithmetic (host-tested), the ring's arithmetic, the one header that includes Tiny3D's, what the module's files share, the marks of its pinned code ([TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside)) |
 | `src/physics/physics.c/h` | Physics simulation: gravity, impulse, bounce, ground detection (host-tested; [PHYSICS.md](PHYSICS.md)) |
 | `src/scene/scene.c/h` | Scene lifecycle, background, view copies of camera and lighting, the engine's pinned object loop (each object's mesh, or its `on_draw`) and shadow pass (`scene_draw_shadows()`), manager, transitions, soft reset ([SCENE_SYSTEM.md](SCENE_SYSTEM.md)) |
 | `src/scene/scene_objects.c` | Scene objects, their colliders and physics bodies, flags, the per-frame sync, the draw order, the shadow casters (`scene_shadow_casters()`, pinned) (host-tested) |
@@ -592,6 +628,7 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/debug/rdp_debug.c/h` | One-frame RDP captures and the crash test |
 | `src/debug/testbed.c/h` | Reset Soak and Menu Sweep |
 | `src/debug/remote.c/h` | SummerCart64: restart into an uploaded ROM on the PC's request, pictures of the screen over USB (debug ROMs) |
+| `src/debug/heightfield_debug.c/h`, `light_probe_view.c/h` | Tuning views: a height field's grid, normals and solids around a point; light probes on screen ([TERRAIN.md](TERRAIN.md), [LIGHTING.md](LIGHTING.md#light-probes)) |
 | **The demo game's scenes** | |
 | `src/scenes/game_menu.c/h`, `game_settings.c/h` | The demo's Start menu: building it, its sounds, its system options, its scenes and Debug items (Bench, Dialog); the demo's options table (`SETTING_*`) |
 | `src/scenes/game_sounds.c/h` | The demo's sound bank (`SoundId`, `game_sounds[]`), registered with `snd_set_bank()` in `main()` |
@@ -599,7 +636,8 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/scenes/game.mk` | The demo's build settings: ROM title and names, debug-only data |
 | `src/scenes/showcase_scene.c/h` | The Showcase, the scene a build without Tiny3D (`T3D=0`) boots into: the courtyard, lights, particles, LOD, controls, HUD, the measured tour ([SHOWCASE.md](SHOWCASE.md)) |
 | `src/scenes/valley_scene.c/h` | The shrine valley, the scene the game boots into in a build with Tiny3D (the default; compiled to nothing with `T3D=0`): one Tiny3D model drawn by part through the engine's scenery, the relic on the CPU path, a camera walking on a height field, its measured views (`make VALLEY=1`) ([SHOWCASE2.md](SHOWCASE2.md), [LARGE_SCENES.md](LARGE_SCENES.md)) |
-| `src/scenes/showcase_view.c/h` | Its pure logic: layout, times of day, views, the tour's sequencing, HUD lines and log rows (host-tested) |
+| `src/scenes/valley_fx.c/h`, `valley_calc.h`, `valley_rows.h` | The valley's effects on the CPU path (the panorama, the lanterns' flames, fireflies, shadows of stand-ins) and the `VALLEY_FX` mask; its pure parts (host-tested, `tests/host/test_valley.c`); the Start menu rows it shares with the Legacy scene ([LARGE_SCENES.md](LARGE_SCENES.md)) |
+| `src/scenes/showcase_view.c/h` | The Showcase's pure logic: layout, times of day, views, the tour's sequencing, HUD lines and log rows (host-tested) |
 | `src/scenes/demo_scene.c/h` | The Legacy scene (the original demo): mesh objects, billboards, selection, menu semantics, HUD, dialog |
 | `src/scenes/demo_controls.c/h` | The Legacy scene's actions, default bindings and action names (host-tested) |
 | `src/scenes/demo_lod.c/h`, `demo_light_anim.c/h`, `demo_sky.c/h`, `demo_water.c/h` | The Legacy scene's LOD chains, animated lights, panorama and grade options, and its pond and mipmapped path (material effects, Environ → Water FX) |
@@ -607,8 +645,9 @@ Static code and data come on top (`tools/rom_budget.py` reports text + data + bs
 | `src/scenes/viewer_scene.c/h` | The mesh viewer, with the Start menu since S12c; the `rom:/meshes/` scan and the measured load Bench = Assets shares ([VIEWER.md](VIEWER.md)) |
 | `src/scenes/asset_view.c/h` | The viewer's pure logic: the file list, fit, block colours, counts, texture slots (host-tested) |
 | `src/scenes/benchmark_scene.c/h` | Benchmark scene: the `BENCH_KINDS` list, stress steps and BENCH CSV rows ([BENCHMARKS.md](BENCHMARKS.md)) |
-| `src/scenes/bench_kind.h`, `bench_*.c` | A benchmark kind in its own file: Mesh, Assets, Sky, LOD, Shade, Display, Anim, TMEM, Alpha, Sprites, Material |
+| `src/scenes/bench_kind.h`, `bench_*.c` | A benchmark kind in its own file: Mesh, Assets, Sky, LOD, Shade, Display, Anim, TMEM, Alpha, Sprites, Material; Formats, Terrain and T3D only in the boot ROMs built for them |
 | `examples/minimal/` | The minimal example game: a game of its own on the engine, without the demo ([GETTING_STARTED.md](GETTING_STARTED.md)) |
+| `examples/t3d/`, `examples/materials/`, `examples/lighting/`, `examples/terrain/` | The Phase 4 example games: both render paths and the model API, shadows and colliders of models ([RENDER_PATHS.md](RENDER_PATHS.md), [MODELS.md](MODELS.md)); every Tiny3D material class ([MATERIALS.md](MATERIALS.md)); baked light and probes ([LIGHTING.md](LIGHTING.md#light-probes)); a height field and the walker ([TERRAIN.md](TERRAIN.md)). Each one's `TOUR=1` build checks and measures it unattended |
 
 ## Documentation Index
 
@@ -623,6 +662,15 @@ The documentation by task, and the map of the source tree: [INDEX.md](INDEX.md).
 | [CONFIG.md](CONFIG.md) | Every limit, build option and runtime option: value, where it is set, whether it is safe to change |
 | [DISPLAY.md](DISPLAY.md) | VI filter and gamma options |
 | [RENDERING.md](RENDERING.md) | Rendering pipeline details, flat and smooth shading |
+| [RENDER_PATHS.md](RENDER_PATHS.md) | The CPU path and Tiny3D: which for which object, the three clocks, switching Tiny3D on, mixing the paths, what Phase 4 leaves for later |
+| [MODELS.md](MODELS.md) | Tiny3D models: the model API, scenery, instance tables, shadows and colliders of models |
+| [MATERIALS.md](MATERIALS.md) | Every material class on Tiny3D, its authoring and cost |
+| [ASSET_PIPELINE.md](ASSET_PIPELINE.md), [BLENDER_SETUP.md](BLENDER_SETUP.md) | Tiny3D models from Blender: Fast64 → `.glb` → `.t3dm`, the checker, Blender and Fast64 setup |
+| [LARGE_SCENES.md](LARGE_SCENES.md) | A large scene on Tiny3D at 60 FPS, the shrine valley as the worked example |
+| [TERRAIN.md](TERRAIN.md) | Height fields and the walker |
+| [SHOWCASE2.md](SHOWCASE2.md) | The shrine valley: concept, measurements, the scene of the demo |
+| [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md), [TINY3D_FINDINGS.md](TINY3D_FINDINGS.md) | Phase 4's status page and how the module works inside; what Tiny3D and its importer do wrong at the pin |
+| [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), [THIRD_PARTY.md](THIRD_PARTY.md) | libdragon's defects and quirks at the pin; what a ROM links from others |
 | [LIGHTING.md](LIGHTING.md) | Lighting, shadows, the floor, fog and sky, the colour grade and fade |
 | [LIGHT_ANIM.md](LIGHT_ANIM.md) | Animated point lights |
 | [SKY.md](SKY.md) | Sky panorama, colour grade, bloom verdict |

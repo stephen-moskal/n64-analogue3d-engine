@@ -4,9 +4,9 @@ A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/Dra
 
 **Verified on real hardware.** Every stage of the [roadmap](docs/ROADMAP_v2.md) is measured on an Analogue 3D (through a SummerCart64) before it is committed ([BENCHMARKS.md](docs/BENCHMARKS.md)); the ares emulator is the development loop. Developed on Windows 11 and macOS.
 
-![The shrine valley from its gate at dusk, the scene the game boots into: stone lanterns either side of a dirt path that leads to stairs and a red gate, pines and green hillsides, the HUD showing 60 FPS](docs/images/e2-gate-a3d.png)
+![The shrine valley from its gate at dusk, the scene the game boots into: lit stone lanterns either side of a dirt path that leads to stairs in a stone wall and the shrine's red posts and roof beyond, pines and hills under a purple sky, the lanterns' shadows long on the grass, the HUD showing 60 FPS](docs/images/e2-gate-a3d.png)
 
-The **shrine valley**, the scene the game boots into: a valley of 7,300 triangles made in Blender, drawn by Tiny3D on the RSP with the relic turning under the shrine's roof on the CPU path, at 60 FPS on the console (from the gate: 4,128 triangles, 2.3 ms of CPU). The demo builds with Tiny3D by default; `libdragon make T3D=0` builds it without, booting into the Showcase courtyard below.
+The **shrine valley**, the scene the game boots into: a valley of 7,300 triangles made in Blender, drawn by Tiny3D on the RSP, with fog, a sky panorama, flames in the lanterns, fireflies, shadows and the relic turning under the shrine's roof on the CPU path, at 60 FPS on the console (from the gate: 4,128 triangles, 4.87 ms of CPU, 10.65 ms of RSP span). The demo builds with Tiny3D by default; `libdragon make T3D=0` builds it without, booting into the Showcase courtyard below.
 
 **New here?** [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) builds a small game of your own on the engine and reads its source with you ([Start your own game](#start-your-own-game) below). [docs/INDEX.md](docs/INDEX.md) finds the page for a task.
 
@@ -33,11 +33,11 @@ The **Showcase** (Start → Debug → Scene = Showcase; the scene a build withou
 
 ### The shrine valley: a large environment on the second render path
 
-The game boots into its fifth scene, the **Valley** ([SHOWCASE2.md](docs/SHOWCASE2.md); Start → Debug → Scene = Valley comes back to it), in every build with Tiny3D, the demo's default: a valley of 7,300 triangles made in Blender, drawn by Tiny3D on the RSP, with the relic of the Showcase turning under the shrine's roof on the CPU path, in one frame. Each frame the scene skips the parts outside the view, picks plainer pines and lanterns far away, and draws the rest through the engine's model API ([MODELS.md](docs/MODELS.md)). Since its last art pass (E2) the time of day's fog takes the far ridge into the sky, a panorama of distant dusk ranges stands over the valley's ends, a flame flickers in every lantern near enough to see, fireflies drift by the path, the lanterns, the gate's posts and the relic cast shadows on the ground, and the shrine's roof has an underside seen from close by: each through the engine's API, each with its cost measured and a switch to leave it out ([SHOWCASE2.md](docs/SHOWCASE2.md), "The last art pass"). It can be walked and flown through, it has the same Start menu and Debug tab as every scene, and every view runs at 60 FPS on the console with 1,100 to 4,100 triangles handed to Tiny3D after culling. How to build a scene like it, from Blender to a measured frame, with the valley's code quoted step by step: [LARGE_SCENES.md](docs/LARGE_SCENES.md).
+The game boots into its fifth scene, the **Valley** ([SHOWCASE2.md](docs/SHOWCASE2.md); Start → Debug → Scene = Valley comes back to it), in every build with Tiny3D, the demo's default: a valley of 7,300 triangles made in Blender, drawn by Tiny3D on the RSP, with the relic of the Showcase turning under the shrine's roof on the CPU path, in one frame. Each frame the scene skips the parts outside the view, picks plainer pines and lanterns far away, and draws the rest through the engine's model API ([MODELS.md](docs/MODELS.md)). Since its last art pass (E2) the time of day's fog takes the far ridge into the sky, a panorama of distant dusk ranges stands over the valley's ends, a flame flickers in every lantern near enough to see, fireflies drift by the path, the lanterns, the gate's posts and the relic cast shadows on the ground, and the shrine's roof has an underside seen from close by: each through the engine's API, each with its cost measured and a switch to leave it out ([SHOWCASE2.md](docs/SHOWCASE2.md), "The last art pass"). It can be walked and flown through on the engine's height field, it has the same Start menu and Debug tab as every scene, and every one of its thirteen measured views runs at 60 FPS on the console with 1,400 to 4,100 triangles handed to Tiny3D after culling, 1.7 to 4.9 ms of CPU and at most 12.27 ms of RSP span against the 13.3 ms the engine budgets a 60 FPS frame with ([RENDER_PATHS.md](docs/RENDER_PATHS.md#the-worked-example-measured-the-shrine-valley)). How to build a scene like it, from Blender to a measured frame, with the valley's code quoted step by step: [LARGE_SCENES.md](docs/LARGE_SCENES.md).
 
 ![The shrine's blue tiled roof from above, the valley running down to the gate between pine-covered slopes, the HUD showing 60 FPS](docs/images/valley-scene-overlook.png)
 
-**The overlook**, the heaviest view: 3,812 triangles after culling, 12.0 ms beside the CPU. From the gate (the picture at the top of this page) 4,128 triangles at 60 FPS: the CPU needs 2.3 ms, the RSP and the RDP 9.7 ms.
+**The overlook**, the heaviest view, in a picture from before the last art pass: 3,812 triangles after culling, 12.0 ms beside the CPU then, 12.27 ms with every effect of the pass on. From the gate (the picture at the top of this page) 4,128 triangles at 60 FPS: the CPU needs 4.87 ms, the RSP and the RDP 10.65 ms.
 
 ### Baked light, and light probes for what moves through it
 
@@ -48,7 +48,7 @@ Scenery can carry its light in its vertex colours: `tools/blender_bake_light.py`
 | ![The lighting example on the console: a pale figure and a red orb beside a lamp post at dusk, lit warm pink and red by the probes in the lamp's pool](docs/images/l1-court-lamp-probes-a3d.png) | ![The same place with the probes off: the figure blue-grey and the orb dull red, lit by one plain dusk light](docs/images/l1-court-lamp-plain-a3d.png) |
 | **Light probes on**: in the lamp's pool the figure (Tiny3D, its own sample) and the orb (CPU path, the frame's light from its sample) take the lamp's warm light | **Probes off**: the same two lit by one plain dusk light, as they would be anywhere in the courtyard |
 
-*Pictures from ares (`make GAME=examples/lighting TOUR=1`), to be replaced by the console's.*
+*Pictures from the console (`make GAME=examples/lighting TOUR=1`): a sample costs 44 µs per mover, a light per Tiny3D object 7 to 8 µs.*
 
 ### Lighting, shadows and atmosphere
 
@@ -73,6 +73,8 @@ The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, 
 | **Without mipmaps** a texture that runs into the distance shimmers | **With mipmaps** (one option of the material) the far ground is calm: half the pixel-to-pixel contrast, for 0.7 ms more RDP time over a full screen |
 
 **Material effects** ([RENDERING.md](docs/RENDERING.md#material-effects-phase-3-s11b)): a texture can repeat and scroll with no reload (the Legacy scene's pond: two layers of water sliding over each other, a detail texture multiplied over the base) and draw its mip levels where it runs into the distance (the stone path beside it), each per material, from C or a mesh file.
+
+**Texel formats and palettes** ([TEXTURES.md](docs/TEXTURES.md#formats)): a texture takes any of nine of the RDP's ten formats, chosen per asset (RGBA16, RGBA32, CI4, CI8, and the greyscale I4, I8, IA4, IA8, IA16 that a material's colour tints), and costs its upload once a frame whatever its format; a CI4 or CI8 texture's palette can be swapped, cycled, tinted or written entry by entry while the game runs (team colours, flowing water, a damage flash), 9 to 20 µs per written CI4 palette on the console; a mesh material can play a sheet's frames as a flipbook ([RENDERING.md](docs/RENDERING.md#flipbooks-phase-4-x1)).
 
 ### Animated sprites
 
@@ -106,11 +108,11 @@ A height field made from a Blender scene's ground (a ray cast down at every grid
 | ![Profiler overlay page: CPU time per engine stage in milliseconds with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
 | **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, late frames, measured input lag |
 | ![Input overlay page: four controller ports with live buttons and sticks, read timing, each player's context stack](docs/images/overlay-input.png) | ![Benchmark step: 64 flat-shaded pillars in a grid, the step label at the bottom](docs/images/benchmark-objects.png) |
-| **Input page**: four ports live, controller-read timing, each player's action contexts | **Benchmark scene**: 24 kinds of measured stress steps, CSV rows over USB, compared between builds by a script |
+| **Input page**: four ports live, controller-read timing, each player's action contexts | **Benchmark scene**: 26 kinds of measured stress steps and All, CSV rows over USB, compared between builds by a script |
 | ![Mesh viewer showing the stone arch from Blender with its vertex, triangle and group counts, load time, heap, geometry block and draw time](docs/images/viewer-arch.png) | ![Mesh viewer showing the relic cube: a textured face in a smooth bronze frame, with its counts and costs](docs/images/viewer-relic.png) |
 | **Mesh viewer**: look at a mesh before it goes into a scene: counts, load time, heap, cache placement, draw time | **Every runtime mesh in the ROM**, with its textures resolved by the engine |
 
-Also: **the three clocks of a frame**: CPU work from the profiler, the RDP's busy time from its counters, and the RSP's time per frame from the engine's own RSP span (a syncpoint before and after each frame's commands, timed in an SP interrupt; debug builds, `engine_rsp_span()` for a game), with Bench = T3D putting the CPU path and Tiny3D side by side on all three ([RENDER_PATHS.md](docs/RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 12,442 host unit checks; CI that builds both ROMs, the four example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
+Also: **the three clocks of a frame**: CPU work from the profiler, the RDP's busy time from its counters, and the RSP's time per frame from the engine's own RSP span (a syncpoint before and after each frame's commands, timed in an SP interrupt; debug builds, `engine_rsp_span()` for a game), with Bench = T3D putting the CPU path and Tiny3D side by side on all three ([RENDER_PATHS.md](docs/RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 13,228 host unit checks; CI that builds both ROMs, the five example games (minimal, terrain, t3d, lighting, materials) and the demo with and without Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
 
 ## Start Your Own Game
 
@@ -147,7 +149,7 @@ static void minimal_draw(Scene *scene) {
 }
 ```
 
-That is the whole of its setup and its drawing: the engine draws scene objects that have a mesh, casts the shadows of those that carry the flag, and owns the cache-pinned loops, so the game writes none. On the console it runs at 60 FPS with 2.8 ms of CPU a frame, in a 384 KB ROM.
+That is the whole of its setup and its drawing: the engine draws scene objects that have a mesh, casts the shadows of those that carry the flag, and owns the cache-pinned loops, so the game writes none. On the console it runs at 60 FPS with 2.8 ms of CPU a frame, in a 400 KB release ROM.
 
 ```powershell
 libdragon make GAME=examples/minimal     # -> minimal-debug.z64
@@ -192,23 +194,26 @@ libdragon make GAME=examples/minimal T3D=1    # -> minimal-debug-t3d.z64: a game
 
 **Every material class** (M1): beyond one texture, a Tiny3D model's materials can take two textures (a detail texture, grass blended into dirt by the vertex alpha or colour), mip levels, an environment map, decals, cut-outs, translucent and additive blends, cel shading, outlines and a tint per draw: authored in Fast64 where it can say them, set in code where it cannot (`model_set_material()`, `model_draw_outline()`), checked by the build, and each one's look and cost measured by the example `examples/materials`, whose tour pictures every class and measures a screen of each on the frame's three clocks ([docs/MATERIALS.md](docs/MATERIALS.md)). On the console a screen of a class costs the RDP 1.47 ms (cut-out), 1.86 (one cycle), 2.44 (blended), 2.60 (two cycles) or 3.19 ms (translucent in the fog): seven screens of plain surfaces fill a 60 FPS frame, fourteen a 30 FPS one.
 
-Phase 4 builds this out stage by stage ([ROADMAP_v2.md §8](docs/ROADMAP_v2.md)): the build switch and the engine module `src/model/` (T1), a cost table measured on three clocks (T2), models from Blender through Fast64 and glTF (T3), the model API (T4), many and large models (T5a: scenery, instance tables, LOD chains), baked light and light probes (L1), every material class (M1), texture formats and palettes (X1) and terrain (H1), each verified on the console; then shadows and colliders from models (T5b) and a large environment drawn by Tiny3D at 60 FPS. Tiny3D is by Max Bebök, under the MIT licence, and comes in as the git submodule `external/tiny3d`, pinned by commit and built from it in the build container (`tools/t3d_build.sh`).
+Phase 4 built this out stage by stage ([ROADMAP_v2.md §8](docs/ROADMAP_v2.md)), each stage verified on the console: the build switch and the engine module `src/model/` (T1), a cost table measured on three clocks (T2), models from Blender through Fast64 and glTF (T3), the model API (T4), many and large models (T5a: scenery, instance tables, LOD chains), baked light and light probes (L1), every material class (M1), texture formats and palettes (X1), terrain (H1), shadows and colliders from models (T5b), the valley as the demo's default (V1) and its last art pass (E2). [docs/RENDER_PATHS.md](docs/RENDER_PATHS.md) chooses a path by kind of object, budgets a frame with the valley as the example, and lists what the phase leaves for later with the rule until then. Tiny3D is by Max Bebök, under the MIT licence, and comes in as the git submodule `external/tiny3d`, pinned by commit and built from it in the build container (`tools/t3d_build.sh`).
 
 ## Measured on the Console
 
-Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark reference), debug build, 2026-12-04. Sources and method: [BENCHMARKS.md](docs/BENCHMARKS.md).
+Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark reference), debug builds: the CPU path's rows 2026-12-04, Tiny3D's pillars 2026-12-05 (Phase 4 T2), the valley's and the material classes' 2026-12-06. Sources and method: [BENCHMARKS.md](docs/BENCHMARKS.md).
 
 | | |
 |---|---|
-| 64 flat-shaded pillars (about 1,000 triangles drawn) | 14.7 ms of CPU, 60 FPS |
+| 64 flat-shaded pillars (about 1,000 triangles drawn) | 14.7 ms of CPU on the CPU path, 60 FPS |
+| The same 64 pillars on Tiny3D | 2.0 ms of CPU, 60 FPS ("Phase 4 · T2") |
 | 32 pillars | 7.9 ms |
 | A drawn triangle | about 9 µs flat, 13.5–19 µs smooth |
 | The Showcase, ten views | 8.0–11.1 ms, 60 FPS in every view |
+| The shrine valley, thirteen views, every effect on | 1.7–4.9 ms of CPU, 5.7–12.3 ms of RSP span, 60 FPS in every view ("Phase 4 · E2") |
 | An animated billboard / a static one | 85–108 µs / 89–92 µs |
 | A particle, flat / textured | 14 µs / 23 µs |
+| A screen of a Tiny3D material class (RDP) | 1.47 ms (cut-out) to 3.19 ms (translucent in the fog) ("Phase 4 · X1, M1 and H1") |
 | Controller read to screen | 2 vblanks by default in a light scene, 1 with low-latency pacing |
 | The minimal example game (five objects with projected shadows) | 2.8 ms |
-| ROM, release | 640 KB (budget 4 MB); static RAM 852 KB (budget 1 MB) |
+| ROM, release | the demo 976 KB with Tiny3D, 704 KB without (`T3D=0`) (budget 4 MB); static RAM 988 KB / 868 KB (budget 1 MB) (`tools/rom_budget.py` in CI, the tree after E2) |
 
 ## Engine Subsystems
 
@@ -261,7 +266,7 @@ The ROM holds five scenes, four in a build without Tiny3D (`make T3D=0`: no Vall
   - A dialog conversation with choices (Debug → Dialog)
   - Background music and sound effects (muted at boot: Start → Sound → Master)
   - Scene reset without a console restart
-- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 23 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha, sprites, material) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind (three measurement-only kinds, layout, RSP and display, run from a boot-benchmark ROM). CSV rows over USB.
+- **Benchmark** ([BENCHMARKS.md](docs/BENCHMARKS.md#benchmark-scene-p18)): 23 kinds of measured stress steps (objects, particles, lights, textures, shadows, fill rate, overload, layout, audio, UI, latency, mesh, RSP, assets, sky, LOD, shade, display, anim, TMEM, alpha, sprites, material) plus All, which runs the empty scene and the first six kinds as 28 steps; Debug → Bench picks the kind (three measurement-only kinds, layout, RSP and display, run from a boot-benchmark ROM). Three more exist only in a boot ROM built for them: T3D (the CPU path against Tiny3D on three clocks, `make BENCH=1 BENCH_KIND=T3D`), Formats (texel formats and palettes) and Terrain (height-field queries and the walker). CSV rows over USB.
 - **Viewer** ([VIEWER.md](docs/VIEWER.md)): one mesh at a time, the built-in shapes and every runtime mesh in the ROM, with its counts, load time, heap, geometry colours and draw time. Start opens the Start menu; leave through Debug → Scene.
 
 ## Quick Start
@@ -437,12 +442,12 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 - **Display**: 320x240, 16-bit color, triple-buffered; VI filter and gamma selectable at run time
 - **Depth**: 16-bit hardware Z-buffer
 - **Triangles**: `rdpq_triangle()` with `TRIFMT_ZBUF_TEX` (textured) or `TRIFMT_ZBUF` (flat), `TRIFMT_ZBUF_SHADE(_TEX)` when fog is on or the material is smooth
-- **Textures**: sprites that fit TMEM (the demo's are 32x32) in RGBA16 or CI4, chosen per asset; bilinear filtered, perspective-correct; the TMEM owner loads each distinct texture once per frame when draws are grouped by texture
+- **Textures**: sprites that fit TMEM (the demo's are 32x32) in any of nine formats, chosen per asset (the demo's RGBA16 or CI4); bilinear filtered, perspective-correct; the TMEM owner loads each distinct texture once per frame when draws are grouped by texture
 - **Lighting**: CPU-side Blinn-Phong with a configurable sun, ambient and 4 point lights; flat (once per face group, per triangle on curved surfaces) or smooth (per vertex, interpolated by the RDP) per material; blob and projected shadows
 - **Atmosphere**: Hybrid fog (hardware RDP + CPU), sky gradients with a 360-degree panorama band, 7 presets with linked lighting hints, colour grades
 - **Input**: controllers read at every vblank; the frame acts on the read of the vblank it starts at, 2 vblanks from read to screen by default in a light scene (1 with low-latency pacing), measured for every frame ([ENGINE.md](docs/ENGINE.md#input-and-latency-s9))
 - **Performance**: CPU-bound; 64 flat 32-triangle pillars (~1,000 triangles drawn) hold 60 FPS on the Analogue 3D with 14.7 ms of CPU per frame, 32 need 7.9 ms, and the triangle loop takes about 9 µs per drawn triangle; the Showcase runs at 60 FPS with 8.0–11.1 ms of CPU (3Dos 1.7.0 with the Unleashed+ overclock, the project's benchmark reference since 2026-12; [BENCHMARKS.md](docs/BENCHMARKS.md))
-- **Footprint** (2026-12-04, Phase 3 S7b, with D47's anchored data): ROM 917,504 bytes (debug) / 655,360 bytes (release), 852 KB of static code and data in release; the minimal example game 393,216 bytes of release ROM and 588 KB of static RAM. CI fails a release ROM over 4 MB or over 1 MB of static code and data (`tools/rom_budget.py`)
+- **Footprint** (release builds): the demo with Tiny3D and the valley 976 KB of ROM and 988 KB of static code and data, about 2.2 KB (2,232 bytes) of code room before static RAM takes its next step, 16 KB at once (to 1,004 KB; the keep twin, `T3D_KEEP=1`, from 1,004 to 1,020 KB) (2026-12-06, Phase 4 E2, [SHOWCASE2.md](docs/SHOWCASE2.md#memory)); without Tiny3D (`T3D=0`) 704 KB and 868 KB; the minimal example game 400 KB and 596 KB (`tools/rom_budget.py` in CI, the tree after E2). CI fails a release ROM over 4 MB or over 1 MB of static code and data (`tools/rom_budget.py`)
 
 ### Critical Hardware Rule
 
@@ -457,12 +462,12 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Documentation Index](docs/INDEX.md) | The docs by task, the engine/game map of the source tree, every doc in one line |
 | [Getting Started](docs/GETTING_STARTED.md) | The minimal example game: build and run it, read its source, start your own game from a copy |
 | [Third-Party Code](docs/THIRD_PARTY.md) | What a ROM links from others and on what terms, what a distributed ROM must carry |
-| [Render Paths](docs/RENDER_PATHS.md) | The CPU path and Tiny3D: what each costs, switching Tiny3D on, the module `src/model/` and its example, the frame's order, per-frame matrices, the two asset pipelines |
+| [Render Paths](docs/RENDER_PATHS.md) | The CPU path and Tiny3D: what each costs, which path for which kind of object, a frame budgeted on three clocks with the valley as the example, switching Tiny3D on, the module `src/model/` and its example, the frame's order, per-frame matrices, the two asset pipelines, troubleshooting, what Phase 4 leaves for later |
 | [Asset Pipeline](docs/ASSET_PIPELINE.md) | Tiny3D models from Blender: Fast64 → `.glb` → `.t3dm`, the checker's rules and messages, the budget file, the unit scale, drawing a model through the model API |
 | [Materials](docs/MATERIALS.md) | Every material class on Tiny3D: two textures, blends by vertex alpha or colour, mip levels, environment maps, decals, cut-outs, translucent and additive blends, cel shading, outlines, tints; authoring each, fog with each, what cannot be combined, the cost of a screen of each |
-| [Models](docs/MODELS.md) | Tiny3D models in a scene: loading that fails safely, drawing whole or by part, translucent parts, the pass's options, the fog and light bridges, scrolling textures, scene objects, scenery (culling by part, levels of detail), instance tables and LOD chains, costs |
+| [Models](docs/MODELS.md) | Tiny3D models in a scene: loading that fails safely, drawing whole or by part, translucent parts, the pass's options, the fog and light bridges, scrolling textures, scene objects, scenery (culling by part, levels of detail), instance tables and LOD chains, shadows of models, colliders from their parts, parts never drawn, costs |
 | [Blender Setup](docs/BLENDER_SETUP.md) | Blender and Fast64 for Tiny3D models: tested versions, installing Fast64, the template, the export script, the traps |
-| [Large Scenes on Tiny3D](docs/LARGE_SCENES.md) | Building a large environment that holds 60 FPS, the shrine valley as the worked example: the frame on three clocks, authoring in Blender (parts, levels of detail, baked light, shared edges), the part table, culling and one part list a frame, measuring every view, the costs, a checklist |
+| [Large Scenes on Tiny3D](docs/LARGE_SCENES.md) | Building a large environment that holds 60 FPS, the shrine valley as the worked example: the frame on three clocks, authoring in Blender (parts, levels of detail, baked light, shared edges), the engine's scenery (culling by part, levels of detail, one part list a frame), the CPU path's effects over it (shadows, flames, fireflies, the panorama), menu rows shared between scenes, measuring every view and pricing each effect, the costs, a checklist |
 | [Development Roadmap v2](docs/ROADMAP_v2.md) | Phased plan: tooling & benchmarking, engine hardening, graphics features, Tiny3D, animation, game framework; the defect register; the developer-usability audit (§7.8) |
 | [Roadmap v1](docs/ROADMAP.md) | Delivery record for Features 1–10 |
 | [Engine Core](docs/ENGINE.md) | Init and its configuration (`EngineConfig`), the frame loop, the frame queue, pacing, input latency |
@@ -477,11 +482,11 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Levels of Detail](docs/LOD.md) | LOD chains, distance selection with hysteresis, chains from files |
 | [Mesh Viewer](docs/VIEWER.md) | Looking at a mesh before it goes into a scene: counts, load cost, draw time |
 | [Showcase](docs/SHOWCASE.md) | The courtyard on the CPU path, the scene a build without Tiny3D boots into: times of day, measured tour, cost |
-| [Showcase 2: the shrine valley](docs/SHOWCASE2.md) | Phase 4's large environment on Tiny3D, the scene the game boots into: the concept and its budget, the measurements on the console from blocks to the art pass, culling and levels of detail, and the valley as a scene of the demo (its menu, controls and costs) |
+| [Showcase 2: the shrine valley](docs/SHOWCASE2.md) | Phase 4's large environment on Tiny3D, the scene the game boots into: the concept and its budget, the measurements on the console from blocks to the last art pass (fog, panorama, flames, fireflies, shadows, the roof's underside, Valley Light = Sun, the re-bake), culling and levels of detail, and the valley as a scene of the demo (its menu, controls and costs) |
 | [Particles](docs/PARTICLES.md) | Emitters, effect definitions, the batch renderer |
 | [Billboards](docs/BILLBOARDS.md) | Camera-facing textured quads |
 | [Animated Sprites](docs/SPRITE_ANIM.md) | Sprite sheets, their player, and drawing them on billboards and particles |
-| [Texture System](docs/TEXTURES.md) | Asset pipeline, formats (RGBA16, CI4), mip levels, sprite slots, the TMEM owner (mip chains, two textures resident), draw order by texture |
+| [Texture System](docs/TEXTURES.md) | Asset pipeline, the nine texel formats and what each takes in TMEM, mip levels, sprite slots, the TMEM owner (mip chains, two textures resident, RGBA32), draw order by texture, palette operations (swap, cycle, tint), Bench = Formats |
 | [Audio](docs/AUDIO.md) | Sound module, sound bank, encodings, poll point and measured cost |
 | [Camera System](docs/CAMERA.md) | Orbital camera, coordinate system, math library, frustum culling |
 | [Collision System](docs/COLLISION.md) | Colliders, raycasting, layers, overlap queries |
@@ -498,15 +503,15 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Benchmarks](docs/BENCHMARKS.md) | Measured performance on the Analogue 3D, stage by stage |
 | [Hardware Notes](docs/HARDWARE.md) | Analogue 3D + SummerCart64 facts, RDP rules, CPU caches and code/data placement |
 | [libdragon Findings](docs/LIBDRAGON_FINDINGS.md) | What was found in libdragon at the pinned version: evidence, cause, the engine's workaround, a checklist after an upgrade |
-| [Tiny3D Integration](docs/TINY3D_INTEGRATION.md) | The second render path in progress: status by stage, what the console proved, how both paths share a frame, how the module works inside, the checklist after moving the Tiny3D pin, what comes next |
+| [Tiny3D Integration](docs/TINY3D_INTEGRATION.md) | Phase 4's status page: every stage of the second render path and its console result, what the console proved, how both paths share a frame, how the module works inside, the checklist after moving the Tiny3D pin, what comes next |
 | [Tiny3D Findings](docs/TINY3D_FINDINGS.md) | What was found in Tiny3D and its model importer at the pinned version, and how the engine and its asset checker live with it |
 | [Environment Setup](docs/SETUP.md) | Windows 11 and macOS: Docker, libdragon CLI, ares, SummerCart64 + driver |
 | [Development Workflow](docs/WORKFLOW.md) | Build cycle, debugging, asset pipeline, parallel work in worktrees, hardware testing |
-| [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, many objects, drawing with Tiny3D, a Tiny3D model from Blender, a large environment on Tiny3D, translucent object, decal, texture, scrolling water, detail texture, mipmaps, animated sprite sheet, Start menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog, font, atmosphere preset, the floor) and the contribution stage gate |
+| [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, many objects, drawing with Tiny3D, switching Tiny3D on or off, a Tiny3D model from Blender, a model's shadow and collider, a material class on a model, a large environment on Tiny3D, many copies of a Tiny3D model, baked light and light from probes, terrain and something that walks on it, translucent object, decal, texture, scrolling water, detail texture, mipmaps, a greyscale texture, an animated palette, a flipbook material, animated sprite sheet, Start menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog, font, atmosphere preset, the floor) and the contribution stage gate |
 
 ## Roadmap at a Glance
 
-See [ROADMAP_v2.md](docs/ROADMAP_v2.md) for the full plan with per-feature test plans and benchmark targets; §7.3 has the stages of Phase 3 and §7.7 the waves.
+See [ROADMAP_v2.md](docs/ROADMAP_v2.md) for the full plan with per-feature test plans and benchmark targets; §7.3 has the stages of Phase 3, §7.7 the waves, §8 the stages of Phase 4 and §9 Phase 5.
 
 | Phase | Goal |
 |-------|------|
@@ -514,8 +519,8 @@ See [ROADMAP_v2.md](docs/ROADMAP_v2.md) for the full plan with per-feature test 
 | 1 — Tooling & benchmarking | Per-phase profiler, unified stats, memory/frame-time overlays, RDP validator + capture, benchmark scene + CSV, CI (done 2026-09-23) |
 | 2 — Engine hardening | Leaks, renderer correctness, hot paths, mesh memory, UI core and dialog, engine core and frame pacing, cache-pinned render path, scene-owned physics, settings table, input, particle blending, physics on hardware (done 2026-09-25: every benchmark step 7–55 % less CPU, no leaks, input lag 3 → 2 vblanks) |
 | 3 — Graphics features (CPU path), complete 2026-12-04 | **Done:** measurement, the frame queue, the vertex cache and the mesh draw header (S0–S3: 64 pillars 34 → 60 FPS since the phase began); benchmark kinds from one list and hygiene (S12a, S12b); runtime meshes from Blender and the mesh viewer (S4); Gouraud shading (S5), the sky panorama and colour grades (S9), LOD and animated lights (S10), the Showcase (S15), and the layout defect D37 fixed; the game booting into the Showcase; the TMEM owner and CI4 textures (S6), display options (S11a), sprite animation logic (S7a); transparency and decals (S8), hygiene (S12c: defects, the Start menu in the mesh viewer, mesh memory) and the developer documentation (Wave 4); the engine/game boundary from the 2026-12-03 audit (Wave 5, §7.8: a game-supplied option table, sound bank, textures, presets and fonts, `EngineConfig`, `make GAME=<dir>` and the minimal example game, engine state reset per scene, engine-owned draw loops). Then the documentation audit, anchored data (D47: the libraries' static data and the heap at fixed cache positions) and the sprite renderer (S7b: animated billboards and textured particles). **Wave 6 closed it:** material effects on the CPU path (S11b: repeating and scrolling textures, a detail texture, mipmaps) and the phase exit (S14): measured in one sitting against the build the phase started from, no benchmark step is slower and most are 11–50 % faster (64 pillars 34 → 60 FPS) |
-| 4 — Milestone 1: Tiny3D, in progress | Tiny3D as a second, optional render path beside the CPU renderer (vertex transform and lighting on the RSP), a Blender/Fast64 → glTF → ROM pipeline, a guide to choosing between the two paths, and a second showcase: a large environment at 60 FPS. Plan and acceptance metrics: [ROADMAP_v2.md §8](docs/ROADMAP_v2.md). **Done and verified on the console (2026-12-04..06):** the spike, the build switch and the module `src/model/` (T1), the RSP's clock and the cost table (T2), the asset pipeline (T3), the model API and the shrine valley as a scene (T4), the per-object code pinned, scenery and instance tables (T5a), baked light and light probes (L1), every material class (M1), nine texel formats and palette operations (X1), height fields and the walker (H1). 64 pillars cost 2.0 ms of CPU against 14.6 ms on the CPU path. **Next:** shadows and colliders from models (T5b), the valley's art pass (E2), the exit (E3) |
-| 5 — Milestone 2: Animation | Skeletal animation, character controller, state machine, entity pattern, FFT grid track |
+| 4 — Milestone 1: Tiny3D, features complete, the exit measurement in progress | Tiny3D as a second, optional render path beside the CPU renderer (vertex transform and lighting on the RSP), a Blender/Fast64 → glTF → ROM pipeline, a guide to choosing between the two paths, and a second showcase: a large environment at 60 FPS. Plan and acceptance metrics: [ROADMAP_v2.md §8](docs/ROADMAP_v2.md). **Done and verified on the console (2026-12-04..06):** the spike, the build switch and the module `src/model/` (T1), the RSP's clock and the cost table (T2), the asset pipeline (T3), the model API and the shrine valley as a scene (T4), the per-object code pinned, scenery and instance tables (T5a), baked light and light probes (L1), every material class (M1), nine texel formats and palette operations (X1), height fields and the walker (H1), shadows and colliders from models (T5b), the valley as the demo's default (V1) and its last art pass (E2: thirteen views at 60 FPS, the tightest 12.27 ms of RSP span against 13.3). 64 pillars cost 2.0 ms of CPU against 14.6 ms on the CPU path. **Phase 4's features are complete; its exit measurement on the console (E3) is in progress, and its result will be written here.** What the phase leaves for later: [RENDER_PATHS.md](docs/RENDER_PATHS.md#what-is-not-built-and-the-rule-until-it-is) |
+| 5 — Milestone 2: Animation, next | Opens with a spike at Phase 4's exit: one skinned, animated model through the frame queue on the console, and every other kind of animation the engine might carry, designed together ([ROADMAP_v2.md §9](docs/ROADMAP_v2.md)); then skeletal animation, character controller (on the walker of Phase 4), state machine, entity pattern, FFT grid track |
 | 6 — Milestone 3: Game framework | Souls-like arena, turn-based battle system, save/load, AI |
 
 ## License

@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [shadow of a model](#give-a-model-a-shadow) · [collider from a model](#give-a-model-a-collider) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [terrain](#add-terrain-to-a-scene) · [something that walks on it](#make-something-walk-on-it) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D on or off](#switch-tiny3d-on-or-off) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [shadow of a model](#give-a-model-a-shadow) · [collider from a model](#give-a-model-a-collider) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [terrain](#add-terrain-to-a-scene) · [something that walks on it](#make-something-walk-on-it) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -357,7 +357,7 @@ Gotchas:
 
 **Files:** your game's `game.mk` (one line) and the scene that draws; no engine file. Background: [RENDER_PATHS.md](RENDER_PATHS.md) (what Tiny3D costs against the CPU path, mixing the paths in one frame, the matrix ring), [MODELS.md](MODELS.md) (the model API, the pass's options, the fog and light bridges); the whole of a scene that does it: `examples/t3d/example_scene.c`.
 
-1. **Switch Tiny3D on** for the game: `GAME_T3D := 1` in its `game.mk` when every build draws with it; `GAME_T3D_DEFAULT := 1` (first in the `game.mk`) when the game keeps a build without it, as the demo does: its Tiny3D scenes inside `#if ENGINE_T3D`, its other scenes working in both, `make T3D=0` the build without (`-plain`); or `make T3D=1` to try it on a game that does not need it (`-t3d`). A checkout without the submodule needs `git submodule update --init external/tiny3d` first ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)). The first build also builds Tiny3D.
+1. **Switch Tiny3D on** for the game: `GAME_T3D := 1` in its `game.mk` when every build draws with it; `GAME_T3D_DEFAULT := 1` (first in the `game.mk`) when the game keeps a build without it, as the demo does: its Tiny3D scenes inside `#if ENGINE_T3D`, its other scenes working in both, `make T3D=0` the build without (`-plain`); or `make T3D=1` to try it on a game that does not need it (`-t3d`); the next recipe has the details. A checkout without the submodule needs `git submodule update --init external/tiny3d` first ([SETUP.md](SETUP.md#tiny3d-the-second-render-path)). The first build also builds Tiny3D.
 2. **Include `model/model.h`** in the scene's file. It brings the module's API and Tiny3D's headers, which only the module and your game's files can see; never include them from an engine directory.
 3. **In `on_init`: `model_start()`**, then load your models (`model_load()`, the next recipe) or build your own geometry and record its commands. Tiny3D vertices (`T3DVertPacked`, two per entry; `t3d_vertbuffer_get_pos()` and the other accessors) go into memory the RSP can read: `malloc_uncached()`, checked for NULL. Record a block with `rspq_block_begin()`, `t3d_vert_load()`, `t3d_tri_draw()` / `t3d_quad_draw_unindexed()`, `rspq_block_end()`: only here, never in draw code (libdragon refuses to build a block while a frame records). One `t3d_vert_load()` takes 1 to 70 vertices (`T3D_VERTEX_CACHE_SIZE`).
 4. **In `on_draw`, first:** `if (model_pass_begin(scene_view_camera(), scene_view_light())) { ...; model_pass_end(); }`, or `model_pass_begin_ex(cam, light, &MODEL_PASS_OPTS(...))` for options: `NULL` as the light for an unlit pass (baked vertex colours), `.fog = false`, `.point_lights = false`, `.dither = MODEL_DITHER_SQUARE`, `.antialias = MODEL_AA_STANDARD`, `.cull` ([MODELS.md](MODELS.md#5-the-pass-and-its-options)). Inside: models (`model_draw()`, `model_draw_objects(scene)`), and blocks of your own with a matrix from `model_frame_matrix()` (NULL: skip the object), written with `model_matrix_srt()` / `model_matrix_st()` (the engine's rotation order) or a Tiny3D builder, then `t3d_matrix_push(m)`, `rspq_block_run(block)`, `t3d_matrix_pop(1)`. Then the CPU path: the floor, your tables; scene objects draw after `on_draw`.
@@ -374,6 +374,61 @@ Gotchas:
 - **A matrix of your own** (not from `model_frame_matrix()` or `model_matrix_alloc()`) lies in uncached memory (`malloc_uncached()`) or is written back with `data_cache_hit_writeback()` before the frame ends: the RSP reads RDRAM, not the CPU's cache.
 - **The scene's fog and point lights reach Tiny3D by default.** A pass of distant scenery may leave the point lights out (`.point_lights = false`): each costs the RSP time per vertex.
 - **Coplanar surfaces of the two paths z-fight**; their depths agree to about 1.5 world units at 450.
+
+---
+
+## Switch Tiny3D on or off
+
+**Files:** the game's `game.mk` (one line), the files of the scenes that draw with Tiny3D, and the code that picks the game's first scene. No engine file. Background: [RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on) (the three settings, the build folders and ROM names); the demo does all of it (`src/scenes/game.mk`, `src/scenes/valley_scene.c`, `src/scenes/game_menu.h`, `src/main.c`).
+
+1. **Choose the setting** in the game's `game.mk`:
+   - nothing: Tiny3D off; `make T3D=1` builds the game with it beside its plain build (`-t3d`), for a try;
+   - `GAME_T3D := 1`: on in every build, for a game whose code draws with Tiny3D everywhere (`examples/t3d`; `T3D=0` and `T3D=1` on its command line stop with an error);
+   - `GAME_T3D_DEFAULT := 1`, **the first setting in the file**: on unless the command line says `T3D=0`, which builds the game without it beside the default (`-plain`). For a game that draws with Tiny3D but keeps a build of the CPU path alone, as the demo does.
+2. **Compile the Tiny3D scenes only with it** (`GAME_T3D_DEFAULT`): `#if ENGINE_T3D` around the whole file of a scene that draws with Tiny3D, and around its entries in the game's lists. Never `#ifdef ENGINE_T3D`: the Makefile defines it in every build, 0 or 1. The demo's scene list:
+
+   ```c src/scenes/game_menu.h
+   typedef enum {
+       GAME_SCENE_SHOWCASE,
+       GAME_SCENE_BENCHMARK,
+       GAME_SCENE_VIEWER,
+       GAME_SCENE_LEGACY,
+   #if ENGINE_T3D
+       GAME_SCENE_VALLEY,
+   #endif
+       GAME_SCENE_COUNT
+   } GameScene;
+   ```
+
+   Scenes that draw with the CPU path alone compile in both builds, unchanged.
+3. **Pick the first scene by the switch**, the demo's way: a home scene in the menu's list and the `Scene` it names, changed together.
+
+   ```c src/scenes/game_menu.h
+   #if ENGINE_T3D
+   #define GAME_SCENE_HOME GAME_SCENE_VALLEY
+   #else
+   #define GAME_SCENE_HOME GAME_SCENE_SHOWCASE
+   #endif
+   ```
+
+   ```c src/main.c
+   static Scene *home_scene_get(void) {
+   #if ENGINE_T3D
+       return valley_scene_get();
+   #else
+       return showcase_scene_get();
+   #endif
+   }
+   ```
+4. **Models and their code go with it:** a build with Tiny3D off packs none of the game's `<assets>/models/*.glb` (the build prints a note), so a call of `model_load()` lies inside `#if ENGINE_T3D` too. Menu rows a Tiny3D scene alone applies are compiled only with it (the demo's three Environ rows).
+5. **Build both settings**: `libdragon make GAME=<dir>` and `libdragon make GAME=<dir> T3D=0` for a game with `GAME_T3D_DEFAULT := 1` (`T3D=1` instead for a game whose default is off), as CI builds the demo both ways (`libdragon make`, `libdragon make T3D=0`). A build with Tiny3D needs the submodule (`git submodule update --init external/tiny3d`); the plain build does not.
+
+Gotchas:
+
+- **`GAME_T3D_DEFAULT` comes first in the `game.mk`**, before any line that names `$(BUILD_DIR)` or `$(DEBUG_FS)`: the build folder's name depends on it.
+- **Compare like with like.** The two builds share the pinned layout, but a build with Tiny3D moves most cold code and data: compare a ROM only with an anchor built with the same setting (the demo's default measured 0 to +3.1 % over its `T3D=0` build in Bench = All, +1.1 to +3.9 % in Bench = UI, [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · V1").
+- **Switched on and never called, Tiny3D costs nothing**: the module and Tiny3D are archives, so such a build is its plain twin byte for byte (CI checks it on the minimal game). Called, the demo pays +32 KB of static RAM and +16 KB of ROM, and 26.1 KB of heap per scene that draws with it ([RENDER_PATHS.md](RENDER_PATHS.md#1-the-two-paths-in-one-table)).
+- `T3D_KEEP=1`, `BENCH_KIND=T3D` and the demo's `VALLEY=1` need Tiny3D: with `T3D=0` they stop with an error.
 
 ---
 
@@ -476,9 +531,10 @@ Gotchas:
 
 Gotchas:
 
-- **Budget the RDP first.** A scene drawn from model blocks has the CPU nearly idle; the RSP span is about the RDP's busy time plus 0.1 to 1.6 ms ([LARGE_SCENES.md](LARGE_SCENES.md#2-the-frame-on-three-clocks)).
+- **Budget the RDP first.** A scene drawn from model blocks has the CPU nearly idle; the RSP span is about the RDP's busy time plus 0.1 to 1.6 ms, 0.29 to 2.09 ms with the CPU path's layers drawn over the scenery as in the valley ([LARGE_SCENES.md](LARGE_SCENES.md#2-the-frame-on-three-clocks)).
 - **The parts of a two-material object share a name**: name every part of an object's plainer version `<name>_lod1` whatever its material, and the scenery switches them together.
-- **Walking on the scenery is a height field made from the same `.blend`** ([Add terrain to a scene](#add-terrain-to-a-scene), [TERRAIN.md](TERRAIN.md)); the engine has no collision against a model's triangles or shadows for models yet (T5b) ([LARGE_SCENES.md](LARGE_SCENES.md#5-what-the-engine-does-not-do-yet)).
+- **Walking on the scenery is a height field made from the same `.blend`** ([Add terrain to a scene](#add-terrain-to-a-scene), [TERRAIN.md](TERRAIN.md)). The engine has no collider of a model's triangles: obstacles are the field's posts and boxes, or boxes from a model's parts ([Give a model a collider](#give-a-model-a-collider)). The scenery casts no shadow of its own: what stands in it casts one through a stand-in, a proxy mesh or a blob ([Give a model a shadow](#give-a-model-a-shadow); the valley's lanterns: [LARGE_SCENES.md](LARGE_SCENES.md#the-cpu-path-layer-in-the-same-frame)).
+- **Price each effect you add over the scenery** with a ROM that leaves it out ([LARGE_SCENES.md](LARGE_SCENES.md#how-to-budget-an-effect-before-building-it)); a scene that shares Start menu rows with another shows them again at its start ([LARGE_SCENES.md](LARGE_SCENES.md#option-rows-shared-with-another-scene)).
 - **Judge on the console**, after the 15 s settle and with the RDP validator off: ares's RDP costs nothing.
 
 ---
@@ -765,7 +821,7 @@ Gotchas:
    Other operations: `palette_anim_swap(pal, colors, count)` (a table of RGBA5551 entries from 0: `PALETTE_RGBA16(r, g, b, a)`), `palette_anim_set(pal, index, colour)`, `palette_anim_tint(pal, toward, amount)` (0..255), `palette_anim_reset(pal)`.
 3. Nothing to call per frame: the engine writes each changed palette once per frame after `on_update` (`scene_update()`), where the next frame's loads read it; operations made in `on_update` show in that frame. Only a game with a frame loop of its own, outside `scene_update()`, calls `texture_palette_update()` once per frame in its update.
 4. Nothing to free: the animation goes with its slot (`texture_free_slot()`, a reload, a declared texture at `scene_cleanup()`); `texture_palette_release(slot)` gives the slot its own colours back earlier.
-5. For a sprite another renderer draws (a Tiny3D model's texture): `sprite_palette_create(sprite)`, `sprite_palette_update(pal)` every frame, `sprite_palette_free(pal)` before the sprite goes (verified in ares on the Tiny3D example's water pane; [TEXTURES.md](TEXTURES.md#palette-operations-phase-4-x1) shows how to reach a Tiny3D material's sprite).
+5. For a sprite another renderer draws (a Tiny3D model's texture): `sprite_palette_create(sprite)`, `sprite_palette_update(pal)` every frame, `sprite_palette_free(pal)` before the sprite goes (verified in ares on the Tiny3D example's water pane; [TEXTURES.md](TEXTURES.md#palette-operations-phase-4-x1) shows how to reach a Tiny3D material's sprite). That needs a model loaded with Tiny3D's own `t3d_model_load()`: a model loaded with `model_load()` does not hand out its materials' sprites yet ([RENDER_PATHS.md](RENDER_PATHS.md#what-is-not-built-and-the-rule-until-it-is)).
 
 Gotchas:
 
@@ -1271,7 +1327,7 @@ Gotchas:
    `CHECK(cond)` and `CHECK_NEAR(a, b, eps)` print `FAIL <test> (<file>:<line>): <expression>` and let the run continue.
 2. There is nothing to register. The Makefile compiles every `tests/host/test_*.c` and writes the suite list `build/suites.inc`, one `SUITE(<name>)` line per file; `test_main.c` declares and calls every `run_<name>_tests()` from it, in file-name order. `test_main.c` and `test.h` need no edit.
 3. If the code under test is not built for the host yet, add its source to `ENGINE_SRCS` in `tests/host/Makefile`: one line, `$(SRC)/<dir>/<file>.c \`, in alphabetical order (so two branches that add modules rarely touch the same line).
-4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (8,616 checks after Phase 3 S7b, 2026-12-04) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
+4. Run `libdragon exec make -C tests/host run`. It prints `<n> checks, <m> failures` (13,228 checks at Phase 4's end, 2026-12-06) and exits 1 on any failure; CI runs it through `tools/ci_build.sh`.
 
 The shim (`tests/host/shim/libdragon.h` and `shim.c`) stands in for `<libdragon.h>`: `color_t` and `RGBA32`, `debugf` (a no-op), `assertf` (plain `assert`) and `TICKS_READ()` (always 0). There is no joypad: the action layer takes `PadState` snapshots, which a test fills in directly (`test_action.c`). Rendering, display, RSP/RDP, audio and filesystem calls are deliberately missing: code that needs them isn't host-testable. Move the pure logic into its own file instead, as `mesh_build.c` was split from `mesh.c` and `particle.c` from `particle_draw.c`, and as the sound module keeps its voice and gain logic in `snd_mix.c`. The `ENGINE_HOT*` macros and `ENGINE_NOINIT` expand to nothing on the host.
 

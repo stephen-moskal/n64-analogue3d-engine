@@ -49,7 +49,7 @@ python3 -m py_compile tools/blender_heightfield.py examples/terrain/assets/blend
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame without the wait after it (D48)
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
-python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md docs/LARGE_SCENES.md docs/LIGHTING.md docs/MATERIALS.md docs/TERRAIN.md README.md   # their quotes are the examples' code
+python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md docs/LARGE_SCENES.md docs/LIGHTING.md docs/MATERIALS.md docs/TERRAIN.md docs/EXTENDING.md README.md   # their quotes are the examples' code
 # The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the
 # functions the module's public headers declare (MODEL_API_HEADERS: model.h,
 # the headers it includes for a game, and the headers a game includes beside
