@@ -116,6 +116,33 @@ static color_t not_color(color_t c) {
     return (color_t){(uint8_t)~c.r, (uint8_t)~c.g, (uint8_t)~c.b, (uint8_t)~c.a};
 }
 
+#if ENGINE_DEBUG
+static int record_words;            // the last recorded block's size (record_material())
+
+// The words a block's command list holds from `start`, the first word of its
+// first chunk (where rspq_block_begin() leaves the write pointer), to rspq's
+// write pointer now. libdragon chains a block's list in chunks of 64, 128 ...
+// words: at a change of chunk it writes, at its write position, the jump to
+// the next chunk that the chunk's last word holds too (rspq.c,
+// rspq_chain_next()). -1 when the list is not laid out so
+static int block_words(volatile uint32_t *start, volatile uint32_t *sentinel) {
+    int size = RSPQ_BLOCK_MIN_SIZE;
+    if (sentinel != start + size - (RSPQ_MAX_SHORT_COMMAND_SIZE + 2)) return -1;
+    int words = 0;
+    volatile uint32_t *p = start;
+    for (int chunks = 0; !(rspq_cur_pointer >= p && rspq_cur_pointer < p + size); chunks++) {
+        const uint32_t jump = p[size - 1];
+        volatile uint32_t *q = p;
+        while (q < p + size - 1 && *q != jump) q++;
+        if (q == p + size - 1 || chunks > 8) return -1;
+        words += (int)(q - p);
+        p = VirtualUncachedAddr(jump & 0xFFFFFF);
+        if (size < RSPQ_BLOCK_MAX_SIZE) size *= 2;
+    }
+    return words + (int)(rspq_cur_pointer - p);
+}
+#endif
+
 // A material's block with its whole state: Tiny3D's draw state made to
 // differ from the material in every value it compares, so that each is set.
 // Its vertex effect too, "none" included: the material before it in a draw
@@ -123,8 +150,32 @@ static color_t not_color(color_t c) {
 // the block. Its fog is left to the pass (the bridge decides; a material's
 // Fast64 fog switch is not used), except that a material whose picture
 // depends on the shade alpha turns it off: a fogged pass would hand it the
-// fog amount there (the draw turns it back on after it)
-static rspq_block_t *record_material(T3DMaterial *mat, bool translucent, bool fogless, bool mip_off) {
+// fog amount there (the draw turns it back on after it).
+//
+// What a block costs the RSP is mostly its overlay changes: Tiny3D's state
+// commands and rdpq's mode commands belong to two RSP overlays, and at every
+// change between them rspq saves the one and loads the other's code and data
+// (rsp_queue.inc, rspq_load_overlay), a few microseconds each. So a block
+// holds rdpq's commands in one run. A material that needs nothing more is
+// Tiny3D's own recording, as before M1: its vertex effect, the RDP's state
+// (the uploads' mode changes and its combiner, blender and colours), its
+// draw flags. One that needs more records its own changes and Tiny3D's in one
+// freeze of the mode, evaluated once at Tiny3D's rdpq_mode_end(), and
+// Tiny3D's two state commands after it, together:
+//   - a mipmapped texture (`leveled`): its upload turns the level
+//     interpolation on at once, which libdragon refuses while the combiner
+//     is still a 2-cycle material's from before (an RSP assert,
+//     RDPQ_ASSERT_MIPMAP_COMB2, TINY3D_FINDINGS R9); frozen, it waits for
+//     the new combiner;
+//   - no texture in a model with mip levels (mip_off): it would keep the
+//     levels of a mipmapped material drawn before it (R9), so it turns them
+//     off before that evaluation meets its combiner;
+//   - a translucent material: Z writes off (the importer's mode mask has no
+//     Z-update bit, R3; the draw's mode pop turns them back on);
+//   - a fogless one: the fog off.
+// Tiny3D's material keeps them: its mode mask is the alpha compare, the
+// sampling and the Z mode, its blender the second step (the fog is the first)
+static rspq_block_t *record_material(T3DMaterial *mat, bool translucent, bool fogless, bool mip_off, bool leveled) {
     T3DModelState st = t3d_model_state_create();
     st.lastFogMode = mat->fogMode;
     st.lastVertFXFunc = (typeof(st.lastVertFXFunc))~mat->vertexFxFunc;
@@ -135,27 +186,35 @@ static rspq_block_t *record_material(T3DMaterial *mat, bool translucent, bool fo
     st.lastPrimColor = not_color(mat->primColor);
     st.lastEnvColor = not_color(mat->envColor);
     st.lastBlendColor = not_color(mat->blendColor);
+    const bool frozen = leveled || translucent || fogless || mip_off;
+    if (frozen) {
+        // Tiny3D's two state commands are sent below, after the RDP's state
+        st.lastVertFXFunc = mat->vertexFxFunc;
+        st.lastUvGenParams[0] = mat->textureA.texWidth;
+        st.lastUvGenParams[1] = mat->textureA.texHeight;
+        st.lastRenderFlags = mat->renderFlags;
+    }
     rspq_block_begin();
-    // The material's mode changes evaluated together (TINY3D_FINDINGS R9):
-    // Tiny3D uploads the textures before it sets the combiner, and an upload
-    // with mip levels turns their interpolation on at once, which libdragon
-    // refuses while the combiner is still a 2-cycle material's from before
-    // (an RSP assert, RDPQ_ASSERT_MIPMAP_COMB2). Frozen here, the upload's
-    // change waits for Tiny3D's rdpq_mode_end(), which sees the new combiner.
-    // A material without a texture never uploads, so it would keep the
-    // levels of a mipmapped material drawn before it: it turns them off
-    // inside the freeze, before that evaluation meets its combiner
-    rdpq_mode_begin();
-    if (mip_off) rdpq_mode_mipmap(MIPMAP_NONE, 0);
+#if ENGINE_DEBUG
+    volatile uint32_t *start = rspq_cur_pointer, *sentinel = rspq_cur_sentinel;
+#endif
+    if (frozen) {
+        rdpq_mode_begin();
+        if (mip_off) rdpq_mode_mipmap(MIPMAP_NONE, 0);
+        if (translucent) rdpq_mode_zbuf(true, false);
+        if (fogless) rdpq_mode_fog(0);
+    }
     t3d_model_draw_material(mat, &st);
-    rdpq_mode_begin();
-    // The importer's material leaves Z writes to the frame's mode (its mode
-    // mask has no Z-update bit, TINY3D_FINDINGS R3): a translucent one turns
-    // them off here, and the draw's mode pop turns them back on
-    if (translucent) rdpq_mode_zbuf(true, false);
-    if (fogless) rdpq_mode_fog(0);
-    rdpq_mode_end();                // also the end of the first freeze when Tiny3D set no mode
-    if (fogless) t3d_fog_set_enabled(false);
+    if (frozen) {
+        if (!mat->colorCombiner) rdpq_mode_end();       // Tiny3D set no mode: its end did not come
+        t3d_state_set_vertex_fx((enum T3DVertexFX)mat->vertexFxFunc, (int16_t)mat->textureA.texWidth,
+                                (int16_t)mat->textureA.texHeight);
+        t3d_state_set_drawflags((enum T3DDrawFlags)mat->renderFlags);
+        if (fogless) t3d_fog_set_enabled(false);
+    }
+#if ENGINE_DEBUG
+    record_words = block_words(start, sentinel);
+#endif
     return rspq_block_end();
 }
 
@@ -168,7 +227,45 @@ static bool mip_levels(const T3DMaterialTexture *tex) {
     return tex->texture && sprite_get_lod_pixels(tex->texture, 1).buffer;
 }
 
+// A material with a mipmapped texture (loaded: after its block's first recording)
+static bool material_mips(const T3DMaterial *mat) {
+    return mip_levels(&mat->textureA) || mip_levels(&mat->textureB);
+}
+
 static void free_block(void *block) { rspq_block_free(block); }
+
+// What a material costs to switch to, one row per material in debug builds:
+// its block's size in RSP words and whether its mode is frozen (one mode
+// evaluation, record_material()). The first load of a file in a run only (a
+// scene loaded again records the same blocks); past BLOCK_LOG_FILES files, none
+#define BLOCK_LOG_FILES 16
+static bool log_blocks_of(const char *path) {
+#if ENGINE_DEBUG
+    static uint32_t seen[BLOCK_LOG_FILES];
+    static int count;
+    uint32_t h = 5381;
+    for (const char *c = path; *c; c++) h = h * 33u + (uint8_t)*c;
+    for (int i = 0; i < count; i++) {
+        if (seen[i] == h) return false;
+    }
+    if (count == BLOCK_LOG_FILES) return false;
+    seen[count++] = h;
+    return true;
+#else
+    (void)path;
+    return false;
+#endif
+}
+
+static void log_block(const char *path, const T3DMaterial *mat, bool frozen) {
+#if ENGINE_DEBUG
+    ENGINE_LOG("MODEL_BLOCK,%s,%s,words=%d,frozen=%d\n", path, mat->name ? mat->name : "?", record_words, frozen);
+#else
+    (void)path;
+    (void)mat;
+    (void)frozen;
+#endif
+}
 
 // Which materials draw in a fogged pass without fog, named once a run
 static void log_fogless(const char *path, const T3DMaterial *mat) {
@@ -288,6 +385,7 @@ bool model_load(Model *m, const char *path) {
     uint32_t hashes[2 * MODEL_MAX_MATERIALS];
     int textures = 0;
     bool has_mips = false;
+    const bool log_blocks = log_blocks_of(path);
     T3DModelIter it;
     for (int with_texture = 1; with_texture >= 0; with_texture--) {
         it = t3d_model_iter_create(t, T3D_CHUNK_TYPE_MATERIAL);
@@ -305,8 +403,16 @@ bool model_load(Model *m, const char *path) {
                 need_fog_on(d);
             }
             mat_extra(mm);
-            mm->block = record_material(mat, mm->translucent, mm->fogless, mm->mip_off);
-            has_mips |= mip_levels(&mat->textureA) || mip_levels(&mat->textureB);
+            mm->block = record_material(mat, mm->translucent, mm->fogless, mm->mip_off, false);
+            // Its textures are loaded now: a mipmapped one is recorded again
+            // with the mode frozen (record_material(); never run, freed at once)
+            const bool leveled = material_mips(mat);
+            if (leveled) {
+                rspq_block_free(mm->block);
+                mm->block = record_material(mat, mm->translucent, mm->fogless, mm->mip_off, true);
+            }
+            has_mips |= leveled;
+            if (log_blocks) log_block(path, mat, leveled || mm->translucent || mm->fogless || mm->mip_off);
             if (mat->vertexFxFunc != T3D_VERTEX_FX_NONE) d->vertex_fx = true;
             const uint32_t h[2] = {mat->textureA.texPath ? mat->textureA.textureHash : 0,
                                    mat->textureB.texPath ? mat->textureB.textureHash : 0};
@@ -590,7 +696,7 @@ bool model_set_material(Model *m, int material, const ModelMaterialOpts *opts) {
     mm->fogless = model_combiner_reads_shade_alpha(mat->colorCombiner, alpha_used(mat));
     if (mm->fogless) need_fog_on(d);
     mat_extra(mm);
-    mm->block = record_material(mat, mm->translucent, mm->fogless, mm->mip_off);
+    mm->block = record_material(mat, mm->translucent, mm->fogless, mm->mip_off, material_mips(mat));
     engine_call_after_rdp(free_block, old);      // frames still queued may run it
     // The parts follow their material between model_draw() and
     // model_draw_translucent(); in their place (an opaque decal that turns
