@@ -78,15 +78,31 @@ int scene_find_object(const Scene *scene, int from, int step, uint16_t flags) {
 
 // --- Attachments ---
 
+// An external kind's shape (a height field) is a pointer, not a sphere or a
+// box: read as floats it is denormals, which trap. Its broadphase box stands
+// in (such a collider is never attached: set_collider refuses it)
 static vec3_t collider_center(const Collider *c) {
     if (c->type == COLLIDER_SPHERE) return c->shape.sphere.center;
-    vec3_t sum = vec3_add(&c->shape.aabb.min, &c->shape.aabb.max);
+    const ColliderAABB *b = collider_is_external(c) ? &c->bounds : &c->shape.aabb;
+    vec3_t sum = vec3_add(&b->min, &b->max);
     return vec3_scale(&sum, 0.5f);
 }
 
 void scene_object_set_collider(Scene *scene, int index, int collider) {
     SceneObject *obj = scene_get_object(scene, index);
     if (!obj) return;
+    // A height field (an external kind) does not move with an object: refused,
+    // and the object keeps what it had
+    if (collider >= 0 && collider < COLLISION_MAX_COLLIDERS && scene->collision.colliders[collider].active &&
+        collider_is_external(&scene->collision.colliders[collider])) {
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            ENGINE_LOG("scene_object_set_collider: collider %d is a height field (it cannot follow an object): "
+                       "not attached (logged once)\n", collider);
+        }
+        return;
+    }
     if (obj->collider_handle != collider)
         collision_remove(&scene->collision, obj->collider_handle);
     obj->collider_handle = -1;
@@ -123,6 +139,7 @@ void scene_sync_colliders(Scene *scene) {
         const SceneObject *obj = &scene->objects[i];
         if (obj->collider_handle < 0) continue;
         const Collider *c = &scene->collision.colliders[obj->collider_handle];
+        if (collider_is_external(c)) continue;               // never attached (set_collider refuses it)
         vec3_t target = vec3_add(&obj->position, &obj->collider_offset);
         if (c->type == COLLIDER_SPHERE) {
             collision_update_sphere(&scene->collision, obj->collider_handle, target);

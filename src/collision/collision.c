@@ -86,6 +86,37 @@ int collision_add_aabb(CollisionWorld *world, vec3_t min, vec3_t max,
     return slot;
 }
 
+int collision_add_external(CollisionWorld *world, ColliderType type, const void *data,
+                           const ColliderShapeOps *ops, ColliderAABB bounds,
+                           uint16_t layer, uint16_t mask, void *userdata) {
+    if (type < COLLIDER_HEIGHTFIELD || !ops || !ops->raycast || !ops->overlap_sphere || !data) {
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            ENGINE_LOG("collision_add_external: kind %d without its shape or both its tests (raycast, "
+                       "overlap_sphere): not added, -1 (logged once)\n", (int)type);
+        }
+        return -1;
+    }
+    int slot = find_free_slot(world);
+    if (slot < 0) return -1;
+
+    Collider *c = &world->colliders[slot];
+    c->type = type;
+    c->shape.external.data = data;
+    c->shape.external.ops = ops;
+    c->bounds = bounds;
+    c->layer = layer;
+    c->mask = mask;
+    c->is_static = true;
+    c->is_trigger = false;
+    c->active = true;
+    c->userdata = userdata;
+    world->count++;
+    if (slot >= world->high) world->high = slot + 1;
+    return slot;
+}
+
 void collision_remove(CollisionWorld *world, int handle) {
     if (handle < 0 || handle >= COLLISION_MAX_COLLIDERS) return;
     if (!world->colliders[handle].active) return;
@@ -106,9 +137,13 @@ void collision_set_trigger(CollisionWorld *world, int handle, bool is_trigger) {
 
 // --- Position updates ---
 
+// An external kind's shape is a pointer: written over as a sphere or a box, its
+// next test would call through garbage (a field attached to a scene object
+// would be moved by scene_sync_colliders())
 void collision_update_sphere(CollisionWorld *world, int handle, vec3_t center) {
     if (handle < 0 || handle >= COLLISION_MAX_COLLIDERS) return;
     Collider *c = &world->colliders[handle];
+    if (collider_is_external(c)) return;
     c->shape.sphere.center = center;
     c->bounds = sphere_to_aabb(&c->shape.sphere);
 }
@@ -116,6 +151,7 @@ void collision_update_sphere(CollisionWorld *world, int handle, vec3_t center) {
 void collision_update_aabb(CollisionWorld *world, int handle, vec3_t min, vec3_t max) {
     if (handle < 0 || handle >= COLLISION_MAX_COLLIDERS) return;
     Collider *c = &world->colliders[handle];
+    if (collider_is_external(c)) return;
     c->shape.aabb.min = min;
     c->shape.aabb.max = max;
     c->bounds = c->shape.aabb;
@@ -450,6 +486,16 @@ bool collision_test_pair(const Collider *a, const Collider *b, CollisionResult *
         }
         return hit;
     }
+    // External kinds against a sphere (their own test); against boxes and
+    // each other they report nothing
+    if (a->type == COLLIDER_SPHERE && collider_is_external(b)) {
+        return b->shape.external.ops->overlap_sphere(b->shape.external.data, &a->shape.sphere, out);
+    }
+    if (collider_is_external(a) && b->type == COLLIDER_SPHERE) {
+        bool hit = a->shape.external.ops->overlap_sphere(a->shape.external.data, &b->shape.sphere, out);
+        if (hit && out) out->normal = vec3_negate(&out->normal);
+        return hit;
+    }
     if (out) out->hit = false;
     return false;
 }
@@ -471,6 +517,9 @@ bool collision_raycast_single(const Collider *collider, const Ray *ray,
     }
     if (collider->type == COLLIDER_AABB) {
         return collision_ray_aabb(ray, &collider->shape.aabb, out);
+    }
+    if (collider_is_external(collider)) {
+        return collider->shape.external.ops->raycast(collider->shape.external.data, ray, out);
     }
 
     if (out) out->hit = false;
@@ -577,6 +626,8 @@ int collision_overlap_sphere(const CollisionWorld *world, vec3_t center, float r
             hit = collision_sphere_sphere(&query, &c->shape.sphere, NULL);
         } else if (c->type == COLLIDER_AABB) {
             hit = collision_sphere_aabb(&query, &c->shape.aabb, NULL);
+        } else if (collider_is_external(c)) {
+            hit = c->shape.external.ops->overlap_sphere(c->shape.external.data, &query, NULL);
         }
 
         if (hit) {

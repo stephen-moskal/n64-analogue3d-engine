@@ -215,7 +215,9 @@ Layer mask:    body.collision_layer_mask (default: COLLISION_LAYER_ENV)
 
 The ray starts from above the body center (offset by radius) to avoid self-intersection. The `3× radius` max distance ensures ground is detected even during fast falls without wasting time on distant surfaces.
 
-The raycast uses the existing collision system (`collision_raycast()`), which tests against all AABB and sphere colliders matching the layer mask.
+The raycast uses the existing collision system (`collision_raycast()`), which tests against all colliders matching the layer mask: spheres, boxes and **height fields** (Phase 4 H1, [TERRAIN.md](TERRAIN.md#the-collider-and-physics)). On a field the ray meets the bilinear surface (or one of the field's posts and boxes) and `ground_normal` is the surface's normal there, so a body bounces off a slope at its angle and rests on terrain as on a box, `grounded` and resting contact included. A body whose ray starts under the surface (sunk deeper than its diameter) gets a hit at the ray's origin and is pushed up by twice its radius a step until it is out.
+
+**Slopes:** there is no static friction. On a slope the normal velocity stops at contact but gravity's part along the slope stays, damped by `friction` each step, so a body slides down at a steady speed of roughly `0.98 · (1 − friction) / (1 − 0.98 · (1 − friction)) · 16.35 · sin(angle)` units a second (the default ball: about 36 · sin(angle)), and rests only where the ground is level or in a hollow. A low `friction` (0.02–0.05) makes a ball that rolls down a hill and settles in the valley (the terrain example's); a body that must stay put on a slope is a kinematic one.
 
 ### Bounce Response
 

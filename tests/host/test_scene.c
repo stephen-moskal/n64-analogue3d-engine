@@ -1,6 +1,7 @@
 #include "test.h"
 #include "draw_calls.h"
 #include "scene/scene.h"
+#include "collision/heightfield.h"
 #include <string.h>
 
 // Scene objects and their attachments (src/scene/scene_objects.c): the
@@ -530,6 +531,32 @@ static void test_light_clamp(void) {
     CHECK(scene_light_clamp(&L) == 0 && L.shadow.darkness == 0.6f);
 }
 
+// A height field's collider holds pointers, not a sphere or a box: attaching
+// it to an object is refused (the object keeps its collider), and the sync
+// never moves it, so its shape stays the field
+static void test_field_not_attached(void) {
+    static int16_t h[4] = {0, 0, 0, 0};
+    HeightField hf;
+    CHECK(heightfield_init(&hf, &HEIGHTFIELD_DEF(.samples = h, .cols = 2, .rows = 2, .spacing = 100.0f)));
+    scene_objects_init(&scene);
+    int idx = add_with_sphere((vec3_t){10, 10, 10}, 5);
+    const int sphere = scene.objects[idx].collider_handle;
+    const int field = collision_add_heightfield(&scene.collision, &hf, COLLISION_LAYER_ENV, COLLISION_LAYER_ALL, NULL);
+    CHECK(field >= 0);
+    scene_object_set_collider(&scene, idx, field);
+    CHECK(scene.objects[idx].collider_handle == sphere);    // refused: unchanged
+    CHECK(scene.collision.colliders[sphere].active && scene.collision.colliders[field].active);
+    // Even if a game forced the handle in, the sync leaves the field alone
+    scene.objects[idx].collider_handle = field;
+    scene.objects[idx].position = (vec3_t){500, 500, 500};
+    scene_sync_colliders(&scene);
+    CHECK(collision_collider_heightfield(&scene.collision.colliders[field]) == &hf);
+    Ray down = {{50, 100, 50}, {0, -1, 0}, 1000};
+    CollisionResult r;
+    CHECK(collision_raycast(&scene.collision, &down, COLLISION_LAYER_ENV, &r) && r.id_b == field);
+    scene.objects[idx].collider_handle = sphere;
+}
+
 void run_scene_tests(void) {
     RUN_TEST(test_light_clamp);
     RUN_TEST(test_object_default);
@@ -541,6 +568,7 @@ void run_scene_tests(void) {
     RUN_TEST(test_remove_frees_attachments);
     RUN_TEST(test_set_replaces);
     RUN_TEST(test_collider_sync);
+    RUN_TEST(test_field_not_attached);
     RUN_TEST(test_pairs_follow_objects);
     RUN_TEST(test_body_drives_object);
     RUN_TEST(test_find_object);

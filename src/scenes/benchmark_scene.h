@@ -73,6 +73,7 @@
     X(RSP,       "rsp",       "RSP",       NO_OPS,              "%d: variant*1000+pillars")             \
     X(DISPLAY,   "display",   "Display",   OPS(bench_display_ops), "%d: VI mode (filter*10+gamma)*100+part") \
     BENCH_KIND_FORMATS(X)                                                                               \
+    BENCH_KIND_TERRAIN(X)                                                                               \
     BENCH_KIND_T3D(X)                                                                                   \
     /* new boot-only kinds go above this line */
 
@@ -98,6 +99,17 @@
     X(FORMATS,   "formats",   "Formats",   OPS(bench_formats_ops), "%d: variant*1000+count (0-12 formats, 20-24 drawers, 30-35 palettes)")
 #else
 #define BENCH_KIND_FORMATS(X)
+#endif
+
+// Bench = Terrain (Phase 4 H1, bench_terrain.c): the height field's queries,
+// rays and the walker. Only in a boot benchmark that runs it (make BENCH=1
+// BENCH_KIND=TERRAIN sets ENGINE_BENCH_TERRAIN): the demo's other builds link
+// none of the terrain code through it
+#if defined(ENGINE_BENCH_TERRAIN) && ENGINE_BENCH_TERRAIN
+#define BENCH_KIND_TERRAIN(X) \
+    X(TERRAIN,   "terrain",   "Terrain",   OPS(bench_terrain_ops), "%d: variant*1000+count (0 height, 1 sample, 2 ray down, 3-5 rays 256/1024/4096, 6 world ray, 7 sphere, 8 walker)")
+#else
+#define BENCH_KIND_TERRAIN(X)
 #endif
 
 // Every kind: the menu's first (the Bench option's value is the BenchKind), then the boot-only ones

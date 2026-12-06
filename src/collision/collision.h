@@ -18,6 +18,10 @@
 typedef enum {
     COLLIDER_SPHERE,
     COLLIDER_AABB,
+    // Kinds whose shape lives outside the collider (Collider.shape.external):
+    // the collider holds a pointer to it and the functions that test it, so a
+    // game that registers none links none of their code
+    COLLIDER_HEIGHTFIELD,   // terrain: heightfield.h, collision_add_heightfield()
 } ColliderType;
 
 typedef struct {
@@ -36,9 +40,20 @@ typedef struct {
     float max_distance;
 } Ray;
 
+struct CollisionResult;
+
+// The tests of an external kind (COLLIDER_HEIGHTFIELD ...), given the shape's
+// data. raycast fills `out` as collision_ray_aabb() does; overlap_sphere as
+// collision_sphere_aabb() does, the normal from the shape toward the sphere,
+// `out` may be NULL
+typedef struct ColliderShapeOps {
+    bool (*raycast)(const void *shape, const Ray *ray, struct CollisionResult *out);
+    bool (*overlap_sphere)(const void *shape, const ColliderSphere *sphere, struct CollisionResult *out);
+} ColliderShapeOps;
+
 // --- Collision result ---
 
-typedef struct {
+typedef struct CollisionResult {
     bool hit;
     vec3_t point;         // Contact point (world space)
     vec3_t normal;        // Contact normal (from B toward A)
@@ -55,6 +70,10 @@ typedef struct {
     union {
         ColliderSphere sphere;
         ColliderAABB aabb;
+        struct {                        // COLLIDER_HEIGHTFIELD and later external kinds
+            const void *data;           // the shape (a HeightField ...), owned by the caller
+            const ColliderShapeOps *ops;
+        } external;
     } shape;
     ColliderAABB bounds;  // World-space AABB for broadphase
     uint16_t layer;       // What layer this collider is on (bitmask)
@@ -64,6 +83,10 @@ typedef struct {
     bool active;          // Slot in use
     void *userdata;       // Pointer back to game object (opaque)
 } Collider;
+// The external kinds fit the union as it was: Collider keeps its 64 bytes
+_Static_assert(sizeof(((Collider *)0)->shape) == sizeof(ColliderAABB), "Collider.shape keeps its size");
+
+static inline bool collider_is_external(const Collider *c) { return c->type >= COLLIDER_HEIGHTFIELD; }
 
 // --- Collision world ---
 
@@ -86,6 +109,14 @@ int  collision_add_sphere(CollisionWorld *world, vec3_t center, float radius,
                           uint16_t layer, uint16_t mask, void *userdata);
 int  collision_add_aabb(CollisionWorld *world, vec3_t min, vec3_t max,
                         uint16_t layer, uint16_t mask, void *userdata);
+// An external kind (type >= COLLIDER_HEIGHTFIELD): `data` stays the caller's
+// and must outlive the collider; `bounds` is its world-space box. Static from
+// the start (it does not move: collision_update_* leave it alone). Kinds call
+// it from their own add function (collision_add_heightfield()); -1 when full
+// or when the shape, `ops` or either of its tests is NULL (debug builds log it once)
+int  collision_add_external(CollisionWorld *world, ColliderType type, const void *data,
+                            const ColliderShapeOps *ops, ColliderAABB bounds,
+                            uint16_t layer, uint16_t mask, void *userdata);
 void collision_remove(CollisionWorld *world, int handle);
 void collision_set_static(CollisionWorld *world, int handle, bool is_static);
 void collision_set_trigger(CollisionWorld *world, int handle, bool is_trigger);

@@ -28,11 +28,13 @@
 // The camera walks: the stick moves and turns, C-Left / C-Right sidestep,
 // C-Up / C-Down look, Z runs, A changes between walking and flying (flying, L
 // and R go down and up), B shows the views one after another until the
-// controller is touched. Walking follows the ground (valley_ground.inc, written
-// by valley_art.py: heights on a one-unit grid, the round things in the way and
-// the walls too thin for the grid): walls and the steep upper slopes stop it,
-// the stairs do not. The engine has no terrain collision yet: this is the
-// scene's own, a pattern for a game, not an engine feature.
+// controller is touched. Walking is the engine's (docs/TERRAIN.md): the
+// valley's height field (rom:/terrain/valley.hf, from assets/terrain/valley.json,
+// written by valley_art.py with the model: heights on a one-unit grid, the
+// round things in the way as posts, the walls too thin for the grid as boxes)
+// in the scene's collision world, and the walker (collision/walker.h) moving
+// the camera's feet on it: walls and the steep upper slopes stop it, the
+// stairs do not.
 //
 // make T3D=1 VALLEY=1 boots into the scene's measured tour (tour_update():
 // VALLEY rows with the frame's three clocks per view, a picture of each),
@@ -54,6 +56,8 @@
 #include <string.h>
 #include "game_menu.h"
 #include "game_settings.h"
+#include "../collision/heightfield.h"
+#include "../collision/walker.h"
 #include "../model/model.h"
 #include "../model/model_scenery.h"
 #include "../render/atmosphere.h"
@@ -76,6 +80,7 @@
 
 #define MODEL_PATH   "rom:/models/valley_art.t3dm"
 #define RELIC_PATH   "rom:/meshes/relic_cube.mesh"
+#define TERRAIN_PATH "rom:/terrain/valley.hf"
 #define UNIT         64.0f              // engine units per Blender unit (MODEL_SCALE)
 
 // Where a plainer twin takes over, in Blender units from the camera, by the
@@ -110,7 +115,18 @@ static const float relic_at[3] = {0.0f, 73.0f, 8.45f};      // above the pedesta
 #define TURN_SPEED   2.2f               // radians a second at full stick
 #define LOOK_SPEED   1.2f
 #define SLOPE_LIMIT  0.78f              // steeper than this stops a walker (the stairs are 0.5)
+#define BODY_HEIGHT  (1.8f * UNIT)      // a post or box wholly above the head is walked under
+#define STEP_SLACK   0.2f               // up or down beyond the slope: none to speak of (the stairs are ramps)
 static const float walk_start[3] = {0.0f, -6.0f, 0.0f};     // the valley's mouth
+
+// The engine's walker (collision/walker.h), set as the valley's first walk was
+// (its own code until H1): only the slope along a step counts, refused slopes
+// slide along x, then z; one push-out pass. The field carries the obstacles (posts and boxes), past the collision
+// world's 64 colliders
+static const WalkerDef walker = WALKER_DEF(
+    .radius = BODY_RADIUS, .height = BODY_HEIGHT, .step_height = STEP_SLACK, .max_slope = SLOPE_LIMIT,
+    .slope_slack = STEP_SLACK, .max_drop = STEP_SLACK, .slide = WALKER_SLIDE_AXES,
+    .steep = WALKER_STEEP_ALONG_STEP, .iterations = 1);
 
 // The boot tour (make T3D=1 VALLEY=1)
 #define SETTLE_S     15.0f              // the console runs slower for its first seconds (D32)
@@ -193,7 +209,9 @@ static const SettingId valley_options[] = {
 
 typedef enum { MODE_WALK, MODE_FLY, MODE_ROUND, MODE_TOUR } Mode;
 
-#include "valley_ground.inc"            // ground_height[][], ground_obstacle[], ground_box[]
+static HeightField  ground;             // rom:/terrain/valley.hf: the heights, the posts and boxes on them
+static int          ground_collider = -1;
+static vec3_t       feet;               // the walker's, on the ground; the eye follows them
 
 static Model        valley;
 static ModelScenery scenery;            // the valley drawn by part: culled, levels of detail
@@ -242,99 +260,169 @@ static void show_view(Scene *scene, int i) {
 // Walking
 // ------------------------------------------------------------------------
 
-// The ground's height under a point, engine units (between the table's samples: bilinear)
-static float ground_at(float ex, float ez) {
-    float gx = ex / UNIT - GROUND_X0, gy = -ez / UNIT - GROUND_Y0;
-    if (gx < 0.0f) gx = 0.0f;
-    if (gy < 0.0f) gy = 0.0f;
-    if (gx > GROUND_W - 1.001f) gx = GROUND_W - 1.001f;
-    if (gy > GROUND_H - 1.001f) gy = GROUND_H - 1.001f;
-    const int ix = (int)gx, iy = (int)gy;
-    const float fx = gx - ix, fy = gy - iy;
-    const float a = ground_height[iy][ix] + (ground_height[iy][ix + 1] - ground_height[iy][ix]) * fx;
-    const float b = ground_height[iy + 1][ix] + (ground_height[iy + 1][ix + 1] - ground_height[iy + 1][ix]) * fx;
-    return a + (b - a) * fy;
+// The terrain's height under a point, past the field's edge the edge's: the
+// flyer's floor, and where a walker lands that comes down from flying
+static float terrain_at(float x, float z) {
+    float y = 0.0f;
+    heightfield_clamp_point(&ground, &x, &z);
+    heightfield_height(&ground, x, z, &y);
+    return y;
 }
 
-static bool walkable(float from_h, float ex, float ez, float len) {
-    return fabsf(ground_at(ex, ez) - from_h) <= SLOPE_LIMIT * len + 0.2f;
+// The walker's feet on the terrain under (x, z), the point first moved onto
+// the field if it lay off it
+static void seat_walker(float x, float z) {
+    heightfield_clamp_point(&ground, &x, &z);
+    feet = (vec3_t){x, terrain_at(x, z), z};
+    eye.x = feet.x;
+    eye.z = feet.z;
 }
 
-// One step on the ground: stopped by what is too steep (sliding along it
-// where one axis is free), pushed out of the round obstacles and the walls
-static void walk_step(float dx, float dz) {
-    const float len = sqrtf(dx * dx + dz * dz);
-    if (len < 0.01f) return;
-    const float h = ground_at(eye.x, eye.z);
-    float nx = eye.x + dx, nz = eye.z + dz;
-    if (!walkable(h, nx, nz, len)) {
-        if (walkable(h, nx, eye.z, fabsf(dx)))      nz = eye.z;
-        else if (walkable(h, eye.x, nz, fabsf(dz))) nx = eye.x;
-        else return;
-    }
-    for (int i = 0; i < (int)ARRAY_LEN(ground_obstacle); i++) {
-        const float ox = ground_obstacle[i].x, oz = -(float)ground_obstacle[i].y;
-        const float r = ground_obstacle[i].r + BODY_RADIUS;
-        const float ddx = nx - ox, ddz = nz - oz, d2 = ddx * ddx + ddz * ddz;
-        if (d2 < r * r && d2 > 0.0001f) {
-            const float d = sqrtf(d2);
-            nx = ox + ddx * r / d;
-            nz = oz + ddz * r / d;
-        }
-    }
-    for (int i = 0; i < (int)ARRAY_LEN(ground_box); i++) {
-        // The box grown by the walker's radius; engine z is Blender's -y
-        const float x0 = ground_box[i].x0 - BODY_RADIUS, x1 = ground_box[i].x1 + BODY_RADIUS;
-        const float z0 = -(float)ground_box[i].y1 - BODY_RADIUS, z1 = -(float)ground_box[i].y0 + BODY_RADIUS;
-        if (nx <= x0 || nx >= x1 || nz <= z0 || nz >= z1) continue;
-        const float left = nx - x0, right = x1 - nx, near = nz - z0, far = z1 - nz;
-        if (left <= right && left <= near && left <= far) nx = x0;          // out by the nearest face
-        else if (right <= near && right <= far)           nx = x1;
-        else if (near <= far)                             nz = z0;
-        else                                              nz = z1;
-    }
-    const float x_min = (GROUND_X0 + 1) * UNIT, x_max = (GROUND_X0 + GROUND_W - 2) * UNIT;
-    const float z_min = -(GROUND_Y0 + GROUND_H - 2) * UNIT, z_max = -(GROUND_Y0 + 1) * UNIT;
-    eye.x = nx < x_min ? x_min : nx > x_max ? x_max : nx;
-    eye.z = nz < z_min ? z_min : nz > z_max ? z_max : nz;
+// The walk stays one sample inside the field, as the valley's first walk did:
+// the outermost ring of heights only shapes the cells beside it (and the
+// flyer's floor). The walker refuses the field's edge itself; this keeps it
+// off the hillsides' last unit, where the first walk stopped
+static void keep_in_walk_area(void) {
+    if (heightfield_is_empty(&ground)) return;
+    const float s = ground.spacing;
+    const float x0 = ground.origin_x + s, x1 = ground.origin_x + (float)(ground.cols - 2) * s;
+    const float z0 = ground.origin_z + s, z1 = ground.origin_z + (float)(ground.rows - 2) * s;
+    const float x = feet.x < x0 ? x0 : feet.x > x1 ? x1 : feet.x;
+    const float z = feet.z < z0 ? z0 : feet.z > z1 ? z1 : feet.z;
+    if (x == feet.x && z == feet.z) return;
+    feet = (vec3_t){x, terrain_at(x, z), z};
 }
 
 static void place_walker(void) {
-    eye = to_engine(walk_start);
-    eye.y = ground_at(eye.x, eye.z) + EYE_HEIGHT;
+    const vec3_t start = to_engine(walk_start);
+    seat_walker(start.x, start.z);
+    eye.y = feet.y + EYE_HEIGHT;
     yaw = pitch = 0.0f;
     walker_placed = true;
 }
 
-// The camera on the controller: walking on the ground, or flying
-static void free_camera(Scene *scene, float dt) {
-    if (action_pressed(0, VACT_MODE)) {
-        mode = mode == MODE_WALK ? MODE_FLY : MODE_WALK;
-        hud_changed = true;
-    }
-    const float fwd = action_value(0, VACT_MOVE), turn = action_value(0, VACT_TURN);
-    const float side = action_value(0, VACT_STRAFE), look = action_value(0, VACT_LOOK);
+// What moves the camera in a frame: the controller's, or the scripted walk's
+typedef struct {
+    float fwd, turn, side, look, lift;
+    bool run;
+} WalkInput;
+
+// The camera walking on the ground, or flying
+static void move_camera(Scene *scene, const WalkInput *in, float dt) {
+    const float fwd = in->fwd, turn = in->turn, side = in->side, look = in->look;
     yaw += turn * TURN_SPEED * dt;
     pitch += look * LOOK_SPEED * dt;
     if (pitch > 1.2f) pitch = 1.2f;
     if (pitch < -1.2f) pitch = -1.2f;
     const float sy = sinf(yaw), cy = cosf(yaw), sp = sinf(pitch), cp = cosf(pitch);
-    const float speed = (action_held(0, VACT_RUN) ? RUN_FACTOR : 1.0f) * dt;
-    if (mode == MODE_WALK) {
-        walk_step((sy * fwd + cy * side) * WALK_SPEED * speed, (-cy * fwd + sy * side) * WALK_SPEED * speed);
-        const float want = ground_at(eye.x, eye.z) + EYE_HEIGHT;
+    const float speed = (in->run ? RUN_FACTOR : 1.0f) * dt;
+    if (mode != MODE_FLY) {
+        // The engine's walker on the scene's collision world: the terrain,
+        // its posts and boxes (collision/walker.h)
+        WalkerResult r;
+        walker_move(&walker, &scene->collision, feet, (sy * fwd + cy * side) * WALK_SPEED * speed,
+                    (-cy * fwd + sy * side) * WALK_SPEED * speed, &r);
+        feet = r.position;
+        keep_in_walk_area();
+        eye.x = feet.x;
+        eye.z = feet.z;
+        const float want = feet.y + EYE_HEIGHT;
         const float k = dt * 12.0f > 1.0f ? 1.0f : dt * 12.0f;
         eye.y += (want - eye.y) * k;            // steps and stairs taken smoothly
     } else {
-        const float lift = action_value(0, VACT_RISE);
+        const float lift = in->lift;
         eye.x += (sy * cp * fwd + cy * side) * FLY_SPEED * speed;
         eye.z += (-cy * cp * fwd + sy * side) * FLY_SPEED * speed;
         eye.y += (sp * fwd + lift) * FLY_SPEED * speed;
-        const float floor_y = ground_at(eye.x, eye.z) + 0.5f * UNIT;
+        const float floor_y = terrain_at(eye.x, eye.z) + 0.5f * UNIT;
         if (eye.y < floor_y) eye.y = floor_y;
     }
     const vec3_t at = {eye.x + sy * cp * 100.0f, eye.y + sp * 100.0f, eye.z - cy * cp * 100.0f};
     camera_set_fixed(&scene->camera, eye, at);
+}
+
+// The camera on the controller
+static void free_camera(Scene *scene, float dt) {
+    if (action_pressed(0, VACT_MODE)) {
+        mode = mode == MODE_WALK ? MODE_FLY : MODE_WALK;
+        if (mode == MODE_WALK) seat_walker(eye.x, eye.z);  // down from flying, onto the terrain below
+        hud_changed = true;
+    }
+    const WalkInput in = {
+        .fwd = action_value(0, VACT_MOVE), .turn = action_value(0, VACT_TURN), .side = action_value(0, VACT_STRAFE),
+        .look = action_value(0, VACT_LOOK), .lift = action_value(0, VACT_RISE), .run = action_held(0, VACT_RUN),
+    };
+    move_camera(scene, &in, dt);
+}
+
+// The scripted walk (make T3D=1 VALLEY=1, after the views): the walker driven
+// from the mouth by a fixed list of inputs at a fixed step, WALK_STEPS_PER_FRAME
+// steps a frame, through the gate, along the walls, into a stair's cheek and
+// up a slope; then WALK_WANDER_STEPS of a wander drawn from a fixed sequence
+// (the lanterns, the pines, the stairs); its eye every WALK_LOG_EVERY steps
+// in a VALLEY_WALK row. Two builds whose rows agree walk alike
+#define WALK_DT              (1.0f / 60.0f)
+#define WALK_STEPS_PER_FRAME 6
+#define WALK_LOG_EVERY       25
+#define WALK_WANDER_STEPS    2400
+#define WALK_WANDER_SEGMENT  60         // steps between two draws
+typedef struct {
+    int steps;
+    float fwd, turn, side;
+    bool run;
+} WalkScriptPart;
+static const WalkScriptPart walk_script[] = {
+    {220, 1.0f,  0.0f,  0.0f, false},   // up through the gate
+    {30,  1.0f,  0.5f,  0.0f, false},   // bearing right
+    {150, 1.0f,  0.0f,  0.0f, true},    // the right lanterns and pines, the wall beyond them
+    {60,  0.0f, -1.0f,  0.0f, false},   // turn left
+    {300, 1.0f,  0.0f,  0.0f, true},    // across the valley to the left slope, along it
+    {45,  0.0f,  1.0f,  0.0f, false},   // up the valley again
+    {400, 1.0f,  0.0f,  0.0f, true},    // along the left hillside into the bank
+    {40,  0.0f,  0.0f,  1.0f, true},    // sidestep toward the middle
+    {50,  1.0f,  0.5f,  0.0f, false},
+    {300, 1.0f,  0.0f,  0.0f, false},   // to the stairs and up
+    {200, 1.0f, -0.2f,  0.0f, true},
+};
+static int walk_part = -1, walk_part_step, walk_steps;     // walk_part -1: not walking
+
+// The wander's input for a segment: mostly forward, a turn, sometimes a
+// sidestep or a run, from a hash of the segment's number
+static WalkInput wander_input(int segment) {
+    uint32_t s = 0x9E3779B9u * (uint32_t)(segment + 1);
+    s ^= s >> 15;
+    s *= 0x85EBCA6Bu;
+    s ^= s >> 13;
+    const int side = (int)((s >> 6) & 3);
+    return (WalkInput){.fwd = (s & 3) ? 1.0f : 0.5f, .turn = ((float)((s >> 2) & 15) / 7.5f - 1.0f) * 0.6f,
+                       .side = side == 1 ? 1.0f : side == 2 ? -1.0f : 0.0f, .run = ((s >> 8) & 1) != 0};
+}
+
+// One frame of the scripted walk; true when it has ended
+static bool walk_script_frame(Scene *scene) {
+    for (int n = 0; n < WALK_STEPS_PER_FRAME; n++) {
+        if (walk_part >= (int)ARRAY_LEN(walk_script) + WALK_WANDER_STEPS) return true;
+        WalkInput in;
+        int part_steps;
+        if (walk_part < (int)ARRAY_LEN(walk_script)) {
+            const WalkScriptPart *p = &walk_script[walk_part];
+            in = (WalkInput){.fwd = p->fwd, .turn = p->turn, .side = p->side, .run = p->run};
+            part_steps = p->steps;
+        } else {                        // the wander: one step a "part"
+            in = wander_input((walk_part - (int)ARRAY_LEN(walk_script)) / WALK_WANDER_SEGMENT);
+            part_steps = 1;
+        }
+        move_camera(scene, &in, WALK_DT);
+        walk_steps++;
+        if (walk_steps % WALK_LOG_EVERY == 0)
+            debugf("VALLEY_WALK,%d,%.3f,%.3f,%.3f\n", walk_steps, (double)(eye.x / UNIT), (double)(-eye.z / UNIT),
+                   (double)(eye.y / UNIT));
+        if (++walk_part_step >= part_steps) {
+            walk_part++;
+            walk_part_step = 0;
+        }
+    }
+    return false;
 }
 
 static bool controller_touched(void) {
@@ -492,17 +580,26 @@ static void valley_init(Scene *scene) {
     relic_object = scene_add_object(scene, &SCENE_OBJECT(
         .mesh = &relic, .position = to_engine(relic_at), .scale = {RELIC_SCALE, RELIC_SCALE, RELIC_SCALE}));
     relic_time = 0.0f;
+    // The ground the camera walks on: the height field and what stands on it,
+    // in the scene's collision world for the walker. A failed load is an
+    // empty field: nothing to stand on, the walker stays where it is put
+    const HeightFieldLoadStatus hs = heightfield_load(&ground, TERRAIN_PATH);
+    ground_collider = collision_add_heightfield(&scene->collision, &ground, COLLISION_LAYER_ENV,
+                                                COLLISION_LAYER_ALL, NULL);
+    (void)hs;                           // debugf is compiled out in release
 
     debugf("VALLEY_META,parts=%d,materials=%d,triangles=%d,file=%d,cull=%d,lod=%d,aa=%d,dither=%d,lit=%d,"
-           "hold_release=%d,heap=%d,heap_scene=%d\n",
+           "hold_release=%d,terrain=%s,terrain_bytes=%u,posts=%u,boxes=%u,heap=%d,heap_scene=%d\n",
            valley.parts, valley.materials, (int)valley.triangles, (int)valley.file_bytes, VALLEY_CULL, opt_lod,
-           opt_aa, opt_dither, opt_lit, engine_hold_release_enabled(), heap_used(), heap_used() - heap0);
+           opt_aa, opt_dither, opt_lit, engine_hold_release_enabled(), heightfield_load_status_name(hs),
+           (unsigned)heightfield_bytes(&ground), ground.post_count, ground.box_count, heap_used(), heap_used() - heap0);
     elapsed = 0.0f;
     free_log = 0.0f;
     hud_changed = true;
     hud_fps = 0.0f;
     hud_fps_ticks = 0;
     walker_placed = false;
+    walk_part = -1;
     if (boot_tour) {                    // make VALLEY=1: the views measured first
         boot_tour = false;
         debugf("VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms,parts,triangles\n");
@@ -515,9 +612,22 @@ static void valley_init(Scene *scene) {
     }
 }
 
-// The boot tour: each view settled, measured, written as a VALLEY row and pictured
+// The boot tour: each view settled, measured, written as a VALLEY row and
+// pictured; then the scripted walk
 static void tour_update(Scene *scene) {
     if (elapsed < SETTLE_S) return;
+    if (walk_part >= 0) {
+        if (!walk_script_frame(scene)) return;
+        debugf("VALLEY_WALK,END,%d,%.3f,%.3f,%.3f\n", walk_steps, (double)(eye.x / UNIT), (double)(-eye.z / UNIT),
+               (double)(eye.y / UNIT));
+        remote_screenshot("walk_end");
+        debugf("VALLEY,END,%d\n", VIEW_COUNT);
+        walk_part = -1;
+        tour_done = true;
+        mode = MODE_ROUND;
+        show_view(scene, 0);
+        return;
+    }
     view_frames++;
     if (!measuring) {
         if (view_frames < VIEW_SETTLE) return;
@@ -541,10 +651,11 @@ static void tour_update(Scene *scene) {
     if (view + 1 < VIEW_COUNT) {
         show_view(scene, view + 1);
     } else {
-        debugf("VALLEY,END,%d\n", VIEW_COUNT);
-        tour_done = true;
-        mode = MODE_ROUND;
-        show_view(scene, 0);
+        // The views are done: the scripted walk from the mouth
+        debugf("VALLEY_WALK_HDR,step,x,y,eye_z\n");
+        place_walker();
+        walk_part = walk_part_step = walk_steps = 0;
+        model_scenery_reset_levels(&scenery);
     }
 }
 
@@ -595,9 +706,12 @@ static void valley_update(Scene *scene, float dt) {
         free_log = 0.0f;
         RspSpanStats span;
         engine_rsp_span(&span);
-        debugf("VALLEY_FREE,%s,%.1f,%.1f,%.1f,%.2f,%.2f,%d,%d\n", mode == MODE_WALK ? "walk" : "fly",
-               (double)(eye.x / UNIT), (double)(-eye.z / UNIT), (double)(eye.y / UNIT),
-               (double)span.avg_us / 1000.0, (double)profiler_rdp_get()->busy_ms, drawn_parts, drawn_triangles);
+        HeightFieldSample g = {0};      // the ground under the camera: its height and slope
+        heightfield_sample(&ground, eye.x, eye.z, &g);
+        debugf("VALLEY_FREE,%s,%.1f,%.1f,%.1f,%.2f,%.2f,%d,%d,ground=%.2f,slope=%.2f\n",
+               mode == MODE_WALK ? "walk" : "fly", (double)(eye.x / UNIT), (double)(-eye.z / UNIT),
+               (double)(eye.y / UNIT), (double)span.avg_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
+               drawn_parts, drawn_triangles, (double)(g.height / UNIT), (double)g.slope);
     }
 }
 
@@ -647,6 +761,9 @@ static void valley_cleanup(Scene *scene) {
     mesh_cleanup(&relic);
     mesh_textures_free(&relic_tex);
     relic_object = -1;
+    collision_remove(&scene->collision, ground_collider);   // before the field it points at
+    ground_collider = -1;
+    heightfield_free(&ground);
     for (int p = 0; p < ACTION_PLAYERS; p++) action_pop_context(p, &valley_ctx);
 }
 

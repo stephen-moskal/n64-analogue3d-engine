@@ -15,12 +15,15 @@
 CC      ?= gcc
 SRC     := ../../src
 BUILD   := build
-CFLAGS  := -std=gnu17 -Wall -Werror -O1 -g -I shim -I $(SRC) -I . -I $(BUILD) -DENGINE_STATS=1
+CFLAGS  := -std=gnu17 -Wall -Werror -O1 -g -I shim -I $(SRC) -I . -I $(BUILD) -DENGINE_STATS=1 -DHEIGHTFIELD_TEST_HOOKS
 LDLIBS  := -lm
 
 ENGINE_SRCS := \
 	$(SRC)/audio/snd_mix.c \
 	$(SRC)/collision/collision.c \
+	$(SRC)/collision/heightfield.c \
+	$(SRC)/collision/heightfield_load.c \
+	$(SRC)/collision/walker.c \
 	$(SRC)/debug/debug_menu_items.c \
 	$(SRC)/debug/frametime.c \
 	$(SRC)/debug/stats.c \
@@ -137,6 +140,14 @@ $(ANIM_FIXTURES): $(BUILD)/anim/%.anim: data/%.json $(ANIM_DEPS)
 	@mkdir -p $(dir $@)
 	python3 $(ANIM_TOOL) --assets ../../assets $< -o $@
 
+# The height field tests load files built by the real tool from the fixtures
+# data/test_hf_*.json (Blender units, MODEL_SCALE 64)
+HF_TOOL     := ../../tools/heightfield_build.py
+HF_FIXTURES := $(patsubst data/%.json,$(BUILD)/terrain/%.hf,$(wildcard data/test_hf_*.json))
+$(HF_FIXTURES): $(BUILD)/terrain/%.hf: data/%.json $(HF_TOOL) $(SRC)/collision/heightfield.h
+	@mkdir -p $(dir $@)
+	python3 $(HF_TOOL) $< -o $@ --scale 64
+
 # The light-probe tests load LPB1 sets built by the real tool from the
 # fixtures data/test_probe_*.json
 PROBE_TOOL     := ../../tools/probe_build.py
@@ -145,7 +156,7 @@ $(PROBE_FIXTURES): $(BUILD)/probe/%.lpb: data/%.json $(PROBE_TOOL) $(SRC)/render
 	@mkdir -p $(dir $@)
 	python3 $(PROBE_TOOL) $< -o $@
 
-run: $(BUILD)/run_tests $(DIALOG_BANK) $(MESH_SHAPES) $(MESH_FIXTURES) $(ANIM_SHEETS) $(ANIM_FIXTURES) $(PROBE_FIXTURES) \
+run: $(BUILD)/run_tests $(DIALOG_BANK) $(MESH_SHAPES) $(MESH_FIXTURES) $(ANIM_SHEETS) $(ANIM_FIXTURES) $(PROBE_FIXTURES) $(HF_FIXTURES) \
 		| $(MESH_DUMP)
 	./$(BUILD)/run_tests
 

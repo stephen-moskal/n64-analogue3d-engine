@@ -400,6 +400,12 @@ ifneq ($(BENCH_T3D_LONG),0)
 CFLAGS += -DBENCH_T3D_LONG=$(BENCH_T3D_LONG) -DBENCH_MEASURE_FRAMES=1800
 endif
 endif
+# Bench = Terrain (Phase 4 H1) exists only in a boot benchmark that runs it
+# (ENGINE_BENCH_TERRAIN): every other build of the demo links none of the
+# height field's code through it (src/scenes/bench_terrain.c)
+ifneq ($(filter TERRAIN,$(BENCH_KINDS)),)
+CFLAGS += -DENGINE_BENCH_TERRAIN=1
+endif
 endif
 
 # Sources. The demo: every src/*.c and src/*/*.c (one directory level deep),
@@ -509,6 +515,14 @@ assets_dialog      = $(addprefix $(GAME_FS)/dialog/,$(notdir $(assets_dialog_jso
 assets_mesh_json = $(wildcard $(GAME_ASSETS)/meshes/*.json)
 assets_mesh      = $(addprefix $(GAME_FS)/meshes/,$(notdir $(assets_mesh_json:%.json=%.mesh)))
 
+# Terrain: <assets>/terrain/*.json -> <fs>/terrain/*.hf (tools/heightfield_build.py,
+# the HFD1 format; docs/TERRAIN.md), loaded with
+# heightfield_load("rom:/terrain/<name>.hf"). A source in Blender units becomes
+# MODEL_SCALE engine units per unit, as the models do (a changed MODEL_SCALE
+# rebuilds every field: the stamp); the tool's limits come from heightfield.h.
+assets_terrain_json = $(wildcard $(GAME_ASSETS)/terrain/*.json)
+assets_terrain      = $(addprefix $(GAME_FS)/terrain/,$(notdir $(assets_terrain_json:%.json=%.hf)))
+
 # Animated sprite sheets: <assets>/anim/*.json -> <fs>/anim/*.anim
 # (tools/anim_build.py, the ANM1 format; docs/SPRITE_ANIM.md), loaded with
 # anim_sheet_load("rom:/anim/<name>.anim"). The sheet's image is an ordinary
@@ -612,6 +626,22 @@ $(GAME_FS)/meshes/%.mesh: $(GAME_ASSETS)/meshes/%.json tools/mesh_build.py src/r
 	@echo "    [MESH] $@"
 	@python3 tools/mesh_build.py "$<" -o $@ --assets $(GAME_ASSETS)
 
+# A limit raised with -DHEIGHTFIELD_MAX_*=N in CFLAGS (a game's game.mk) is
+# handed to the tool too, so it accepts what the loader will.
+TERRAIN_DEFINES := $(patsubst -D%,--define %,$(filter -DHEIGHTFIELD_%,$(CFLAGS)))
+ifneq ($(assets_terrain),)
+TERRAIN_STAMP := $(GAME_BUILD)/terrain.stamp
+TERRAIN_STAMP_TEXT := $(strip scale=$(MODEL_SCALE) $(TERRAIN_DEFINES))
+ifneq ($(file <$(TERRAIN_STAMP)),$(TERRAIN_STAMP_TEXT))
+$(shell mkdir -p $(GAME_BUILD))
+$(file >$(TERRAIN_STAMP),$(TERRAIN_STAMP_TEXT))
+endif
+endif
+$(GAME_FS)/terrain/%.hf: $(GAME_ASSETS)/terrain/%.json tools/heightfield_build.py src/collision/heightfield.h $(TERRAIN_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "    [TERRAIN] $@"
+	@python3 tools/heightfield_build.py "$<" -o $@ --scale $(MODEL_SCALE) $(TERRAIN_DEFINES)
+
 $(GAME_FS)/anim/%.anim: $(GAME_ASSETS)/anim/%.json tools/anim_build.py src/render/anim_sprite.h $(assets_png) $(assets_mksprite)
 	@mkdir -p $(dir $@)
 	@echo "    [ANIM] $@"
@@ -692,7 +722,7 @@ $(ENGINE_LD): $(N64_LIBDIR)/n64.ld $(HOT_TEXT_LD) $(HOT_DATA_LD) $(TAIL_LD) $(EN
 
 $(ROM_NAME).z64: $(BUILD_DIR)/$(ROM_NAME).dfs $(ROM_STAMP)
 
-$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) $(assets_anim) $(assets_probe) \
+$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) $(assets_anim) $(assets_probe) $(assets_terrain) \
                               $(assets_model) $(MODEL_CHECKED) $(debug_assets) $(OPTIONS_STAMP) | $(N64_MKDFS_ROOT)
 ifneq ($(BUILD)$(if $(assets_model),+models),release)
 	@mkdir -p $(dir $@)
@@ -737,7 +767,7 @@ rom_variants = $(foreach d,X -debug,$(foreach b,X -bench,$(foreach t,X -tour,$(f
 GAME_ROMS    = $(foreach v,$(rom_variants),$(GAME_ROM)$(subst X,,$(v)).z64)
 ifeq ($(GAME),demo)
 clean:
-	rm -rf build/debug build/debug-* build/release build/release-* build/t3d-fs $(GAME_ROMS) *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim filesystem/probes
+	rm -rf build/debug build/debug-* build/release build/release-* build/t3d-fs $(GAME_ROMS) *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim filesystem/probes filesystem/terrain
 else
 clean:
 	rm -rf $(GAME_BUILD) $(GAME_ROMS)

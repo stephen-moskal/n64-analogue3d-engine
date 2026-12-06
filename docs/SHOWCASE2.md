@@ -201,7 +201,7 @@ The measuring game now draws the art pass the way the finished scene will: the m
 | Start | the menu: the scene's options and the engine's Debug tab |
 | D-Left | a picture of the screen, sent to the PC |
 
-Walking follows the ground: `valley_art.py` writes the valley's heights on a one-unit grid, with the stairs as ramps, and the round things in the way (the 36 trunks, the lanterns, the gate's and the shrine's posts, the pedestal, the rocks) into `valley_ground.inc` (now `src/scenes/valley_ground.inc`). The walker is stopped by anything steeper than about 38 degrees (the walls, the stairs' cheeks, the upper slopes), slides along it, and is pushed around the obstacles; the stairs carry it up. While someone walks, the game logs where they are and what the frame costs there every two seconds (`VALLEY_FREE` rows).
+Walking follows the ground: `valley_art.py` writes the valley's heights on a one-unit grid, with the stairs as ramps, and the round things in the way (the 36 trunks, the lanterns, the gate's and the shrine's posts, the pedestal, the rocks) into `valley_ground.inc` (since H1 the height field `assets/terrain/valley.json`, walked with the engine's walker: [TERRAIN.md](TERRAIN.md)). The walker is stopped by anything steeper than about 38 degrees (the walls, the stairs' cheeks, the upper slopes), slides along it, and is pushed around the obstacles; the stairs carry it up. While someone walks, the game logs where they are and what the frame costs there every two seconds (`VALLEY_FREE` rows).
 
 **The Start menu** (added after the owner's first walk): Time of Day (Dusk, Day, Sunset, Night: the sky and the relic's light), Scenery Light ("Baked dusk", the vertex colours as authored, or "Time of day", the pass lighting the scenery with that time's sun), Anti-Aliasing, Dithering, Culling, Detail Levels, Debug Text (a line with the frame's three clocks and what was drawn), Frame Rate; and the engine's Debug tab with its overlay pages, the RDP validator and Reset Soak. The scenery's baked light is one time of day, dusk: with "Time of day" the sun of another hour is multiplied onto it, which shows the hour but is not that hour's bake. Baked light for more than one hour is art still to make.
 
@@ -215,7 +215,7 @@ This is a camera that walks, not a character: there is nobody to see, no jumping
 
 ## A scene of the demo (2026-12-05)
 
-The valley is no longer a game of its own. It is the demo's fifth scene, `src/scenes/valley_scene.c`, reached like the others: **Start → Debug → Scene = Valley**, with the usual fade, and back the same way to the Showcase, the Benchmark, the Viewer or the Legacy scene. It exists in builds with Tiny3D (`libdragon make T3D=1` → `engine-debug-t3d.z64`); a build without Tiny3D is the demo as it was, without the scene, its option rows or its code. The measuring game of the sections above (`examples/valley`) is retired; its model, textures, Blender script and ground table moved into the demo (`assets/models/valley_art.glb`, `assets/valley_*.png`, `assets/blender/valley_art.py`, `src/scenes/valley_ground.inc`).
+The valley is no longer a game of its own. It is the demo's fifth scene, `src/scenes/valley_scene.c`, reached like the others: **Start → Debug → Scene = Valley**, with the usual fade, and back the same way to the Showcase, the Benchmark, the Viewer or the Legacy scene. It exists in builds with Tiny3D (`libdragon make T3D=1` → `engine-debug-t3d.z64`); a build without Tiny3D is the demo as it was, without the scene, its option rows or its code. The measuring game of the sections above (`examples/valley`) is retired; its model, textures, Blender script and ground table moved into the demo (`assets/models/valley_art.glb`, `assets/valley_*.png`, `assets/blender/valley_art.py`, `src/scenes/valley_ground.inc`, which H1 replaced with `assets/terrain/valley.json`).
 
 **It is written on the engine's API**, not by hand: the model is loaded with `model_load()`, and each frame the scene culls its 68 parts by their bounds, picks each pine grove's and lantern row's level of detail, and hands the list to `model_draw_part_list()`, which sets a material only when it changes ([MODELS.md](MODELS.md)). The scene's own code for the model is the part table and that loop, about sixty lines.
 
@@ -272,7 +272,7 @@ Frame order, as [RENDER_PATHS.md](RENDER_PATHS.md) prescribes: sky, Z clear, one
 
 ## What is not in it
 
-- No character and no engine collision with the ground (Phase 5). Since 2026-12-05 the camera walks on the scene's own height table (above).
+- No character (Phase 5). The camera walks on the engine's height field and walker ([TERRAIN.md](TERRAIN.md), since H1; from 2026-12-05 until then on a height table of the scene's own); the engine has no collision against the model's triangles (T5b).
 - No water (decided with the theme).
 - No point lights at run time, no translucent surfaces, no anti-aliasing, no colour-grade pass: the budget above has no room for them.
 - No second time of day at first: dusk only. A second one is a second set of baked vertex colours and can be added in E2 if the heap allows.

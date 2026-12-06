@@ -80,6 +80,15 @@ Sprite sheets are described in JSON (clips, frame times, events) and played by a
 | ![Benchmark step: rows of animated billboards from four sprite sheets: blue crystals, flames, sparkles and numbered tiles](docs/images/sprites-billboards.png) | ![Benchmark step: four emitters of large textured particles, each a flame frame](docs/images/sprites-particles.png) |
 | **64 animated billboards of four sheets**: four texture uploads a frame, and each billboard costs what a static one costs (85–108 µs) | **Textured particles**: 23 µs each against 14 µs for a flat one, tinted and faded like flat particles |
 
+### Terrain: ground with a shape
+
+A height field made from a Blender scene's ground (a ray cast down at every grid point) and loaded from the ROM: physics bodies rest on it, the camera's collision keeps out of it, and the engine's walker climbs what it may, refuses what is too steep and slides along posts and walls standing on it ([TERRAIN.md](docs/TERRAIN.md)). The shrine valley walks on one; the terrain example (`make GAME=examples/terrain`) shows a ball rolling into a bowl and a walker at a ridge, and checks itself unattended with `TOUR=1`.
+
+| |
+|---|
+| ![The terrain example in ares: the field's grid drawn around the walker, green where it may walk and red up a ridge too steep for it, white normals, two posts marked in yellow](docs/images/terrain-example-grid-ares.png) |
+| **The field's debug drawing** (ares): green edges walkable, red too steep, normals in white, the posts in yellow; the walker has slid along the ridge's foot |
+
 ### Menus and text
 
 | | |
@@ -94,11 +103,11 @@ Sprite sheets are described in JSON (clips, frame times, events) and played by a
 | ![Profiler overlay page: CPU time per engine stage in milliseconds with budget bars](docs/images/overlay-profiler.png) | ![Frame-time overlay page: FPS, 1 % low, presented frames, input lag and a loop-time histogram](docs/images/overlay-frame-time.png) |
 | **Profiler page**: per-stage CPU time against the 16.7 ms budget | **Frame page**: what reached the screen, late frames, measured input lag |
 | ![Input overlay page: four controller ports with live buttons and sticks, read timing, each player's context stack](docs/images/overlay-input.png) | ![Benchmark step: 64 flat-shaded pillars in a grid, the step label at the bottom](docs/images/benchmark-objects.png) |
-| **Input page**: four ports live, controller-read timing, each player's action contexts | **Benchmark scene**: 23 kinds of measured stress steps, CSV rows over USB, compared between builds by a script |
+| **Input page**: four ports live, controller-read timing, each player's action contexts | **Benchmark scene**: 24 kinds of measured stress steps, CSV rows over USB, compared between builds by a script |
 | ![Mesh viewer showing the stone arch from Blender with its vertex, triangle and group counts, load time, heap, geometry block and draw time](docs/images/viewer-arch.png) | ![Mesh viewer showing the relic cube: a textured face in a smooth bronze frame, with its counts and costs](docs/images/viewer-relic.png) |
 | **Mesh viewer**: look at a mesh before it goes into a scene: counts, load time, heap, cache placement, draw time | **Every runtime mesh in the ROM**, with its textures resolved by the engine |
 
-Also: **the three clocks of a frame**: CPU work from the profiler, the RDP's busy time from its counters, and the RSP's time per frame from the engine's own RSP span (a syncpoint before and after each frame's commands, timed in an SP interrupt; debug builds, `engine_rsp_span()` for a game), with Bench = T3D putting the CPU path and Tiny3D side by side on all three ([RENDER_PATHS.md](docs/RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 11,738 host unit checks; CI that builds both ROMs, the three example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
+Also: **the three clocks of a frame**: CPU work from the profiler, the RDP's busy time from its counters, and the RSP's time per frame from the engine's own RSP span (a syncpoint before and after each frame's commands, timed in an SP interrupt; debug builds, `engine_rsp_span()` for a game), with Bench = T3D putting the CPU path and Tiny3D side by side on all three ([RENDER_PATHS.md](docs/RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 12,442 host unit checks; CI that builds both ROMs, the four example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
 
 ## Start Your Own Game
 
@@ -218,12 +227,13 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 | **Physics** | Semi-fixed timestep, gravity, bounce, impulse, ground detection, resting contact, kinematic bodies | [PHYSICS.md](docs/PHYSICS.md) |
 | **Audio** | Crossfading music, 8 prioritised SFX voices, positional sound, master/music/SFX volumes | [AUDIO.md](docs/AUDIO.md) |
 | **Collision** | Sphere and AABB colliders, raycasting, layers, camera pushout | [COLLISION.md](docs/COLLISION.md) |
+| **Terrain** | Height fields made from a Blender scene's ground (a ray cast down per grid point) and loaded from the ROM: height, normal and slope under a point, exact rays on the bilinear surface, holes, posts and walls standing on it (past the 64 colliders), a collider kind physics bodies rest on and the camera keeps out of; a walker that climbs what it may and slides along what it may not; Bench = Terrain | [TERRAIN.md](docs/TERRAIN.md) |
 | **Scene** | Objects that own their collider and physics body, flags, update/draw callbacks (or a mesh the engine draws), transitions, soft reset; engine state (fog, sky, grade, panorama, floor colours ...) reset for each scene unless it inherits it | [SCENE_SYSTEM.md](docs/SCENE_SYSTEM.md) |
 | **Input & Actions** | 4 players on any port; layered action contexts (consume, modal); buttons, chords, stick directions and analog axes with deadzones and curves; repeat, held time, rumble, hot-plug; input read at the lowest-latency point of the frame and measured | [INPUT.md](docs/INPUT.md) |
 | **UI** | Three styles, cached text layers, HUD panels, tabbed menu (model + view), text box; the Start-menu driver every menu scene uses (`src/ui/menu_driver.c`: the game passes its menu and its sounds) | [UI.md](docs/UI.md), [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Settings** | Options from a game's own table: choices and values side by side, typed accessors, change tracking, remappable controls; the engine's own options (frame rate, latency, display, volumes) in one call (the demo's table is `src/scenes/game_settings.c`) | [MENU_SYSTEM.md](docs/MENU_SYSTEM.md) |
 | **Dialog** | Conversations in JSON compiled at build time; events, conditions, variables, choices | [DIALOG.md](docs/DIALOG.md) |
-| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene (23 kinds + All); mesh viewer; screenshot tour; remote restart and pictures from the console (SC64, debug ROMs); host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md), [VIEWER.md](docs/VIEWER.md) |
+| **Developer tools** | Debug menu tab; overlay pages (stats, profiler, memory, frame time, RSP/RDP, input); CSV export over USB; RDP validator and capture; crash test; Reset Soak and Menu Sweep; benchmark scene (24 kinds + All); mesh viewer; screenshot tour; remote restart and pictures from the console (SC64, debug ROMs); host unit tests; CI with ROM/RAM budgets and cache-layout checks | [DEBUGGING.md](docs/DEBUGGING.md), [PROFILING.md](docs/PROFILING.md), [BENCHMARKS.md](docs/BENCHMARKS.md), [VIEWER.md](docs/VIEWER.md) |
 
 ## The Scenes in the ROM
 
@@ -282,6 +292,7 @@ libdragon make GAME=examples/minimal # -> minimal-debug.z64: the minimal example
 libdragon make GAME=examples/t3d     # -> t3d-debug.z64: the Tiny3D example (docs/RENDER_PATHS.md)
 libdragon make GAME=examples/lighting   # -> lighting-debug.z64: baked light and light probes (docs/LIGHTING.md)
 libdragon make GAME=examples/materials TOUR=1   # -> materials-debug-tour.z64: every Tiny3D material class pictured and measured (docs/MATERIALS.md)
+libdragon make GAME=examples/terrain # -> terrain-debug.z64: the terrain example (docs/TERRAIN.md); TOUR=1 checks itself
 
 ares .\engine-debug.z64                # emulator      (macOS: open -a ares engine-debug.z64)
 sc64deployer upload .\engine-debug.z64 # cart, then power on / reset the console
@@ -349,13 +360,13 @@ n64-analogue3d-engine/
 │   │                          # owner) + texture_fx / material_fx (material effects: scroll, detail, mip levels)
 │   │                          # billboard; particle + particle_draw; anim_sprite (sprite-sheet player), anim_texture (a sheet with its image)
 │   ├── input/                 # pad (controller state per port), action (players, contexts, bindings), input (the core)
-│   ├── collision/             # Sphere/AABB colliders, raycasting, layers
+│   ├── collision/             # Sphere/AABB colliders, raycasting, layers; height fields and the walker (terrain)
 │   ├── physics/               # Bodies: gravity, bounce, impulse, ground detection
 │   ├── scene/                 # Scene lifecycle, manager, transitions, soft reset; scene_objects.c; scene_reset.c
 │   │                          # (the engine state every scene starts from)
 │   ├── scenes/                # The demo game's scenes:
 │   │   ├── showcase_scene.c/h, showcase_view.c/h      # the Showcase and its pure logic
-│   │   ├── valley_scene.c/h, valley_ground.inc        # the Valley (Tiny3D builds): a large model culled by part, a walking camera
+│   │   ├── valley_scene.c/h                           # the Valley (Tiny3D builds): a large model culled by part, a camera walking on a height field
 │   │   ├── demo_scene.c/h + demo_controls, demo_lod,  # the Legacy scene, its controls, LOD, animated lights,
 │   │   │   demo_light_anim, demo_sky, demo_water,     #   sky options, the pond and path (material effects),
 │   │   │   demo_tour                                  #   and the screenshot tour (make TOUR=1)
@@ -374,6 +385,7 @@ n64-analogue3d-engine/
 ├── examples/t3d/              # The Tiny3D example game: both render paths in one scene (make GAME=examples/t3d)
 ├── examples/lighting/         # The lighting example game: a baked courtyard, movers lit by light probes (make GAME=examples/lighting)
 ├── examples/materials/        # Every Tiny3D material class in a gallery, measured by its tour (make GAME=examples/materials)
+├── examples/terrain/          # The terrain example game: a field from Blender, a rolling ball, a walker (make GAME=examples/terrain)
 ├── external/tiny3d/           # Tiny3D submodule (MIT, pinned by commit), built by tools/t3d_build.sh
 ├── tests/host/                # Host unit tests + libdragon shim (make -C tests/host run)
 ├── tools/                     # ci_build.sh, wt.sh (worktrees); mesh_build.py, anim_build.py, dialog_build.py,
@@ -462,6 +474,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Audio](docs/AUDIO.md) | Sound module, sound bank, encodings, poll point and measured cost |
 | [Camera System](docs/CAMERA.md) | Orbital camera, coordinate system, math library, frustum culling |
 | [Collision System](docs/COLLISION.md) | Colliders, raycasting, layers, overlap queries |
+| [Terrain](docs/TERRAIN.md) | Height fields from Blender, their queries, the collider and physics on them, the walker, the example game |
 | [Physics System](docs/PHYSICS.md) | Gravity, bounce, impulse, semi-fixed timestep, body presets |
 | [Scene System](docs/SCENE_SYSTEM.md) | Lifecycle, scene manager, objects with colliders and bodies, transitions, soft reset |
 | [Input System](docs/INPUT.md) | Pads, players, action contexts and bindings, analog processing, rumble, latency |

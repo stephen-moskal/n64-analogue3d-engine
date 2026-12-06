@@ -1,6 +1,6 @@
 # Collision Detection
 
-A layer-based collision system supporting sphere and AABB colliders, overlap queries, and raycasting. Runs entirely on the CPU.
+A layer-based collision system supporting sphere, AABB and height-field colliders, overlap queries, and raycasting. Runs entirely on the CPU. Terrain (height fields, the walker) has a page of its own: [TERRAIN.md](TERRAIN.md).
 
 ## Quick start
 
@@ -86,6 +86,17 @@ typedef struct {
 ```
 
 Defined by min/max corners. Ideal for walls, floors, platforms, and rectangular regions.
+
+### Height field (Phase 4 H1)
+
+```c
+int collision_add_heightfield(CollisionWorld *world, const HeightField *hf,
+                              uint16_t layer, uint16_t mask, void *userdata);
+```
+
+Terrain: a grid of heights loaded from the ROM, with the posts and boxes that stand on it ([TERRAIN.md](TERRAIN.md)). The collider points at the caller's `HeightField`, which must outlive it; it is static and does not move (`collision_update_*()` leave it alone, `scene_object_set_collider()` refuses a field's handle and logs once, `scene_sync_colliders()` skips it). Raycasts hit its surface and solids, `collision_test_all()` and `collision_overlap_sphere()` test spheres against it (against boxes and other fields nothing is reported), physics bodies rest on it and the camera's collision keeps out of it. Its broadphase box reaches far below the surface: everything under the ground is solid. The box is computed when the field is registered: after changing the field's `edge`, call `collision_update_heightfield(world, handle)`.
+
+It is an **external** kind: `Collider.shape.external` holds a pointer to the shape and a `ColliderShapeOps` (its ray and sphere tests), so `Collider` keeps its 64 bytes and a game that registers none links none of its code. A new kind adds a `COLLIDER_*` value after `COLLIDER_HEIGHTFIELD` and calls `collision_add_external(world, type, data, &ops, bounds, layer, mask, userdata)`; a call without the shape or without both tests is refused (-1, logged once).
 
 ## Collision Layers
 
@@ -189,6 +200,12 @@ int collision_add_sphere(CollisionWorld *world, vec3_t center, float radius,
                          uint16_t layer, uint16_t mask, void *userdata);
 int collision_add_aabb(CollisionWorld *world, vec3_t min, vec3_t max,
                        uint16_t layer, uint16_t mask, void *userdata);
+// A height field (collision/heightfield.h) and the external kinds' common add
+int collision_add_heightfield(CollisionWorld *world, const HeightField *hf,
+                              uint16_t layer, uint16_t mask, void *userdata);
+int collision_add_external(CollisionWorld *world, ColliderType type, const void *data,
+                           const ColliderShapeOps *ops, ColliderAABB bounds,
+                           uint16_t layer, uint16_t mask, void *userdata);
 
 // Remove and configure
 void collision_remove(CollisionWorld *world, int handle);

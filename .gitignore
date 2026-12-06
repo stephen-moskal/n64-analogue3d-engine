@@ -19,6 +19,7 @@ filesystem/dialog/
 filesystem/meshes/
 filesystem/anim/
 filesystem/probes/
+filesystem/terrain/
 
 # libdragon submodule working tree (the gitlink itself stays tracked)
 libdragon/

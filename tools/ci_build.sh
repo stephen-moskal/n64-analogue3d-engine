@@ -43,11 +43,13 @@ python3 tools/sheet_halve.py --selftest
 python3 tools/png_scale.py --selftest
 python3 tools/layout_twin.py --selftest
 python3 tools/model_check.py --selftest      # every rule of the Tiny3D model check, a bad .glb per rule
+python3 tools/heightfield_build.py --selftest   # the height field source's rules and the HFD1 layout
 python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py assets/blender/valley_art.py examples/materials/assets/blender/gallery.py tools/blender_bake_light.py examples/lighting/assets/blender/room.py
+python3 -m py_compile tools/blender_heightfield.py examples/terrain/assets/blender/hills.py
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame without the wait after it (D48)
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
-python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md docs/LARGE_SCENES.md docs/LIGHTING.md docs/MATERIALS.md README.md   # their quotes are the examples' code
+python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md docs/LARGE_SCENES.md docs/LIGHTING.md docs/MATERIALS.md docs/TERRAIN.md README.md   # their quotes are the examples' code
 # The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the
 # functions the module's public headers declare (MODEL_API_HEADERS: model.h,
 # the headers it includes for a game, and the headers a game includes beside
@@ -83,6 +85,15 @@ t_minimal=$SECONDS
 build_rom GAME=$MINIMAL BUILD=debug
 build_rom GAME=$MINIMAL BUILD=release
 echo "minimal game: both ROMs in $((SECONDS - t_minimal)) s"
+echo "::endgroup::"
+
+# The terrain example (docs/TERRAIN.md): a height field built from its
+# committed JSON, drawn by the CPU path, walked on and rolled on; both variants
+TERRAIN_EXAMPLE=examples/terrain
+echo "::group::Terrain example game ($TERRAIN_EXAMPLE)"
+build_rom GAME=$TERRAIN_EXAMPLE BUILD=debug
+build_rom GAME=$TERRAIN_EXAMPLE BUILD=release
+test -s build/games/terrain/filesystem/terrain/hills.hf
 echo "::endgroup::"
 
 # Tiny3D, the optional second render path (docs/RENDER_PATHS.md): the
@@ -139,6 +150,7 @@ echo "::endgroup::"
 echo "::group::Engine/game boundary (objects)"
 bash tools/check_boundary.sh build/debug      # nor uses or names its symbols
 bash tools/check_boundary.sh build/games/minimal/debug --game-objects game
+bash tools/check_boundary.sh build/games/terrain/debug --game-objects game
 bash tools/check_boundary.sh build/debug-t3dkeep
 bash tools/check_boundary.sh build/games/t3d/debug --game-objects game
 bash tools/check_boundary.sh build/games/lighting/debug --game-objects game
@@ -168,6 +180,9 @@ python3 tools/rom_budget.py --rom lighting.z64 --elf build/games/lighting/releas
 printf 'materials example: '
 python3 tools/rom_budget.py --rom materials.z64 --elf build/games/materials/release/materials.elf \
     --max-rom-kb 4096 --max-ram-kb 1024
+printf 'terrain example: '
+python3 tools/rom_budget.py --rom terrain.z64 --elf build/games/terrain/release/terrain.elf \
+    --max-rom-kb 4096 --max-ram-kb 1024
 echo "::endgroup::"
 
 echo "::group::Hot text (I-cache layout)"
@@ -187,6 +202,10 @@ echo "::group::Hot text and data of the minimal game"
 for elf in build/games/minimal/debug/minimal-debug.elf build/games/minimal/release/minimal.elf; do
     HOT_GAME_FILE=$MINIMAL/hot_game.py python3 tools/hot_text.py "$elf"
     HOT_GAME_FILE=$MINIMAL/hot_game.py python3 tools/hot_data.py "$elf"
+done
+for elf in build/games/terrain/debug/terrain-debug.elf build/games/terrain/release/terrain.elf; do
+    HOT_GAME_FILE=$TERRAIN_EXAMPLE/hot_game.py python3 tools/hot_text.py "$elf"
+    HOT_GAME_FILE=$TERRAIN_EXAMPLE/hot_game.py python3 tools/hot_data.py "$elf"
 done
 echo "::endgroup::"
 

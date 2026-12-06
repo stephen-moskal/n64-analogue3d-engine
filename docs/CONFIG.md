@@ -202,6 +202,19 @@ What probes are for, the bake and the API: [LIGHTING.md](LIGHTING.md#light-probe
 
 Collision layers are the bits of a 16-bit mask (`COLLISION_LAYER_DEFAULT`, `_ENV`, `_ALL` in `collision.h:12-14`): 16 layers, fixed by the type.
 
+Height fields and the walker (Phase 4 H1, [TERRAIN.md](TERRAIN.md)): the limits are `#ifndef` (change them with `-D` in a game's `CFLAGS` and a clean build: `tools/heightfield_build.py` reads the same header and the Makefile hands it every `-DHEIGHTFIELD_*` of `CFLAGS` as `--define`, so the build's files follow), a field's spacing, height step, origin and edge rule are the file's or the `HeightFieldDef`'s, and the walker's limits are a `WalkerDef` per walker.
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `HEIGHTFIELD_MAX_SIDE` | `1024` | `src/collision/heightfield.h` | samples along a side (2 at least); the file stores 16 bits | **safe** up to 65,535 |
+| `HEIGHTFIELD_MAX_SAMPLES` | `65536` | `src/collision/heightfield.h` | samples per field: 2 B each of heap while loaded; the loader refuses a bigger file before allocating | **safe** |
+| `HEIGHTFIELD_MAX_POSTS` | `1024` | `src/collision/heightfield.h` | posts a field carries: 20 B each of heap; each costs the walker and every ray a test | **safe** |
+| `HEIGHTFIELD_MAX_BOXES` | `256` | `src/collision/heightfield.h` | boxes a field carries: 24 B each | **safe** |
+| `HEIGHTFIELD_FAR` | `1e9f` | `src/collision/heightfield.h` | how far below the surface a field's collider box reaches (and a clamped field's sideways) | leave it |
+| `WALKER_MIN_STEP` | `0.001f` | `src/collision/walker.h` | a step shorter than this is no move | leave it |
+| `WALKER_MAX_SUBSTEPS` | `8` | `src/collision/walker.h` | the most sub-steps one `walker_move()` is cut into (`WalkerDef.max_step`): a bound on a call's cost; past it the sub-steps grow longer than `max_step` and a thin obstacle can be passed | **safe**: each costs what a step does |
+| `HEIGHTFIELD_DEBUG_MAX_CELLS` | `6` | `src/debug/heightfield_debug.h` | the debug drawing's window, cells each way: about 96 KB of every frame queue at 6 | **safe**; larger grows the queues (TERRAIN.md "Seeing the field") |
+
 ### Input (`src/input/`)
 
 | Limit | Value | Where | What it sizes (memory per unit) | Change |
@@ -370,6 +383,9 @@ A struct a game fills in should do something visible when it is left at its defa
 | `ParticleEmitterDef` | `PARTICLE_EMITTER_DEF_DEFAULT`, `PARTICLE_EMITTER_DEF(...)` (`particle.h`) | white additive puffs, 10 per burst and 10/s, ~1 s, size 6 → 2; flat (no `sheet`) | spawns nothing; its particles would die at once, invisible |
 | `BillboardData` | `BILLBOARD_DATA_DEFAULT`, `BILLBOARD_DATA(...)`, `BILLBOARD_DATA_DEFAULT_FIELDS` (`billboard.h`, Phase 3 S7b) | spherical, 50 × 50, white tint, no texture (`TEX_SLOT_NONE`: drawn once a slot or an animation is named), no animation | slot 0, size 0: invisible |
 | `PhysicsBodyDef` | `PHYSICS_BODY_DEF_DEFAULT`, `PHYSICS_BODY_DEF(...)` (`physics.h:33-36`); the presets `PHYSICS_DEF_BALL` / `_HEAVY` / `_FLOATY` | mass 1, restitution 0.3, friction 0.5, damping 0.02, gravity 1, radius 20 | floats (gravity scale 0), radius 0 |
+| `HeightFieldDef` | `HEIGHTFIELD_DEF(...)` (`collision/heightfield.h`, Phase 4 H1) | 64 units between samples (a Blender unit), a height step of 1, base 0, no ground outside | refused by `heightfield_init()` (spacing 0): an empty field |
+| `WalkerDef` | `WALKER_DEF_DEFAULT`, `WALKER_DEF(...)` (`collision/walker.h`) | radius 20, height 112, step 16 (onto tops), slope 0.8 with a slack of 0.25 on the terrain, drop 32 (off tops), stops at ledges, slides along contours, never onto terrain steeper than the slope, the environment layer, 2 push-out passes, sub-steps of the radius (`max_step` 0) | mask 0: sees no ground, so never moves (and radius 0, no step, no slope, no push-out) |
+| `HeightFieldDebugOpts` | `HEIGHTFIELD_DEBUG_OPTS(...)` (`debug/heightfield_debug.h`) | 4 cells around the point (at most `HEIGHTFIELD_DEBUG_MAX_CELLS`), steep above 0.8, normals 24 long, solids drawn | one cell, nothing red, no normals or solids |
 | `MeshTexturesConfig` | `MESH_TEXTURES_CONFIG_DEFAULT`, `MESH_TEXTURES_CONFIG(...)`, `MESH_TEXTURES_CONFIG_DEFAULT_FIELDS` (`mesh_textures.h`); `mesh_textures_init(&t, NULL)` takes the defaults | `rom:/<name>.sprite`, slots 8–15, rows `MESH_TEX` | NULL strings take their defaults, but slots 0..0: one slot |
 | `AtmospherePreset` | a built-in: `atmosphere_get_preset(id)` | [LIGHTING.md](LIGHTING.md#presets) | fog and sky off, the grade off; its light hint all zero, which `atmosphere_preset_light()` / `scene_apply_atmosphere()` take as "keep the scene's sun and ambient" (not a black scene) |
 | `ModelPassOpts` (Tiny3D builds) | `MODEL_PASS_OPTS_DEFAULT`, `MODEL_PASS_OPTS(...)`, `MODEL_PASS_OPTS_DEFAULT_FIELDS` (`src/model/model_calc.h`); `model_pass_begin_ex(cam, light, NULL)` takes the defaults | the scene's fog and point lights bridged, no dithering, no anti-aliasing, back faces culled ([MODELS.md](MODELS.md#5-the-pass-and-its-options)) | no fog and no point lights, the rest the defaults: a valid pass that ignores the scene's fog and point lights |

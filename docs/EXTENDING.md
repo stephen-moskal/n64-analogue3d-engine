@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [terrain](#add-terrain-to-a-scene) · [something that walks on it](#make-something-walk-on-it) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -439,7 +439,7 @@ Gotchas:
 
 - **Budget the RDP first.** A scene drawn from model blocks has the CPU nearly idle; the RSP span is about the RDP's busy time plus 0.1 to 1.6 ms ([LARGE_SCENES.md](LARGE_SCENES.md#2-the-frame-on-three-clocks)).
 - **The parts of a two-material object share a name**: name every part of an object's plainer version `<name>_lod1` whatever its material, and the scenery switches them together.
-- **The engine has no terrain collision or shadows for models yet** (T5b, Phase 5): walking on the scenery is the scene's own height table, as the valley's `valley_ground.inc` ([LARGE_SCENES.md](LARGE_SCENES.md#5-what-the-engine-does-not-do-yet)).
+- **Walking on the scenery is a height field made from the same `.blend`** ([Add terrain to a scene](#add-terrain-to-a-scene), [TERRAIN.md](TERRAIN.md)); the engine has no collision against a model's triangles or shadows for models yet (T5b) ([LARGE_SCENES.md](LARGE_SCENES.md#5-what-the-engine-does-not-do-yet)).
 - **Judge on the console**, after the 15 s settle and with the RDP validator off: ares's RDP costs nothing.
 
 ---
@@ -1408,6 +1408,50 @@ Gotchas:
 
 - **Colours at run time** (a floor per level): `floor_set_colors(light, dark)` in the scene's `on_init`, no rebuild (Wave 5 WC8); the next scene starts from the game's colours again unless it sets `SCENE_INHERIT_FLOOR` ([LIGHTING.md](LIGHTING.md#the-floor)). The plane, the size and the tiles stay compile-time. Draw your own ground mesh instead of `floor_draw()` for anything else, and set `shadow.floor_y` to its height.
 - The defaults are the demo's world scale (a 1,000-unit floor at y = −100); the presets' fog distances and the panorama's haze range are scaled to it too ([LIGHTING.md](LIGHTING.md#the-panoramas-haze-range)).
+
+---
+
+## Add terrain to a scene
+
+**Files:** the ground's `.blend` (or the script that builds it, `<assets>/blender/`), `<assets>/terrain/<name>.json` (committed), the scene. No engine file. Background and the API: [TERRAIN.md](TERRAIN.md); the worked example: `examples/terrain/` (`make GAME=examples/terrain`).
+
+1. **Make the ground in Blender** (the model's own `.blend` when the scenery is a Tiny3D model, so the field fits it) and name its objects so a pattern finds them (`terrain*`). Name the things that stand in the way too: trunks and pillars (`pine_*_trunk`), walls (`wall_*`). A post is its object's bounding box, so name the trunk objects, not whole trees (a crown widens the post), or give every post one radius with `--post-radius`.
+2. **Cast the field:** `blender --background --factory-startup <file>.blend --python tools/blender_heightfield.py -- --ground "terrain*" --posts "pine_*" --boxes "wall_*" --spacing 1 --out <assets>/terrain/<name>.json` (add `--origin` and `--size` to choose the grid; one Blender unit between samples is the usual detail). Its `HEIGHTFIELD` row says the size, the holes and the solids. Commit the JSON.
+3. **Build:** nothing to add, the Makefile builds every `<assets>/terrain/*.json` into `rom:/terrain/<name>.hf`; a mistake in the source stops the build with its reason. A field larger than the limits needs `CFLAGS += -DHEIGHTFIELD_MAX_SAMPLES=...` (or `_SIDE`, `_POSTS`, `_BOXES`) in the game's `game.mk` and a clean build: the Makefile hands the same defines to the tool.
+4. **Load and register in `on_init`:** `heightfield_load(&field, "rom:/terrain/<name>.hf")` into a static `HeightField`, then `collision_add_heightfield(&scene->collision, &field, COLLISION_LAYER_ENV, COLLISION_LAYER_ALL, NULL)` and keep the handle. Physics bodies now rest on it, and `camera_set_collision(&scene->camera, &scene->collision, COLLISION_LAYER_ENV)` keeps the camera out of it.
+5. **Free in `on_cleanup`:** `collision_remove()` with the handle, then `heightfield_free()`.
+6. **Look at it:** `heightfield_debug_draw()` in `on_post_draw` (debug builds) draws its grid, its steep edges and its solids around a point; `heightfield_debug_describe()` makes a HUD line.
+
+Gotchas:
+
+- **The field is not drawn.** Draw the ground as a model or meshes from the same source; a mesh of the field's own triangles (the example's `terrain_mesh.c`) differs from the queries' bilinear surface by at most a quarter of a cell's twist.
+- **One height per point.** A bridge, an arch or a platform is a box collider (or a box in the field's solids) over it; a stair narrower than a cell is a ramp.
+- **More than 64 obstacles:** put them in the field (`--posts`, `--boxes`), not in the collision world, which holds 64 colliders.
+- **Bodies creep down slopes**: the physics has no static friction; a ball rests in a hollow or on the level ([TERRAIN.md](TERRAIN.md#the-collider-and-physics)).
+- **A field never follows an object:** `scene_object_set_collider()` refuses its handle. Changing its `edge` after registering it needs `collision_update_heightfield()`.
+- **Check `heightfield_load()`'s status** in a game: in a release build a refused file is an empty field with no log line.
+- **A static in your game named like one of the engine's pinned statics** (`grid`, `g_fog`, `view_camera` ...) is fine: the linker places each by its object file, and since 2026-12-06 `tools/hot_data.py` checks the one that lies in its pinned group and notes the other. A static FUNCTION in code you mark `MODEL_HOT` still needs a name no other function has (`tools/hot_text.py` goes by name and refuses the duplicate).
+
+---
+
+## Make something walk on it
+
+**Files:** the scene. Background: [TERRAIN.md](TERRAIN.md#walking).
+
+1. **Define the walker once**, from the defaults: `static const WalkerDef npc = WALKER_DEF(.radius = 24.0f, .height = 120.0f, .max_slope = 0.7f);` (engine units; one Blender unit is 64). Add `COLLISION_LAYER_DEFAULT` to `.mask` to keep it off objects whose colliders are on that layer, `.ledges = WALKER_LEDGE_STEP_OFF` to let it walk off edges, `.slide = WALKER_SLIDE_AXES` for grid-like movement, `.steep = WALKER_STEEP_ALONG_STEP` to let it cross and zig-zag up hills steeper than its slope.
+2. **Put it on the ground:** `walker_ground(&npc, &scene->collision, x, z, HEIGHTFIELD_FAR, &g)` gives the height to start at; keep the feet as a `vec3_t`.
+3. **Each frame in `on_update`**, the step it wants (its speed times `dt`, in the direction the stick or the AI chose): `walker_move(&npc, &scene->collision, feet, dx, dz, &r); feet = r.position;`. `r.hits` says what stopped or pushed it, `r.wall_normal` which way the wall faces, `r.grounded` whether it still stands.
+4. **Draw it at its feet** (an object's position, `feet.y` plus half its height for a mesh centred on its middle), and ease a camera's height toward the feet if steps should not jolt it.
+5. **Falling and jumping are yours:** with `WALKER_LEDGE_STEP_OFF`, when `r.grounded` is false move the feet down under gravity yourself until `walker_ground()` finds ground under them, then walk again.
+
+Gotchas:
+
+- **Keep `feet.y` at the last result's `ground_y`**: it is the height the next step's limits are measured from.
+- **`step_height` is for tops, `slope_slack` for the terrain**: a hill is climbed by its slope alone, a box or a stair by the step height. Keep the slack small (it counts per step: a slow walker's short steps would otherwise climb steeper than `max_slope`); a kerb in a height field is a steep ramp one cell wide, so make kerbs boxes.
+- **Long steps are cut into sub-steps** of at most `max_step` (default: the radius), up to `WALKER_MAX_SUBSTEPS` (8) per call, so a step up to 8 radii cannot pass through a thin wall; past that the walker can (it does not sweep): split a faster move into several calls. A step that leaves the ground does so at the first sub-step where it can.
+- **`WALKER_UNRESOLVED`**: the body could not be pushed out of everything (a gap narrower than it): the feet stayed where that step began. A game that wedges walkers between moving things can nudge them or ignore it.
+- **Trigger colliders** are not ground and not in the way: test them with `collision_test_all()` as before.
+- **Cost** grows with every collider and solid in the mask; Bench = Terrain's `walker` row measures a walker on the valley's 85 solids.
 
 ---
 

@@ -75,7 +75,7 @@ Three things to know before trusting a number:
 
 ## 3. Authoring the scenery in Blender
 
-The pipeline itself (Fast64 materials, the export script, the checker's rules, the unit scale) is [ASSET_PIPELINE.md](ASSET_PIPELINE.md) and [BLENDER_SETUP.md](BLENDER_SETUP.md). This section is what a large scene adds. The valley is made by a script, `assets/blender/valley_art.py`, which builds the whole scene in a batch run of Blender, writes its textures and the walking table, and is exported with the pipeline's script:
+The pipeline itself (Fast64 materials, the export script, the checker's rules, the unit scale) is [ASSET_PIPELINE.md](ASSET_PIPELINE.md) and [BLENDER_SETUP.md](BLENDER_SETUP.md). This section is what a large scene adds. The valley is made by a script, `assets/blender/valley_art.py`, which builds the whole scene in a batch run of Blender, writes its textures and its height field for walking, and is exported with the pipeline's script:
 
 ```sh
 blender --background --factory-startup --python assets/blender/valley_art.py -- --save build/valley_art.blend
@@ -472,12 +472,12 @@ Frames still queued draw the model after the scene has ended: `model_scenery_fre
 |---|---|---|
 | Culling and levels of detail for models | the scenery, `model_scenery.h` (T5a, [MODELS.md](MODELS.md#12-scenery-one-large-model-drawn-by-part)): culled by part, levels by object with hysteresis | the scenery (section 4) |
 | Instance tables for models (many copies of one prop) | `model_instances.h` (T5a, [MODELS.md](MODELS.md#13-instance-tables-many-copies-of-small-models)): culled, levels by LOD chains, grouped by model, static instances with matrices of their own | every prop is geometry in the one model |
-| Walking on the scenery, colliding with it | no terrain collision; colliders from models are T5b, a character with collision Phase 5 | a height table generated with the model (below) |
+| Walking on the scenery, colliding with it | height fields and the walker (H1, [TERRAIN.md](TERRAIN.md)); colliders from models' triangles are T5b, a character with collision Phase 5 | a height field generated with the model, the engine's walker (below) |
 | Shadows from models | not yet: T5b | shade baked into the vertex colours |
 | Sorting translucent models against each other | within one scenery or one instance table, back to front (T5a); between separate draws the game's | none in the valley |
 | Skinned and animated models | Phase 5 | none |
 
-**Walking on a height table.** The same script that makes the model writes `src/scenes/valley_ground.inc`: the height a walker stands at on a grid of one Blender unit, from the function that shapes the terrain, with the stairs as ramps; the round things in the way (trunks, lanterns, posts, the pedestal, rocks) as circles; and the walls too thin for the grid (the stairs' cheeks) as boxes.
+**Walking on a height field** (the engine's since H1, [TERRAIN.md](TERRAIN.md)). The same script that makes the model writes `assets/terrain/valley.json`: the height a walker stands at on a grid of one Blender unit, from the function that shapes the terrain, with the stairs as ramps; the round things in the way (trunks, lanterns, posts, the pedestal, rocks) as the field's posts; and the walls too thin for the grid (the stairs' cheeks) as its boxes.
 
 ```python assets/blender/valley_art.py
 def walk_z(x, y):
@@ -486,25 +486,31 @@ def walk_z(x, y):
     z = ground_z(x, y)
 ```
 
-The scene reads the table bilinearly:
+The build makes it `rom:/terrain/valley.hf`. The scene loads it into its collision world in `on_init`:
 
 ```c src/scenes/valley_scene.c
-// The ground's height under a point, engine units (between the table's samples: bilinear)
-static float ground_at(float ex, float ez) {
-    float gx = ex / UNIT - GROUND_X0, gy = -ez / UNIT - GROUND_Y0;
-    if (gx < 0.0f) gx = 0.0f;
-    if (gy < 0.0f) gy = 0.0f;
-    if (gx > GROUND_W - 1.001f) gx = GROUND_W - 1.001f;
-    if (gy > GROUND_H - 1.001f) gy = GROUND_H - 1.001f;
-    const int ix = (int)gx, iy = (int)gy;
-    const float fx = gx - ix, fy = gy - iy;
-    const float a = ground_height[iy][ix] + (ground_height[iy][ix + 1] - ground_height[iy][ix]) * fx;
-    const float b = ground_height[iy + 1][ix] + (ground_height[iy + 1][ix + 1] - ground_height[iy + 1][ix]) * fx;
-    return a + (b - a) * fy;
-}
+    const HeightFieldLoadStatus hs = heightfield_load(&ground, TERRAIN_PATH);
+    ground_collider = collision_add_heightfield(&scene->collision, &ground, COLLISION_LAYER_ENV,
+                                                COLLISION_LAYER_ALL, NULL);
 ```
 
-`walk_step()` then refuses a step steeper than `SLOPE_LIMIT` (sliding along the slope where one axis is free), pushes the walker out of each circle and out of each box by its nearest face, and keeps it inside the table. The table is 97 × 105 heights, 20,370 bytes of read-only data, beside 81 circles and 4 boxes [code]. Regenerate the model and the table together and commit both: they describe one ground. This is a camera that walks, not a character: no body, no gravity, no physics, and none of it is engine code.
+and moves its camera's feet with the engine's walker, set as its own walking code was before H1 (only the slope along a step counts; a refused slope slides along x, then z; a slack, a step and a drop of 0.2 units; one push-out pass), so the walk is the same:
+
+```c src/scenes/valley_scene.c
+static const WalkerDef walker = WALKER_DEF(
+    .radius = BODY_RADIUS, .height = BODY_HEIGHT, .step_height = STEP_SLACK, .max_slope = SLOPE_LIMIT,
+    .slope_slack = STEP_SLACK, .max_drop = STEP_SLACK, .slide = WALKER_SLIDE_AXES,
+    .steep = WALKER_STEEP_ALONG_STEP, .iterations = 1);
+```
+
+```c src/scenes/valley_scene.c
+        WalkerResult r;
+        walker_move(&walker, &scene->collision, feet, (sy * fwd + cy * side) * WALK_SPEED * speed,
+                    (-cy * fwd + sy * side) * WALK_SPEED * speed, &r);
+        feet = r.position;
+```
+
+The feet then stay one sample inside the field (`keep_in_walk_area()`, as the first walk's table did: the outermost ring of heights only shapes the cells beside it), and the eye eases toward `feet.y + EYE_HEIGHT`, so steps and stairs are taken smoothly. The field is 97 × 105 heights with 81 posts and 4 boxes: 22,128 bytes of heap while the scene runs (it was 20,888 bytes of static data as a table in the scene before H1). Regenerate the model and the field together and commit both: they describe one ground. This is a camera that walks, not a character: no body, no gravity, no physics. `make T3D=1 VALLEY=1` walks a fixed script after its views (`VALLEY_WALK` rows): two builds whose rows agree walk alike.
 
 **The sky.** The valley shows the time of day's sky gradient behind its ridges; the engine's sky panorama ([SKY.md](SKY.md)) is not loaded there.
 
@@ -541,9 +547,22 @@ static vec3_t to_engine(const float p[3]) {
 ```
 
 ```c src/scenes/valley_scene.c
-// The boot tour: each view settled, measured, written as a VALLEY row and pictured
+// The boot tour: each view settled, measured, written as a VALLEY row and
+// pictured; then the scripted walk
 static void tour_update(Scene *scene) {
     if (elapsed < SETTLE_S) return;
+    if (walk_part >= 0) {
+        if (!walk_script_frame(scene)) return;
+        debugf("VALLEY_WALK,END,%d,%.3f,%.3f,%.3f\n", walk_steps, (double)(eye.x / UNIT), (double)(-eye.z / UNIT),
+               (double)(eye.y / UNIT));
+        remote_screenshot("walk_end");
+        debugf("VALLEY,END,%d\n", VIEW_COUNT);
+        walk_part = -1;
+        tour_done = true;
+        mode = MODE_ROUND;
+        show_view(scene, 0);
+        return;
+    }
     view_frames++;
     if (!measuring) {
         if (view_frames < VIEW_SETTLE) return;
@@ -567,10 +586,11 @@ static void tour_update(Scene *scene) {
     if (view + 1 < VIEW_COUNT) {
         show_view(scene, view + 1);
     } else {
-        debugf("VALLEY,END,%d\n", VIEW_COUNT);
-        tour_done = true;
-        mode = MODE_ROUND;
-        show_view(scene, 0);
+        // The views are done: the scripted walk from the mouth
+        debugf("VALLEY_WALK_HDR,step,x,y,eye_z\n");
+        place_walker();
+        walk_part = walk_part_step = walk_steps = 0;
+        model_scenery_reset_levels(&scenery);
     }
 }
 ```
@@ -579,7 +599,7 @@ static void tour_update(Scene *scene) {
 - `engine_rsp_span()`'s average and `profiler_rdp_get()`'s busy time are moving averages over about 32 frames; the span's maximum is the longest of the last 32 frames (`RSP_SPAN_RECENT`), not of the 240.
 - `remote_screenshot()` sends the picture to the PC (debug builds on a SummerCart64; nothing elsewhere). It blocks for 0.1 to 0.2 s, so it comes after the window, never inside it ([DEBUGGING.md](DEBUGGING.md#remote-restart-and-pictures-from-the-console)).
 
-**A header row at init** with what the run measures (`VALLEY_META`: parts, materials, triangles, the file's size, the options, the heap in use and the heap the scene took; `VALLEY_HDR`: the columns), and an end row (`VALLEY,END,11`), so that a log is complete or visibly not.
+**A header row at init** with what the run measures (`VALLEY_META`: parts, materials, triangles, the file's size, the options, the heap in use and the heap the scene took; `VALLEY_HDR`: the columns), and an end row (`VALLEY,END,11`, after the scripted walk the views are followed by: `VALLEY_WALK` rows, the walker's eye every 25 steps, which two builds compare), so that a log is complete or visibly not.
 
 **A soak after the views**: once the tour is done, `src/main.c` switches through the demo's scenes with the valley between each two, three times round, and prints the heap at every stop:
 
@@ -643,9 +663,9 @@ The table is the run before the level-of-detail choice went by one point per obj
 | Heap in use while the valley runs | 1,060,104 bytes, of the demo's 1,536 KB budget | `VALLEY_META,heap=` [console, valley] |
 | The module's code and data | 8.9 KB of code (`-Os`) and 0.2 KB of data | [link, T4] |
 | Tiny3D's RSP programs and data, the module and Tiny3D linked | +32 KB of static RAM, +16 KB of ROM in the demo's release build | [link, T1] |
-| The demo's static RAM with Tiny3D, the module, the valley's code and its height table | 964 of the 1,024 KB budget, against 868 KB for the demo without Tiny3D; unchanged by T5a (the module's scenery, instance tables and chains, 11.6 KB of code, against the valley's static table and the sections' pads) | `tools/rom_budget.py` in CI (the release build with `T3D=1 T3D_KEEP=1`), at `ea624ff` and again at `067c068` |
+| The demo's static RAM with Tiny3D, the module, the valley's code and its height table (a table in the code until H1, which moved it to the heap as a height field: 20.9 KB less static data) | 964 of the 1,024 KB budget, against 868 KB for the demo without Tiny3D; unchanged by T5a (the module's scenery, instance tables and chains, 11.6 KB of code, against the valley's static table and the sections' pads) | `tools/rom_budget.py` in CI (the release build with `T3D=1 T3D_KEEP=1`), at `ea624ff` and again at `067c068` |
 | The demo's ROM with them, the valley's model and textures included | 896 KB, against 672 KB without Tiny3D; 912 KB since T5a (the lantern model for Bench = T3D's instance steps, and the module's code) | the same |
-| The walking table | 20,370 bytes of heights, 486 of circles, 32 of boxes (read-only data) | [code] |
+| The height field for walking (H1) | 22,128 bytes of heap while the scene runs: 20,370 of heights, 1,620 of posts, 96 of boxes, the header; before H1 the same as a table in the scene, 20,888 bytes of read-only data | `VALLEY_META`'s `terrain_bytes` |
 
 **Rules of thumb, each from a measurement:**
 
@@ -669,7 +689,7 @@ The table is the run before the level-of-detail choice went by one point per obj
 - **Fog is the scene's.** A fogged pass fogs every material by the scene's `FogConfig`; set its range for the scene's size, and draw a material that reads its vertex alpha in a pass with `.fog = false` ([MODELS.md](MODELS.md#6-the-fog-bridge)).
 - **Translucent parts** blend without Z writes, after every opaque surface; a scenery orders its own back to front (`model_scenery_draw_translucent()`), separate draws are ordered by the game; in a part list they come last ([MODELS.md](MODELS.md#8-translucent-parts)). A screen of blended fill costs the RDP 2.39 ms against 1.80 [console, T2].
 - **The RDP validator** checks the pass's commands (`make GAME=examples/t3d TOUR=1` runs it over a Tiny3D scene with fog and a point light); time a scene with it off (D18).
-- **Static RAM headroom.** The budget is 1,024 KB; the demo with Tiny3D and the valley uses 964 (section 7). A large table in a scene's code, like the valley's 20 KB height table, counts there.
+- **Static RAM headroom.** The budget is 1,024 KB; the demo with Tiny3D and the valley uses 964 (section 7). A large table in a scene's code counts there (the valley's 20 KB height table did until H1 made it a file loaded to the heap).
 - **Positions** are 16-bit: ±32,767 engine units from the model's origin (section 3). **Texture coordinates** within ±1,024 texels (section 3).
 - **Point lights on Tiny3D** are clamped to ±8,191 units from the camera per view axis and a size of 4,096 units; the sun's colour × intensity to 1 per channel ([MODELS.md](MODELS.md#7-the-light-bridge)). In a large scene, bake distant lights.
 - **The near plane:** Tiny3D clips there with clamped depth, the CPU path rejects a triangle behind it; keep where the two paths meet away from the near plane ([RENDER_PATHS.md](RENDER_PATHS.md#6-matching-the-look)).
@@ -697,8 +717,8 @@ The table is the run before the level-of-detail choice went by one point per obj
 | File | Purpose |
 |---|---|
 | [src/scenes/valley_scene.c](../src/scenes/valley_scene.c) | the worked example: the scenery with its switching distances, the per-frame draw, the relic, the walking camera, the measured tour |
-| [src/scenes/valley_ground.inc](../src/scenes/valley_ground.inc) | the walking table, generated with the model |
-| [assets/blender/valley_art.py](../assets/blender/valley_art.py) | the valley in Blender: parts by kind and region, twins, baked light, textures, the walking table |
+| [assets/terrain/valley.json](../assets/terrain/valley.json) | the valley's height field for walking, generated with the model ([TERRAIN.md](TERRAIN.md)) |
+| [assets/blender/valley_art.py](../assets/blender/valley_art.py) | the valley in Blender: parts by kind and region, twins, baked light, textures, the height field |
 | [assets/models/budget.json](../assets/models/budget.json) | the demo's model budget |
 | [src/main.c](../src/main.c) | `make T3D=1 VALLEY=1`: the boot into the valley and the scene-switch soak |
 | [src/model/model.h](../src/model/model.h) | the module's API ([MODELS.md](MODELS.md)); how it works inside: [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside) |
