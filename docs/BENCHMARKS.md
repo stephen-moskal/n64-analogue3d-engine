@@ -2203,7 +2203,7 @@ Analogue 3D, 3Dos 1.7.0, Unleashed+ overclock; debug builds. The anchor is `main
 | the valley, eleven views (`make T3D=1 VALLEY=1`) | the same parts and triangles; 60.0 FPS, 0 late; CPU within 0.01 ms (1.28 to 2.31 ms); RSP span within 0.01 ms in ten views (the overlook 11.98 ms in both), the relic view 9.47 → 9.40; RDP time equal |
 | the lighting example's tour | RSP span equal (8 figures 9.78 ms, 32 figures 18.36 ms); a probe sample 47.5 against 51.5 µs per figure |
 
-The golden RDP capture of Bench = Mesh was taken in ares for X1's branch: 24 of 24 hashes.
+The golden RDP capture of Bench = Mesh, taken in ares from this tree after the sitting: 24 of 24 steps identical (as at X1's hand-off).
 
 ### Found in the first sitting, and fixed
 
