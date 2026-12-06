@@ -647,6 +647,15 @@ def build_valley():
                 c = baked_colour(pos, normals[li], tint, glow, part.name, pines)
                 col.data[li].color = [srgb_to_linear(v) for v in c] + [1.0]
             outward += poly.normal.z > -0.2
+        # The faces' own colours for the engine's bake (valley_bake.py: tools/
+        # blender_bake_light.py --tint Tint): the tints above, without the shade
+        # baked_colour() paints by hand, which that bake makes with rays. Not
+        # exported (the model's vertex colours are "Col")
+        tints = me.color_attributes.new("Tint", "BYTE_COLOR", "CORNER")
+        for poly in me.polygons:
+            t = [min(1.0, v) for v in part.tint[poly.index]] + [1.0]
+            for li in poly.loop_indices:
+                tints.data[li].color_srgb = t
         me.color_attributes.active_color = col
 
         # Materials in this object's own slot order

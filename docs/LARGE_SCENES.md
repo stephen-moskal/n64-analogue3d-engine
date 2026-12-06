@@ -166,6 +166,8 @@ and writes it (the colour the corner is to show on screen before the texture, pa
                 col.data[li].color = [srgb_to_linear(v) for v in c] + [1.0]
 ```
 
+**Baked again with rays (E2).** The script's hand-made shade (under the pines, at the foot of the walls, where things meet the ground) is a stand-in for occlusion and shadows. Since E2 `assets/blender/valley_bake.py` bakes the valley a second time with the engine's tool, `tools/blender_bake_light.py` ([LIGHTING.md](LIGHTING.md#baking-light)): the same lights from the rig `assets/blender/valley_light.json`, with the sun's soft shadows, 24 occlusion rays per corner and the faces' tints (`Tint`, which the script writes beside `Col`). Two things a bake of a large scene must mind, both met in the valley: **levels of detail lie inside one another** (a pine and its plainer twin), so each level is baked with the other hidden (two passes); and **light changes only at vertices**, so a face that is one quad from under the ground to under a cap stone (the valley's walls, stairs, gate and shrine) is darkened whole by its buried corners: those keep the script's light, which grades them by height. The chain: `valley_art.py` → `valley_bake.py` → `blender_model_export.py` ([SHOWCASE2.md](SHOWCASE2.md), "The re-bake").
+
 The price is one time of day. The valley's Environ → Valley Light = Sun lights the baked dusk again with a time of day's sun, which shows the hour but is not that hour's bake ([SHOWCASE2.md](SHOWCASE2.md)). Baked light for more than one hour is more sets of colours, which the valley does not have.
 
 ### Textures and TMEM

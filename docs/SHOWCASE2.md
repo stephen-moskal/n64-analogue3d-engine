@@ -316,6 +316,27 @@ Every view at 59.8 FPS in ares (its own pacing) with no frame late, all off and 
 
 **Memory.** The valley in use while it runs: 1,236,872 bytes all on, 1,180,648 all off (ares; both repeat to the byte from the second round of the switch soak on, `VALLEY_SWITCH,END,18`). The tour's valley stop holds 1,249,352 bytes, under the tour's peak (the Showcase's menu, 1,253,840), so the heap budget's figure is unchanged. A Reset Scene in the valley holds the old scene's model and panorama until the RDP is past them while the new init loads: 1,562,016 bytes at that moment in the tour's soak, 10.8 KB under 1,536 KB. Static RAM in the demo's release build: 972 → 996 KB of the 1,024 KB budget (the valley's new code and data are 9.1 KB; the rest is the alignment of the sections before Tiny3D's block, which is linked at fixed colours); 988 → 1,012 KB with every module function linked. ROM: 944 → 960 KB.
 
+### The re-bake
+
+**Its own commit, for the owner to keep or revert** (reverting it gives back the script's bake and nothing else). The valley's vertex colours were baked by `valley_art.py` itself: a cool ambient, a low warm sun, the sixteen lanterns' pools, and shade painted by hand under the pines, at the foot of the walls, under the roof and where things meet the ground. The re-bake lights the same scene with the engine's tool, `tools/blender_bake_light.py` ([LIGHTING.md](LIGHTING.md#baking-light)), from the rig `assets/blender/valley_light.json`: the same lights, the hand-made shade replaced by the sun's soft shadows (8 rays a corner over a disc) and ambient occlusion (24 rays, reach 2 units, strength 0.5), times each face's tint (`Tint`, which `valley_art.py` now writes beside `Col`); the lanterns' paper stays emissive, the ridges keep their painted colours. The chain, in background Blender runs with folders of their own ([BLENDER_SETUP.md](BLENDER_SETUP.md#batch-runs)):
+
+```sh
+blender --background --factory-startup --python assets/blender/valley_art.py -- --save build/valley_art.blend
+blender --background --factory-startup build/valley_art.blend --python assets/blender/valley_bake.py \
+    -- --rig assets/blender/valley_light.json --save build/valley_baked.blend
+blender --background --factory-startup build/valley_baked.blend --python tools/blender_model_export.py \
+    -- --out assets/models/valley_art.glb --collection valley
+```
+
+What `valley_bake.py` decides, and why:
+
+- **Two passes.** The levels of detail lie inside one another (a pine region and its plainer twin, the roof's two forms): baked together each would shadow the other, so the full levels are baked with the twins hidden, then the twins with their full objects hidden.
+- **What is baked again:** the terrain, the pines, the lanterns, the rocks and the roof (`REBAKE`). The masonry (the walls, the stairs, the gate, the shrine) keeps the script's light. Its faces are single quads from under the ground to under a cap stone, and light changes only at vertices: the first re-bake darkened whole wall faces nearly to black through their buried and capped corners, where the script grades them by height. Everything casts shadows and occludes, the masonry too.
+- **No shadows of the lanterns' own light.** A lantern's table would shade the ground under it within about a unit; the terrain's vertices are two to four units apart there and showed it only as a broad dimming of the pools (the scene's blob shadow draws the contact shadow at the foot; the bake paints none there, so nothing is doubled).
+- **Exposure 1.06.** The occlusion and the tool's exact storage of dark values (the script's lifts them, [LIGHTING.md](LIGHTING.md#colours-and-their-steps)) took about 5 % of the brightness of the approved look; the exposure gives it back. Measured on ares pictures of the 3-D area (luma, re-bake against the script's bake): the gate +0.6 %, the stairs −0.6 %, the shrine ahead −0.7 %, the relic +1.4 %, the overlook −2.3 %, the pines −4.2 % (darker under their tiers: the occlusion).
+
+What it changes ([ares, E2]): the roof's upper tier shades the lower one, the pines are darker inside and under their tiers and lighter at their tips, the hillsides darker where the pines stand, the ground at the foot of the walls and around the lanterns slightly darker. The dusk's colours and the lanterns' pools are as they were. Per object the tool's `--compare` puts the new colours 9 to 51 steps of 255 from the script's on average, as the console gets them (the terrain 15 to 33, the lanterns 20 and their twins 9, the pines 33 to 37, the roof 16 and 22, the rocks 25 to 51; the exposure lifts every value a little, the occlusion and the shadows lower some much). The model's file is 203,937 bytes, 8 more than with the script's colours (the importer merges vertices of equal colour); nothing per frame changes. Before-and-after pictures of the gate, the stairs, the relic, the overlook and the pines: the stage's hand-off (ares); the console's at the orchestrator's sitting.
+
 ## Which path draws what
 
 | Drawn by | What | Why |
