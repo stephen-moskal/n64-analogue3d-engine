@@ -14,7 +14,8 @@
 //     apart, with bounds, scrolling textures and statistics;
 //   - scene objects that draw a model.
 //
-// A scene that draws a model (examples/t3d/example_model.c is the whole of one):
+// A scene that draws a model (examples/t3d/example_model.c is the whole of one;
+// a large model culled part by part, the shrine valley: docs/LARGE_SCENES.md):
 //
 //   on_init:    model_start();                                  // Tiny3D up, outside a frame
 //               model_load(&lamp, "rom:/models/lamp.t3dm");      // false: an empty model, logged
@@ -86,7 +87,9 @@
 #ifndef MODEL_MATRIX_STACK
 #define MODEL_MATRIX_STACK 8
 #endif
-// Materials of one model: a material's index is a byte in the module's part table
+// Materials of one model: a material's index is a byte in the module's part
+// table, 255 meaning none, so at most 254 (model_file.c's assert); a model
+// with more is refused at load (logged)
 #ifndef MODEL_MAX_MATERIALS
 #define MODEL_MAX_MATERIALS 64
 #endif
@@ -100,8 +103,10 @@ _Static_assert(MODEL_MAX_MATERIALS >= 1 && MODEL_MAX_MATERIALS <= 255, "MODEL_MA
 // Starts what the module needs: Tiny3D, once per run, and the current
 // scene's matrix ring and camera matrices (MODEL_RING_DEPTH *
 // MODEL_FRAME_MATRICES * 64 bytes of uncached heap, 24 KB by default, and
-// 1.5 KB). Every call below does it as well; call it in on_init so that
-// Tiny3D's commands can be recorded there. False while a frame records if
+// 1.5 KB). model_load(), model_pass_begin*() and model_frame_matrix*() do it
+// as well; call it in on_init (update code) so that Tiny3D's commands can be
+// recorded there. Once it has run, calls from draw code are fine. True when
+// both are up (at once when they already are). False while a frame records if
 // Tiny3D has never started (it cannot start then; logged once), and when the
 // heap is out (logged once; what was allocated goes back at once, and the next
 // try is in the next frame).
@@ -113,15 +118,18 @@ bool model_start(void);
 // scene's models. Tiny3D itself stays up, and so does the module's viewport
 // struct (Tiny3D keeps a pointer to it). A scene that never calls it leaves
 // them to the next scene, which reuses them. A pass still open is ended first
-// (logged once).
+// (logged once). While a frame records its two deferred frees count against
+// ENGINE_AFTER_RDP_PER_FRAME: call it in cleanup code.
 void model_release(void);
 
 // --- The pass ---
 
-// Starts drawing with Tiny3D in this frame (draw code, after the Z clear),
-// with the default options (MODEL_PASS_OPTS_DEFAULT, model_calc.h): the scene's
-// fog and point lights bridged, no dithering or anti-aliasing, back faces
-// culled. See model_pass_begin_ex().
+// Starts drawing with Tiny3D in this frame (draw code, after the Z clear: the
+// start of on_draw), with the default options (MODEL_PASS_OPTS_DEFAULT,
+// model_calc.h): the scene's fog and point lights bridged, no dithering or
+// anti-aliasing, back faces culled. See model_pass_begin_ex(). Each further
+// pass of a frame costs 0.35-0.56 ms of CPU, most of it the CPU path's texture
+// uploads after it [console, T2]: one pass for a scene's opaque Tiny3D drawing.
 bool model_pass_begin(const Camera *cam, const LightConfig *light);
 
 // The same with options (NULL: the defaults). It sets
@@ -143,8 +151,13 @@ bool model_pass_begin(const Camera *cam, const LightConfig *light);
 //     enabled, with its colour and range, so that a Tiny3D vertex and a
 //     CPU-path vertex at the same depth get the same fog; off otherwise. Every
 //     pass sets it again: no material or earlier pass leaks fog into it;
-//   - Tiny3D's draw flags: shaded, Z, the options' cull mode.
-// Pass the frame's scene_view_camera() and scene_view_light(). False (draw
+//   - Tiny3D's draw flags: shaded, Z, the options' cull mode;
+//   - the scissor, to the whole screen (Tiny3D's viewport attach).
+// opts NULL takes the defaults; a dither or anti-aliasing value outside its
+// enum is taken as none, a cull value other than FRONT or NONE as BACK. The
+// options and whether light was NULL are kept for the frame's model objects
+// (model_object_draw). Pass the frame's scene_view_camera() (never NULL) and
+// scene_view_light(). False (draw
 // nothing, and do not call model_pass_end) when Tiny3D cannot start (a frame
 // records and it never ran: model_start() in on_init), the heap is out, or
 // the frame has begun MODEL_PASSES_PER_FRAME passes; each logged once. A pass
@@ -156,7 +169,8 @@ bool model_pass_begin_ex(const Camera *cam, const LightConfig *light, const Mode
 // Ends the pass: Tiny3D's triangle sync, then tmem_invalidate() (render/tmem.h):
 // what Tiny3D loaded into TMEM is not what the TMEM owner believes is there,
 // and without it the next CPU-path texture that looks resident would show
-// Tiny3D's texels. The CPU path sets its own RDP mode per draw.
+// Tiny3D's texels. The CPU path sets its own RDP mode per draw. Nothing
+// happens without an open pass.
 void model_pass_end(void);
 
 // --- Per-frame matrices ---
@@ -168,30 +182,37 @@ void model_pass_end(void);
 // the RSP; the next frames get other slots, MODEL_RING_DEPTH frames later
 // this one comes back. Update or draw code of the frame that draws it (or of
 // the frame before). NULL when the frame has taken MODEL_FRAME_MATRICES
-// slots (logged once): skip that object. A matrix that never changes needs no
-// slot: model_matrix_alloc().
+// slots, or when the ring cannot be allocated (the heap is out; each logged
+// once): skip that object. A matrix that never changes needs no slot:
+// model_matrix_alloc().
 T3DMat4FP *model_frame_matrix(void);
 
 // n consecutive slots of the current frame in one call (an instance loop's
 // matrices: out[0] .. out[n - 1]); NULL, taking none, when fewer than n are
-// left (logged once)
+// left or n < 1 (logged once, as the slots used up)
 T3DMat4FP *model_frame_matrices(int n);
 
 // A model matrix from scale, Euler rotation (radians) and position in the
 // engine's convention: the order of mat4_from_srt() (Y, then X, then Z), the
 // one scene objects and the CPU path use, not Tiny3D's
-// t3d_mat4fp_from_srt_euler() (Z, then Y, then X). 15 us on the console [T2]
+// t3d_mat4fp_from_srt_euler() (Z, then Y, then X). Any code: it writes `out`
+// and nothing of the frame. An object drawn with Tiny3D's own rotation
+// builder costs 15 us of CPU, matrix and draw [console, T2]; this builder
+// (mat4_from_srt(), then Tiny3D's conversion to fixed point) is not measured
+// on the console
 void model_matrix_srt(T3DMat4FP *out, const vec3_t *scale, const vec3_t *rot, const vec3_t *pos);
 
-// Scale and position only, without sines and cosines: half the cost of the
-// rotation builder (7.5 against 15 us per object [console, T2])
+// Scale and position only, without sines and cosines: an object drawn with
+// it costs 7.5 us of CPU, matrix and draw, against 15 with Tiny3D's rotation
+// builder [console, T2: Bench = T3D builds its matrices this way]. Any code
 void model_matrix_st(T3DMat4FP *out, const vec3_t *scale, const vec3_t *pos);
 
 // A matrix of its own for an object that never moves (the cheapest object:
 // 4.4 us a draw [console, T2]): 64 bytes of uncached heap, the identity until
-// written. NULL when the heap is out. Free it with model_matrix_free(), which
-// waits for the frames that may still read it (engine_call_after_rdp());
-// NULL is ignored.
+// written. Any code. NULL when the heap is out. Free it with
+// model_matrix_free(), which waits for the frames that may still read it
+// (engine_call_after_rdp(): while a frame records one of the
+// ENGINE_AFTER_RDP_PER_FRAME calls); NULL is ignored.
 T3DMat4FP *model_matrix_alloc(void);
 void       model_matrix_free(T3DMat4FP *matrix);
 
@@ -227,23 +248,29 @@ typedef struct {
 // cannot happen while a frame records), and the draw recorded into blocks:
 // one per material (its whole state) and one per part (its vertex loads and
 // triangles). Update code only (on_init), after model_start(). What m held is
-// freed first. False, leaving m empty, when the file is missing, is not a
-// .t3dm of the version Tiny3D reads, names a texture the ROM does not hold,
+// freed first: m is a Model in static storage or set to MODEL_EMPTY, never an
+// uninitialised one. False, leaving m empty, when the file is missing, is not
+// a .t3dm of the version Tiny3D reads, names a texture the ROM does not hold,
 // has more than MODEL_MAX_MATERIALS materials or a skeleton (Phase 5), when
-// Tiny3D cannot start, or when the heap is out before the file loads; debug
-// builds log each reason once, with the first file it refused. While a frame
-// records it refuses before touching m (logged once): a model m holds stays
-// loaded. (Tiny3D's own loader asserts on a file it cannot allocate.) Costs
-// the file's size, the blocks (about 680 bytes each in the example's pane: one
-// per part and one per material, so a model of many small parts takes more
-// for its blocks than for its file) and the textures (shared with other
-// models through Tiny3D's texture cache).
+// the module cannot start (Tiny3D, or the heap for the scene's ring), or when
+// the heap has no room for the part table once the file is loaded (the file
+// goes back at once); debug builds log each reason once, with the first file
+// it refused. While a frame records it refuses before touching m (logged
+// once): a model m holds stays loaded. Tiny3D's own loader asserts on a file
+// it cannot allocate, and libdragon on a block it cannot allocate while
+// recording: keep a heap margin of the file's size and more. Costs the file's
+// size, the part table (16 bytes, 12 per part, 20 per material), the blocks
+// (about 680 bytes each in the example's pane: one per part and one per
+// material, so a model of many small parts takes more for its blocks than for
+// its file) and the textures (shared with other models through Tiny3D's
+// texture cache).
 bool model_load(Model *m, const char *path);
 
 // Frees m once the frames that may still draw it have run: everything it
 // holds goes to the RDP-deferred free in one engine_call_after_rdp() call
 // (ENGINE_AFTER_RDP_PER_FRAME limits those per recorded frame: free many
 // models in update or cleanup code). m is empty afterwards. An empty m is fine.
+// Strings from model_part_name() point into the file: not used after this.
 void model_free(Model *m);
 
 // Draws m's opaque parts (every part without a translucent material) with
@@ -258,24 +285,31 @@ void model_free(Model *m);
 // stack does not hold them: the prim, env and blend colours (a material sets
 // them; a cut-out's alpha compare writes its threshold into the blend colour)
 // and the fog colour (only the pass sets it), and the tiles. Tiny3D drawing of
-// the game's own after a model sets the colours it reads. Outside a pass it
-// draws nothing (logged once). Counted in model_stats().
+// the game's own after a model sets the colours it reads. Draw code, in a
+// pass; outside one it draws nothing (logged once). An empty m or a NULL
+// matrix draws nothing and is not counted; a draw is counted in model_stats().
+// Each call costs a matrix push and pop, a mode push and pop and the draw
+// flags (its CPU cost on the console: docs/MODELS.md, section 13).
 void model_draw(const Model *m, const T3DMat4FP *matrix);
 
 // Draws m's translucent parts: blended, Z read without Z write, so what is
-// drawn behind them later still shows. Call it after the frame's opaque
-// geometry, nearest last: ordering translucent models against each other and
-// against the CPU path's translucent objects is the game's (T5a)
+// drawn behind them later still shows. In a pass, after the frame's opaque
+// geometry (the CPU path's too), nearest last: ordering translucent models
+// against each other and against the CPU path's translucent objects is the
+// game's (T5a). Otherwise as model_draw()
 void model_draw_translucent(const Model *m, const T3DMat4FP *matrix);
 
 // The per-frame variant: a slot of this frame's ring, built from scale,
 // rotation (model_matrix_srt()'s convention) and position, then
 // model_draw(). Returns the slot for model_draw_translucent() of the same
-// object, or NULL (nothing drawn) when the frame's slots are used up
+// object, or NULL (nothing drawn) for an empty m or when the frame's slots
+// are used up. In a pass: outside one it still takes and returns a slot, and
+// model_draw() draws nothing (logged once)
 const T3DMat4FP *model_draw_srt(const Model *m, const vec3_t *scale, const vec3_t *rot, const vec3_t *pos);
 
-// One part (0 .. m->parts - 1), opaque or translucent, with its material:
-// what chunk culling draws. An index out of range draws nothing
+// One part (0 .. m->parts - 1), opaque or translucent, with its material,
+// in a pass: a draw of its own (matrix push, mode push and pop). An index
+// out of range draws nothing. Many parts of one model: model_draw_part_list()
 void model_draw_part(const Model *m, int part, const T3DMat4FP *matrix);
 
 // The parts listed, in the list's order, with one matrix and in one call:
@@ -284,35 +318,51 @@ void model_draw_part(const Model *m, int part, const T3DMat4FP *matrix);
 // level, draw the rest). A part's material is set only when it differs from
 // the part drawn before it, so list the parts material by material
 // (model_part_material()): a texture is then loaded once however many parts
-// show it. Opaque and translucent parts alike: translucent ones last. Against
-// one model_draw_part() per part it saves each part's matrix push, mode push
-// and pop, and every repeated material. Indices out of range are skipped.
+// show it. Opaque and translucent parts alike: translucent ones last (a
+// translucent material turns Z writes off until the call ends, so an opaque
+// part listed after one is drawn without them). A part without a material
+// draws with the material before it in the list. Against one
+// model_draw_part() per part it saves each part's matrix push, mode push and
+// pop, and every repeated material. Indices out of range are skipped; parts
+// NULL or count < 1 draws nothing. In a pass; one draw in model_stats().
+// docs/LARGE_SCENES.md builds a scene on it.
 void model_draw_part_list(const Model *m, const uint16_t *parts, int count, const T3DMat4FP *matrix);
 
-// A part's index by its name (the importer's: the Blender object's name, a
-// second material's part with a suffix), -1 if none
+// The queries from here to model_material_find() read the loaded file: any
+// code, nothing drawn, an empty m answers as out of range. Look names up in
+// on_init and keep the indices (a name is found by comparing it with every
+// part's or material's).
+
+// A part's index by its name (the importer's: the Blender object's name,
+// which the parts of its materials share), the first part of that name; -1
+// if none. name is not NULL
 int  model_part_find(const Model *m, const char *name);
-// Its name ("" for an index out of range)
+// Its name ("" for an index out of range), a string in the file: valid until
+// model_free()
 const char *model_part_name(const Model *m, int part);
 // Its box, engine units around the model's origin; false (out zeroed) for an
 // index out of range. The world box of a drawn part: model_box_transform()
 bool model_part_bounds(const Model *m, int part, ModelBox *out);
+// Whether its material blends (drawn by model_draw_translucent()); false out
+// of range
 bool model_part_translucent(const Model *m, int part);
 // Its material's index (0 .. m->materials - 1; -1 without one or out of
 // range) and its triangle count (0 out of range)
 int  model_part_material(const Model *m, int part);
 int  model_part_triangles(const Model *m, int part);
 
-// A material's index by its Blender name, -1 if none
+// A material's index by its Blender name, -1 if none. name is not NULL
 int  model_material_find(const Model *m, const char *name);
 
 // Scrolls a material's texture (its first, Texture 0) at s and t texels per
 // second on the engine's effect clock (material_fx_time(): scene_update()
 // advances it, scene_init() zeroes it, material_fx_time_pause() holds it), as
-// the CPU path's scrolling materials do and in the same direction. 0, 0 stops
-// it. Tiny3D adds the scroll's offset to the coordinates as it loads the
-// vertices, so it costs two small commands per drawn part of that material
-// and no tile change. False (nothing changes; logged) for an index out of
+// the CPU path's scrolling materials do and in the same direction (rates as
+// MATERIAL_FX_RATE() rounds and clamps them). 0, 0 stops it. Any code; the
+// next draw shows it. Tiny3D adds the scroll's offset to the coordinates as
+// it loads the vertices, so it costs two small commands per run of that
+// material's parts in a draw (two more at the draw's end) and no tile change.
+// False (nothing changes; logged at every refusal) for an index out of
 // range, a material without a texture, one with a vertex effect of its own
 // (Fast64's texture generation), or a side that does not repeat (clamped, or
 // not a power of two). The offset runs over one repeat of the texture: its
@@ -330,8 +380,9 @@ bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_se
 //   scene_add_object(scene, &SCENE_OBJECT(.position = p, MODEL_OBJECT(&lamp)));
 // How it is drawn:
 //   - model_draw_objects(scene) in the scene's own pass (on_draw) draws the
-//     opaque parts of every visible model object at once, one ring slot each:
-//     the way for many objects;
+//     opaque parts of every visible model object (SceneObject.visible: no
+//     frustum test, culling is T5a's) at once, one ring slot each: the way
+//     for many objects;
 //   - the engine then calls each object's on_draw (after on_draw, among the
 //     CPU path's objects; one flagged SCENE_OBJ_TRANSLUCENT after every opaque
 //     object, back to front): it draws what the batch did not, in a pass of
@@ -345,12 +396,15 @@ bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_se
 //     has begun no pass, the defaults and the scene's light.
 #define MODEL_OBJECT(model)  .on_draw = model_object_draw, .data = (void *)(model)
 
-// The on_draw callback (scene.h's signature)
+// The on_draw callback (scene.h's signature): the engine calls it; a game
+// calls it only from a custom draw of its own objects. It uses the pass a
+// caller left open, else opens one of its own as above
 void model_object_draw(SceneObject *obj, const Camera *cam, const LightConfig *light);
 
-// In a pass: draws the opaque parts of the scene's visible model objects;
-// returns how many objects it drew. All or nothing: it takes one slot per
-// object in one call, and when fewer are left of the frame's
+// In a pass (outside one: 0, logged once): draws the opaque parts of the
+// scene's visible model objects (SceneObject.visible, a loaded model with
+// opaque parts); returns how many objects it drew. All or nothing: it takes
+// one slot per object in one call, and when fewer are left of the frame's
 // MODEL_FRAME_MATRICES (the ring slots the frame's other draws took count) it
 // draws none (returns 0; logged once). The engine's call of each object then
 // tries a pass of its own per object (a pass and a slot each), so few if any
@@ -370,14 +424,17 @@ typedef struct {
     uint16_t matrices_peak;    // the most one frame has taken since model_start() allocated the ring
     uint16_t passes;           // passes the current frame has begun
     uint16_t passes_last;      // ... the frame before
-    uint32_t refused;          // model_frame_matrix() NULLs and model_pass_begin() falses since the start
-    uint32_t unended;          // passes the game left open (ended by the module) since the start
+    uint32_t refused;          // refusals since boot: model_frame_matrix*() NULLs, model_pass_begin*()
+                               //   falses, draws outside a pass, a start or load while a frame
+                               //   records, the ring's heap (model_load()'s file reasons are not)
+    uint32_t unended;          // passes the game left open (ended by the module) since boot
     // What model_draw*() submitted to Tiny3D (triangles before culling, vertices
     // transformed; geometry a game draws with Tiny3D's own calls is not seen)
     uint32_t triangles, vertices, draws;              // the current frame so far
     uint32_t triangles_last, vertices_last, draws_last;   // the frame before
 } ModelStats;
 
+// Any code, any time (before model_start() too: running false, no heap)
 void model_stats(ModelStats *out);
 
 #endif

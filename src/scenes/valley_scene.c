@@ -1,16 +1,25 @@
 // The shrine valley (valley_scene.h, docs/SHOWCASE2.md): a scene of the demo
 // that draws a large environment with Tiny3D and the relic with the CPU path.
+// It is the worked example of docs/LARGE_SCENES.md, the guide to building a
+// large scene on Tiny3D that holds 60 FPS: read that first; this file is the
+// code it quotes.
 //
 // How it draws. The valley is one model (assets/models/valley_art.glb, built
 // into rom:/models/valley_art.t3dm; made by assets/blender/valley_art.py)
-// whose parts are its regions ("terrain_1l", "pines_0r", ...); pines and
-// lanterns come a second time, plainer, as "<name>_lod1". model_load() records
-// a block per part and per material. Per frame, on the CPU: a part outside
-// the view is skipped, a part with a plainer twin is drawn as the one its
-// distance asks for, and what is left goes to model_draw_part_list() in one
-// call, material by material, so that a texture is loaded once (docs/MODELS.md).
-// The scenery carries its light in its vertex colours (a dusk baked in
-// Blender), so the pass is unlit unless Environ > Valley Light says otherwise.
+// whose parts are its regions ("terrain_1l", "pines_0r", ...): a part is a
+// Blender object and material, and a region is small enough that a view
+// leaves whole regions out. Pines and lanterns come a second time, plainer,
+// as "<name>_lod1". model_load() records a block per part and per material.
+// Once, after the load, parts_build() makes the frame's table: every part
+// with its bounding sphere, in material order, each twin paired with its
+// fuller part by name. Per frame, on the CPU (valley_draw): a part with a
+// plainer twin is drawn as the one its distance asks for, a part outside the
+// view is skipped (camera_sphere_visible()), and what is left goes to
+// model_draw_part_list() in one call, material by material, so that a
+// texture is loaded once (docs/MODELS.md). The scenery carries its light in
+// its vertex colours (a dusk baked in Blender), so the pass is unlit (a NULL
+// light) unless Environ > Valley Light says otherwise, and never takes point
+// lights or fog; one pass a frame.
 //
 // The relic turns above the shrine's pedestal: a mesh of the CPU path
 // (rom:/meshes/relic_cube.mesh, the first showcase's), a scene object the
@@ -22,7 +31,12 @@
 // controller is touched. Walking follows the ground (valley_ground.inc, written
 // by valley_art.py: heights on a one-unit grid, the round things in the way and
 // the walls too thin for the grid): walls and the steep upper slopes stop it,
-// the stairs do not.
+// the stairs do not. The engine has no terrain collision yet: this is the
+// scene's own, a pattern for a game, not an engine feature.
+//
+// make T3D=1 VALLEY=1 boots into the scene's measured tour (tour_update():
+// VALLEY rows with the frame's three clocks per view, a picture of each),
+// the pattern for measuring a large scene unattended (docs/LARGE_SCENES.md).
 //
 // The Start menu is the game's (game_menu.h). This scene applies: the system
 // options, Settings > Debug Text, LOD and Reset Scene, Environ > Preset (the

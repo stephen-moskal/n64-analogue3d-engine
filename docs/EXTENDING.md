@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -397,6 +397,29 @@ Gotchas:
 - **Not yet:** skinned or animated models (Phase 5), shadows and colliders (T5b), culling, levels of detail and instance tables (T5a), sorting translucent models against each other (T5a).
 - **Two textures in a material:** both non-CI, or one CI file in both slots; a CI texture with a non-CI one is refused (the RDP's palette mode would be the second one's).
 - **A build without Tiny3D** skips the game's models with a note and packs none of them.
+
+---
+
+## Build a large environment on Tiny3D
+
+**Files:** the scenery's `.blend` or the script that builds it (`<assets>/blender/`), `<assets>/models/<name>.glb` and its textures, `<assets>/models/budget.json`, and the scene that draws it. No engine file. The guide, with every step's code and its measured cost: [LARGE_SCENES.md](LARGE_SCENES.md); the worked example: the demo's shrine valley, `src/scenes/valley_scene.c` and `assets/blender/valley_art.py` (`libdragon make T3D=1`, then Debug → Scene = Valley).
+
+1. **Do the two recipes above first:** Tiny3D switched on for the game, the pipeline from Blender working for one model.
+2. **Author one model of many parts** ([LARGE_SCENES.md](LARGE_SCENES.md#3-authoring-the-scenery-in-blender)): one Blender object per kind and region, so that a view leaves whole parts out; a plainer twin named `<name>_lod1` for props that are small far away; light baked into the `Col` vertex colours; CI4 textures with coordinates within ±1,024 texels; neighbouring faces that share their edges exactly; every vertex within ±512 Blender units of the origin.
+3. **Hold it to a budget**: `<assets>/models/budget.json` with the scene's limits (no 2-cycle or translucent materials if the frame has no room for them, a file size).
+4. **Load it in `on_init`** after `model_start()`, with a matrix of its own (`model_matrix_alloc()`: the identity), and set the camera's near and far planes for the scene's size.
+5. **Build a table of parts once** after the load: each part's sphere from `model_part_bounds()`, its triangles, whether it is a twin; ordered by `model_part_material()`; twins paired by name and material ([LARGE_SCENES.md](LARGE_SCENES.md#4-the-scene-step-by-step)).
+6. **Per frame, in one pass at the start of `on_draw`**: for each part choose the level by distance, skip it when `camera_sphere_visible()` says it is out of view, append the rest to a list in the table's order, and draw the list with one `model_draw_part_list()`; then `model_pass_end()`. An unlit pass (`NULL` as the light), point lights off; dithering is nearly free, anti-aliasing adds about half to the RDP's time.
+7. **Draw what Tiny3D cannot on the CPU path** in the same frame (a scene object with a mesh: the valley's relic); translucent parts after every opaque surface.
+8. **Free in `on_cleanup`**: `model_free()`, `model_matrix_free()`, `model_release()`.
+9. **Measure every view on the console** with a measuring build that boots into the scene (`make GAME=<dir> TOUR=1`, read as `ENGINE_TOUR`): settle 15 s, then per view 60 frames shown and 240 measured, a row with the three clocks and a picture ([LARGE_SCENES.md](LARGE_SCENES.md#6-measuring-a-scene-unattended)); go through the checklist of [LARGE_SCENES.md](LARGE_SCENES.md#9-before-you-call-a-view-done).
+
+Gotchas:
+
+- **Budget the RDP first.** A scene drawn from model blocks has the CPU nearly idle; the RSP span is about the RDP's busy time plus 0.1 to 1.6 ms ([LARGE_SCENES.md](LARGE_SCENES.md#2-the-frame-on-three-clocks)).
+- **The parts of a two-material object share a name**: pair levels of detail by name and material.
+- **The engine has no culling, levels of detail, instance tables, terrain collision or shadows for models yet** (T5a, T5b, Phase 5): the scene does the first two itself; walking on the scenery is the scene's own height table, as the valley's `valley_ground.inc` ([LARGE_SCENES.md](LARGE_SCENES.md#5-what-the-engine-does-not-do-yet)).
+- **Judge on the console**, after the 15 s settle and with the RDP validator off: ares's RDP costs nothing.
 
 ---
 

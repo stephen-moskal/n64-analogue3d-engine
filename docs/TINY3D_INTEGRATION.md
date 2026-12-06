@@ -4,7 +4,8 @@
 
 - The plan with every stage's acceptance: [ROADMAP_v2.md](ROADMAP_v2.md) §8.
 - The measurements: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T0".
-- The developer's guide: [RENDER_PATHS.md](RENDER_PATHS.md) ("which path, and how"; sections 2 and 8 are completed with T5), and for models [MODELS.md](MODELS.md). What a ROM links from others: [THIRD_PARTY.md](THIRD_PARTY.md).
+- The developer's guide: [RENDER_PATHS.md](RENDER_PATHS.md) ("which path, and how"; sections 2 and 8 are completed with T5), for models [MODELS.md](MODELS.md), and for a large scene at 60 FPS, with the shrine valley as the worked example, [LARGE_SCENES.md](LARGE_SCENES.md). What a ROM links from others: [THIRD_PARTY.md](THIRD_PARTY.md).
+- For the maintainer: [how the module works inside](#how-the-module-works-inside) and [what to do after moving the Tiny3D pin](#after-moving-the-tiny3d-pin), below.
 
 **Status on 2026-12-05:** the spike (T0), the build integration (T1), the asset pipeline (T3) and the measurement stage (T2) are done and verified on the Analogue 3D. A game can switch Tiny3D on, draw geometry it builds in C and models authored in Blender in the same frame as the CPU path, and read all three clocks of a frame ([RENDER_PATHS.md](RENDER_PATHS.md) is the guide, [ASSET_PIPELINE.md](ASSET_PIPELINE.md) the route from Blender; `examples/t3d` shows both). T2's sitting found that libdragon starts the RDP 2 to 5 ms late in every frame. The change that avoids it (T2b) raised the ceilings and then hung the RDP once on the console, so it is an opt-in experiment; scenes are budgeted without it. The model API (T4) is built, verified in ares and reviewed, and the review's fixes are applied: models load safely, draw with the scene's camera, sun, point lights and fog, draw their translucent parts apart, scroll their textures and ride on scene objects ([MODELS.md](MODELS.md)). Its console sitting is pending.
 
@@ -59,6 +60,146 @@ Since T1:
 - **Cost of using it:** 32 KB of static RAM and 16 KB of ROM in the demo, 26.1 KB of heap for a scene that draws with it (its matrix ring and camera matrices, freed when the scene ends) and 1 KB for the run. Tiny3D's particle program is linked only if a game calls it.
 - **The example** `examples/t3d` is one scene with the engine floor, a CPU-path pillar, a Tiny3D shape built in C and two models from Blender drawn through the model API (a lantern, and a water pane with a translucent, scrolling part); the guides quote it, and CI checks that the quotes are the file's code.
 
+## How the module works inside
+
+For the maintainer who changes `src/model/` or moves the Tiny3D pin. Every fact here is read from the code at the T4 tree; the API as a game sees it is [MODELS.md](MODELS.md) and [RENDER_PATHS.md](RENDER_PATHS.md#the-modules-api-srcmodelmodelh).
+
+### The files
+
+| File | What it holds |
+|---|---|
+| `model.h` | the API, the `#ifndef` limits and their static asserts, `Model`, `ModelStats`, `MODEL_OBJECT` |
+| `model_t3d.h` | the one engine file that includes Tiny3D's headers; static asserts that `T3DMat4` has `mat4_t`'s layout and `T3DMat4FP` is 64 bytes and 16-aligned; `MODEL_T3DM_VERSION` (0x04, Tiny3D's private `T3DM_VERSION`) |
+| `model_calc.h` | the pure arithmetic, header-only: the pass options, boxes, the point-light falloff, the scroll's offsets, the file header check (host test `tests/host/test_model_calc.c`) |
+| `model_ring.c` / `.h` | the matrix ring's arithmetic, pure (host test `tests/host/test_model_ring.c`); not included by `model.h`, so a game does not see it |
+| `model_internal.h` | what the three `.c` files share: the open pass's state (`ModelPassState`), `model_frame_sync()`, `model_refuse()` and its reasons |
+| `model.c` | Tiny3D's start, the ring and the camera's matrices, frames, the pass with its camera, light and fog bridges, the statistics, the refusal log |
+| `model_file.c` | models: load, free, draw, parts and materials, the scroll; the matrix builders |
+| `model_object.c` | scene objects that draw a model, and their batch |
+
+### What lives for the run, and what for a scene
+
+| Allocation | Size | Made | Freed |
+|---|---|---|---|
+| Tiny3D itself (`t3d_init()`), its matrix stack | `MODEL_MATRIX_STACK` × 64 B | at the module's first call outside a recorded frame (`start()` in `model.c`) | never: `t3d_destroy()` would unregister the RSP overlay that queued frames call |
+| The viewport struct | `sizeof(T3DViewport)` (464 B, measured in ares in T1: [RENDER_PATHS.md](RENDER_PATHS.md#1-the-two-paths-in-one-table), "Heap") | with the first ring, `memalign(16)`, zeroed; on the heap rather than static, so that a game that links the module keeps its `.bss` where it was (the heap's colour pad follows `.bss`) | never: Tiny3D keeps a pointer to the viewport it last attached and reads it in `t3d_light_*()` |
+| The scene's matrix ring | `MODEL_RING_DEPTH` × `MODEL_FRAME_MATRICES` × 64 B, uncached (24,576 B) | `start()`, from `model_start()`, `model_load()`, `model_pass_begin*()` or `model_frame_matrix*()` | `model_release()`, through `engine_call_after_rdp()` |
+| The camera's buffered matrices | 2 × `MODEL_RING_DEPTH` × `MODEL_PASSES_PER_FRAME` × 64 B, uncached (1,536 B): `t3d_viewport_create_buffered()` | with the ring | with the ring; `model_release()` clears the viewport's `_matFP`, `_bufferCount` and `_bufferIdx` by hand, because `t3d_viewport_destroy()` would free at once |
+
+If either allocation fails, both go back at once (nothing has reached the RSP), the refusal is logged once, and the next try is no sooner than the next frame (`heap_failed` with the frame's identity).
+
+### Frames
+
+The module tells frames apart by two values it reads through the engine's inline readers (`frame_queue.h`, `engine.h`): the frames the engine had handed to the RSP when this one began (`engine_frame_serial_inline()`, less one while the frame records, so that a frame's update and its draw agree) and its framebuffer (`engine_framebuffer_inline()`). A function call would link engine functions into a game that never calls them and move every function after them ([RENDER_PATHS.md](RENDER_PATHS.md#8-limits-costs-troubleshooting)).
+
+Every drawing call starts with `model_frame_sync()`. In a new frame it moves this frame's counts to the `_last` fields, forgets the frame's last pass options, and turns the ring to its next segment (`model_ring_frame()`). A pass still open from the frame before is closed there: counted in `unended`, logged once, and the TMEM owner reset.
+
+The ring (`model_ring.c`) gives each frame a segment of `MODEL_FRAME_MATRICES` slots, the segments in turn, so a slot comes back `MODEL_RING_DEPTH` frames later; `model_ring_take_n()` hands out consecutive slots, `model_ring_begin_pass()` counts the frame's passes against `MODEL_PASSES_PER_FRAME`. Why the depth is `ENGINE_FB_COUNT`: [RENDER_PATHS.md](RENDER_PATHS.md#per-frame-matrices-the-ring).
+
+### What a pass sets
+
+`model_pass_begin_ex()`, in this order:
+
+1. `model_start()` and `model_frame_sync()`; an open pass of this frame is ended (logged once); the pass is counted on the ring, and refused past `MODEL_PASSES_PER_FRAME`.
+2. The RDP mode, whole, in one `rdpq_mode_begin()` … `rdpq_mode_end()`: standard (1-cycle), Z read and write, perspective correction, bilinear filtering, the SHADE combiner; anti-aliasing and dithering only when the options ask (the defaults add no command); the fog blender `RDPQ_FOG_STANDARD` when the pass is fogged. Then the fog colour.
+3. The camera: when the camera's projection or view differs from what the viewport last derived, the projection is copied into `vp->matProj`, depth is scaled to the camera's near and far planes (`t3d_viewport_set_w_normalize()`), and `t3d_viewport_set_view_matrix()` derives the view-projection and the frustum from the pair. Never `t3d_viewport_set_projection_matrix()`: on a fresh viewport it divides 0 by 0 ([TINY3D_FINDINGS.md](TINY3D_FINDINGS.md), R1). Then `t3d_viewport_attach()`, which sets the scissor to the viewport (the whole screen), sends the screen's size, and writes the camera's two matrices into the viewport's next buffered pair.
+4. The lights (`set_lights()`): unlit (`NULL`) is a white ambient and no light (Tiny3D reads `T3D_FLAG_NO_LIGHT` nowhere: R4); lit is the ambient, the sun as light 0 (left out when its direction is shorter than 10⁻³), then the scene's active point lights with a radius, through `model_point_size()` and `model_point_color_scale()`, at most 7 lights in all. Colours are 8 bits per channel, clamped (`rgba8()`).
+5. Tiny3D's fog on or off, and its range (at least one unit, the CPU path's smallest).
+6. Tiny3D's draw flags: shaded, depth, the cull option. The options and whether the light was `NULL` are kept for the frame's model objects.
+
+`model_pass_end()` sends Tiny3D's triangle sync and calls `tmem_invalidate()`. Nothing else is restored: the CPU path sets its own mode at every draw.
+
+### What `model_load()` does
+
+1. Refuses while a frame records, before touching the `Model`. Frees what the `Model` held. `model_start()`.
+2. Checks the file: `stat()` for its existence and size, then its first four bytes (`T3M` and `MODEL_T3DM_VERSION`) with `fopen()`, because Tiny3D's loader asserts on a missing file or another version (R6).
+3. `t3d_model_load()`: the file in the heap (Tiny3D asserts when it cannot allocate it).
+4. Walks the chunks: counts the parts (object chunks) and materials; refuses a material whose texture (A or B; not a texture reference) the ROM does not hold, a skeleton or animation chunk, more than `MODEL_MAX_MATERIALS` materials. Then one allocation for the part table: a 16-byte header, 20 bytes per material, 12 per part. On any refusal the file is freed at once and the reason logged once (`log_load()`, the first file of each reason).
+5. **A block per material** (`record_material()`): a `T3DModelState` made to differ from the material in every value `t3d_model_draw_material()` compares (vertex effect, render flags, combiner, other modes, blend mode, prim, env and blend colours), so the block holds the material's whole state and draws right after any other material. Its fog mode is set equal to the material's, so the material's fog switch is never applied: the pass decides. A translucent material (blend mode not 0) gets `rdpq_mode_zbuf(true, false)` at the end of its block (R3). Recording a material loads its textures into Tiny3D's texture cache (reference-counted, keyed by the path's hash), which is why loading cannot wait for the first draw. The module notes per material whether it is translucent, whether its triangles carry no shade, and whether it sets a vertex effect.
+6. **A block per part**: `t3d_model_draw_object()` recorded, and kept also as the object's `userBlock`, which `t3d_model_free()` frees.
+7. Fills the `Model`: counts, the model's box, the distinct textures (by hash), triangles and the vertices of the parts' loads.
+
+`model_free()` hands the `ModelData` to `engine_call_after_rdp()` in one call; `free_data()` then frees the material blocks, calls `t3d_model_free()` (the part blocks, the texture references, the file) and frees the table.
+
+### How a draw runs a list of parts
+
+`draw_parts()` serves `model_draw()`, `model_draw_translucent()`, `model_draw_part()` and `model_draw_part_list()`:
+
+1. `model_frame_sync()`; nothing for an empty model or a `NULL` matrix; outside a pass a refusal (logged once).
+2. `t3d_matrix_push(matrix)`, `rdpq_mode_push()`.
+3. For each part (every part of the kind asked for, or the list's entries in order, indices out of range skipped): when its material differs from the last one run in this call, the material's block; in a fogged pass, for a material without shade, the draw flags with shading added (the fog blender reads the shade alpha); for a scrolled material, `T3D_VERTEX_FX_UV_OFFSET` with `model_scroll_offset()` of `material_fx_time()` per axis. Then the part's block, and its triangles and vertices counted. A part without a material keeps the material state before it.
+4. `rdpq_mode_pop()`, the pass's draw flags again, the vertex effect back to none when a scroll or a material set one, `t3d_matrix_pop(1)`, one draw counted.
+
+The mode pop restores the RDP mode and combiner the pass set; the prim, env, blend and fog colours and the tiles are not on libdragon's mode stack and stay as the last material left them. A translucent material's Z-write switch also lasts until the pop: in one list, an opaque part after a translucent one draws without Z writes.
+
+### Scene objects
+
+`model_draw_objects()` counts the scene's visible model objects with opaque parts, takes that many consecutive ring slots in one call (none drawn when too few are left), writes each object's matrix (`model_matrix_st()` when it is not turned, else `model_matrix_srt()`), draws its opaque parts, and remembers the batch (the object array, its count, the frame). `model_object_draw()`, the engine's call per object, does nothing for an object the batch drew that has no translucent parts; otherwise it draws in the pass a caller left open or in a pass of its own with the frame's last options and unlit setting, a slot of its own, the whole model when the batch did not draw it, and its translucent parts.
+
+### Refusals
+
+`model_refuse(why)` (`model.c`) counts each refusal in `ModelStats.refused` (passes left open in `unended`; the hint that an object was drawn in a pass of its own in neither) and logs each reason once. `model_load()`'s reasons about the file are logged once each by `log_load()` and not counted. `model_set_scroll()` logs every refusal.
+
+### Why linked last, and why `-Os`
+
+- **Linked last.** The engine pins its render path's code and data to fixed cache positions. Tiny3D's 14 KB of RSP programs and data placed among the engine's objects would move every symbol behind them. `src/engine/tail.ld` (inserted by `engine_ld.awk`) takes Tiny3D's archive, the module's archive and the RSP span's objects out of `n64.ld`'s generic patterns and places them last in each output section; read-only data goes to an output section of its own (`.engine_tail_rodata`), because the linker would merge Tiny3D's strings into the first input section of `.rodata`. What still moves are libm members taken in another order, all cold; `tools/layout_twin.py` lists them (CI, debug and release). The file's own comment has the detail.
+- **Archives.** The module's objects are packed into `<build>/model/libmodel.a` and Tiny3D's into `build/t3d/libt3d.a` (repacked by `tools/t3d_build.sh`: Tiny3D's own Makefile makes one relocatable object). An archive member is linked only when something calls into it, so a game with Tiny3D on that never calls the module is its twin's image byte for byte (CI: `layout_twin.py --identical` on the minimal game).
+- **`-Os`.** The Makefile's rule `$(BUILD_DIR)/model/%.o: CFLAGS += $(T3D_CFLAGS) -Os` (it comes after `n64.mk`'s `-O2` and wins; every other flag stays): the module is cold code, a few calls per pass and model, and size keeps it inside the static-RAM budget, about 9 KB of code against 12 KB at `-O2` (T4's linker output, [MODELS.md](MODELS.md#13-costs)). Its functions lose the 32-byte alignment libdragon's backtrace uses as a last hint for a leaf function without symbols; debug builds have the symbol table.
+
+### The boundary
+
+- **Rule 5** of `tools/check_boundary.sh`: Tiny3D's headers (`<t3d/...>`) are included in the engine only by `src/model/model_t3d.h`. The Makefile puts `external/tiny3d/src` on the include path of `src/model/` and of the game's own files only.
+- **Rule 6:** outside `src/model/`, an engine file names the module (its headers, `model_*`, `MODEL_*`, `Model*`) only where `ENGINE_T3D` is tested true: `#if ENGINE_T3D` (or `== 1`, `!= 0`, `&&` with other terms), or the `#else` of `#if !ENGINE_T3D`. Never `#ifdef ENGINE_T3D`: the Makefile defines it in every build, 0 or 1.
+- **No engine function only the module calls.** Every engine function the module calls must be one a game without the module links anyway, or the twins differ (`tools/layout_twin.py` shows it); the engine's frame state is read through inline readers over exported state.
+- **`T3D_KEEP_SYMBOLS`** in the Makefile names every public function of `model.h`: `make T3D=1 T3D_KEEP=1` keeps them as roots of the link, the twin that `tools/layout_twin.py` and the console compare with the plain build. CI fails when the list and the functions `model.h` declares differ: a new public function goes into both.
+
+### Changing the module
+
+- A new public function: declare it in `model.h` with what a caller must know (when it may be called, inside or outside a pass, what it returns when it fails, its cost), add it to `T3D_KEEP_SYMBOLS`, document it in [MODELS.md](MODELS.md), and check the layout twins in CI.
+- New pure arithmetic goes into `model_calc.h` (or `model_ring.c`) with a host test, so that it is tested without the console.
+- A new limit: an `#ifndef` define in `model.h` with a static assert of its range, a row in [CONFIG.md](CONFIG.md#the-tiny3d-module-srcmodelmodelh-builds-with-tiny3d-on) and in [RENDER_PATHS.md](RENDER_PATHS.md#limits-and-options).
+- A new refusal: a `MODEL_WHY_*` reason in `model_internal.h` and its line in `model_refuse()`; it is then counted and logged once.
+- Tiny3D state the pass does not set today (lighting mode, cull inversion, alpha-to-tile, depth offset, exposure, the segment table) stays as a game's own block leaves it ([RENDER_PATHS.md](RENDER_PATHS.md#8-limits-costs-troubleshooting)): a module change that sets one sets it in every pass.
+
+## After moving the Tiny3D pin
+
+A new Tiny3D commit is taken between waves, never inside a stage ([RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on)). After `git -C external/tiny3d checkout <commit>` on `main`, go through this list, then through [TINY3D_FINDINGS.md](TINY3D_FINDINGS.md#after-a-tiny3d-upgrade) (each finding against the new source).
+
+**Rebuild**
+
+| Check | How |
+|---|---|
+| Tiny3D's library and importer from clean | `tools/t3d_build.sh clean`, then `tools/t3d_build.sh all` in the container; the Makefile then rebuilds `build/t3d/libt3d.a` when Tiny3D's sources are newer, and every `.t3dm` when the importer changes |
+| Every build with Tiny3D, warnings failing | `tools/ci_build.sh`: the demo with `T3D=1`, `VALLEY=1`, `T3D_KEEP=1` (debug and release), the Tiny3D example (both), Bench = T3D. Tiny3D's headers use C23 `[[deprecated]]` on some viewport fields: if the module touches a field newly deprecated, the build warns and fails |
+| The layout | the layout twins in CI (`tools/layout_twin.py`: no pinned code or data moved, no anchor; the libm members' report as before); the minimal game's `T3D=1` build still identical to its plain build; the static-RAM budget of the demo with Tiny3D linked (`tools/rom_budget.py`, 1,024 KB); `src/engine/tail.ld`'s patterns (`*libt3d.a:*`) still match the archive's members |
+| Tiny3D's tree stays clean after a build | CI's last check (`git -C external/tiny3d status --porcelain`) |
+
+**Re-read in Tiny3D's source** (what the module depends on)
+
+| Module code | Tiny3D's part to compare |
+|---|---|
+| `MODEL_T3DM_VERSION` (`model_t3d.h`) | `T3DM_VERSION` in `t3dmodel.c`; when it changes, every model is rebuilt by the new importer and the constant follows |
+| `record_material()` (`model_file.c`) | `T3DModelState`'s fields and the comparisons in `t3d_model_draw_material()`: a field added there must be made to differ too, or a material block drawn after another material leaves that state as the other one set it |
+| `model_load()`, `draw_parts()`, the part queries | `T3DModel` (`chunkCount`, `chunkOffsets`, the chunk types, `aabbMin` / `aabbMax`), `T3DObject` (`name`, `aabbMin` / `aabbMax`, `triCount`, `numParts`, `parts[].vertLoadCount`, `material`, `userBlock`), `T3DMaterial` (`textureA` / `textureB` with `texPath`, `texReference`, `textureHash`, `texWidth`, `texHeight` and the axes' `clamp`, `mirror`, `shift`; `blendMode`, `renderFlags`, `vertexFxFunc`, `colorCombiner`, `otherModeValue`, the colours, `fogMode`, `name`); that `t3d_model_free()` still frees each object's `userBlock` and the textures it loaded |
+| The camera bridge (`model.c`) | `T3DViewport`'s `matProj`, `matCamera`, `_matFP`, `_bufferCount`, `_bufferIdx`; `t3d_viewport_create_buffered()`, `t3d_viewport_set_w_normalize()`, `t3d_viewport_set_view_matrix()`, `t3d_viewport_attach()`; R1 |
+| The light and fog bridges | `t3d_light_set_ambient()`, `_directional()`, `_point()` and `_count()` (the 7-light limit, the point light's clamps, the 8-bit colours), the microcode's point-light falloff (`pointLight` in `rsp_tiny3d.rspl`: if it changed, refit `MODEL_POINT_SIZE_PER_RADIUS`, the host test recomputes it), `t3d_fog_set_enabled()` / `_range()`, `T3D_FLAG_NO_LIGHT` (R4) |
+| The scroll | `T3D_VERTEX_FX_UV_OFFSET`, its units (1/32 texel, saturating at 16 bits) and `t3d_state_set_vertex_fx()`; `model_scroll_offset()` and its host test |
+| The draw flags and the matrix stack | `T3D_FLAG_SHADED`, `T3D_FLAG_DEPTH`, `T3D_FLAG_CULL_BACK` / `_FRONT`; `t3d_init()`'s `matrixStackSize`; `t3d_matrix_push()` / `_pop()` |
+| `T3D_VERTEX_CACHE_SIZE` (70) | `tools/model_check.py`'s `T3D_VERTEX_LOAD` and the docs that quote 70 |
+| The static asserts of `model_t3d.h` | `T3DMat4` against `mat4_t`, `T3DMat4FP`'s size and alignment: the build fails when they change |
+| `__rdpq_autosync_use` | R7: Tiny3D and the engine both depend on it ([LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md), finding 9) |
+
+**Re-measure**
+
+| What | Where |
+|---|---|
+| The example's unattended checks: loads and frees, the bridges, the RDP validator with fog and a point light, two Reset Soaks | `make GAME=examples/t3d TOUR=1`, in ares, then on the console (`T3D_EXAMPLE,END`) |
+| The valley: eleven views and the scene-switch soak | `make T3D=1 VALLEY=1` on the console (`VALLEY,END,11`, `VALLEY_SWITCH,END,18`), against the last pin's run in the same sitting ([LARGE_SCENES.md](LARGE_SCENES.md#6-measuring-a-scene-unattended)) |
+| The cost table | `make BENCH=1 BENCH_KIND=T3D T3D=1`, against the last pin's ROM in one sitting ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)) |
+| That linking Tiny3D still leaves the CPU path alone | `BENCH_KIND="ALL AUDIO UI"` built plain and with `T3D=1 T3D_KEEP=1`, the two in one sitting ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T1") |
+
+**Update the docs** that name the pin or quote Tiny3D's source: `CLAUDE.md`, `README.md` (the licence link), [RENDER_PATHS.md](RENDER_PATHS.md#4-switching-tiny3d-on) ("The submodule"), [TINY3D_FINDINGS.md](TINY3D_FINDINGS.md) (the version and every line reference), [ASSET_PIPELINE.md](ASSET_PIPELINE.md), [BLENDER_SETUP.md](BLENDER_SETUP.md), `src/model/model_t3d.h` and `tools/model_check.py` (`git grep 2f509c4` lists them), and [THIRD_PARTY.md](THIRD_PARTY.md) if Tiny3D's licence changed.
+
 ## Assets
 
 A model for Tiny3D is authored in Blender with [Fast64](https://github.com/Fast-64/fast64) materials, exported as glTF binary with custom properties, and converted to `.t3dm` by Tiny3D's importer. Since T3 the conversion is part of the build ([ASSET_PIPELINE.md](ASSET_PIPELINE.md); Blender never runs in the build: the `.glb` is the committed source), and `tools/model_check.py` refuses at build time what would crash or misdraw on the console: 23 rules, each with a message that names the Blender setting to change, and a budget file per game. One Blender unit is 64 engine units. Tested with Blender 5.2.2 and Fast64 2.6.1 ([BLENDER_SETUP.md](BLENDER_SETUP.md)). The first three rules came out of the spike's hand-made model:
@@ -91,6 +232,8 @@ Each stage is developed by an agent in its own git worktree against a written br
 | The spike's measurements and CSVs | [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · T0"; `docs/benchmarks/2026-12-04-p4-t0-*` |
 | The spike's code (`examples/t0spike`, with the Blender export script) | the local branch `stage/t0`; a throwaway, never merged |
 | The guide, the example, the module | [RENDER_PATHS.md](RENDER_PATHS.md); `examples/t3d/`; `src/model/` |
+| A large scene at 60 FPS: the guide and its worked example | [LARGE_SCENES.md](LARGE_SCENES.md); `src/scenes/valley_scene.c`, `assets/blender/valley_art.py` |
+| How the module works inside; the checklist after moving the Tiny3D pin | [How the module works inside](#how-the-module-works-inside), [After moving the Tiny3D pin](#after-moving-the-tiny3d-pin) |
 | T1's measurements | [BENCHMARKS.md](BENCHMARKS.md) "Phase 4 · T1"; `docs/benchmarks/2026-12-05-p4-t1-*` |
 | The asset route, the checker's rules, Blender and Fast64 setup | [ASSET_PIPELINE.md](ASSET_PIPELINE.md); [BLENDER_SETUP.md](BLENDER_SETUP.md); `tools/model_check.py`, `tools/blender_model_export.py`, `assets/blender/model_template.py` |
 | What libdragon itself does that the integration works around | [LIBDRAGON_FINDINGS.md](LIBDRAGON_FINDINGS.md) |

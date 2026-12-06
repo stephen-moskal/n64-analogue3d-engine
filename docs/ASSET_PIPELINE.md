@@ -66,7 +66,7 @@ MODELS,total,count=1,tris=72,verts=152,objects=2,parts=3,materials=2,textures=1,
 
 **One Blender unit is 64 engine world units** (`MODEL_SCALE`, the importer's `--base-scale`), and a model is drawn with a scale of 1: positions in the `.t3dm` are world units around the model's origin. With Blender's default metric scene, one metre is 64 units. Why 64:
 
-- Tiny3D's vertices are 16-bit integers, so the scale is the model's precision and its reach together: 1/64 of a Blender unit (1.6 cm) per step, ±512 Blender units (±32,767 engine units) at most from the model's origin. A large environment is split into models (chunks) anyway; a finer scale halves the reach.
+- Tiny3D's vertices are 16-bit integers, so the scale is the model's precision and its reach together: 1/64 of a Blender unit (1.6 cm) per step, ±512 Blender units (±32,767 engine units) at most from the model's origin. A large environment inside that reach is one model of many parts, culled part by part (the demo's valley: 12,800 by 9,700 engine units; [LARGE_SCENES.md](LARGE_SCENES.md)); a larger one is several models. A finer scale halves the reach.
 - It fits the engine's world: the floor is 1,000 units across (15.6 m), the example's pillar 120 units (1.9 m), the default camera 300 units (4.7 m) from its target.
 - It is Tiny3D's own default, so Tiny3D's examples and tools agree with it.
 
@@ -295,7 +295,7 @@ A game's files include `model/model.h` only: no Tiny3D header is needed to hold 
 - **Two textures in a material**: both non-CI, or one CI file in both slots (a CI with a non-CI texture, or two different CI textures, is refused); Texture 0 always (Texture 1 alone is refused); no detail textures; a mipmapped texture only alone and in 1-cycle mode.
 - **Tiny3D's lighting** is diffuse per vertex (ambient and sun from the engine, [RENDER_PATHS.md](RENDER_PATHS.md#1-the-two-paths-in-one-table)), no specular highlight: bake light into `Col` for a look that does not depend on the scene's sun, and draw such a model in a pass with `NULL` as its light (unlit) so the colours are shown as baked.
 - **The importer's order of objects** within one material class follows their names (an unstable sort): give objects that overlap in screen space distinct names if their order matters.
-- **What was not tested:** cut-out and translucent materials on the console, mip levels, two textures in one material, a texture coordinate animation (Fast64's UV scroll is not read by the importer: scroll textures from code with `model_set_scroll()`, verified in ares), models over 1,000 triangles.
+- **What was not tested:** cut-out and translucent materials on the console, mip levels, two textures in one material, a texture coordinate animation (Fast64's UV scroll is not read by the importer: scroll textures from code with `model_set_scroll()`, verified in ares). A large model is: the demo's valley, 6,846 triangles in 68 parts and nine materials, runs on the console at 60 FPS ([LARGE_SCENES.md](LARGE_SCENES.md)).
 
 ## 11. Troubleshooting
 

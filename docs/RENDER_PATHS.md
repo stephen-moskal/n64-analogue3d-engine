@@ -4,6 +4,8 @@ The engine draws 3-D geometry in two ways. The **CPU path** (`src/render/`, alwa
 
 **Status (Phase 4 T1–T4):** the build switch, the engine module `src/model/` (a pass of Tiny3D drawing inside the engine's frame, the camera and the sun bridged, per-frame matrices) and the example game `examples/t3d/` (T1); the three clocks of a frame and the cost table, [section 3](#3-budgeting-a-frame-on-three-clocks) (T2); models from Blender built into Tiny3D's model files (`.t3dm`) by the asset pipeline, [section 7](#7-asset-pipelines) (T3); the model API, [MODELS.md](MODELS.md): models loaded, drawn, lit and fogged through the module, with the scene's point lights and fog bridged, translucent parts, scrolling textures and scene objects (T4: verified in ares and reviewed, its console sitting pending). The example draws its lantern and water pane through that API.
 
+**A large scene on Tiny3D**, from Blender to a measured frame, with the demo's shrine valley as the worked example: [LARGE_SCENES.md](LARGE_SCENES.md). How the module works inside and what to check after moving the Tiny3D pin: [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside).
+
 **Contents:** [1. The two paths in one table](#1-the-two-paths-in-one-table) · [2. Which path for which object](#2-which-path-for-which-object) · [3. Budgeting a frame on three clocks](#3-budgeting-a-frame-on-three-clocks) · [4. Switching Tiny3D on](#4-switching-tiny3d-on) · [5. Mixing the paths in one scene](#5-mixing-the-paths-in-one-scene) · [6. Matching the look](#6-matching-the-look) · [7. Asset pipelines](#7-asset-pipelines) · [8. Limits, costs, troubleshooting](#8-limits-costs-troubleshooting)
 
 ---
@@ -43,7 +45,7 @@ Both paths share the Z-buffer and agree on it [console, T0]: a pillar drawn by e
 
 *To come with T5* (a decision guide by kind of object: a small game; props that need flat shading, specular or projected shadows; many instances; large static scenery; translucent objects; sprites and particles).
 
-Until then: the CPU path is the default and the only path for everything `src/render/` draws (meshes with specular, projected shadows, the floor, billboards, particles, the sky). Tiny3D pays off where the CPU is the limit: many objects or many triangles, lit per vertex without a highlight.
+Until then: the CPU path is the default and the only path for everything `src/render/` draws (meshes with specular, projected shadows, the floor, billboards, particles, the sky). Tiny3D pays off where the CPU is the limit: many objects or many triangles, lit per vertex without a highlight. Large static scenery is the clearest case: [LARGE_SCENES.md](LARGE_SCENES.md) builds one, the shrine valley, at 60 FPS with 1.3 to 2.3 ms of CPU a frame [console, E1].
 
 ---
 
@@ -179,6 +181,8 @@ Sixty static props and twenty moving ones of 40 triangles each (3,200 triangles,
 
 The sum beside the CPU is 10.7 ms of 13.3: the scene fits at 60 FPS with its margin. Its largest item is not fill but the RDP's setup of 1,600 triangles, so larger triangles are worth more than fewer pixels. A point light on the props would add up to 2.7 ms to the last row and take the margin away: bake it. On the CPU path the same props would cost 3,200 × 9 µs = 29 ms of CPU.
 
+A scene drawn from a model's recorded blocks releases libdragon's hold early, so its third row is smaller: 0.13 to 1.63 ms in the shrine valley's eleven views (the span less the RDP's time, computed from [BENCHMARKS.md](BENCHMARKS.md) "The valley as a scene of the demo") [console, E1]. Its measured costs per view, and what culling, levels of detail and anti-aliasing changed: [LARGE_SCENES.md](LARGE_SCENES.md#7-what-the-valley-costs).
+
 ---
 
 ## 4. Switching Tiny3D on
@@ -278,9 +282,9 @@ Build and run it: `libdragon make GAME=examples/t3d` → `t3d-debug.z64` (`BUILD
 | Call | Where | What it does |
 |---|---|---|
 | `bool model_start(void)` | `on_init` (update code) | Starts Tiny3D once for the run, and allocates this scene's matrix ring and camera matrices. False while a frame records if Tiny3D has never started (it cannot start then), or when the heap is out (what was allocated goes back at once; the next try is in the next frame); each logged once |
-| `bool model_pass_begin(const Camera *cam, const LightConfig *light)` | `on_draw`, first | Sets the whole RDP mode (1-cycle, Z read and write, perspective-correct, bilinear) and the SHADE combiner; attaches the camera (`cam`'s view and projection copied, depth scaled to its near and far planes); sets the lights (`light`'s ambient, sun and point lights; `NULL`: unlit, the vertex colours as they are) and the scene's fog; sets Tiny3D's draw flags (shaded, Z, back faces culled). `model_pass_begin_ex()` takes options ([MODELS.md](MODELS.md#5-the-pass-and-its-options)). False: draw nothing, and do not call `model_pass_end()`. A pass left open is ended here (or at the next frame's first module call), logged once |
+| `bool model_pass_begin(const Camera *cam, const LightConfig *light)` | `on_draw`, first | Sets the whole RDP mode (1-cycle, Z read and write, perspective-correct, bilinear) and the SHADE combiner; attaches the camera (`cam`'s view and projection copied, depth scaled to its near and far planes); sets the lights (`light`'s ambient, sun and point lights; `NULL`: unlit, the vertex colours as they are) and the scene's fog; sets Tiny3D's draw flags (shaded, Z, back faces culled) and, through Tiny3D's viewport, the scissor to the whole screen. `model_pass_begin_ex()` takes options ([MODELS.md](MODELS.md#5-the-pass-and-its-options)). False: draw nothing, and do not call `model_pass_end()`. A pass left open is ended here (or at the next frame's first module call), logged once |
 | `void model_pass_end(void)` | after the pass's draws | Tiny3D's triangle sync, then `tmem_invalidate()` |
-| `T3DMat4FP *model_frame_matrix(void)` | update or draw code of the frame that draws it | A 64-byte matrix slot of this frame (uncached, 16-byte aligned); NULL when the frame has used `MODEL_FRAME_MATRICES` |
+| `T3DMat4FP *model_frame_matrix(void)` | update or draw code of the frame that draws it (or of the frame before) | A 64-byte matrix slot of this frame (uncached, 16-byte aligned); NULL when the frame has used `MODEL_FRAME_MATRICES`, or when the ring cannot be allocated (each logged once). `model_frame_matrices(n)`: `n` consecutive slots, or NULL and none taken |
 | `void model_release(void)` | `on_cleanup` | The ring and the camera's matrices back to the heap after the RDP (`engine_call_after_rdp()`); Tiny3D and the module's viewport struct stay (Tiny3D keeps a pointer to it) |
 | `void model_stats(ModelStats *out)` | anywhere | Whether Tiny3D runs, the module's heap, the matrices and passes of this frame and the frame before (`_last`: read those in update code), the most matrices a frame has taken, the refusals, the passes left open, what the models submitted |
 
@@ -326,6 +330,8 @@ The engine records each frame into an rspq queue and submits it at the end ([ENG
 | `MODEL_RING_DEPTH` | `ENGINE_FB_COUNT` (3) | frames of matrix slots; at least `ENGINE_FB_COUNT` − 1 |
 | `MODEL_PASSES_PER_FRAME` | `4` | `model_pass_begin()` calls per frame |
 | `MODEL_MATRIX_STACK` | `8` | levels of Tiny3D's matrix stack (`t3d_matrix_push()`), 64 bytes each |
+| `MODEL_MAX_MATERIALS` | `64` | materials of one model (at most 254); a model with more is refused at load ([MODELS.md](MODELS.md#12-limits)) |
+| `MODEL_POINT_SIZE_PER_RADIUS` | `0.65f` | the point-light bridge's falloff, in `model_calc.h` ([MODELS.md](MODELS.md#7-the-light-bridge)) |
 
 The `MODEL_*` limits are `#ifndef` defines in `src/model/model.h`: override them with `-D` in `CFLAGS` (a game's `game.mk`) and a clean build ([CONFIG.md](CONFIG.md#how-to-change-a-limit)). The module refuses past them and logs which limit it was, once.
 
@@ -411,7 +417,7 @@ Each path has its own pipeline from Blender, and an object's path decides which 
   - The module reads the engine's frame state (`engine_frame_serial()`, `engine_frame_recording()`, `engine_framebuffer()`) through inline readers over exported state (`frame_queue.h`, `engine.h`): through the functions it would link them into a game that never calls them, and every function after them would move (32 bytes for the first, in the demo).
 - **The module's heap per scene** is 26,128 bytes [ares, T1] (24 KB of it the ring): lower `MODEL_FRAME_MATRICES` for a scene with few moving objects. On a scene reset the old ring is freed a frame or two after the new one is allocated, so for that moment both exist (the example's ten resets leave 0 bytes behind).
 - **Tiny3D's asserts stay on in release builds** [link, T1]: upstream compiles the library without `NDEBUG`, and `tools/t3d_build.sh` builds it as upstream does. In the demo's release build with Tiny3D linked their strings take 577 bytes of read-only data (507 of messages, 70 of function names); the checks' instructions were not measured. libdragon's assert handler is linked into every build already.
-- **What a pass sets, and what it leaves** (known limit, T4): every pass sets the RDP mode and combiner, the camera, the ambient, sun and point lights and the light count, Tiny3D's fog (on or off, its range; the RDP's fog colour when on), and the draw flags; every model draw sets the vertex effect back to none after a material or a scroll set one ([MODELS.md](MODELS.md#4-drawing)). Nothing sets back Tiny3D's lighting mode, cull inversion, alpha-to-tile, depth offset, exposure or segment table (the module never changes them), the vertex effect a block of the game's own sets, or the prim, env and blend colours: a block of the game's own that changes one of them leaves it for every later draw and pass.
+- **What a pass sets, and what it leaves** (known limit, T4): every pass sets the RDP mode and combiner, the camera, the scissor (to the whole screen, Tiny3D's viewport attach), the ambient, sun and point lights and the light count, Tiny3D's fog (on or off, its range; the RDP's fog colour when on), and the draw flags; every model draw sets the vertex effect back to none after a material or a scroll set one ([MODELS.md](MODELS.md#4-drawing)). Nothing sets back Tiny3D's lighting mode, cull inversion, alpha-to-tile, depth offset, exposure or segment table (the module never changes them), the vertex effect a block of the game's own sets, or the prim, env and blend colours: a block of the game's own that changes one of them leaves it for every later draw and pass.
 - **One Tiny3D build for all** (known limit): `build/t3d/` and `external/tiny3d/build/` are shared by every game and variant of a checkout, with no lock: two builds of one checkout that start Tiny3D's build at once (two `make` runs side by side) may race. Build Tiny3D once first (`tools/t3d_build.sh lib`), or run one build at a time.
 - **A pass left open** (no `model_pass_end()`): the module ends it at the next `model_pass_begin()` or at the next frame's first call, resets the TMEM owner and logs once (`model_stats()` counts them); what the CPU path drew after it in that frame may already have shown Tiny3D's texels.
 - **A Tiny3D draw shows nothing:** was `model_start()` called in `on_init`, and did `model_pass_begin()` return true? `model_stats()` counts refusals; the log names the first of each kind.

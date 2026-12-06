@@ -29,7 +29,7 @@ Meshes are modelled in Blender, exported as JSON, checked and packed at build ti
 
 ### The shrine valley: a large environment on the second render path
 
-In builds with Tiny3D (`libdragon make T3D=1`) the demo has a fifth scene, the **Valley** (Start → Debug → Scene = Valley; [SHOWCASE2.md](docs/SHOWCASE2.md)): a valley of 6,800 triangles made in Blender, drawn by Tiny3D on the RSP, with the relic of the Showcase turning under the shrine's roof on the CPU path, in one frame. Each frame the scene skips the parts outside the view, picks plainer pines and lanterns far away, and draws the rest through the engine's model API ([MODELS.md](docs/MODELS.md)). It can be walked and flown through, it has the same Start menu and Debug tab as every scene, and every view runs at 60 FPS on the console with 3,000 to 4,000 triangles on screen.
+In builds with Tiny3D (`libdragon make T3D=1`) the demo has a fifth scene, the **Valley** (Start → Debug → Scene = Valley; [SHOWCASE2.md](docs/SHOWCASE2.md)): a valley of 6,800 triangles made in Blender, drawn by Tiny3D on the RSP, with the relic of the Showcase turning under the shrine's roof on the CPU path, in one frame. Each frame the scene skips the parts outside the view, picks plainer pines and lanterns far away, and draws the rest through the engine's model API ([MODELS.md](docs/MODELS.md)). It can be walked and flown through, it has the same Start menu and Debug tab as every scene, and every view runs at 60 FPS on the console with 1,100 to 4,100 triangles handed to Tiny3D after culling. How to build a scene like it, from Blender to a measured frame, with the valley's code quoted step by step: [LARGE_SCENES.md](docs/LARGE_SCENES.md).
 
 | | |
 |---|---|
@@ -419,6 +419,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Asset Pipeline](docs/ASSET_PIPELINE.md) | Tiny3D models from Blender: Fast64 → `.glb` → `.t3dm`, the checker's rules and messages, the budget file, the unit scale, drawing a model through the model API |
 | [Models](docs/MODELS.md) | Tiny3D models in a scene: loading that fails safely, drawing whole or by part, translucent parts, the pass's options, the fog and light bridges, scrolling textures, scene objects, costs |
 | [Blender Setup](docs/BLENDER_SETUP.md) | Blender and Fast64 for Tiny3D models: tested versions, installing Fast64, the template, the export script, the traps |
+| [Large Scenes on Tiny3D](docs/LARGE_SCENES.md) | Building a large environment that holds 60 FPS, the shrine valley as the worked example: the frame on three clocks, authoring in Blender (parts, levels of detail, baked light, shared edges), the part table, culling and one part list a frame, measuring every view, the costs, a checklist |
 | [Development Roadmap v2](docs/ROADMAP_v2.md) | Phased plan: tooling & benchmarking, engine hardening, graphics features, Tiny3D, animation, game framework; the defect register; the developer-usability audit (§7.8) |
 | [Roadmap v1](docs/ROADMAP.md) | Delivery record for Features 1–10 |
 | [Engine Core](docs/ENGINE.md) | Init and its configuration (`EngineConfig`), the frame loop, the frame queue, pacing, input latency |
@@ -453,11 +454,11 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Benchmarks](docs/BENCHMARKS.md) | Measured performance on the Analogue 3D, stage by stage |
 | [Hardware Notes](docs/HARDWARE.md) | Analogue 3D + SummerCart64 facts, RDP rules, CPU caches and code/data placement |
 | [libdragon Findings](docs/LIBDRAGON_FINDINGS.md) | What was found in libdragon at the pinned version: evidence, cause, the engine's workaround, a checklist after an upgrade |
-| [Tiny3D Integration](docs/TINY3D_INTEGRATION.md) | The second render path in progress: status by stage, what the console proved, how both paths share a frame, what comes next |
+| [Tiny3D Integration](docs/TINY3D_INTEGRATION.md) | The second render path in progress: status by stage, what the console proved, how both paths share a frame, how the module works inside, the checklist after moving the Tiny3D pin, what comes next |
 | [Tiny3D Findings](docs/TINY3D_FINDINGS.md) | What was found in Tiny3D and its model importer at the pinned version, and how the engine and its asset checker live with it |
 | [Environment Setup](docs/SETUP.md) | Windows 11 and macOS: Docker, libdragon CLI, ares, SummerCart64 + driver |
 | [Development Workflow](docs/WORKFLOW.md) | Build cycle, debugging, asset pipeline, parallel work in worktrees, hardware testing |
-| [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, many objects, drawing with Tiny3D, a Tiny3D model from Blender, translucent object, decal, texture, scrolling water, detail texture, mipmaps, animated sprite sheet, Start menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog, font, atmosphere preset, the floor) and the contribution stage gate |
+| [Extending the Engine](docs/EXTENDING.md) | Recipes (a new game, scene, mesh, Blender mesh, many objects, drawing with Tiny3D, a Tiny3D model from Blender, a large environment on Tiny3D, translucent object, decal, texture, scrolling water, detail texture, mipmaps, animated sprite sheet, Start menu item, a game's own options and Debug items, controls, Debug item, profiler slot, stats counter, benchmark kind, host test, per-triangle render code, sound, dialog, font, atmosphere preset, the floor) and the contribution stage gate |
 
 ## Roadmap at a Glance
 
