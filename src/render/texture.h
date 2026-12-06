@@ -52,7 +52,6 @@ void texture_bind(int slot, int prev);
 // one more walk of the ROM's directory). A sprite too big for TMEM asserts.
 bool texture_load_slot(int slot, const char *path);
 void texture_free_slot(int slot);
-bool texture_slot_loaded(int slot);
 
 // Loads a sprite into the lowest free slot of lo..hi (both included) and
 // returns that slot, for code that does not plan slot numbers itself (a mesh's
@@ -75,6 +74,35 @@ static inline bool texture_slot_valid(int slot) {
     return slot >= 0 && slot < TEX_MAX_SLOTS;
 }
 
+#if defined(N64)
+// The queries below read the slot table inline (texture_slot.h says why)
+#include "texture_slot.h"
+
+// Whether a slot holds a texture
+static inline bool texture_slot_loaded(int slot) {
+    return texture_slot_valid(slot) && texture_slots[slot].sprite != NULL;
+}
+
+// The sprite a slot holds, NULL for an empty slot or one out of range; the
+// slot owns it (texture_free_slot())
+static inline sprite_t *texture_slot_sprite(int slot) {
+    return texture_slot_valid(slot) ? texture_slots[slot].sprite : NULL;
+}
+
+// The size in texels of the sprite a slot holds (the size its texture
+// coordinates span); false, and 0 x 0, for an empty slot or one out of range
+static inline bool texture_slot_size(int slot, int *w, int *h) {
+    const sprite_t *s = texture_slot_sprite(slot);
+    if (w) *w = s ? s->width : 0;
+    if (h) *h = s ? s->height : 0;
+    return s != NULL;
+}
+#else
+// Host unit tests: the shim has no sprite type
+bool texture_slot_loaded(int slot);
+bool texture_slot_size(int slot, int *w, int *h);
+#endif
+
 // The slot texture_load() would take: the lowest of lo..hi whose bit in
 // `taken` is clear; TEX_SLOT_NONE when there is none or the range is not
 // within 0..TEX_MAX_SLOTS-1. Pure (host-tested).
@@ -85,10 +113,7 @@ static inline int texture_slot_pick(uint32_t taken, int lo, int hi) {
     return TEX_SLOT_NONE;
 }
 
-// The size in texels of the sprite a slot holds (the size its texture
-// coordinates span); false, and 0 x 0, for an empty slot or one out of range
-bool texture_slot_size(int slot, int *w, int *h);
-// Its texel format (libdragon's tex_format_t); FMT_NONE for an empty slot
+// A slot's texel format (libdragon's tex_format_t); FMT_NONE for an empty slot
 int  texture_slot_format(int slot);
 
 // --- Sprite sheets (Phase 3 S7b, docs/TEXTURES.md "Sheets and frames") ---
@@ -163,6 +188,10 @@ typedef struct {
     uint32_t loads, bytes;
 } TexturePaletteLoads;
 void texture_palette_loads(TexturePaletteLoads *out);
+// The palette loads since this function's previous call: for one consumer
+// that calls it once per frame (the overlay, whatever page shows), for
+// whom it is the frame before's
+uint32_t texture_palette_loads_frame(void);
 
 // Material effects (Phase 3 S11b, docs/RENDERING.md "Material effects"):
 // binds of a material with effects since boot, how many of them found their

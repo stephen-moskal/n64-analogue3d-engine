@@ -33,6 +33,9 @@ typedef struct {
 _Static_assert(TEXTURE_PALETTE_RING <= PALETTE_RING_MAX, "the ring's arithmetic (palette.h) holds this many buffers");
 
 static SlotPalette *slot_pal[TEX_MAX_SLOTS];
+// The ring buffer each slot's loads read (texture_slot_palette(), through
+// texture_published_palettes): NULL for the sprite's own
+static const uint16_t *published[TEX_MAX_SLOTS];
 static uint32_t refused;                // slots whose texture_palette() failed since they were loaded (bit per slot)
 static TexturePaletteStats pstats;
 static PaletteFrameClock frame_clock;   // the frames observed by the updates (palette.h)
@@ -84,7 +87,7 @@ static void publish(int slot, SlotPalette *sp, uint64_t now, uint32_t epoch) {
     uint16_t *dst = sp->ring + b * sp->stride;
     palette_anim_compute(&sp->anim, now, dst);
     data_cache_hit_writeback(dst, sp->anim.colors * sizeof(uint16_t));
-    texture_slot_set_palette(slot, dst);
+    published[slot] = dst;
     // The owner's copy holds the old colours: the next bind loads again
     tmem_drop_key(&tmem_rdp, slot);
     pstats.written++;
@@ -98,7 +101,7 @@ static void drop(int slot, bool restore) {
     if (!sp) return;
     slot_pal[slot] = NULL;
     if (sp->ring) {
-        texture_slot_set_palette(slot, NULL);
+        published[slot] = NULL;
         tmem_drop_key(&tmem_rdp, slot);
         engine_call_after_rdp(free, sp->mem);
     } else {
@@ -164,9 +167,11 @@ PaletteAnim *texture_palette(int slot) {
     if (!texture_slot_valid(slot)) return NULL;
     if (slot_pal[slot]) return &slot_pal[slot]->anim;
     // The slot's frees reach this module from now on (refusals are forgotten
-    // with the texture), and the engine updates the palettes every frame
+    // with the texture), the engine updates the palettes every frame, and
+    // the loads read what this module publishes
     texture_slot_freed_hook = slot_freed;
     texture_frame_hook = engine_update;
+    texture_published_palettes = published;
     if (refused & (1u << slot)) return NULL;
     const TexSlot *ts = texture_slot_entry(slot);
     uint16_t *own = ts && ts->tmem.pal_colors ? sprite_get_palette(ts->sprite) : NULL;

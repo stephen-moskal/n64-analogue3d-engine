@@ -68,11 +68,6 @@ static int panel_x1;          // right edge of the current panel (for clamping)
 // Frame-time stats are sorted on demand; refresh a few times per second only
 static FrameTimeStats ft_cache;
 
-// Palette (TLUT) loads of the frame before (render/texture.h, Phase 4 X1):
-// a count since boot, sampled every frame whatever page shows, so the Stats
-// page, rebuilt every REFRESH_FRAMES, shows one frame's loads
-static uint32_t pal_loads_seen, pal_loads_frame;
-
 static int text_x(void)        { return SAFE_X0 + PAD; }
 static int bar_col_x(int cols) { return text_x() + cols * char_w + PAD; }
 static int row_y(int row)      { return PANEL_Y0 + PAD + row * line_h; }
@@ -173,7 +168,8 @@ static void meter(int x, int row, float frac, color_t c) {
 
 // --- Pages ----------------------------------------------------------------
 
-static void page_stats(void) {
+// pal_loads: the frame before's palette (TLUT) loads (Phase 4 X1)
+static void page_stats(uint32_t pal_loads) {
     const EngineStats *s = stats_get();
     int rows = 12;
     panel(bar_col_x(TEXT_COLS), rows);
@@ -192,7 +188,7 @@ static void page_stats(void) {
     line(r++, COL_TEXT, "Tex %lu (%luB) mode %lu",
          (unsigned long)s->tex_uploads, (unsigned long)s->tex_upload_bytes, (unsigned long)s->mode_changes);
     line(r++, COL_TEXT, " TMEM hit %lu miss %lu pal %lu",
-         (unsigned long)s->tex_hits, (unsigned long)s->tex_misses, (unsigned long)pal_loads_frame);
+         (unsigned long)s->tex_hits, (unsigned long)s->tex_misses, (unsigned long)pal_loads);
     line(r++, COL_TEXT, "Particles %lu drawn %lu",
          (unsigned long)s->particles_alive, (unsigned long)s->particles_drawn);
     line(r++, COL_TEXT, "Coll %lu pair %lu ray %lu",
@@ -512,10 +508,11 @@ static void input_bars(void) {
 }
 
 void overlay_draw(float budget_ms) {
-    TexturePaletteLoads pl;
-    texture_palette_loads(&pl);
-    pal_loads_frame = pl.loads - pal_loads_seen;
-    pal_loads_seen = pl.loads;
+    // Sampled every frame, whatever page shows, so the Stats page (rebuilt
+    // every REFRESH_FRAMES) shows one frame's palette loads. The sample's
+    // state is texture_hooks.c's, not this file's: static data added here
+    // moves everything linked after it, texture.c's included (texture.c)
+    const uint32_t pal_loads = texture_palette_loads_frame();
 
     OverlayPage page = debug_overlay_page();
     if (page == OVERLAY_OFF) {
@@ -545,7 +542,7 @@ void overlay_draw(float budget_ms) {
         bar_count = 0;
         text_begin();
         switch (page) {
-        case OVERLAY_STATS:     page_stats();              break;
+        case OVERLAY_STATS:     page_stats(pal_loads);     break;
         case OVERLAY_PROFILER:  page_profiler(budget_ms);  break;
         case OVERLAY_MEMORY:    page_memory();             break;
         case OVERLAY_FRAMETIME: page_frametime(budget_ms); break;

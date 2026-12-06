@@ -35,13 +35,26 @@ void texture_fx_stats(TextureFxStats *out) {
 // builds), out of line
 enum {
     NOTE_NOT_PLANNED, NOTE_NO_LEVELS, NOTE_MIP_AND_DETAIL, NOTE_DETAIL_EMPTY, NOTE_DETAIL_NOT_PLANNED,
-    NOTE_DETAIL_TLUT, NOTE_PAIR_TOO_BIG, NOTE_NOT_POW2, NOTE_COUNT
+    NOTE_DETAIL_TLUT, NOTE_PAIR_TOO_BIG, NOTE_NOT_POW2, NOTE_COUNT,
+    NOTE_FLIP_FIRST = NOTE_COUNT    // then a flipbook's reasons (MaterialFxFlipStatus, fx_flip_note)
 };
+
+#if ENGINE_DEBUG
+// Whether a note (fx_note) or a flipbook's reason (fx_flip_note) is told
+// for the first time: a bit each, in the 8 bytes the notes' flags took
+// before Phase 4 X1 (data added here moves the data after it)
+static bool fx_note_first(int bit) {
+    static uint64_t told;
+    if (told & (1ull << bit)) return false;
+    told |= 1ull << bit;
+    return true;
+}
+_Static_assert(NOTE_FLIP_FIRST + MATERIAL_FX_FLIP_DEPTH < 64, "fx_note_first() keeps a bit per note");
+#endif
+
 static __attribute__((cold, noinline)) void fx_note(int why, int a, int b) {
 #if ENGINE_DEBUG
-    static bool told[NOTE_COUNT];
-    if (told[why]) return;
-    told[why] = true;
+    if (!fx_note_first(why)) return;
     static const char *const text[NOTE_COUNT] = {
         [NOTE_NOT_PLANNED]        = "slot %d cannot be placed by the TMEM owner (a sheet, RGBA32, texparms of its "
                                     "own): drawn without its effects",
@@ -248,21 +261,12 @@ static __attribute__((noinline)) void fx_set_fog_pass(bool on) {
     rdpq_mode_blender(on ? BLENDER_PASS_THROUGH : 0);
 }
 
-// A flipbook (Phase 4 X1): TILE0 at the frame the effect clock shows, the
-// sheet's own row pitch, the frame's size (repeated within the frame when it
-// is a power of two, else clamped at its edges, so no texel of a neighbour
-// shows), scrolled within the frame. The whole sheet is resident: changing
-// frames costs a tile, never a load. False, with nothing set, for a grid the
-// sheet does not divide into frames TMEM can address (logged once): the
-// caller draws the sheet whole
 // Why a flipbook's sheet is drawn whole, each reason logged once (debug
 // builds), with what the rule asks of it
 static __attribute__((cold, noinline)) void fx_flip_note(MaterialFxFlipStatus why, int slot, int w, int h,
                                                          uint8_t grid, int bits) {
 #if ENGINE_DEBUG
-    static bool told[MATERIAL_FX_FLIP_DEPTH + 1];
-    if ((unsigned)why > MATERIAL_FX_FLIP_DEPTH || told[why]) return;
-    told[why] = true;
+    if ((unsigned)why > MATERIAL_FX_FLIP_DEPTH || !fx_note_first(NOTE_FLIP_FIRST + (int)why)) return;
     const int cols = MATERIAL_FX_GRID_COLS(grid), rows = MATERIAL_FX_GRID_ROWS(grid);
     debugf("texture_fx: slot %d (%dx%d, %d-bit) as a flipbook of %d x %d frames: ", slot, w, h, bits, cols, rows);
     switch (why) {
@@ -287,6 +291,13 @@ static __attribute__((cold, noinline)) void fx_flip_note(MaterialFxFlipStatus wh
 #endif
 }
 
+// A flipbook (Phase 4 X1): TILE0 at the frame the effect clock shows, the
+// sheet's own row pitch, the frame's size (repeated within the frame when it
+// is a power of two, else clamped at its edges, so no texel of a neighbour
+// shows), scrolled within the frame. The whole sheet is resident: changing
+// frames costs a tile, never a load. False, with nothing set, for a grid the
+// sheet does not divide into frames TMEM can address (logged once): the
+// caller draws the sheet whole
 static __attribute__((noinline)) bool fx_set_flip_tile(const MaterialFx *fx, const TexSlot *base, const TmemBind *bb,
                                                        uint64_t now) {
     const int w = base->sprite->width, h = base->sprite->height;

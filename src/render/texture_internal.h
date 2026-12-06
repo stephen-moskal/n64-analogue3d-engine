@@ -1,29 +1,15 @@
 #ifndef TEXTURE_INTERNAL_H
 #define TEXTURE_INTERNAL_H
 
-// Shared by texture.c, texture_part.c and texture_fx.c only: not an API
+// Shared by the texture module's files only (texture*.c): not an API
 // (render/texture.h is).
 
 #include <libdragon.h>
+#include "texture.h"
+#include "texture_slot.h"
 #include "tmem.h"
 
-// A slot's texture and how it sits in TMEM (tmem.h). texture_bind() (pinned
-// in the warm block) reads it: its layout stays as it is.
-typedef struct {
-    sprite_t    *sprite;
-    TmemTexture  tmem;          // key = the slot; a mip chain's bytes are all its levels (Phase 3 S11b)
-    uint8_t      fmt;           // tex_format_t
-    uint8_t      tlut;          // rdpq_tlut_t to draw it with
-    bool         resident;      // planned by the TMEM owner; false: loaded whole at every bind, or a part
-                                // or a mip chain bound by their own paths
-    uint8_t      levels;        // a mip chain's levels (Phase 3 S11b), 0 for any other texture: in what
-                                // was padding, so the fields texture_bind() reads keep their offsets
-    uint16_t     pitch;         // TMEM bytes per row
-    uint16_t     width, height; // the tile's extent (a 4-bit width rounded up to even)
-    uint16_t     load_bytes;    // RDRAM bytes a load reads: texels (every level), then the palette
-} TexSlot;
-_Static_assert(sizeof(TexSlot) == 24 && __builtin_offsetof(TexSlot, pitch) == 16,
-               "TexSlot as texture_bind() (the warm block) reads it");
+// A slot's texture and how it sits in TMEM: TexSlot (texture_slot.h)
 
 // The RDP commands of a part's bind (Phase 3 S7b), as the TMEM owner planned
 // it: the palette and the rectangle's texels at b->addr, or TILE0 pointed at
@@ -80,11 +66,24 @@ uint16_t *texture_slot_palette(const TexSlot *ts);
 // entry `first_entry`, counted (texture_palette_loads()). Every load path
 // of a planned colour-indexed texture goes through it
 void texture_upload_palette(const TexSlot *ts, int first_entry);
-// What texture_slot_palette() answers from now on (NULL: the sprite's own)
-void texture_slot_set_palette(int slot, const uint16_t *palette);
-// Called by free_slot() for a loaded slot that is freed or loaded over,
-// before its sprite goes: NULL until the palette module is first used
+
+// Defined in texture_hooks.c, not beside the slot table: texture.c's static
+// data keeps its size, and what follows it its D-cache colours (texture.c).
+// The palette module (texture_palette.c) sets the pointers when it is first
+// used, so a game that never animates a palette links none of it:
+// - the palettes it published, one per slot (texture_slot_palette() reads
+//   them; NULL in the table: the sprite's own), NULL until then
+extern const uint16_t *const *texture_published_palettes;
+// - called by free_slot() for a loaded slot that is freed or loaded over,
+//   before its sprite goes
 extern void (*texture_slot_freed_hook)(int slot);
+// The TLUT loads since boot (texture_palette_loads()): every load path counts
+// its own
+extern TexturePaletteLoads texture_palette_load_count;
+static inline void texture_count_palette_load(int colors) {
+    texture_palette_load_count.loads++;
+    texture_palette_load_count.bytes += (uint32_t)colors * sizeof(uint16_t);
+}
 // Whether the slot's texture is loaded whole by libdragon's sprite upload at
 // every bind (its own texparms, a detail or SHQ sprite): its palette is
 // read from the sprite itself

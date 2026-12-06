@@ -164,8 +164,9 @@ The `.sprite` files are bundled into a DFS filesystem archive (`.dfs`) which is 
 bool texture_load_slot(int slot, const char *path);  // frees the slot first (below), then sprite_load()
 int  texture_load(const char *path, int lo, int hi); // the lowest free slot of lo..hi; TEX_SLOT_NONE (-1) if none
 void texture_free_slot(int slot);                    // the sprite goes back once the RDP is past it
-bool texture_slot_loaded(int slot);
-bool texture_slot_size(int slot, int *w, int *h);    // the sprite's size in texels; false for an empty slot
+bool texture_slot_loaded(int slot);                  // (inline)
+bool texture_slot_size(int slot, int *w, int *h);    // the sprite's size in texels; false for an empty slot (inline)
+sprite_t *texture_slot_sprite(int slot);             // the sprite a slot holds, NULL when empty; the slot owns it (inline)
 uint32_t texture_slots_taken(void);                  // bit i: slot i holds a texture
 int  texture_slot_pick(uint32_t taken, int lo, int hi);  // what texture_load() would take (pure, inline)
 bool texture_slot_valid(int slot);                   // a slot number within 0..TEX_MAX_SLOTS-1 (inline)
@@ -173,6 +174,8 @@ void texture_cleanup(void);                          // frees every slot
 ```
 
 `texture_load_slot()` reads from the ROM filesystem (paths start with `rom:/`; a wrong path stops at libdragon's `File not found` assertion) and asserts `sprite_fits_tmem()`, so an oversized texture fails at load time rather than during rendering. For a file that may be missing, look first with `stat()`, as the mesh texture resolver does: each look is one more walk of the ROM's directory (in ares 0.6–0.8 ms per lookup with this ROM's files: a look tried inside every load during Wave 5 added 6.6 ms to the Legacy scene's init, 6.0 ms to the benchmark's and 4.3 ms to the Showcase's, the reason the loads do not look by themselves). It also describes the sprite for the owner: its TMEM bytes, its tile (format, pitch, size) and, for a colour-indexed one, how many palette entries its texels use (the highest index + 1, read from the texels). Loading or freeing a slot drops the slot's texture from the owner's plan (its TMEM copy no longer belongs to the slot); `texture_cleanup()` drops everything.
+
+`texture_slot_loaded()`, `texture_slot_size()` and `texture_slot_sprite()` are inline reads of the slot table (`texture_slot.h`; `texture.c` alone writes it), because a static billboard asks two of them per draw. While they were functions of their own they lay wherever the code linked before them ended: Phase 4 X1's code moved them from the lines of the smooth-shading and blob-shadow code, which a flat billboard never runs, onto those of `fill_records()` and `mesh_draw()`, which the same draw runs next, and a static billboard cost 8 µs more on the console (70 → 79 µs at 32 billboards; `LAYOUT_PAD` builds of 448 to 2,304 bytes all left them inside the mesh code's 5 KB of I-cache). A per-object query added to the engine follows the same rule: inline, or pinned ([HARDWARE.md](HARDWARE.md), "CPU caches and code placement").
 
 #### Freeing while frames are in flight (D43, Phase 3 S12c)
 
@@ -597,6 +600,7 @@ Every format's TMEM at 16×16, 32×32, 64×32 and 64×64 is the table in [What f
 | File | Purpose |
 |------|---------|
 | [src/render/texture.h](../src/render/texture.h) | The slot API (`texture_load_slot`, `texture_load`, `texture_slot_size`, `texture_bind`, `texture_order_table`; sheets: `texture_load_sheet`, `texture_select_part`) |
+| [src/render/texture_slot.h](../src/render/texture_slot.h) | The slot table's entry (`TexSlot`) and the table, for `texture.h`'s inline queries; `texture.c` alone writes it |
 | [src/render/texture.c](../src/render/texture.c), [texture_part.c](../src/render/texture_part.c) | Slot table, load/free, sprite description (mip chains too), binds (loads, tile, TLUT mode), upload stats; a sheet's part bind (its commands in `texture_part.c`, so that `texture_bind()` keeps its pinned code) |
 | [src/render/texture_fx.c](../src/render/texture_fx.c), [material_fx.h](../src/render/material_fx.h) | Phase 3 S11b: the bind of a material with effects (repeat, scroll, detail pair, mip levels; its tiles and mode bits) and a plain material's mip chain; the effects' clock and tile arithmetic (pure, `material_fx.c`) |
 | [src/render/anim_texture.h](../src/render/anim_texture.h), [anim_texture.c](../src/render/anim_texture.c) | A sprite sheet and its image, loaded into a slot together ([SPRITE_ANIM.md](SPRITE_ANIM.md#drawing-a-sheet-phase-3-s7b)) |
@@ -605,7 +609,7 @@ Every format's TMEM at 16×16, 32×32, 64×32 and 64×64 is the table in [What f
 | [src/render/tmem.h](../src/render/tmem.h), [tmem.c](../src/render/tmem.c) | The TMEM owner: placement, eviction, invalidation, draw order, a texture's parts (pure; `tests/host/test_tmem.c`) |
 | [src/scene/scene.c](../src/scene/scene.c) | Loads and frees each scene's declared textures |
 | [src/render/texture_format.h](../src/render/texture_format.h), [texture_format.c](../src/render/texture_format.c) | Phase 4 X1: the nine formats (`texture_format_info()`) and their TMEM arithmetic (`texture_format_tmem()`); pure, `tests/host/test_texture_format.c` |
-| [src/render/texture_split.c](../src/render/texture_split.c), [texture_info.c](../src/render/texture_info.c) | Phase 4 X1: RGBA32's bind through the owner (both halves of TMEM); `texture_slot_info()` |
+| [src/render/texture_split.c](../src/render/texture_split.c), [texture_info.c](../src/render/texture_info.c), [texture_hooks.c](../src/render/texture_hooks.c) | Phase 4 X1: RGBA32's bind through the owner (both halves of TMEM); `texture_slot_info()`; the palette-load counter and the palette module's hooks, apart from `texture.c` so that its static data keeps its size |
 | [src/render/palette.h](../src/render/palette.h), [palette.c](../src/render/palette.c) | Phase 4 X1: palette arithmetic and `PaletteAnim` (swap, set, cycle, tint); pure, `tests/host/test_palette.c` |
 | [src/render/texture_palette.h](../src/render/texture_palette.h), [texture_palette.c](../src/render/texture_palette.c) | Phase 4 X1: a slot's palette through its ring, a sprite's in place, `texture_palette_update()` |
 | [src/scenes/bench_tmem.c](../src/scenes/bench_tmem.c) | Bench = TMEM |
