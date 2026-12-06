@@ -19,6 +19,7 @@
 // function without symbols (debug builds have the symbol table)
 #include "model_internal.h"
 #include "../engine/engine.h"
+#include "../engine/hot.h"              // ENGINE_NOINIT
 #include "../debug/engine_debug.h"
 #include <malloc.h>
 #include <stdio.h>
@@ -285,7 +286,7 @@ enum { DRAW_OPAQUE, DRAW_TRANSLUCENT, DRAW_ONE };
 // pass's state back: the RDP mode (pushed before, popped after: whatever the
 // materials changed through rdpq's mode calls), Tiny3D's draw flags and its
 // vertex effect (a scroll's or a material's)
-static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int first, int end, const uint16_t *list) {
+MODEL_HOT_LOOP static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int first, int end, const uint16_t *list) {
     model_frame_sync();
     if (!m->data || !matrix) return;
     if (!model_pass_state.open) {
@@ -336,23 +337,23 @@ static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int f
     model_pass_state.draws++;
 }
 
-void model_draw(const Model *m, const T3DMat4FP *matrix) {
+MODEL_HOT void model_draw(const Model *m, const T3DMat4FP *matrix) {
     if (m->parts > m->translucent_parts) draw_parts(m, matrix, DRAW_OPAQUE, 0, m->parts, NULL);
 }
 
-void model_draw_translucent(const Model *m, const T3DMat4FP *matrix) {
+MODEL_HOT void model_draw_translucent(const Model *m, const T3DMat4FP *matrix) {
     if (m->translucent_parts) draw_parts(m, matrix, DRAW_TRANSLUCENT, 0, m->parts, NULL);
 }
 
-void model_draw_part(const Model *m, int part, const T3DMat4FP *matrix) {
+MODEL_HOT void model_draw_part(const Model *m, int part, const T3DMat4FP *matrix) {
     if (part >= 0 && part < m->parts) draw_parts(m, matrix, DRAW_ONE, part, part + 1, NULL);
 }
 
-void model_draw_part_list(const Model *m, const uint16_t *parts, int count, const T3DMat4FP *matrix) {
+MODEL_HOT void model_draw_part_list(const Model *m, const uint16_t *parts, int count, const T3DMat4FP *matrix) {
     if (parts && count > 0) draw_parts(m, matrix, DRAW_ONE, 0, count, parts);
 }
 
-const T3DMat4FP *model_draw_srt(const Model *m, const vec3_t *scale, const vec3_t *rot, const vec3_t *pos) {
+MODEL_HOT const T3DMat4FP *model_draw_srt(const Model *m, const vec3_t *scale, const vec3_t *rot, const vec3_t *pos) {
     if (!m->data) return NULL;
     T3DMat4FP *slot = model_frame_matrix();
     if (!slot) return NULL;
@@ -436,15 +437,17 @@ bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_se
 
 // --- Matrices ---
 
-void model_matrix_srt(T3DMat4FP *out, const vec3_t *scale, const vec3_t *rot, const vec3_t *pos) {
-    mat4_t f;
-    mat4_from_srt(&f, scale, rot->x, rot->y, rot->z, pos);
-    T3DMat4 t;
-    memcpy(&t, &f, sizeof(t));
-    t3d_mat4_to_fixed_3x4(out, &t);
+// The engine's matrix and Tiny3D's are the same sixteen floats. The builder
+// writes into one and the conversion reads the other, with no copy and no
+// pattern fill of the local between them: this runs once per object that turns
+_Static_assert(sizeof(mat4_t) == sizeof(T3DMat4), "mat4_t and T3DMat4: one layout");
+MODEL_HOT void model_matrix_srt(T3DMat4FP *out, const vec3_t *scale, const vec3_t *rot, const vec3_t *pos) {
+    union { mat4_t engine; T3DMat4 t3d; } m ENGINE_NOINIT;
+    mat4_from_srt(&m.engine, scale, rot->x, rot->y, rot->z, pos);
+    t3d_mat4_to_fixed_3x4(out, &m.t3d);
 }
 
-void model_matrix_st(T3DMat4FP *out, const vec3_t *scale, const vec3_t *pos) {
+MODEL_HOT void model_matrix_st(T3DMat4FP *out, const vec3_t *scale, const vec3_t *pos) {
     const T3DMat4 t = {{{scale->x, 0.0f, 0.0f, 0.0f}, {0.0f, scale->y, 0.0f, 0.0f},
                         {0.0f, 0.0f, scale->z, 0.0f}, {pos->x, pos->y, pos->z, 1.0f}}};
     t3d_mat4_to_fixed_3x4(out, &t);

@@ -13,8 +13,13 @@
  * (docs/BENCHMARKS.md, "Phase 4 · T4").
  *
  * So the code that runs once per object, or once per part, of a Tiny3D draw
- * is marked and linked as one block (src/engine/tail.ld; tools/hot_text.py
- * checks that no two functions of it share a cache line):
+ * is marked and linked as one block: libdragon's and libm's part of it at a
+ * fixed place in every build (src/engine/hot_text.ld, "the model path's
+ * fixed part"), Tiny3D's and the marked code right behind it in cache
+ * colour (src/engine/tail.ld; the section is ".model_hot", not ".text.*",
+ * so that only the tail's line places it). tools/hot_text.py checks that no
+ * two functions of the block share a cache line and that marked code calls
+ * nothing outside it but what is listed as rare:
  *
  *   MODEL_HOT        a function a per-object loop calls (a draw, a matrix
  *                    builder, a ring slot)
@@ -30,8 +35,8 @@
  */
 
 #if defined(N64)
-  #define MODEL_HOT       __attribute__((section(".text.model_hot")))
-  #define MODEL_HOT_LOOP  __attribute__((section(".text.model_hot"), noipa))
+  #define MODEL_HOT       __attribute__((section(".model_hot")))
+  #define MODEL_HOT_LOOP  __attribute__((section(".model_hot"), noipa))
 #else
   // Host unit tests (and Mach-O, which rejects ELF section names)
   #define MODEL_HOT

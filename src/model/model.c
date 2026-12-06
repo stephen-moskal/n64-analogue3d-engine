@@ -117,7 +117,7 @@ static __attribute__((noinline)) void end_pass(void) {
     tmem_invalidate();      // what it loaded is not what the TMEM owner believes
 }
 
-void model_frame_sync(void) {
+MODEL_HOT void model_frame_sync(void) {
     uint32_t serial;
     uintptr_t fb;
     frame_id(&serial, &fb);
@@ -145,7 +145,8 @@ void model_frame_sync(void) {
     }
 }
 
-static bool start(void) {
+// Cold: the module's first call of a run or of a scene (kept out of the marked code that calls it)
+static __attribute__((noinline)) bool start(void) {
     // Tiny3D registers its RSP overlay, which libdragon refuses while the
     // frame queue records: at the module's first call outside a frame
     if (!t3d_running && !engine_frame_recording_inline()) {
@@ -212,8 +213,10 @@ void model_release(void) {
     }
 }
 
-static T3DMat4FP *take(int n) {
-    if (!start()) return NULL;
+MODEL_HOT static T3DMat4FP *take(int n) {
+    // start() only where it has work: with Tiny3D running and the ring there
+    // it returns true at once, and it is cold code a loop should not call
+    if ((!ring_mem || !t3d_running) && !start()) return NULL;
     model_frame_sync();
     const int slot = model_ring_take_n(&ring, n);
     if (slot < 0) {
@@ -224,8 +227,8 @@ static T3DMat4FP *take(int n) {
     return &ring_mem[slot];
 }
 
-T3DMat4FP *model_frame_matrix(void) { return take(1); }
-T3DMat4FP *model_frame_matrices(int n) { return take(n); }
+MODEL_HOT T3DMat4FP *model_frame_matrix(void) { return take(1); }
+MODEL_HOT T3DMat4FP *model_frame_matrices(int n) { return take(n); }
 
 // An engine colour (0..1 per channel) times k as Tiny3D's RGBA8
 static __attribute__((noinline)) void rgba8(uint8_t out[4], const float rgb[3], float k) {

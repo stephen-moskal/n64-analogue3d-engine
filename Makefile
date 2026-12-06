@@ -61,6 +61,8 @@ BENCH_SHOTS ?= 0
 # BENCH_T3D_LONG=<param>: that one step alone, 1,800 measured frames (30 s)
 BENCH_T3D_GROUPS ?= 127
 BENCH_T3D_LONG ?= 0
+# BENCH_T3D_PERCALL=1: the pillars' matrices taken one call each (bench_t3d.c, pillars())
+BENCH_T3D_PERCALL ?= 0
 comma := ,
 empty :=
 space := $(empty) $(empty)
@@ -362,7 +364,7 @@ CFLAGS += -DENGINE_REMOTE_POLL=$(REMOTE_POLL)
 # symbol by symbol set the same one (tools/ci_build.sh, tools/layout_twin.py;
 # two files compiled in different seconds keep two time strings, 16 bytes
 # more of read-only data)
-BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) HOLD_RELEASE=$(HOLD_RELEASE) RDP_SETTLE=$(RDP_SETTLE) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS)$(if $(filter T3D,$(BENCH_KINDS)), BENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) BENCH_T3D_LONG=$(BENCH_T3D_LONG)))
+BUILD_OPTIONS := SND_OPUS=$(SND_OPUS) HOLD_RELEASE=$(HOLD_RELEASE) RDP_SETTLE=$(RDP_SETTLE) T3D=$(T3D_ON) SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) LAYOUT_PAD=$(LAYOUT_PAD)/$(LAYOUT_PAD_TEXT)/$(LAYOUT_PAD_RODATA)/$(LAYOUT_PAD_SBSS)/$(LAYOUT_PAD_BSS) HEAP_PAD=$(HEAP_PAD) REMOTE_POLL=$(REMOTE_POLL)$(if $(filter 1,$(BENCH)), BENCH_KIND=$(BENCH_KINDS) BENCH_VALIDATOR=$(BENCH_VALIDATOR) BENCH_RDPLOG=$(BENCH_RDPLOG) BENCH_SHOTS=$(BENCH_SHOTS)$(if $(filter T3D,$(BENCH_KINDS)), BENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) BENCH_T3D_LONG=$(BENCH_T3D_LONG) BENCH_T3D_PERCALL=$(BENCH_T3D_PERCALL)))
 OPTIONS_STAMP := $(BUILD_DIR)/options.stamp
 $(shell mkdir -p $(BUILD_DIR) && (echo '$(BUILD_OPTIONS)' | cmp -s - $(OPTIONS_STAMP) || echo '$(BUILD_OPTIONS)' > $(OPTIONS_STAMP)))
 # The ROM header's settings: a change rewrites the ROM, not the objects
@@ -389,7 +391,7 @@ ifneq ($(T3D_ON),1)
 $(error BENCH_KIND=T3D measures Tiny3D: add T3D=1)
 endif
 CFLAGS += -DENGINE_BENCH_T3D=1 -DMODEL_FRAME_MATRICES=256 -DMODEL_PASSES_PER_FRAME=16 -DENGINE_RSP_SAMPLER=1
-CFLAGS += -DBENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS)
+CFLAGS += -DBENCH_T3D_GROUPS=$(BENCH_T3D_GROUPS) -DBENCH_T3D_PERCALL=$(BENCH_T3D_PERCALL)
 # Its experiment with the frame's Z clear (bench_t3d.c) diverts libdragon's
 # __rdpq_clear_z at link time: no engine file changes, so scene.o and the
 # render path's stack frames are those of every other build

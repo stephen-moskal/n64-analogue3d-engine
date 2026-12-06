@@ -16,26 +16,26 @@ static const SceneObject *batch_objects;
 static int                batch_count;
 static uint32_t           batch_frame;
 
-static bool is_model_object(const SceneObject *obj) {
+MODEL_HOT static bool is_model_object(const SceneObject *obj) {
     const Model *m = obj->data;
     return obj->visible && obj->on_draw == model_object_draw && m && m->data;
 }
 
-static bool has_opaque(const SceneObject *obj) {
+MODEL_HOT static bool has_opaque(const SceneObject *obj) {
     const Model *m = obj->data;
     return is_model_object(obj) && m->parts > m->translucent_parts;
 }
 
 // The object's model matrix in slot: scale and position alone when it is not
 // turned (half the builder's cost)
-static void object_matrix(T3DMat4FP *slot, const SceneObject *obj) {
+MODEL_HOT static void object_matrix(T3DMat4FP *slot, const SceneObject *obj) {
     if (obj->rotation.x == 0.0f && obj->rotation.y == 0.0f && obj->rotation.z == 0.0f)
         model_matrix_st(slot, &obj->scale, &obj->position);
     else
         model_matrix_srt(slot, &obj->scale, &obj->rotation, &obj->position);
 }
 
-int model_draw_objects(const Scene *scene) {
+MODEL_HOT_LOOP int model_draw_objects(const Scene *scene) {
     model_frame_sync();
     if (!model_pass_state.open) {
         model_refuse(MODEL_WHY_NO_PASS);
@@ -61,7 +61,7 @@ int model_draw_objects(const Scene *scene) {
     return n;
 }
 
-void model_object_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
+MODEL_HOT void model_object_draw(SceneObject *obj, const Camera *cam, const LightConfig *light) {
     if (!is_model_object(obj)) return;
     const Model *m = obj->data;
     model_frame_sync();

@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "../render/material_fx.h"      // the effect clock's and the scroll rates' units
+#include "model_hot.h"                  // MODEL_HOT: the scroll offset runs per scrolled material of a draw
 
 // --- The pass's options (model_pass_begin_ex) ---
 
@@ -191,7 +192,7 @@ _Static_assert(MATERIAL_FX_RATE_ONE == 1 << MODEL_SCROLL_RATE_SHIFT, "rates are 
 // `rate` (MATERIAL_FX_RATE units) at clock time `time` (material_fx_time()),
 // with the repeat `period32` (model_scroll_period()). Exact however long the
 // clock runs: the product's wrap at 2^64 is a multiple of every period
-static inline int32_t model_scroll_offset(int16_t rate, uint64_t time, uint32_t period32) {
+MODEL_HOT static inline int32_t model_scroll_offset(int16_t rate, uint64_t time, uint32_t period32) {
     if (rate == 0 || period32 == 0 || (period32 & (period32 - 1)) || period32 > MODEL_SCROLL_PERIOD_MAX) return 0;
     const uint64_t p = (uint64_t)(int64_t)rate * time;
     return -(int32_t)((uint32_t)(p >> MODEL_SCROLL_SHIFT) & (period32 - 1u));

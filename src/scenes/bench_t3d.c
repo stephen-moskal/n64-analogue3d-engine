@@ -57,6 +57,9 @@
 #ifndef BENCH_T3D_GROUPS
 #define BENCH_T3D_GROUPS 0x7F           // every group
 #endif
+#ifndef BENCH_T3D_PERCALL
+#define BENCH_T3D_PERCALL 0             // 1: a pillar's matrix taken with model_frame_matrix(), one call per pillar
+#endif
 #ifndef BENCH_T3D_LONG
 #define BENCH_T3D_LONG 0                // a param: that step alone, BENCH_MEASURE_FRAMES (1,800) measured frames
 #endif
@@ -468,7 +471,7 @@ static void set_aa(void) {
     rdpq_mode_end();
 }
 
-static void write_matrix(T3DMat4FP *m, int i, bool rotate) {
+MODEL_HOT static void write_matrix(T3DMat4FP *m, int i, bool rotate) {
     const float *p = tb->pos[i];
     const float sx = 40.0f / T3D_UNIT, sy = 100.0f / T3D_UNIT;       // BENCH_PILLAR_SCALE
     if (rotate) {
@@ -483,14 +486,16 @@ static void write_matrix(T3DMat4FP *m, int i, bool rotate) {
 }
 
 // Objects first..last-1 of the Tiny3D pillars, in a pass begun by the caller.
-// The loop's matrices are taken in one call: taken one by one
-// (model_frame_matrix() per pillar), the module's ring code runs between two
-// rspq_block_run() calls, and where the linker puts the two on the same
-// I-cache lines each pillar pays for both again (4 to 8 us per pillar on the
-// console: docs/BENCHMARKS.md, "Phase 4 · T4")
-static void pillars(int first, int last, int v) {
+// A per-object loop of the Tiny3D path, so it is marked (model/model_hot.h):
+// with the code it runs per pillar it is linked in the model block, where no
+// two functions share an I-cache line. The loop's matrices are taken in one
+// call. make BENCH_T3D_PERCALL=1 takes them one by one instead: the form
+// that cost 4 to 8 us more per pillar before the block existed, wherever the
+// linker had put the module's ring code on libdragon's block call
+// (docs/BENCHMARKS.md, "Phase 4 · T4"), and the test that it no longer does
+MODEL_HOT_LOOP static void pillars(int first, int last, int v) {
     T3DMat4FP *slots = NULL;
-    if (v != V_T3D_STATIC && last > first) {
+    if (!BENCH_T3D_PERCALL && v != V_T3D_STATIC && last > first) {
         slots = model_frame_matrices(last - first);
         if (!slots) return;
     }
@@ -500,7 +505,8 @@ static void pillars(int first, int last, int v) {
         if (v == V_T3D_STATIC) {
             m = &tb->static_mats[i];
         } else {
-            m = &slots[i - first];
+            m = BENCH_T3D_PERCALL ? model_frame_matrix() : &slots[i - first];
+            if (!m) break;
             write_matrix(m, i, v != V_T3D_ST);
         }
         t3d_matrix_set(m, true);

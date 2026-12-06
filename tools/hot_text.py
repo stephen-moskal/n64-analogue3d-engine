@@ -184,6 +184,34 @@ ORPHAN_OK = {
     "atmosphere_get_fog_enabled": "the particle phase's, linked with atmosphere.o's other hot code",
 }
 
+# The model block (Phase 4 T5a; hot_text.ld "the model path's fixed part",
+# tail.ld, src/model/model_hot.h): what a loop over Tiny3D objects runs for
+# every object. Its two parts are one run of I-cache colours: libdragon's and
+# libm's functions after the warm block, in every build, then Tiny3D's
+# per-object functions and the code marked MODEL_HOT in the tail, in builds
+# that link the module. check_model() takes every function in the two parts,
+# adds the pinned functions they call (the mode and write paths, the engine's
+# matrix builder), and fails when two of them share a cache line or when the
+# marked part calls anything else that is not listed here as rare.
+MODEL_COLD_OK = {
+    # the module's cold side: the first call of a scene, refusals (logged
+    # once), a model object drawn in a pass of its own (the slow way, logged)
+    "start", "model_refuse", "model_pass_begin_ex", "model_pass_end", "tmem_invalidate",
+    # libdragon's block call, when the block holds RDP commands of its own
+    # (Tiny3D's blocks do not) or the queue is in a state it asserts on
+    "__rdpq_block_run", "rspq_block_run_rsp",
+    # huge arguments only: sinf and cosf reduce an angle under 2^7 pi/2 themselves
+    "__kernel_rem_pio2f", "fabsf",
+    # the benchmark's immediate-mode pillars (Bench = T3D, one variant)
+    "pillar_emit",
+}
+MODEL_MARKS = ("__engine_model_fixed_start", "__engine_model_fixed_end",
+               "__engine_model_hot_start", "__engine_model_hot_end")
+# The whole block and the pinned code it reaches fit in the 16 KB cache with
+# this much to spare, or the check fails before a collision does: room for the
+# next function, so a stage finds out at its own build
+MODEL_SPARE_MIN = 256
+
 # Calls made through function pointers, which the disassembly scan cannot
 # follow: caller -> the targets this engine's data actually reaches (the
 # RGBA16 texture path loads with LOAD_BLOCK). Only matters for code in the block.
@@ -208,7 +236,7 @@ def read_symbols(elf):
         if len(parts) == 4 and parts[2] in ("T", "t"):
             funcs.setdefault(parts[3], (int(parts[0], 16), int(parts[1], 16)))
         elif len(parts) == 3 and parts[2] in ("__engine_hot_start", "__engine_hot_end", "__engine_hot_rare",
-                                              "__engine_warm_start", "__engine_warm_end"):
+                                              "__engine_warm_start", "__engine_warm_end") + MODEL_MARKS:
             marks[parts[2]] = int(parts[0], 16)
     return funcs, marks
 
@@ -360,6 +388,96 @@ def check_warm(funcs, marks, phases, errors, notes, verbose):
     return f"warm {(hi - lo) / 1024:.1f} KB, lines shared with mesh code: " + ", ".join(parts)
 
 
+def check_model(elf, funcs, marks, errors, notes, verbose):
+    """The model block: its two parts follow each other in cache colour, no two
+    functions of it and of the pinned code it calls share a line, and its
+    marked part calls nothing unpinned that is not listed as rare. Returns the
+    summary text, or None when the ELF has no block."""
+    if not all(m in marks for m in MODEL_MARKS):
+        notes.append("no model block in this ELF (hot_text.ld older than T5a)")
+        return None
+    flo, fhi, hlo, hhi = (marks[m] for m in MODEL_MARKS)
+    pin_lo, pin_hi = marks["__engine_hot_start"], marks.get("__engine_warm_end", marks["__engine_hot_end"])
+    cache = N_LINES * LINE_BYTES
+
+    def within(name, lo, hi):
+        a, s = funcs[name]
+        return lo <= a and a + s <= hi
+
+    fixed = {n for n in funcs if funcs[n][1] and within(n, flo, fhi)}
+    marked = {n for n in funcs if funcs[n][1] and within(n, hlo, hhi)}
+    if not fixed:
+        errors.append("model: the fixed part is empty (hot_text.ld selects libdragon's and libm's functions by "
+                      "section and member name: a libdragon upgrade renamed them?)")
+        return None
+    if marked and (hlo - fhi) % cache:
+        errors.append(f"model: the marked part starts at colour {hlo % cache:#06x}, the fixed part ends at "
+                      f"{fhi % cache:#06x}: tail.ld's padding did not bring it there")
+    if not marked and hhi != hlo:
+        errors.append("model: the tail's part has no function but is not empty")
+
+    # The pinned code the block calls, followed through the pinned blocks; and
+    # what it calls outside them
+    members, outside = set(fixed) | set(marked), {}
+    queue, visited = sorted(members), set()
+    while queue:
+        f = queue.pop()
+        if f in visited:
+            continue
+        visited.add(f)
+        a, s = funcs[f]
+        for c in sorted(direct_callees(elf, a, s)):
+            if c not in funcs or c == f:
+                continue
+            if c in members:
+                continue
+            if within(c, pin_lo, pin_hi) and not within(c, flo, fhi):
+                members.add(c)
+                queue.append(c)
+            elif c not in COLD_OK and c not in MODEL_COLD_OK:
+                outside.setdefault(c, []).append(f)
+    for c, callers in sorted(outside.items()):
+        text = f"model: {c} is called from the block ({', '.join(sorted(callers)[:3])}) and is neither in it nor " \
+               "listed as rare (MODEL_COLD_OK, tools/hot_text.py): mark it MODEL_HOT, or keep the call off the " \
+               "per-object path"
+        # Only code of the tail's part is the engine's or a game's to fix; the
+        # fixed part alone (a build without the module) is listed
+        if any(caller in marked for caller in callers):
+            errors.append(text)
+        else:
+            notes.append(text)
+
+    ranges = [(m, funcs[m]) for m in sorted(members)]
+    collisions = []
+    for i in range(len(ranges)):
+        li = lines_of(*ranges[i][1])
+        for j in range(i + 1, len(ranges)):
+            # two functions of the rare zone are the CPU path's to keep apart
+            if ranges[i][0] in RARE and ranges[j][0] in RARE:
+                continue
+            shared = collide(li, lines_of(*ranges[j][1]))
+            if shared:
+                collisions.append(f"{ranges[i][0]} x {ranges[j][0]} ({shared} lines)")
+    for c in collisions:
+        errors.append(f"model: I-cache collision {c}")
+
+    # Room behind the block: from its end to the first pinned function it
+    # calls, going up in colour
+    end = (hhi if marked else fhi) % cache
+    spare = min(((funcs[m][0] - end) % cache for m in members if m not in fixed and m not in marked), default=cache)
+    if spare < MODEL_SPARE_MIN and not collisions:
+        errors.append(f"model: {spare} bytes between the block's end and the pinned code it calls (limit "
+                      f"{MODEL_SPARE_MIN}): the block is full, take code out of the marked part")
+    if verbose:
+        for m, (a, s) in ranges:
+            kind = "fixed" if m in fixed else "marked" if m in marked else "pinned"
+            print(f"  model        {a:#010x} {s:6d}  {m} ({kind}, colour {a % cache:#06x})")
+    size = (fhi - flo) + (hhi - hlo)
+    return (f"model {size / 1024:.1f} KB ({(fhi - flo) / 1024:.1f} fixed" +
+            (f" + {(hhi - hlo) / 1024:.1f} marked, {spare} bytes spare" if marked else ", no marked code linked") +
+            f") {'OK' if not collisions else 'COLLIDES'}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("elf")
@@ -416,6 +534,9 @@ def main():
     warm = check_warm(funcs, marks, phases, errors, notes, args.verbose)
     if warm:
         summary.append(warm)
+    model = check_model(args.elf, funcs, marks, errors, notes, args.verbose)
+    if model:
+        summary.append(model)
 
     block = hot_hi - hot_lo
     print(f"hot text {block / 1024:.1f} KB at {hot_lo:#x} | " + " | ".join(summary))

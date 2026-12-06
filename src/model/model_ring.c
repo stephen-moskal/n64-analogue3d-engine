@@ -1,4 +1,5 @@
 #include "model_ring.h"
+#include "model_hot.h"       // MODEL_HOT: these run once per matrix slot a loop takes
 
 void model_ring_init(ModelRing *r, int depth, int per_frame) {
     *r = (ModelRing){
@@ -7,7 +8,7 @@ void model_ring_init(ModelRing *r, int depth, int per_frame) {
     };
 }
 
-bool model_ring_frame(ModelRing *r, uint32_t serial, uintptr_t fb) {
+MODEL_HOT bool model_ring_frame(ModelRing *r, uint32_t serial, uintptr_t fb) {
     if (r->seen && r->serial == serial && r->fb == fb) return false;
     // The first frame takes segment 0; each later one the next, so a segment
     // comes back after `depth` frames
@@ -20,11 +21,11 @@ bool model_ring_frame(ModelRing *r, uint32_t serial, uintptr_t fb) {
     return true;
 }
 
-int model_ring_take(ModelRing *r) {
+MODEL_HOT int model_ring_take(ModelRing *r) {
     return model_ring_take_n(r, 1);
 }
 
-int model_ring_take_n(ModelRing *r, int n) {
+MODEL_HOT int model_ring_take_n(ModelRing *r, int n) {
     if (!r->seen || n < 1 || n > r->per_frame - r->used) return -1;
     const int first = r->segment * r->per_frame + r->used;
     r->used = (uint16_t)(r->used + n);

@@ -5,7 +5,9 @@ data groups (src/engine/hot_text.ld, hot_data.ld; docs/HARDWARE.md).
     libdragon exec python3 tools/hot_map.py build/debug/engine-debug.elf
     libdragon exec python3 tools/hot_map.py new.elf --diff base.elf
 
-Text lines are "T <offset in the block> <size> <name>", data lines
+Text lines are "T <offset in the block> <size> <name>" ("W" for the warm
+block, "M" for the model block's fixed part, "N" for its marked part in the
+tail, whose offsets count from that part's start), data lines
 "D <group colour> <offset in the group> <size> <name>": no absolute addresses,
 so two builds whose maps are equal have the same hot layout whatever else moved.
 A stage whose map equals its base's is "hot-neutral"; any difference makes it
@@ -59,6 +61,21 @@ def hot_map(elf, icache=False):
             if kind in "tT" and wlo <= addr < whi:
                 lines.append(f"W {addr - lo:6d} {size:5d} {name}")
         lines.append(f"W block {whi - wlo} bytes at {wlo - lo}")
+    # The model block (Phase 4 T5a): its fixed part after the warm block, in
+    # every build, and the marked part in the tail of a build that links the
+    # Tiny3D module (N lines: a build without the module has none, and
+    # tools/layout_twin.py leaves them out when it compares such twins)
+    if all(m in marks for m in hot_text.MODEL_MARKS):
+        flo, fhi, hlo, hhi = (marks[m] for m in hot_text.MODEL_MARKS)
+        for addr, size, kind, name in sized:
+            if kind in "tT" and flo <= addr < fhi:
+                lines.append(f"M {addr - lo:6d} {size:5d} {name}")
+        lines.append(f"M block {fhi - flo} bytes at {flo - lo}")
+        for addr, size, kind, name in sized:
+            if kind in "tT" and hlo <= addr < hhi:
+                lines.append(f"N {addr - hlo:6d} {size:5d} {name}")
+        if hhi > hlo:
+            lines.append(f"N block {hhi - hlo} bytes, {(hlo - fhi) & ICACHE_MASK} bytes of colour after the M block")
     for start, end, colour, _names in hot_data.GROUPS:
         if start not in marks or end not in marks:
             lines.append(f"D {colour:#06x} group {start} missing")

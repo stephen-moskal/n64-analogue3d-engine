@@ -131,6 +131,44 @@
         *render/material_fx.o(.text.material_fx_time .text.material_fx_generation)
         *render/texture_fx.o(.text.fx_set_modes .text.fx_set_modes.* .text.fx_set_combiner .text.fx_set_combiner.*)
         __engine_warm_end = .;
+        /* ---- The model path's fixed part (Phase 4 T5a, docs/HARDWARE.md) ----
+         * A loop over Tiny3D objects runs, for every object, the module's
+         * code, Tiny3D's matrix and state calls, libdragon's block call and
+         * mode push and pop, and for an object that turns the sine and cosine.
+         * Left to the linker these landed on each other in one build and not
+         * in the next: 3 to 8 us per object (BENCHMARKS.md, "Phase 4 · T4").
+         *
+         * What libdragon and libm contribute is linked here, in every build,
+         * so that it has one place whether Tiny3D is switched on or not (a
+         * build with Tiny3D keeps its twin's layout: tail.ld). Tiny3D's own
+         * functions and the code marked MODEL_HOT (src/model/model_hot.h)
+         * follow it in cache colour, not in address: tail.ld pads the tail
+         * to the colour this part ends on. Together they are the model
+         * block, one run of colours with no function on another's lines;
+         * tools/hot_text.py checks it as the phase "model", with the pinned
+         * functions above that the path also runs (__rdpq_write8,
+         * __rdpq_autosync_change, mat4_from_srt, camera_sphere_visible).
+         *
+         * The colours it takes are the mesh code's, which a Tiny3D pass does
+         * not run. sinf and cosf were on those colours before as well. */
+        __engine_model_fixed_start = .;
+        *(.text.rspq_block_run)
+        *(.text.__rdpq_block_run_maybe_rdp .text.__rdpq_block_run_with_rdp .text.__rdpq_block_run_no_rdp)
+        *(.text.rdpq_mode_push .text.rdpq_mode_pop)
+        *(.text.sinf_approx .text.fm_sinf .text.fm_cosf .text.fm_sincosf)
+        *libm.a:libm_a-sf_sin.o(.text .text.*)
+        *libm.a:libm_a-sf_cos.o(.text .text.*)
+        *libm.a:libm_a-kf_sin.o(.text .text.*)
+        *libm.a:libm_a-kf_cos.o(.text .text.*)
+        *libm.a:libm_a-ef_rem_pio2.o(.text .text.*)
+        /* One size in every game (which of the fm_ functions a game links
+         * varies), so that the part ends on one colour and the code behind
+         * it does not move with it. Today's 3,712 bytes leave 64. The linker
+         * refuses to move the location counter backwards when the functions
+         * outgrow it (a libdragon upgrade): raise the size then, and check
+         * the model phase's room in tools/hot_text.py's output */
+        . = __engine_model_fixed_start + 0xec0;
+        __engine_model_fixed_end = .;
         /* make LAYOUT_PAD=N: N bytes here move all other code (layout_pad.c) */
         KEEP(*(.text.engine_layout_pad))
         /* ---- end of engine hot text --------------------------------------- */

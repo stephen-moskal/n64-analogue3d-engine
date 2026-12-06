@@ -58,9 +58,10 @@ import hot_map    # noqa: E402  (the hot map, fed with the symbols read here)
 ICACHE_MASK = 0x3FFF
 DCACHE_MASK = 0x1FFF
 # The hot and warm text blocks: (start mark, end mark)
-TEXT_BLOCKS = [("__engine_hot_start", "__engine_hot_end"), ("__engine_warm_start", "__engine_warm_end")]
+TEXT_BLOCKS = [("__engine_hot_start", "__engine_hot_end"), ("__engine_warm_start", "__engine_warm_end"),
+               ("__engine_model_fixed_start", "__engine_model_fixed_end")]     # the model block's fixed part (T5a)
 TEXT_MARKS = ["__engine_hot_start", "__engine_hot_rare", "__engine_hot_end",
-              "__engine_warm_start", "__engine_warm_end"]
+              "__engine_warm_start", "__engine_warm_end", "__engine_model_fixed_start", "__engine_model_fixed_end"]
 # Section classes by nm letter, in link order
 CLASSES = [("text", "tT"), ("rodata", "rR"), ("data", "dDvV"), ("small data", "gG"),
            ("small bss", "sS"), ("bss", "bB")]
@@ -464,6 +465,10 @@ def compare(base, new, listing=12, identical=False, out=sys.stdout):
         return 2
 
     hb, hn = hot_map_of(base.syms), hot_map_of(new.syms)
+    # The model block's marked part (N lines) is Tiny3D's and the module's: a
+    # twin without them has none, and their place is the tail's check
+    if not any(line.startswith("N ") for line in hb):
+        hn = [line for line in hn if not line.startswith("N ")]
     if hb != hn:
         sb, sn = set(hb), set(hn)
         fails.append("the hot map differs: " + "; ".join(
