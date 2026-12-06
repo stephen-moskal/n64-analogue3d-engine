@@ -68,6 +68,8 @@
         *libt3d.a:*(.text.t3d_matrix_push .text.t3d_matrix_pop .text.t3d_matrix_set .text.t3d_matrix_push_pos .text.t3d_matrix_stack)
         *libt3d.a:*(.text.t3d_dmem_set_u16 .text.t3d_dmem_set_u32 .text.t3d_state_set_drawflags .text.t3d_state_set_vertex_fx)
         *libt3d.a:*(.text.t3d_mat4_to_fixed_3x4)
+        /* a light per object (Phase 4 L1, model_light_set()): its three setters */
+        *libt3d.a:*(.text.t3d_light_set_ambient .text.t3d_light_set_directional .text.t3d_light_set_count)
         *(.model_hot)
         __engine_model_hot_end = .;
         *libt3d.a:*(.text .text.*)
