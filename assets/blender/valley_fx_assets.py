@@ -7,14 +7,6 @@ assets/valley_sky.mksprite, under the contract of docs/SKY.md ("Panorama
 contract"): entry 0 transparent, entry 1 the haze (the sky's horizon colour
 at run time), the horizon at row 56 with rows 57-63 all haze, the scenery a
 clean silhouette standing on the horizon, column 1279 continuing into column 0.
-
-The sheets: assets/valley_flame.png and assets/valley_fly.png are the engine
-demo's flame16 and sparkle16 sheets with their transparent entry coloured
-like the sprite's edge. A bilinear filter blends each edge texel with its
-transparent neighbours (docs/SPRITE_ANIM.md, "Limits of the drawing"): with
-the black of the originals a flame drawn over the lantern's lit paper had a
-dark outline. Their clips are assets/anim/valley_flame.json and valley_fly.json.
-
 Three ranges behind one another, lighter and hazier the farther they are,
 the nearest with a fringe of pines; their crests lit warm on the side that
 faces the low sun (the sun the valley's light was baked with, valley_art.py's
@@ -22,9 +14,24 @@ SUN_DIR), and a few long clouds lit from below near it. Painted for the
 valley's dusk: valley_scene.c draws it under the valley's lifted light, so
 the band shows these colours, faded toward the horizon colour by the fog.
 
-Plain Python, no Blender: every shape is a sum of whole periods over the
-1280 columns (seamless), every random choice from a fixed seed (the same file
-every run).
+The flame: assets/valley_flame.png is the engine demo's flame16 sheet with
+its transparent entry coloured like the sprite's edge. A bilinear filter
+blends each edge texel with its transparent neighbours (docs/SPRITE_ANIM.md,
+"Limits of the drawing"): with the black of the original a flame drawn over
+the lantern's lit paper had a dark outline.
+
+The fireflies: assets/valley_fly.png, a soft dot that brightens and fades
+over eight 16 x 16 frames (64 x 32, I4 by its sidecar: 1 KB, TMEM whole, no
+palette). An I texel is its own alpha, so the dot's edge fades out in colour
+and coverage together (a colour-indexed sheet has one bit of alpha per
+entry: no soft edge); the particle's colour tints it. Until the console's
+pictures of 2026-12-06 it was the demo's sparkle16 star, which near the eye
+read as a large four-point star. The clips are assets/anim/valley_flame.json
+and valley_fly.json.
+
+Plain Python, no Blender: every shape of the panorama is a sum of whole
+periods over the 1280 columns (seamless), every random choice from a fixed
+seed (the same files every run).
 
     python3 assets/blender/valley_fx_assets.py            # writes the PNGs and their sidecars
     python3 assets/blender/valley_fx_assets.py --check    # checks the panorama against the contract
@@ -232,13 +239,54 @@ def check(px):
     return errors
 
 
-# The sheets: (source, copy, the colour the transparent entry takes). The
-# flame's edge is its pale body at the sides and its orange tip; the sparkle's
-# its yellow rim
+# The recoloured sheets: (source, copy, the colour the transparent entry
+# takes). The flame's edge is its pale body at the sides and its orange tip
 SHEETS = [
     ("flame16.png", "valley_flame.png", (255, 196, 90)),
-    ("sparkle16.png", "valley_fly.png", (250, 210, 90)),
 ]
+
+# The firefly's dot: each frame's brightness (the clip "blink" plays them over
+# a firefly's life), its rim as 3 + 3 x brightness texels from the frame's
+# centre (at most 6: the frame's half is 8, and frames are drawn half a texel
+# inside), its intensity brightness x (1 - (d / rim)^2): an I4 texel is its
+# own alpha, so the colour and the coverage fall off together
+FLY_OUT = "valley_fly.png"
+FLY_FRAME, FLY_COLS, FLY_ROWS = 16, 4, 2
+FLY_GLOW = (0.25, 0.55, 0.85, 1.0, 0.95, 0.75, 0.5, 0.25)
+
+
+def fly_sheet():
+    """The firefly sheet's intensities, 0..255, frames row by row."""
+    w, h = FLY_FRAME * FLY_COLS, FLY_FRAME * FLY_ROWS
+    px = [[0] * w for _ in range(h)]
+    c = (FLY_FRAME - 1) / 2.0
+    for k, glow in enumerate(FLY_GLOW):
+        ox, oy = (k % FLY_COLS) * FLY_FRAME, (k // FLY_COLS) * FLY_FRAME
+        rim = 3.0 + 3.0 * glow
+        for y in range(FLY_FRAME):
+            for x in range(FLY_FRAME):
+                t = max(0.0, 1.0 - (math.hypot(x - c, y - c) / rim) ** 2)
+                px[oy + y][ox + x] = round(255 * glow * t)
+    return px
+
+
+def png_grey(path, px):
+    """An 8-bit greyscale PNG (colour type 0)."""
+    h, w = len(px), len(px[0])
+    raw = bytearray()
+    for row in px:
+        raw.append(0)
+        raw += bytes(row)
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    data = b"\x89PNG\r\n\x1a\n"
+    data += chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+    data += chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+    data += chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 def png_chunks(data):
@@ -287,6 +335,10 @@ def main():
         with open(os.path.join(ASSETS, dst[:-4] + ".mksprite"), "w", newline="\n") as f:
             f.write("--format CI4\n")
         print("VALLEY_SHEET,%s,from=%s,transparent_rgb=%d/%d/%d" % (dst, src, rgb[0], rgb[1], rgb[2]))
+    png_grey(os.path.join(ASSETS, FLY_OUT), fly_sheet())
+    with open(os.path.join(ASSETS, FLY_OUT[:-4] + ".mksprite"), "w", newline="\n") as f:
+        f.write("--format I4\n")
+    print("VALLEY_SHEET,%s,dot,frames=%d" % (FLY_OUT, len(FLY_GLOW)))
     return 0
 
 

@@ -378,11 +378,15 @@ static void point_on(void) {
 // alone). Blobs and projections on the floor plane (shadow.c, pinned); a blob
 // in the ramp's plane given its ground (cold), the same with the ground found
 // in the collision world (shadow_draw_grounded()), the proxy projected onto
-// the plane at the ramp's height (shadow_draw_projected_at())
-enum { COST_CASTER, COST_BLOB_FLOOR, COST_BLOB_GROUND, COST_GROUNDED, COST_PROJ_FLOOR, COST_PROJ_PLANE, COST_KINDS };
+// the plane at the ramp's height (shadow_draw_projected_at()); and a round
+// blob in the ramp's plane (ShadowGroundConfig.sides = 8: an octagon, 6
+// triangles against the square's 2)
+enum { COST_CASTER, COST_BLOB_FLOOR, COST_BLOB_GROUND, COST_GROUNDED, COST_PROJ_FLOOR, COST_PROJ_PLANE,
+       COST_BLOB_ROUND, COST_KINDS };
 static const char *const cost_name[COST_KINDS] = {
-    "caster_only", "blob_floor", "blob_ground", "grounded_blob", "projected_floor", "projected_plane",
+    "caster_only", "blob_floor", "blob_ground", "grounded_blob", "projected_floor", "projected_plane", "blob_round",
 };
+static ShadowGroundConfig round_ground;     // the example's ground, its blobs octagons
 static bool     measuring;
 static uint64_t cost_ticks[COST_KINDS];
 static uint32_t cost_calls[COST_KINDS], cost_tris[COST_KINDS];
@@ -413,7 +417,8 @@ void example_check_shadows(void) {
     const vec3_t scale = {COST_SCALE, COST_SCALE, COST_SCALE};
     shadow_begin(cam, light);
     for (int kind = 0; kind < COST_KINDS; kind++) {
-        const bool on_ramp = kind == COST_BLOB_GROUND || kind == COST_GROUNDED || kind == COST_PROJ_PLANE;
+        const bool on_ramp = kind == COST_BLOB_GROUND || kind == COST_GROUNDED || kind == COST_PROJ_PLANE ||
+                             kind == COST_BLOB_ROUND;
         cost_places(on_ramp);
 #if ENGINE_STATS
         const uint32_t tris0 = g_stats_cur.tris_shadow;
@@ -433,6 +438,11 @@ void example_check_shadows(void) {
             case COST_GROUNDED:    grounded_off += shadow_draw_grounded(cam, light, &c, w->ground) != SHADOW_CAST_BLOB; break;
             case COST_PROJ_FLOOR:  shadow_draw_projected(cam, light, &c); break;
             case COST_PROJ_PLANE:  shadow_draw_projected_at(cam, light, &c, g->point.y, w->ground->lift); break;
+            case COST_BLOB_ROUND:
+                round_ground = *w->ground;
+                round_ground.sides = 8;
+                shadow_draw_blob_ground(cam, light, &c, g, &round_ground);
+                break;
             default: break;
             }
         }
@@ -446,12 +456,13 @@ void example_check_shadows(void) {
 }
 
 // What a kind must have drawn: 2 triangles a call for a blob (all the
-// measured casters are on screen), some for a projection, none for the
-// caster alone
+// measured casters are on screen), 6 for a round one, some for a projection,
+// none for the caster alone
 static bool cost_drew(int k) {
     if (cost_calls[k] == 0) return false;
     if (k == COST_CASTER) return cost_tris[k] == 0;
     if (k == COST_PROJ_FLOOR || k == COST_PROJ_PLANE) return cost_tris[k] > 0;
+    if (k == COST_BLOB_ROUND) return cost_tris[k] == 6 * cost_calls[k];
     return cost_tris[k] == 2 * cost_calls[k];
 }
 

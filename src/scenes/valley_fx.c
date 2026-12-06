@@ -13,7 +13,9 @@
 
 #if ENGINE_T3D
 
+#include <malloc.h>
 #include <math.h>
+#include <string.h>
 #include "valley_calc.h"
 #include "game_textures.h"
 #include "../render/anim_texture.h"
@@ -28,27 +30,19 @@
 
 #define UNIT VALLEY_UNIT
 
-// --- What stands in the valley (Blender units, valley_art.py) ---
-
-// The sixteen lanterns' feet: valley_art.py's LANTERNS
-static const float lantern_at[][3] = {
-    {-2.9f, 12.0f, 0.0f}, {2.9f, 12.0f, 0.0f}, {-2.9f, 18.0f, 0.0f}, {2.9f, 18.0f, 0.0f},
-    {-2.9f, 24.0f, 0.0f}, {2.9f, 24.0f, 0.0f}, {-2.9f, 38.0f, 3.0f}, {2.9f, 38.0f, 3.0f},
-    {-2.9f, 44.0f, 3.0f}, {2.9f, 44.0f, 3.0f}, {-2.9f, 50.0f, 3.0f}, {2.9f, 50.0f, 3.0f},
-    {-2.9f, 63.0f, 6.0f}, {2.9f, 63.0f, 6.0f}, {-2.9f, 67.0f, 6.0f}, {2.9f, 67.0f, 6.0f},
-};
-#define LANTERNS ((int)ARRAY_LEN(lantern_at))
-// The gate's two posts, on their stone feet (radius 0.5)
-static const float gate_post_at[][3] = {{-2.6f, 8.0f, 0.0f}, {2.6f, 8.0f, 0.0f}};
-#define GATE_POSTS ((int)ARRAY_LEN(gate_post_at))
-// The relic's pedestal (its top, 1.4 across) and the shrine's plinth (its upper step)
-#define PEDESTAL_TOP   7.4f
-#define PLINTH_TOP     6.5f
-static const float shrine_at[2] = {0.0f, 73.0f};
+// What stands in the valley, and where: valley_calc.h (valley_lantern_at,
+// valley_gate_post_at ...), checked against the walker's height field by the
+// host tests
 
 static vec3_t to_engine(const float p[3]) {
-    return (vec3_t){p[0] * UNIT, p[2] * UNIT, -p[1] * UNIT};
+    return valley_to_engine(p, UNIT);
 }
+
+// Static RAM: the loaded sheets and the emitters' handles are here, what a
+// visit needs (the players, the shadows' casters and grounds, the frame's
+// draw state) is in one heap block (FxRun): the .bss before the heap's anchor
+// had a pad of 2 KB before E2 (1.5 KB left now), and arrays past it cost a
+// whole 8 KB D-cache period (D47; docs/HARDWARE.md)
 
 // --- Flames ---
 
@@ -58,28 +52,31 @@ static vec3_t to_engine(const float p[3]) {
 #define FLAME_FRONT  (0.36f * UNIT)     // toward the eye from the box's centre: in front of the paper (its corners: 0.325)
 #define FLAME_RANGE  (16.0f * UNIT)     // flames farther than this are not drawn (a few pixels)
 // The flame shows its sheet's colours, lit by nothing: an ambient of 1 (the
-// paper is lit the same way, baked), the sheet's own colours barely tinted
-static const uint8_t flame_tint[3] = {255, 238, 210};
+// paper is lit the same way, baked), no sun, no specular, no point lights
+static const LightConfig flame_light = {
+    .direction = {0.0f, 1.0f, 0.0f}, .sun_color = {0.0f, 0.0f, 0.0f}, .sun_intensity = 0.0f,
+    .ambient = {1.0f, 1.0f, 1.0f}, .specular_intensity = 0.0f, .shininess = 8, .point_light_count = 0,
+};
 
-static AnimTexture   flame_tex;                 // static: the players and the billboards point at it
-static AnimSprite    flame_anim[LANTERNS];      // AnimSprite is 16-byte aligned by its type
-static BillboardData flame_bb[LANTERNS];
-static vec3_t        flame_box[LANTERNS];       // each fire box's centre, engine units
-static LightConfig   flame_light;
+static AnimTexture   flame_tex;                 // static: the players and the billboard point at it
+// One billboard for every flame: its player (.anim) is set before each draw.
+// The sheet's colours barely tinted
+static BillboardData flame_bb;
 
 // --- Fireflies ---
 
-#define FLY_SHEET    "rom:/anim/valley_fly.anim"     // sparkle16, likewise
-#define FLY_EMITTERS 4
-#define FLY_POOL     8                          // each: 32 in all
+#define FLY_SHEET    "rom:/anim/valley_fly.anim"     // a soft dot, I4 (valley_fx_assets.py)
+#define FLY_POOL     8                          // per emitter: 32 in all
 #define FLY_RANGE    (30.0f * UNIT)             // an emitter spawns while the eye is this near
-// Over the grass beside the path, between the lanterns of the first two
-// terraces, 1.2 units above the ground
-static const float fly_at[FLY_EMITTERS][3] = {
-    {0.0f, 15.0f, 1.2f}, {0.0f, 21.0f, 1.2f}, {0.0f, 41.0f, 4.2f}, {0.0f, 47.0f, 4.2f},
-};
+// A particle's quad is FLY_SIZE x 208 / depth pixels each side of its centre
+// (the valley's 60-degree view), so it grows without bound toward the eye: at
+// one unit a firefly was a 30-pixel star on the console. None is drawn nearer
+// than FLY_NEAR (depth along the view), which caps the quad at 9 pixels and
+// the visible dot at about 5; the near ones pop out mid-blink
+#define FLY_SIZE     4.0f                       // engine units, the quad's half-size
+#define FLY_NEAR     (3.0f * UNIT)
 static AnimTexture fly_tex;
-// The sheet's "blink" (a dot that grows to a star and shrinks), one pass over
+// The sheet's "blink" (a soft dot that brightens and fades), one pass over
 // each firefly's life. Yellow-green, drifting. Alpha-blended, not additive:
 // the RDP's additive sum wraps instead of saturating, and over the lanterns'
 // lit grass the fireflies' cores came out blue and magenta (ares, E2)
@@ -89,12 +86,11 @@ static const ParticleEmitterDef firefly_fx = PARTICLE_EMITTER_DEF(
     .velocity_max = {0.30f * UNIT, 0.18f * UNIT, 0.30f * UNIT},
     .gravity = {0.0f, 0.0f, 0.0f}, .drag = 0.0f,
     .color_start = {215, 255, 120, 240}, .color_end = {170, 240, 80, 240},
-    .scale_start = 5.0f, .scale_end = 5.0f,
+    .scale_start = FLY_SIZE, .scale_end = FLY_SIZE,
     .spawn_shape = PARTICLE_SPAWN_SPHERE, .spawn_radius = 3.0f * UNIT,
     .blend_mode = PARTICLE_BLEND_ALPHA,
     .sheet = &fly_tex, .clip = 0, .anim_time = PARTICLE_ANIM_LIFE);
-static int    fly_emitter[FLY_EMITTERS];
-static vec3_t fly_pos[FLY_EMITTERS];
+static int8_t fly_emitter[VALLEY_FLY_EMITTERS];
 
 // --- Shadows ---
 
@@ -102,24 +98,82 @@ static vec3_t fly_pos[FLY_EMITTERS];
 #define RELIC_SHADOW_RANGE (16.0f * UNIT)  // the relic's: its projection is dear (its whole mesh), and small from farther
 #define SHADOW_LIFT    3.0f             // engine units along the ground's normal: over the terrain's depth
 #define SHADOW_BLOB_R  64.0f            // ShadowConfig.blob_radius: a caster of bound 40 gets a blob of half 32
+#define SHADOW_BLOB_SIDES 8             // round blobs: an octagon (6 triangles; the quad's 2 read as a box)
 // Each caster's bound, which sizes its blob (shadow.h: blob_radius x bound / 80)
 #define LANTERN_BOUND  (0.62f * UNIT)   // half 0.5 units: the foot's square (0.36) and a rim
 #define GATE_BOUND     (0.82f * UNIT)   // half 0.65: the stone foot (0.5) and a rim
 #define RELIC_BOUND    (0.85f * UNIT)   // half 0.68: inside the pedestal's top (0.7)
+// Projected shadows (Lighting > Shadows = Projected) of the lanterns and the
+// gate's posts, from their proxies. A projection lies on the level plane at
+// the ground's height under its caster, so a caster projects only where that
+// plane is the ground: its foot on ground this level (the normal's y), and the
+// ground along its shadow within SHADOW_FIT of that height for the frame's
+// sun; elsewhere it keeps its blob. The sun's elevation is raised to
+// SHADOW_MIN_ELEVATION for the projection, which caps a shadow at
+// height / tan(30 degrees), 1.7 x the caster's height (a dusk sun would throw
+// the gate's posts' shadows across the valley). A projection lies
+// SHADOW_PROJ_LIFT above the foot's level, the most the ground along it may
+// rise: no part of a fitting shadow sinks under the ground (the depth test
+// would hide it), and where the ground falls it hangs at most twice that over
+// it. The nearest SHADOW_PROJECTED_MAX fitting casters project, a caster that
+// projected the frame before counted as SHADOW_KEEP times its squared distance,
+// so the choice holds while the camera moves
+#define SHADOW_MIN_ELEVATION 30.0f          // degrees
+#define SHADOW_LEVEL_NY      0.99f          // the ground under a caster: within 8 degrees of level
+#define SHADOW_FIT           4.0f           // engine units: the ground along the shadow within this of the foot's height
+#define SHADOW_PROJ_LIFT     SHADOW_FIT     // a projection's lift: as high as the ground may rise
+#define SHADOW_PROJECTED_MAX 8              // casters projected at once (each about 0.14 ms of CPU); the rest keep blobs
+#define SHADOW_KEEP          0.8f           // the incumbents' advantage: about 10 % nearer
+// A constant: out of the drawing function's frame (its stack lies under the
+// shadow phase's pinned data: tools/hot_data.py)
+static const ShadowGroundConfig shadow_cfg = SHADOW_GROUND_CONFIG(.lift = SHADOW_LIFT, .sides = SHADOW_BLOB_SIDES);
 
 typedef struct {
-    ShadowCaster caster;
+    ShadowCaster caster;                        // its mesh the proxy, its model FxRun.proj_world
     ShadowGround ground;                        // found once at init: nothing moves
+    float        height;                        // the proxy's top above its foot
+    bool         level;                         // the ground under it is level enough to project onto
+    bool         fits;                          // ... and along its shadow, for the frame's sun
+    bool         project;                       // chosen to project this frame (choose_projected())
 } StaticShadow;
-static StaticShadow statics[LANTERNS + GATE_POSTS];
-static int          static_count;
-static ShadowGround pedestal_ground;
+
+typedef enum { RELIC_NONE, RELIC_BLOB, RELIC_PROJECTED } RelicShadow;
+
+// What a visit needs, in one heap block (valley_fx_init / _cleanup): the
+// CPU reads all of it while it records a frame, the RDP none of it, so it is
+// freed at once. The frame's part (the flame being drawn, the shadows' camera
+// and light, the timers) is here too: the drawing calls take it from here, so
+// the frames on the stack over the engine's drawing functions hold nothing
+// across a call (tools/hot_data.py: the pinned data lie a few hundred bytes
+// below them)
+typedef struct {
+    AnimSprite   flame_anim[VALLEY_LANTERNS];   // 16-byte aligned: the block is memalign()ed
+    StaticShadow statics[VALLEY_LANTERNS + VALLEY_GATE_POSTS];
+    Mesh         proxy_lantern, proxy_post;     // what the lanterns and the gate's posts project
+    mat4_t       proj_world;                    // a proxy at its caster's foot: moved per caster
+                                                //   (the projection reads it during its call only)
+    ShadowGround pedestal;
+    ShadowCaster relic;                         // filled per frame: the projection reads it
+    mat4_t       relic_world;                   // ... and the matrix it points at
+    Camera       fly_view;                      // the frame's camera, its near plane at FLY_NEAR
+    LightConfig  shadow_light;                  // the frame's light, the sun raised to SHADOW_MIN_ELEVATION
+    float        shadow_sun[3];                 // that sun, for the frame's sun (valley_fx_set_sun)
+    ValleyFlame  flame;                         // the flame valley_fx_flame_next() gave
+    const Camera *cam;                          // the shadows' camera this frame
+    int          static_count;
+    int          next_static, next_flame;       // the loops' places
+    int          projected;                     // casters projected this frame
+    bool         project_this;                  // what next_static() gave: projected, else a blob
+    RelicShadow  relic_shadow;
+    uint32_t     shadows_t0, flames_t0, flies_t0;
+} FxRun;
+static FxRun       *run;
 static const Mesh  *relic_mesh;
-static int          relic_index = -1;
-static mat4_t       relic_world;                // the projection reads it: static, out of the frame
+static int16_t      relic_index = -1;
+static const HeightField *fx_ground;            // the walker's field: the ground under the shadows
+static float        sun_toward_now[3] = {0.0f, 1.0f, 0.0f};   // valley_fx_set_sun()'s
 
 static ValleyFxStats fx_stats;
-static bool          fx_ready;
 
 // The ground under (x, z): the height field's surface (its posts and boxes
 // are solids, not ground), else the given level
@@ -130,44 +184,172 @@ static ShadowGround ground_at(const HeightField *hf, float x, float z, float lev
     return (ShadowGround){.point = {x, level, z}, .normal = {0.0f, 1.0f, 0.0f}};
 }
 
-static void add_static(const float at[3], float bound, const HeightField *hf) {
-    const vec3_t p = to_engine(at);
-    statics[static_count++] = (StaticShadow){
-        .caster = {.mesh = NULL, .model = NULL, .position = p, .bound_radius = bound},
-        .ground = ground_at(hf, p.x, p.z, p.y),
+// --- The proxies: closed low shapes the projection flattens along the sun ---
+//
+// Built here rather than exported (docs/MODELS.md, "Shadows of models"): a
+// lantern is three convex pieces and a gate post one, measured off
+// valley_art.py (valley_calc.h). One smooth group per mesh, the corners
+// shared, so each corner is projected once and the projection tests each
+// triangle's winding; the faces turned from the sun are skipped, and a
+// shadow is one opaque grey, so where the pieces overlap nothing darkens.
+// The lantern: 21 corners, 26 triangles (about 13 drawn); a post: 8 and 12
+
+// A triangle of a convex piece, turned to face out of it: the engine's front
+// faces wind counter-clockwise seen from outside ((b - a) x (c - a) outward)
+static void proxy_tri(Mesh *m, int base, const float (*p)[3], int a, int b, int c, const float centre[3]) {
+    float e1[3], e2[3], out[3];
+    for (int k = 0; k < 3; k++) {
+        e1[k] = p[b][k] - p[a][k];
+        e2[k] = p[c][k] - p[a][k];
+        out[k] = (p[a][k] + p[b][k] + p[c][k]) * (1.0f / 3.0f) - centre[k];
+    }
+    const float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+    if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0.0f) { const int t = b; b = c; c = t; }
+    mesh_add_triangle(m, (uint16_t)(base + a), (uint16_t)(base + b), (uint16_t)(base + c));
+}
+
+// A convex piece: its corners (engine units around the caster's foot), each
+// with the direction from the piece's centre as its normal, and its triangles
+static void proxy_piece(Mesh *m, const float (*p)[3], int count, const uint8_t (*tris)[3], int tri_count) {
+    float c[3] = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < count; i++)
+        for (int k = 0; k < 3; k++) c[k] += p[i][k] / (float)count;
+    int base = -1;
+    for (int i = 0; i < count; i++) {
+        float d[3] = {p[i][0] - c[0], p[i][1] - c[1], p[i][2] - c[2]};
+        const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        MeshVertex v = {.position = {p[i][0], p[i][1], p[i][2]}};
+        for (int k = 0; k < 3; k++) v.normal[k] = len > 0.0f ? d[k] / len : 0.0f;
+        const int at = mesh_add_vertex(m, v);
+        if (base < 0) base = at;
+    }
+    for (int t = 0; t < tri_count; t++) proxy_tri(m, base, p, tris[t][0], tris[t][1], tris[t][2], c);
+}
+
+// A box of half width `half` from y0 to y1 (Blender units above the foot).
+// `top` false leaves its top face out: one that lies inside the piece above it
+// faces the sun whenever the sun is up and would be projected for nothing
+static void proxy_box(Mesh *m, float half, float y0, float y1, bool top) {
+    static const uint8_t faces[12][3] = {
+        {0, 2, 6}, {0, 6, 4}, {1, 3, 7}, {1, 7, 5}, {0, 1, 5}, {0, 5, 4},
+        {0, 1, 3}, {0, 3, 2}, {4, 5, 7}, {4, 7, 6}, {2, 3, 7}, {2, 7, 6},   // the last two: the top
     };
+    float p[8][3];
+    for (int i = 0; i < 8; i++) {
+        p[i][0] = (i & 1 ? half : -half) * UNIT;
+        p[i][1] = (i & 2 ? y1 : y0) * UNIT;
+        p[i][2] = (i & 4 ? half : -half) * UNIT;
+    }
+    proxy_piece(m, (const float (*)[3])p, 8, faces, top ? 12 : 10);
+}
+
+// A four-sided roof: its eaves of half width `half` at y0, its apex at y1
+static void proxy_roof(Mesh *m, float half, float y0, float y1) {
+    static const uint8_t faces[6][3] = {{0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}, {0, 1, 2}, {0, 2, 3}};
+    const float h = half * UNIT;
+    const float p[5][3] = {{-h, y0 * UNIT, -h}, {h, y0 * UNIT, -h}, {h, y0 * UNIT, h}, {-h, y0 * UNIT, h},
+                           {0.0f, y1 * UNIT, 0.0f}};
+    proxy_piece(m, p, 5, faces, 6);
+}
+
+static void proxy_begin(Mesh *m) {
+    mesh_init(m);
+    m->backface_cull = true;            // the faces turned from the sun cast nothing: their shadow is covered
+    mesh_add_material(m, MATERIAL_FLAT(40, 40, 40));
+    mesh_begin_group(m, 0);
+}
+
+static void proxy_end(Mesh *m) {
+    mesh_end_group(m);
+    mesh_finalize(m);
+}
+
+// A proxy's geometry block in bytes: its draw header to its last index (the
+// VALLEY_SHADOW_PROXY row; debug builds only print it)
+static __attribute__((unused)) int proxy_block(const Mesh *m) {
+    return m->draw ? (int)((const uint8_t *)(m->indices + m->index_count) - (const uint8_t *)m->draw) : 0;
+}
+
+static void build_proxies(void) {
+    proxy_begin(&run->proxy_lantern);
+    // the shaft's top inside the lamp, the lamp's inside the roof's eaves
+    proxy_box(&run->proxy_lantern, VALLEY_LANTERN_SHAFT_HALF, 0.0f, VALLEY_LANTERN_SHAFT_TOP, false);
+    proxy_box(&run->proxy_lantern, VALLEY_LANTERN_LAMP_HALF, VALLEY_LANTERN_SHAFT_TOP, VALLEY_LANTERN_LAMP_TOP, false);
+    proxy_roof(&run->proxy_lantern, VALLEY_LANTERN_ROOF_HALF, VALLEY_LANTERN_LAMP_TOP, VALLEY_LANTERN_TOP);
+    proxy_end(&run->proxy_lantern);
+    proxy_begin(&run->proxy_post);
+    proxy_box(&run->proxy_post, VALLEY_GATE_POST_HALF, 0.0f, VALLEY_GATE_POST_TOP, true);
+    proxy_end(&run->proxy_post);
+}
+
+static void add_static(const float at[3], float bound, const Mesh *proxy, float height, const HeightField *hf) {
+    const vec3_t p = to_engine(at);
+    StaticShadow *s = &run->statics[run->static_count++];
+    s->caster = (ShadowCaster){.mesh = proxy, .model = &run->proj_world, .position = p, .bound_radius = bound};
+    s->ground = ground_at(hf, p.x, p.z, p.y);
+    s->height = height * UNIT;
+    const vec3_t n = s->ground.normal;
+    const float len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+    s->level = len > 0.0f && n.y / len >= SHADOW_LEVEL_NY;
+    s->fits = false;
+}
+
+// For the sun in sun_toward_now: the projection's direction (raised to the
+// minimum elevation) and, per caster, whether the ground along its shadow is
+// the plane it is projected onto (the height field at a third, two thirds and
+// the whole of the shadow's length, within SHADOW_FIT of the foot)
+static void shadow_fits(void) {
+    const float e = SHADOW_MIN_ELEVATION * (3.14159265f / 180.0f);
+    valley_shadow_sun(sun_toward_now, sinf(e), cosf(e), fx_stats.sun);
+    fx_stats.fitting = 0;
+    if (!run) return;
+    for (int k = 0; k < 3; k++) run->shadow_sun[k] = fx_stats.sun[k];
+    for (int i = 0; i < run->static_count; i++) {
+        StaticShadow *s = &run->statics[i];
+        s->fits = s->level && fx_ground;
+        for (int k = 1; k <= 3 && s->fits; k++) {
+            float dx, dz, h;
+            valley_shadow_reach(run->shadow_sun, s->height * (float)k / 3.0f, &dx, &dz);
+            s->fits = heightfield_height(fx_ground, s->caster.position.x + dx, s->caster.position.z + dz, &h) &&
+                      fabsf(h - s->ground.point.y) <= SHADOW_FIT;
+        }
+        fx_stats.fitting += s->fits;
+    }
+}
+
+void valley_fx_set_sun(const float toward[3]) {
+    for (int k = 0; k < 3; k++) sun_toward_now[k] = toward[k];
+    shadow_fits();
 }
 
 void valley_fx_init(Scene *scene, const HeightField *ground, const Mesh *relic, int relic_object) {
     (void)scene;
     fx_stats = (ValleyFxStats){0};
     relic_mesh = relic;
-    relic_index = relic_object;
-    static_count = 0;
-    for (int i = 0; i < FLY_EMITTERS; i++) fly_emitter[i] = -1;
+    relic_index = (int16_t)relic_object;
+    for (int i = 0; i < VALLEY_FLY_EMITTERS; i++) fly_emitter[i] = -1;
+    // The heap block, only for a build with an effect that reads it
+    run = NULL;
+    if (VALLEY_FX & (VALLEY_FX_FLAMES | VALLEY_FX_FIREFLIES | VALLEY_FX_SHADOWS)) {
+        run = memalign(16, sizeof(FxRun));
+        if (run) memset(run, 0, sizeof(*run));
+        else debugf("valley: no heap for the flames, the shadows and the fireflies' cut (%u bytes)\n", (unsigned)sizeof(FxRun));
+    }
 
     // Flames: the sheet fits TMEM whole (64x32 CI4 of 16x16 frames), so every
     // flame of a frame shares one upload
-    if (VALLEY_FX_ON(VALLEY_FX_FLAMES)) {
+    if (VALLEY_FX_ON(VALLEY_FX_FLAMES) && run) {
         billboard_init();
         anim_texture_load(&flame_tex, FLAME_SHEET, GAME_SHOWCASE_SHEET_SLOT_LO, GAME_SHOWCASE_SHEET_SLOT_HI);
-        for (int i = 0; i < LANTERNS; i++) {
-            vec3_t c = to_engine(lantern_at[i]);
-            c.y += FLAME_RISE;
-            flame_box[i] = c;
-            anim_sprite_init(&flame_anim[i], &flame_tex.sheet);
-            anim_sprite_play_name(&flame_anim[i], "burn");
-            anim_sprite_set_speed(&flame_anim[i], valley_flame_speed(i));
-            anim_sprite_advance(&flame_anim[i], valley_flame_start(i));
-            flame_bb[i] = BILLBOARD_DATA(.mode = BILLBOARD_CYLINDRICAL, .width = FLAME_SIZE, .height = FLAME_SIZE,
-                                         .color = {flame_tint[0], flame_tint[1], flame_tint[2]},
-                                         .anim = &flame_anim[i], .sheet = &flame_tex);
+        for (int i = 0; i < VALLEY_LANTERNS; i++) {
+            AnimSprite *a = &run->flame_anim[i];
+            anim_sprite_init(a, &flame_tex.sheet);
+            anim_sprite_play_name(a, "burn");
+            anim_sprite_set_speed(a, valley_flame_speed(i));
+            anim_sprite_advance(a, valley_flame_start(i));
         }
-        lighting_init(&flame_light);
-        flame_light.ambient[0] = flame_light.ambient[1] = flame_light.ambient[2] = 1.0f;
-        flame_light.sun_intensity = 0.0f;
-        flame_light.specular_intensity = 0.0f;
-        flame_light.point_light_count = 0;
+        flame_bb = BILLBOARD_DATA(.mode = BILLBOARD_CYLINDRICAL, .width = FLAME_SIZE, .height = FLAME_SIZE,
+                                  .color = {255, 238, 210}, .anim = &run->flame_anim[0], .sheet = &flame_tex);
     }
 
     // Fireflies: one definition, four emitters of eight. The sheet first: an
@@ -175,21 +357,32 @@ void valley_fx_init(Scene *scene, const HeightField *ground, const Mesh *relic, 
     if (VALLEY_FX_ON(VALLEY_FX_FIREFLIES)) {
         particle_init();
         anim_texture_load(&fly_tex, FLY_SHEET, GAME_SHOWCASE_SHEET_SLOT_LO, GAME_SHOWCASE_SHEET_SLOT_HI);
-        for (int i = 0; i < FLY_EMITTERS; i++) {
-            fly_pos[i] = to_engine(fly_at[i]);
-            fly_emitter[i] = particle_emitter_create(&firefly_fx, fly_pos[i], FLY_POOL);
-        }
+        for (int i = 0; i < VALLEY_FLY_EMITTERS; i++)
+            fly_emitter[i] = (int8_t)particle_emitter_create(&firefly_fx, to_engine(valley_fly_at[i]), FLY_POOL);
     }
 
     // Shadows: the casters stand still, so the ground under each is found
-    // once (the walker's field, its surface)
-    if (VALLEY_FX_ON(VALLEY_FX_SHADOWS)) {
-        for (int i = 0; i < LANTERNS; i++) add_static(lantern_at[i], LANTERN_BOUND, ground);
-        for (int i = 0; i < GATE_POSTS; i++) add_static(gate_post_at[i], GATE_BOUND, ground);
-        pedestal_ground = (ShadowGround){
-            .point = {shrine_at[0] * UNIT, PEDESTAL_TOP * UNIT, -shrine_at[1] * UNIT}, .normal = {0.0f, 1.0f, 0.0f}};
+    // once (the walker's field, its surface); where each projects follows the
+    // sun (valley_fx_set_sun())
+    fx_ground = ground;
+    if (VALLEY_FX_ON(VALLEY_FX_SHADOWS) && run) {
+        build_proxies();
+        const vec3_t one = {1.0f, 1.0f, 1.0f}, origin = {0.0f, 0.0f, 0.0f};
+        mat4_from_srt(&run->proj_world, &one, 0.0f, 0.0f, 0.0f, &origin);
+        for (int i = 0; i < VALLEY_LANTERNS; i++)
+            add_static(valley_lantern_at[i], LANTERN_BOUND, &run->proxy_lantern, VALLEY_LANTERN_TOP, ground);
+        for (int i = 0; i < VALLEY_GATE_POSTS; i++)
+            add_static(valley_gate_post_at[i], GATE_BOUND, &run->proxy_post, VALLEY_GATE_POST_TOP, ground);
+        run->pedestal = (ShadowGround){
+            .point = {valley_shrine_at[0] * UNIT, VALLEY_PEDESTAL_TOP * UNIT, -valley_shrine_at[1] * UNIT},
+            .normal = {0.0f, 1.0f, 0.0f}};
+        shadow_fits();
+        debugf("VALLEY_SHADOW_PROXY,lantern_tris=%d,lantern_verts=%d,lantern_block=%d,post_tris=%d,post_verts=%d,"
+               "post_block=%d,fitting=%d/%d\n",
+               run->proxy_lantern.index_count / 3, run->proxy_lantern.vertex_count, proxy_block(&run->proxy_lantern),
+               run->proxy_post.index_count / 3, run->proxy_post.vertex_count, proxy_block(&run->proxy_post),
+               fx_stats.fitting, run->static_count);
     }
-    fx_ready = true;
 }
 
 void valley_fx_set_shadows(LightConfig *L, int mode, float darkness) {
@@ -213,16 +406,15 @@ void valley_fx_set_panorama(bool on) {
 }
 
 void valley_fx_update(Scene *scene, float dt) {
-    if (!fx_ready) return;
     const vec3_t eye = scene->camera.position;
-    if (VALLEY_FX_ON(VALLEY_FX_FLAMES)) {
-        for (int i = 0; i < LANTERNS; i++) anim_sprite_update(&flame_anim[i], dt);
+    if (VALLEY_FX_ON(VALLEY_FX_FLAMES) && run) {
+        for (int i = 0; i < VALLEY_LANTERNS; i++) anim_sprite_update(&run->flame_anim[i], dt);
     }
     if (VALLEY_FX_ON(VALLEY_FX_FIREFLIES)) {
         // An emitter far from the eye stops spawning; its fireflies live out
         // their blink (a few seconds), so walking up to it the swarm grows
-        for (int i = 0; i < FLY_EMITTERS; i++)
-            particle_emitter_set_active(fly_emitter[i], valley_within(fly_pos[i], eye, FLY_RANGE));
+        for (int i = 0; i < VALLEY_FLY_EMITTERS; i++)
+            particle_emitter_set_active(fly_emitter[i], valley_within(to_engine(valley_fly_at[i]), eye, FLY_RANGE));
         PROF_BEGIN(PROF_PARTICLE_UPDATE);
         particle_update(dt);
         PROF_END(PROF_PARTICLE_UPDATE);
@@ -236,77 +428,196 @@ static void average(float *avg, uint32_t ticks) {
     *avg = *avg > 0.0f ? *avg + (us - *avg) * (1.0f / 32.0f) : us;
 }
 
-void valley_fx_shadows(const Scene *scene) {
+// The post-draw (valley_scene.c) and valley_fx_shadows() run on the stack
+// over the engine's drawing functions, whose pinned data lie a few hundred
+// bytes below (tools/hot_data.py checks the margin), so both keep their frames
+// at the ABI's least: whatever a drawing call needs comes from the heap block
+// (`run`, reloaded after each call), and the work between the calls is done by
+// the out-of-line helpers below, whose frames are gone before the call
+
+// The relic's shadow this frame: its caster filled in the heap block, or
+// none (out of its range, not shown)
+static __attribute__((noinline)) RelicShadow relic_shadow(const Scene *scene, const Camera *cam, const LightConfig *L) {
+    if (relic_index < 0 || relic_index >= scene->object_count || !relic_mesh) return RELIC_NONE;
+    const SceneObject *o = &scene->objects[relic_index];
+    if (!o->visible || !valley_within(o->position, cam->position, RELIC_SHADOW_RANGE)) return RELIC_NONE;
+    mat4_from_srt(&run->relic_world, &o->scale, o->rotation.x, o->rotation.y, o->rotation.z, &o->position);
+    run->relic = (ShadowCaster){.mesh = relic_mesh, .model = &run->relic_world, .position = o->position,
+                                .bound_radius = RELIC_BOUND};
+    return L->shadow.mode == SHADOW_PROJECTED ? RELIC_PROJECTED : RELIC_BLOB;
+}
+
+// Which casters project this frame (Shadows = Projected): of those within
+// SHADOW_RANGE whose ground fits the sun, the SHADOW_PROJECTED_MAX nearest, a
+// caster that projected the frame before counted at SHADOW_KEEP times its
+// squared distance (about 10 % nearer), so that one coming into range does
+// not take a projection back and forth from another at the same distance.
+// The rest keep blobs. Returns how many project
+static __attribute__((noinline)) int choose_projected(void) {
+    const vec3_t eye = run->cam->position;
+    float key[VALLEY_LANTERNS + VALLEY_GATE_POSTS];
+    const bool on = run->shadow_light.shadow.mode == SHADOW_PROJECTED;
+    for (int i = 0; i < run->static_count; i++) {
+        StaticShadow *s = &run->statics[i];
+        const float dx = s->caster.position.x - eye.x, dy = s->caster.position.y - eye.y;
+        const float dz = s->caster.position.z - eye.z;
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        key[i] = on && s->fits && d2 <= SHADOW_RANGE * SHADOW_RANGE ? d2 * (s->project ? SHADOW_KEEP : 1.0f) : -1.0f;
+        s->project = false;
+    }
+    int n = 0;
+    for (; n < SHADOW_PROJECTED_MAX; n++) {
+        int best = -1;
+        for (int i = 0; i < run->static_count; i++)
+            if (key[i] >= 0.0f && (best < 0 || key[i] < key[best])) best = i;
+        if (best < 0) break;
+        run->statics[best].project = true;
+        key[best] = -1.0f;
+    }
+    return n;
+}
+
+// The frame's shadows set up in the heap block: false when none are drawn
+// (the effect off, Lighting > Shadows = Off, no heap block). Every shadow
+// takes the frame's light with the sun raised for the projection: the blobs
+// read only its shadow settings
+static __attribute__((noinline)) bool shadows_setup(const Scene *scene) {
     fx_stats.shadows = 0;
+    fx_stats.projected = 0;
     const LightConfig *L = scene_view_light();
-    if (!fx_ready || !VALLEY_FX_ON(VALLEY_FX_SHADOWS) || L->shadow.mode == SHADOW_OFF) return;
-    const uint32_t t0 = TICKS_READ();
-    const Camera *cam = scene_view_camera();
-    const ShadowGroundConfig cfg = SHADOW_GROUND_CONFIG(.lift = SHADOW_LIFT);
-    PROF_BEGIN(PROF_SHADOWS);
-    shadow_begin(cam, L);
-    // Blobs under what stands near: the scenery has no proxies (a Tiny3D
-    // model's triangles live in blocks the CPU cannot read), so a blob in
-    // either mode, in the ground's plane
-    for (int i = 0; i < static_count; i++) {
-        const StaticShadow *s = &statics[i];
-        if (!valley_within(s->caster.position, cam->position, SHADOW_RANGE) ||
-            !camera_sphere_visible(cam, &s->caster.position, s->caster.bound_radius))
-            continue;
-        shadow_draw_blob_ground(cam, L, &s->caster, &s->ground, &cfg);
-        fx_stats.shadows++;
+    if (!run || !VALLEY_FX_ON(VALLEY_FX_SHADOWS) || L->shadow.mode == SHADOW_OFF) return false;
+    run->shadows_t0 = TICKS_READ();
+    run->cam = scene_view_camera();
+    run->shadow_light = *L;
+    for (int k = 0; k < 3; k++) run->shadow_light.direction[k] = run->shadow_sun[k];
+    run->next_static = 0;
+    run->projected = choose_projected();
+    run->relic_shadow = relic_shadow(scene, run->cam, L);
+    return true;
+}
+
+// The next caster standing still whose shadow is drawn this frame, or NULL;
+// run->project_this says how: projected (chosen by choose_projected(): in
+// range, its ground fitting; not culled by its foot, as a shadow that reaches
+// into view from a foot outside it would pop, and shadow_draw_projected()
+// culls the shadow by its own bounds), else a round blob, near enough and in
+// view
+static __attribute__((noinline)) const StaticShadow *next_static(void) {
+    while (run->next_static < run->static_count) {
+        const StaticShadow *s = &run->statics[run->next_static++];
+        run->project_this = s->project;
+        if (s->project || (valley_within(s->caster.position, run->cam->position, SHADOW_RANGE) &&
+                           camera_sphere_visible(run->cam, &s->caster.position, s->caster.bound_radius))) {
+            run->proj_world.m[3][0] = s->caster.position.x;    // the proxy to its foot (column 3: the translation)
+            run->proj_world.m[3][1] = s->caster.position.y;
+            run->proj_world.m[3][2] = s->caster.position.z;
+            fx_stats.shadows++;
+            return s;
+        }
+    }
+    fx_stats.projected = run->projected;
+    return NULL;
+}
+
+// The profiler's shadows slot and the VALLEY rows' shadow_us
+static __attribute__((noinline)) void shadows_done(void) {
+    const uint32_t ticks = (uint32_t)TICKS_DISTANCE(run->shadows_t0, TICKS_READ());
+    if (g_prof_on) profiler_record(PROF_SHADOWS, ticks);
+    average(&fx_stats.shadow_us, ticks);
+}
+
+void valley_fx_shadows(const Scene *scene) {
+    if (!shadows_setup(scene)) return;
+    shadow_begin(run->cam, &run->shadow_light);
+    // What stands near: the scenery has no proxies of its own (a Tiny3D
+    // model's triangles live in blocks the CPU cannot read), so the lanterns
+    // and the gate's posts project the valley's proxies where the ground
+    // allows, and lay a round blob in the ground's plane elsewhere
+    for (const StaticShadow *s; (s = next_static()) != NULL;) {
+        if (run->project_this)
+            shadow_draw_projected_at(run->cam, &run->shadow_light, &s->caster, s->ground.point.y, SHADOW_PROJ_LIFT);
+        else
+            shadow_draw_blob_ground(run->cam, &run->shadow_light, &s->caster, &s->ground, &shadow_cfg);
     }
     // The relic: projected onto the plinth (level ground: exact), or a blob
     // on its pedestal's top. The projection passes through the pedestal, as
     // the first showcase's relic does: what the pedestal hides of it, its
     // depth hides
-    if (relic_index >= 0 && relic_index < scene->object_count && relic_mesh) {
-        const SceneObject *o = &scene->objects[relic_index];
-        if (o->visible && valley_within(o->position, cam->position, RELIC_SHADOW_RANGE)) {
-            mat4_from_srt(&relic_world, &o->scale, o->rotation.x, o->rotation.y, o->rotation.z, &o->position);
-            const ShadowCaster c = {.mesh = relic_mesh, .model = &relic_world, .position = o->position,
-                                    .bound_radius = RELIC_BOUND};
-            if (L->shadow.mode == SHADOW_PROJECTED) shadow_draw_projected_at(cam, L, &c, PLINTH_TOP * UNIT, SHADOW_LIFT);
-            else shadow_draw_blob_ground(cam, L, &c, &pedestal_ground, &cfg);
-            fx_stats.shadows++;
-        }
-    }
+    if (run->relic_shadow == RELIC_PROJECTED)
+        shadow_draw_projected_at(run->cam, &run->shadow_light, &run->relic, VALLEY_PLINTH_TOP * UNIT, SHADOW_LIFT);
+    else if (run->relic_shadow == RELIC_BLOB)
+        shadow_draw_blob_ground(run->cam, &run->shadow_light, &run->relic, &run->pedestal, &shadow_cfg);
+    if (run->relic_shadow != RELIC_NONE) fx_stats.shadows++;
     shadow_end();
-    PROF_END(PROF_SHADOWS);
-    average(&fx_stats.shadow_us, TICKS_DISTANCE(t0, TICKS_READ()));
+    shadows_done();
 }
 
-void valley_fx_flames(void) {
+void valley_fx_flames_begin(void) {
     fx_stats.flames = 0;
-    if (!fx_ready || !VALLEY_FX_ON(VALLEY_FX_FLAMES) || !anim_texture_ready(&flame_tex)) return;
-    const uint32_t t0 = TICKS_READ();
-    const Camera *cam = scene_view_camera();
-    for (int i = 0; i < LANTERNS; i++) {
-        if (!valley_within(flame_box[i], cam->position, FLAME_RANGE) ||
-            !camera_sphere_visible(cam, &flame_box[i], FLAME_SIZE))
+    if (!run) return;
+    run->next_flame = 0;
+    run->flame = (ValleyFlame){.bb = &flame_bb, .cam = scene_view_camera(), .light = &flame_light};
+    run->flames_t0 = TICKS_READ();
+}
+
+const ValleyFlame *valley_fx_flame_next(void) {
+    if (!run || !VALLEY_FX_ON(VALLEY_FX_FLAMES) || !anim_texture_ready(&flame_tex)) return NULL;
+    const Camera *cam = run->flame.cam;
+    while (run->next_flame < VALLEY_LANTERNS) {
+        const int i = run->next_flame++;
+        vec3_t box = to_engine(valley_lantern_at[i]);           // the fire box's centre
+        box.y += FLAME_RISE;
+        if (!valley_within(box, cam->position, FLAME_RANGE) || !camera_sphere_visible(cam, &box, FLAME_SIZE))
             continue;
-        const vec3_t at = valley_flame_at(flame_box[i], cam->position, FLAME_FRONT);
-        billboard_draw_at(&flame_bb[i], &at, cam, &flame_light);
+        run->flame.at = valley_flame_at(box, cam->position, FLAME_FRONT);
+        flame_bb.anim = &run->flame_anim[i];
         fx_stats.flames++;
+        return &run->flame;
     }
-    average(&fx_stats.flame_us, TICKS_DISTANCE(t0, TICKS_READ()));
+    return NULL;
+}
+
+void valley_fx_flames_end(void) {
+    if (run) average(&fx_stats.flame_us, TICKS_DISTANCE(run->flames_t0, TICKS_READ()));
+}
+
+// particle_draw() culls a particle whose depth is under the camera's near
+// plane and reads nothing else of it but the matrices: a copy with the plane
+// at FLY_NEAR cuts the near fireflies without a change to the pinned loop.
+// In the heap block (432 bytes): out of the post-draw's frame and .bss
+const Camera *valley_fx_fireflies_begin(void) {
+    const Camera *cam = scene_view_camera();
+    if (!run) return cam;
+    run->fly_view = *cam;
+    if (run->fly_view.near_plane < FLY_NEAR) run->fly_view.near_plane = FLY_NEAR;
+    run->flies_t0 = TICKS_READ();
+    return &run->fly_view;
+}
+
+void valley_fx_fireflies_end(void) {
+    if (run && g_prof_on) profiler_record(PROF_PARTICLE_DRAW, (uint32_t)TICKS_DISTANCE(run->flies_t0, TICKS_READ()));
 }
 
 void valley_fx_cleanup(void) {
-    if (!fx_ready) return;
     if (VALLEY_FX_ON(VALLEY_FX_FIREFLIES)) {
         particle_cleanup();                     // the emitters, then the sheet they draw from
         anim_texture_free(&fly_tex);
     }
-    if (VALLEY_FX_ON(VALLEY_FX_FLAMES)) {
+    if (VALLEY_FX_ON(VALLEY_FX_FLAMES) && run) {
         billboard_cleanup();
         anim_texture_free(&flame_tex);
     }
-    for (int i = 0; i < FLY_EMITTERS; i++) fly_emitter[i] = -1;
+    if (VALLEY_FX_ON(VALLEY_FX_SHADOWS) && run) {
+        mesh_cleanup(&run->proxy_lantern);      // read by the CPU only, as the rest of the block
+        mesh_cleanup(&run->proxy_post);
+    }
+    fx_ground = NULL;
+    for (int i = 0; i < VALLEY_FLY_EMITTERS; i++) fly_emitter[i] = -1;
     relic_index = -1;
     relic_mesh = NULL;
-    static_count = 0;
-    fx_ready = false;
+    flame_bb.anim = NULL;
+    free(run);                                  // read by the CPU only: no wait for the RDP
+    run = NULL;
     // The panorama: the scene manager unloads it after the scene's cleanup
 }
 

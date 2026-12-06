@@ -12,14 +12,17 @@
  *     flame sheet, drawn on the camera's side of the lit paper
  *     (render/billboard.h, render/anim_texture.h)
  *   - fireflies by the path: one set of textured, alpha-blended particle
- *     emitters (additive wraps over the lit ground; render/particle.h)
+ *     emitters (additive wraps over the lit ground; render/particle.h), soft
+ *     dots, none drawn within a few units of the eye
+ *   - shadows: with Shadows = Projected the lanterns and the gate's posts
+ *     project low proxies along the sun where the ground under their shadow
+ *     is level, round blobs on the height field elsewhere and with Blob; the
+ *     relic projected onto the plinth or a blob on its pedestal
+ *     (render/shadow_ground.h)
  *
  * The images (the panorama, the flame and firefly sheets) are made by
  * assets/blender/valley_fx_assets.py (plain Python), their clips are
  * assets/anim/valley_flame.json and valley_fly.json.
- *   - shadows: blobs on the height field under the lanterns and the gate's
- *     posts, the relic's on its pedestal (blob) or on the plinth (projected)
- *     (render/shadow_ground.h)
  *
  * Fog is the scene's own (valley_scene.c: the time of day's fog over the
  * valley's length), and the roof's underside is geometry of the model.
@@ -50,15 +53,19 @@
 
 #if ENGINE_T3D
 #include "../collision/heightfield.h"
+#include "../render/billboard.h"
 #include "../render/lighting.h"
 #include "../render/mesh.h"
 
 // What the last frame drew, for the HUD and the VALLEY rows
 typedef struct {
     int   flames;                   // flames drawn
-    int   shadows;                  // shadows drawn (blobs and the relic's)
+    int   shadows;                  // shadows drawn (blobs, projections, the relic's)
+    int   projected;                // ... of them projected from a proxy
+    int   fitting;                  // casters whose ground lets them project, for the frame's sun
     int   fireflies;                // particles alive
     float flame_us, shadow_us;      // CPU, moving averages over about 32 frames
+    float sun[3];                   // the projection's sun: the scene's, raised to 30 degrees at least
 } ValleyFxStats;
 
 // on_init, after the relic and the height field: loads the sheets, makes the
@@ -69,6 +76,13 @@ void valley_fx_init(Scene *scene, const HeightField *ground, const Mesh *relic, 
 // The panorama on or off (load code: allocates; call from update code)
 void valley_fx_set_panorama(bool on);
 
+// The sun the shadows are cast by, toward the sun (the scene's light
+// direction: Lighting > Sun Dir with Valley Light = Sun, the bake's sun with
+// Baked). A projection raises it to 30 degrees at least, and decides per
+// caster whether the ground along its shadow lets it project (cold: call it
+// when the direction changes; valley_fx_init() takes the last one given)
+void valley_fx_set_sun(const float toward[3]);
+
 // The scene's shadow settings: `mode` a ShadowMode (Lighting > Shadows; off
 // when VALLEY_FX has no VALLEY_FX_SHADOWS), `darkness` (Shadow Dark), the
 // valley's blob size and depth mode
@@ -77,13 +91,42 @@ void valley_fx_set_shadows(LightConfig *L, int mode, float darkness);
 // on_update: the flames' players, the fireflies near the camera, the particles
 void valley_fx_update(Scene *scene, float dt);
 
-// on_draw, after the Tiny3D pass, before the scene's objects: the shadows
-// (by the frame's light: its shadow mode and darkness), then the flames
+// In the post-draw, after the Tiny3D pass and the scene's objects (the
+// relic): the shadows, by the frame's light (its shadow mode and darkness)
 void valley_fx_shadows(const Scene *scene);
-void valley_fx_flames(void);
 
-// The fireflies are drawn by the scene's post-draw (particle_draw(), after
-// the scene's objects); everything is freed here (on_cleanup)
+// Then the lanterns' flames, one billboard_draw_at() each in the caller's own
+// loop. The caller's frame lies on the stack over mesh_draw()'s, whose pinned
+// data are a few hundred bytes below it (tools/hot_data.py), so the loop is
+// the post-draw's, everything else is here, and the loop keeps nothing across
+// the call: valley_fx_flame_next() gives the next flame this frame shows (near
+// enough, in view; NULL when none is left or the effect is off), with what to
+// draw it with (the flame's light: an ambient of 1, its own colours).
+// _begin() and _end() around the loop count and time it:
+//   valley_fx_flames_begin();
+//   for (const ValleyFlame *f; (f = valley_fx_flame_next()) != NULL;)
+//       billboard_draw_at(f->bb, &f->at, f->cam, f->light);
+//   valley_fx_flames_end();
+typedef struct {
+    const BillboardData *bb;
+    const Camera        *cam;
+    const LightConfig   *light;
+    vec3_t               at;
+} ValleyFlame;
+void               valley_fx_flames_begin(void);
+const ValleyFlame *valley_fx_flame_next(void);
+void               valley_fx_flames_end(void);
+
+// Then the fireflies, timed in the profiler's particle slot:
+//   particle_draw(valley_fx_fireflies_begin());
+//   valley_fx_fireflies_end();
+// _begin() gives the frame's camera with its near plane pushed out, so no
+// firefly is drawn so near the eye that it fills the screen (the camera
+// itself if the heap block is missing)
+const Camera *valley_fx_fireflies_begin(void);
+void          valley_fx_fireflies_end(void);
+
+// Everything is freed here (on_cleanup)
 void valley_fx_cleanup(void);
 
 const ValleyFxStats *valley_fx_stats(void);

@@ -66,6 +66,13 @@ struct Scene;
 #ifndef SHADOW_GROUND_LIFT_DEFAULT
 #define SHADOW_GROUND_LIFT_DEFAULT 1.0f
 #endif
+// A blob's corners (ShadowGroundConfig.sides): 4, the quad shadow_draw_blob()
+// draws on the floor (two triangles); 5 to SHADOW_GROUND_MAX_SIDES a round
+// blob, a polygon of that many corners drawn as a fan (sides - 2 triangles)
+#ifndef SHADOW_GROUND_SIDES_DEFAULT
+#define SHADOW_GROUND_SIDES_DEFAULT 4
+#endif
+_Static_assert(SHADOW_GROUND_MAX_SIDES >= 4, "SHADOW_GROUND_MAX_SIDES below 4 would clamp the square away");
 
 // The ground under (x, z), at or below below_y: true and *out filled (a point
 // of the ground and its normal, pointing up); false where there is none. ctx
@@ -82,17 +89,23 @@ typedef struct {
     float          shrink;  // 0..1: a blob at SHADOW_BLOB_MAX_HEIGHT is (1 - shrink) of its size
                             //   (0: the size up to the cut-off, as the floor's blob)
     bool           floor_fallback;   // where find finds nothing: the floor plane (true) or no shadow
+    uint8_t        sides;   // a blob's corners: 4 (below 5) the quad; 5..SHADOW_GROUND_MAX_SIDES a round
+                            //   blob of that many corners, as wide as the quad (8: an octagon, 6 triangles)
 } ShadowGroundConfig;
 
 // The defaults, then the fields named (a later one wins):
 //   ShadowGroundConfig g = SHADOW_GROUND_CONFIG(.find = shadow_ground_world, .ctx = &scene->collision);
+// Build it with the macro (or copy one so built): a config filled field by
+// field on the stack keeps the toolchain's 0xFE pattern in the fields it
+// skips (.sides would draw the largest round blob; debug builds log it once)
 // The layers clash: shadow_ground_world() takes every box top on .mask's
 // layers as ground, a caster's own collider box included, so a model with
 // colliders from its parts (model_collider.h) puts them on a layer outside
 // .mask, or its shadow lands on their tops (or .reach stays below them)
 #define SHADOW_GROUND_CONFIG_DEFAULT_FIELDS \
     .find = NULL, .ctx = NULL, .mask = COLLISION_LAYER_ENV, .reach = SHADOW_GROUND_REACH_DEFAULT, \
-    .lift = SHADOW_GROUND_LIFT_DEFAULT, .shrink = 0.0f, .floor_fallback = true
+    .lift = SHADOW_GROUND_LIFT_DEFAULT, .shrink = 0.0f, .floor_fallback = true, \
+    .sides = SHADOW_GROUND_SIDES_DEFAULT
 #define SHADOW_GROUND_CONFIG(...) ((ShadowGroundConfig){SHADOW_GROUND_CONFIG_DEFAULT_FIELDS, __VA_ARGS__})
 
 // What shadow_draw_grounded() drew (bits)
@@ -119,7 +132,9 @@ bool shadow_ground_world(const void *world, uint16_t mask, float x, float z, flo
 // corner is behind the camera or outside the guard band, and nothing for a
 // caster whose bound_radius is 0 (an empty proxy's) or not finite, where
 // shadow_draw_blob() draws a bound of 0 at the full blob_radius. cfg NULL: the
-// defaults. Between shadow_begin() and shadow_end(); 2 triangles
+// defaults. A round blob (cfg->sides 5 and up) is the polygon inscribed in
+// the circle the quad's half side spans, as wide as the quad. Between
+// shadow_begin() and shadow_end(); 2 triangles (the quad), sides - 2 (round)
 void shadow_draw_blob_ground(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
                              const ShadowGround *ground, const ShadowGroundConfig *cfg);
 

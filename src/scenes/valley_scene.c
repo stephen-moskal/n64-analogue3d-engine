@@ -28,9 +28,9 @@
 // engine draws after the Tiny3D pass into the same Z-buffer.
 //
 // Around the pass the CPU path adds the valley's effects (valley_fx.h): the
-// sky panorama behind the ridges, the shadows and the lanterns' flames after
-// the pass, the fireflies in the post-draw. The frame: the sky, the Z clear,
-// the Tiny3D pass, the shadows, the flames, the relic, the fireflies, the HUD.
+// sky panorama behind the ridges; in the post-draw the shadows, the lanterns'
+// flames and the fireflies. The frame: the sky, the Z clear, the Tiny3D pass,
+// the relic, the shadows, the flames, the fireflies, the HUD.
 //
 // The camera walks: the stick moves and turns, C-Left / C-Right sidestep,
 // C-Up / C-Down look, Z runs, A changes between walking and flying (flying, L
@@ -51,11 +51,13 @@
 // options, Settings > Debug Text, LOD and Reset Scene, Environ > Preset (the
 // time of day: the sky, the fog and the relic's light; "Custom" is the
 // valley's own dusk), Fog, Panorama, Valley Light (Baked: the scenery as
-// authored; Sun: lit by the time of day's sun), Anti-Alias and Dither (the
-// Tiny3D pass's RDP mode), Lighting > Shadows and Shadow Dark. Fog and
+// authored; Sun: lit by a sun in the time of day's colours), Anti-Alias and
+// Dither (the Tiny3D pass's RDP mode), Lighting > Sun Dir (with Sun: the
+// direction of that sun, the relic's and the shadows'; greyed with Baked, whose
+// light cannot turn), Shadows and Shadow Dark. Fog and
 // Shadows are rows the Legacy scene shares, off by default there: the valley
 // starts from its own choice (On, Projected) and gives the rows back as it
-// found them when it ends (own_rows). The flames and the fireflies are always
+// found them when it ends (valley_rows.h). The flames and the fireflies are always
 // on (no row fits them); a measuring build switches every effect with
 // VALLEY_FX (valley_fx.h).
 
@@ -71,6 +73,7 @@
 #include "game_settings.h"
 #include "valley_calc.h"
 #include "valley_fx.h"
+#include "valley_rows.h"
 #include "../collision/heightfield.h"
 #include "../collision/walker.h"
 #include "../model/model.h"
@@ -94,6 +97,7 @@
 #include "../debug/profiler.h"
 #include "../debug/remote.h"
 #include "../engine/engine.h"
+#include "../engine/frame_queue.h"
 #include "../engine/rsp_span.h"
 #include "../engine/util.h"
 
@@ -131,9 +135,9 @@ static const ModelLodRule valley_lod_rules[] = {
 #define RELIC_SCALE  34.0f
 static const float relic_at[3] = {0.0f, 73.0f, 8.45f};      // above the pedestal (Blender units)
 // Toward the sun the scenery's light was baked with (valley_art.py's SUN_DIR,
-// low from the front left of the mouth), in the engine's axes: the relic is
-// lit from there, its shadow falls away from it, and Valley Light = Sun
-// lights the scenery from there
+// low from the front left of the mouth), in the engine's axes: with Valley
+// Light = Baked the relic is lit from there and the shadows fall away from
+// it. With Valley Light = Sun the sun is Lighting > Sun Dir's (apply_time())
 static const float sun_toward[3] = {-0.7625f, 0.5447f, 0.3486f};
 
 // Walking and flying
@@ -232,10 +236,11 @@ static ActionContext valley_ctx;
 
 // The Start menu here (ui/menu_driver.h): the options this scene applies; the
 // rest is greyed out while it runs (and so is the row of an effect a
-// measuring build left out: VALLEY_FX)
+// measuring build left out: VALLEY_FX). Lighting > Sun Dir is offered and
+// greyed by the scene itself while Valley Light = Baked (apply_time())
 static const SettingId valley_options[] = {
     GAME_MENU_SYSTEM_OPTIONS, SETTING_DEBUG_TEXT, SETTING_RESET_SCENE, SETTING_LOD,
-    SETTING_ATMOSPHERE, SETTING_VALLEY_LIGHT, SETTING_MODEL_AA, SETTING_MODEL_DITHER,
+    SETTING_ATMOSPHERE, SETTING_VALLEY_LIGHT, SETTING_MODEL_AA, SETTING_MODEL_DITHER, SETTING_SUN_DIR,
 #if VALLEY_FX & VALLEY_FX_FOG
     SETTING_FOG,
 #endif
@@ -247,32 +252,77 @@ static const SettingId valley_options[] = {
 #endif
 };
 
-// Rows the valley shares with the Legacy scene whose defaults there are not
-// the valley's (Fog Off, Shadows Off): the valley starts from its own choice
-// and keeps it while it runs; when it ends, the row goes back to what the
-// other scene had (own_rows_leave), so neither scene changes the other's look
-typedef struct {
-    SettingId id;
-    int       mine;                     // the valley's choice (a choice index), kept across visits
-    int       theirs;                   // the row's choice when the valley started
-} OwnRow;
-static OwnRow own_rows[] = {
-    {SETTING_FOG,     1, 0},            // On
-    {SETTING_SHADOWS, 2, 0},            // Projected: the relic's projected, the scenery's blobs
+// The rows the valley shares with the Legacy scene (valley_rows.h): Fog and
+// Shadows are the valley's own while it runs (On and Projected on its first
+// visit, then the player's last choice here; the Legacy scene's choice comes
+// back when the valley ends), Panorama, Shadow Dark and Sun Dir keep one
+// choice for both. Legacy greys Fog and Panorama by its own state, the valley
+// greys Sun Dir by its own: every row here is shown again when the valley
+// starts and when it ends
+static ValleyRow shared_rows[] = {
+    {.id = SETTING_FOG,             .own = true,  .first = 1,                .mine = -1},   // On
+    {.id = SETTING_SHADOWS,         .own = true,  .first = SHADOW_PROJECTED, .mine = -1},   // projected
+    {.id = SETTING_PANORAMA,        .own = false, .mine = -1},
+    {.id = SETTING_SHADOW_DARKNESS, .own = false, .mine = -1},
+    {.id = SETTING_SUN_DIR,         .own = false, .mine = -1},
 };
+#define SHARED_ROWS ((int)ARRAY_LEN(shared_rows))
 
-static void own_rows_enter(void) {
-    for (int i = 0; i < (int)ARRAY_LEN(own_rows); i++) {
-        own_rows[i].theirs = settings_choice(own_rows[i].id);
-        settings_set_choice(own_rows[i].id, own_rows[i].mine);
+// Whether every row the valley offers was enabled in the menu at every start
+// (the menu model's flag: what the player can change), but for the rows the
+// scene greys itself (Sun Dir while Valley Light = Baked): a VALLEY_ROWS row
+// each in debug builds, the labels of any row wrongly greyed; make VALLEY=1's
+// switch soak reports the result in its end row (valley_scene_rows_ok())
+static bool rows_ok = true;
+
+static void check_rows(bool sun_dir_greyed) {
+    const Menu *m = menu_driver_menu();
+    char bad[160] = "";
+    int offered = 0, shown = 0, len = 0;
+    for (int i = 0; i < (int)ARRAY_LEN(valley_options); i++) {
+        const SettingId id = valley_options[i];
+        if (!settings_offered(id)) continue;
+        offered++;
+        const bool want = !(id == SETTING_SUN_DIR && sun_dir_greyed);
+        const bool on = valley_row_shown(m, id);
+        shown += on;
+        if (on != want && len < (int)sizeof(bad))
+            len += snprintf(bad + len, sizeof(bad) - len, "%s%s", len ? "/" : "", settings_def(id)->label);
     }
+    const bool ok = len == 0;
+    rows_ok = rows_ok && ok;
+    debugf("VALLEY_ROWS,offered=%d,shown=%d,sun_dir=%s,ok=%d%s%s\n", offered, shown, sun_dir_greyed ? "grey" : "on",
+           ok, ok ? "" : ",wrong=", bad);
+    (void)offered; (void)shown;         // debugf is compiled out in release
 }
 
-static void own_rows_leave(void) {
-    for (int i = 0; i < (int)ARRAY_LEN(own_rows); i++) {
-        own_rows[i].mine = settings_choice(own_rows[i].id);
-        settings_set_choice(own_rows[i].id, own_rows[i].theirs);
+bool valley_scene_rows_ok(void) { return rows_ok; }
+
+// The Lighting and Environ tabs as the player sees them (debug builds): a
+// VALLEY_MENU row per tab, each row's label, "on" or "grey" as the menu model
+// has it (MenuItem.disabled: the settings' greying and the scene's scope
+// together) and its choice
+static void dump_menu(const char *when) {
+#ifndef NDEBUG
+    const Menu *m = menu_driver_menu();
+    static const int tabs[] = {SETTINGS_TAB_LIGHTING, SETTINGS_TAB_ENVIRON};
+    for (int i = 0; i < (int)ARRAY_LEN(tabs); i++) {
+        const int t = settings_menu_tab(tabs[i]);
+        if (!m || t < 0 || t >= m->tab_count) continue;
+        const MenuTab *tab = &m->tabs[t];
+        char line[640];
+        int len = snprintf(line, sizeof(line), "VALLEY_MENU,%s,%s", when, tab->label);
+        for (int k = 0; k < tab->item_count && len < (int)sizeof(line); k++) {
+            const MenuItem *it = &tab->items[k];
+            const bool chosen = it->selected >= 0 && it->selected < it->option_count;
+            len += snprintf(line + len, sizeof(line) - len, ",%s=%s:%s", it->label, it->disabled ? "grey" : "on",
+                            chosen ? it->options[it->selected] : "?");
+        }
+        debugf("%s\n", line);
     }
+#else
+    (void)when;
+#endif
 }
 
 // ------------------------------------------------------------------------
@@ -301,10 +351,19 @@ static bool         walker_placed;      // false: the next free frame starts at 
 static int          view, view_frames;
 static float        view_time, elapsed, free_log;
 static bool         measuring, boot_tour, tour_done;
+// make VALLEY=1 after the walk: the light check's step (-1: none), its
+// frames, the Sun Dir choice it started from, its result; a Reset Scene it
+// asked for; what the last Tiny3D pass was given as its light
+static int          light_step = -1, light_frames, light_dir_was;
+static bool         light_ok = true, reset_check, light_lit_was;
+static const LightConfig *pass_light;
 static bool         opt_lod, opt_lit, opt_aa, opt_dither;
 static bool         opt_fog, opt_panorama;
 static int          opt_shadows;        // ShadowMode
 static float        opt_shadow_dark;
+// The frame the valley's last cleanup ran in: an init in the same frame is a
+// Reset Scene (valley_init)
+static uint32_t     cleanup_serial = UINT32_MAX;
 
 // HUD: two panels of cached text (docs/UI.md), as the Showcase's
 static HudPanel hud_top, hud_bot;
@@ -527,9 +586,29 @@ static void apply_time(Scene *scene) {
     atmosphere_set_fog_near(valley_fog_scaled(p->fog.near_distance));
     atmosphere_set_fog_far(valley_fog_scaled(p->fog.far_distance));
     atmosphere_set_fog_enabled(VALLEY_FX_ON(VALLEY_FX_FOG) && opt_fog);
-    for (int i = 0; i < 3; i++) scene->lighting.direction[i] = sun_toward[i];
+    // The sun's direction. Valley Light = Sun: Lighting > Sun Dir lights the
+    // scenery (the pass), the relic and casts the shadows. Baked: the
+    // scenery's light is in its vertex colours and cannot turn, so the relic
+    // and the shadows keep the bake's sun and Sun Dir is greyed (the presets
+    // give no direction: the time of day sets the colours only)
+    const float *sun = opt_lit ? settings_vec3(SETTING_SUN_DIR) : sun_toward;
+    for (int i = 0; i < 3; i++) scene->lighting.direction[i] = sun[i];
+    settings_set_disabled(SETTING_SUN_DIR, !opt_lit);
+    valley_fx_set_sun(sun);
     valley_fx_set_shadows(&scene->lighting, opt_shadows, opt_shadow_dark);
-    if (!opt_lit) {
+    if (opt_lit) {
+        // The pass multiplies the bake by this light (valley_calc.h, "Valley
+        // Light = Sun"): the time of day's colours as tints, at a level that
+        // keeps the bake's brightness. The relic, lit by the same light, matches
+        float amb[3], col[3];
+        valley_light_tint(p->lighting.ambient, amb);
+        valley_light_tint(p->lighting.sun_color, col);
+        for (int i = 0; i < 3; i++) {
+            scene->lighting.ambient[i] = VALLEY_SUN_AMBIENT * amb[i];
+            scene->lighting.sun_color[i] = col[i];
+        }
+        scene->lighting.sun_intensity = VALLEY_SUN_DIRECT;
+    } else {
         // The scenery shows its baked dusk, which is brighter than the dusk
         // preset: lift what the CPU path draws (the relic) to match it
         scene->lighting.ambient[0] = 0.62f;
@@ -562,7 +641,10 @@ static void read_options(void) {
 #define HUD_BOT_Y    (ENGINE_SCREEN_H - 8 - HUD_BOT_H)
 #define HUD_BOT_LINE(i) (HUD_BOT_Y + 8 + (i) * HUD_LINE_H)
 
-static void hud_setup(void) {
+// noinline, both, as hud_draw() which calls them: inlined into
+// valley_post_draw() they put their text buffer on the stack under
+// particle_draw() (tools/hot_game.py: the particle phase)
+static __attribute__((noinline)) void hud_setup(void) {
     if (hud_ready) return;
     const int w = ENGINE_SCREEN_W;
     hud_panel_init(&hud_top, 0, 2, w, 30, true, HUD_REFRESH, HUD_RENDER_BUDGET);
@@ -581,20 +663,24 @@ static void hud_free(void) {
     hud_ready = false;
 }
 
-static void hud_update(void) {
+static const char *light_state_name(void);    // the light check's state (make VALLEY=1)
+
+static __attribute__((noinline)) void hud_update(void) {
     const UiStyle *st = &ui_style_debug;
     // hud_panel_due() first: it counts the frames
     const bool top_due = hud_panel_due(&hud_top) || hud_changed;
     const bool bot_due = hud_panel_due(&hud_bot) || hud_changed;
     char line[UI_SLOT_TEXT];
     if (top_due) {
-        const bool own = settings_int(SETTING_ATMOSPHERE) < 0;
-        snprintf(line, sizeof(line), "Shrine Valley - %s%s", atmosphere_presets[time_preset()].name,
-                 opt_lit ? ", sunlit" : own ? "" : ", baked light");
+        // The light: the bake's (which cannot turn) or the sun from Sun Dir
+        snprintf(line, sizeof(line), "Shrine Valley - %s, %s%s", atmosphere_presets[time_preset()].name,
+                 opt_lit ? "sun " : "baked light", opt_lit ? settings_choice_name(SETTING_SUN_DIR) : "");
         hud_panel_set(&hud_top, hl_title, st->hud_title, line);
         if (mode == MODE_WALK || mode == MODE_FLY)
             snprintf(line, sizeof(line), "%s  %d/%d parts  %d tris", mode == MODE_WALK ? "Walk" : "Fly",
                      drawn_parts, valley.parts, drawn_triangles);
+        else if (light_step >= 0)
+            snprintf(line, sizeof(line), "Light check: %s  %d tris", light_state_name(), drawn_triangles);
         else
             snprintf(line, sizeof(line), "View %d/%d %s  %d tris", view + 1, VIEW_COUNT, views[view].name,
                      drawn_triangles);
@@ -616,9 +702,24 @@ static void hud_update(void) {
         hud_panel_set(&hud_bot, hl_keys, st->hud_text,
                       mode == MODE_WALK  ? "A:fly B:views Z:run C:look Start:menu" :
                       mode == MODE_FLY   ? "A:walk B:views L/R:down/up Start:menu" :
-                      mode == MODE_ROUND ? "Stick or B: walk   Start: menu" : "measuring the views");
+                      mode == MODE_ROUND ? "Stick or B: walk   Start: menu" :
+                      light_step >= 0    ? "measuring the light" : "measuring the views");
     }
     hud_changed = false;
+}
+
+// The HUD (Settings > Debug Text); the Start menu is drawn over it, so the
+// bottom panel rests while the menu is open (the menu's key line is there).
+// Out of line: its profiler slot stays out of valley_post_draw()'s frame,
+// which lies over the drawing phases' pinned data (tools/hot_data.py)
+static __attribute__((noinline)) void hud_draw(void) {
+    if (!settings_bool(SETTING_DEBUG_TEXT)) return;
+    PROF_BEGIN(PROF_HUD);
+    hud_setup();
+    hud_update();
+    hud_panel_draw(&hud_top, &ui_style_debug);
+    if (!menu_driver_is_open()) hud_panel_draw(&hud_bot, &ui_style_debug);
+    PROF_END(PROF_HUD);
 }
 
 // ------------------------------------------------------------------------
@@ -632,21 +733,35 @@ static int heap_used(void) {
 }
 
 static void valley_init(Scene *scene) {
+    // A Reset Scene: the old visit's model, panorama and sprites go back to
+    // the heap once the RDP is past the frames that draw them, which after a
+    // reset is a frame or two after this init has loaded the new ones (the
+    // scene manager waits only on a switch to another scene), so for those
+    // frames the heap held both visits. The switch's wait, here: the two
+    // never meet (it waits up to two frames; the reset is a cut)
+    const bool reset = engine_frame_serial_inline() == cleanup_serial;
+    if (reset && !engine_frame_recording_inline()) engine_frame_queue_release();
     const int heap0 = heap_used();
     (void)heap0;                        // debugf is compiled out in release
     action_context_init(&valley_ctx, "Valley", 0, CTX_CONSUME, valley_bindings, ARRAY_LEN(valley_bindings));
     for (int p = 0; p < ACTION_PLAYERS; p++) action_push_context(p, &valley_ctx);
     action_set_names(ACTION_GAME_FIRST, valley_action_names, VALLEY_ACTION_COUNT);
     // The Start menu with this scene's options; the first update applies
-    // every one of them, and the ones the first frame shows are applied here
-    own_rows_enter();
+    // every one of them, and the ones the first frame shows are applied here.
+    // The rows shared with the Legacy scene: the valley's own choices in, and
+    // shown, whatever that scene greyed (valley_rows.h)
     menu_driver_begin(valley_options, ARRAY_LEN(valley_options));
+    valley_rows_enter(shared_rows, SHARED_ROWS);
     read_options();
     // The panorama fades into the fog by the fog's far distance: over the
     // valley's length, as the fog (docs/SKY.md; every scene_init() puts the
     // game's range back)
     sky_haze_set_range(valley_fog_scaled(SKY_HAZE_CLEAR_FAR_DEFAULT), valley_fog_scaled(SKY_HAZE_HIDDEN_FAR_DEFAULT));
     apply_time(scene);
+    // The menu as the player finds it (apply_time() greys Sun Dir with the
+    // baked light): checked, and dumped in debug builds
+    check_rows(!opt_lit);
+    dump_menu(reset ? "reset" : "init");
 
     scene->camera.near_plane = 32.0f;
     scene->camera.far_plane  = 9000.0f; // the far ridge is 8,000 units from the mouth
@@ -679,7 +794,8 @@ static void valley_init(Scene *scene) {
     (void)hs;                           // debugf is compiled out in release
 
     // The effects (valley_fx.h): the flames' and fireflies' sheets, the
-    // emitters, the shadows' ground; then the panorama, as Environ > Panorama says
+    // emitters, the shadows' ground; then the panorama, as Environ > Panorama
+    // says
     const int heap_fx = heap_used();
     valley_fx_init(scene, &ground, &relic, relic_object);
     const int heap_sky = heap_used();
@@ -714,6 +830,115 @@ static void valley_init(Scene *scene) {
         place_walker();
         free_camera(scene, 0.0f);
     }
+    if (reset_check) {                  // make VALLEY=1: the light check's Reset Scene, done: on to the soak
+        reset_check = false;
+        tour_done = true;
+        mode = MODE_ROUND;
+        show_view(scene, 0);
+    }
+}
+
+// The measured window as a row: FPS, frames shown late, the CPU's average and
+// maximum, the RSP span's, the RDP's busy time, what was drawn, and the
+// effects' share (valley_fx.h): what they drew, the CPU-path texture uploads,
+// their CPU time (valley_fx's averages, the profiler's)
+static void view_row(const char *tag, int index, const char *name) {
+    FrameTimeStats ft;
+    frametime_get(&ft, engine_frame_budget_ms());
+    RspSpanStats span;
+    engine_rsp_span(&span);
+    const ValleyFxStats *fs = valley_fx_stats();
+    const ProfilerFrame *pf = profiler_get();
+    debugf("%s,%d,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%u,%.0f,%.0f,%.0f,%.0f\n", tag, index, name,
+           (double)ft.fps, ft.late, (double)ft.cpu_avg_ms, (double)ft.cpu_max_ms,
+           (double)span.avg_us / 1000.0, (double)span.max_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
+           drawn_parts, drawn_triangles, fs->flames, fs->shadows, fs->fireflies, (unsigned)stats_get()->tex_uploads,
+           (double)pf->avg_us[PROF_SKY], (double)fs->shadow_us, (double)fs->flame_us,
+           (double)(pf->avg_us[PROF_PARTICLE_UPDATE] + pf->avg_us[PROF_PARTICLE_DRAW]));
+    (void)tag; (void)index; (void)name; (void)ft; (void)fs; (void)pf;   // debugf is compiled out in release
+}
+
+// make VALLEY=1 after the walk: Environ > Valley Light and Lighting > Sun Dir
+// changed as a player would (through the settings), each state at the gate's
+// view, settled VIEW_SETTLE frames and measured VIEW_MEASURE as a view is: a
+// VALLEY_LIGHT row with what the Tiny3D pass was given (a light or none, its
+// direction, its ambient and sun as Tiny3D takes them, 0..255), the shadows'
+// sun and the Sun Dir row as the menu shows it, and a VALLEY_LIGHT_VIEW row in
+// the VALLEY rows' columns; then a picture, after the window. ok when Baked
+// gives the pass no light and greys Sun Dir, and Sun gives it Sun Dir's
+// direction with the row enabled. The last state puts back what the check
+// started from; then one Reset Scene (the menu dumped again at its init)
+static const struct { const char *name; int lit; int sun_dir; } light_states[] = {
+    {"baked", 0, -1}, {"sun", 1, -1}, {"sun_top", 1, 2}, {"sun_sunset", 1, 3},
+    {"restored", -1, -1},               // -1: the value the check started from
+};
+
+static const char *light_state_name(void) {
+    return light_step >= 0 && light_step < (int)ARRAY_LEN(light_states) ? light_states[light_step].name : "";
+}
+
+// A light colour as the module hands it to Tiny3D (model.c's rgba8()): 0..255
+static int light_byte(float v) {
+    v *= 255.0f;
+    return v > 0.0f ? (v < 255.0f ? (int)(v + 0.5f) : 255) : 0;
+}
+
+static void light_check(Scene *scene) {
+    const int n = (int)ARRAY_LEN(light_states);
+    if (light_step >= n) {
+        debugf("VALLEY_LIGHT,END,ok=%d\n", light_ok);
+        light_step = -1;
+        reset_check = true;
+        mode = MODE_ROUND;              // the Reset Scene ends no tour (valley_cleanup)
+        scene->reset_requested = true;
+        return;
+    }
+    const bool lit = light_states[light_step].lit < 0 ? light_lit_was : light_states[light_step].lit != 0;
+    if (light_frames++ == 0) {          // the state, as a player would set it, at the gate's view
+        settings_set_bool(SETTING_VALLEY_LIGHT, lit);
+        settings_set_choice(SETTING_SUN_DIR, light_states[light_step].sun_dir >= 0 ? light_states[light_step].sun_dir
+                                                                                     : light_dir_was);
+        show_view(scene, 1);
+        return;
+    }
+    if (!measuring) {
+        if (light_frames < VIEW_SETTLE) return;
+        frametime_reset();
+        measuring = true;
+        light_frames = 1;
+        return;
+    }
+    if (light_frames < VIEW_MEASURE) return;
+    const float *want = settings_vec3(SETTING_SUN_DIR);
+    const LightConfig *got = pass_light;
+    const bool row_on = valley_row_shown(menu_driver_menu(), SETTING_SUN_DIR);
+    bool ok = lit ? got && !(fabsf(got->direction[0] - want[0]) > 1e-4f || fabsf(got->direction[1] - want[1]) > 1e-4f ||
+                             fabsf(got->direction[2] - want[2]) > 1e-4f) && row_on
+                  : !got && !row_on;
+    light_ok = light_ok && ok;
+    // What Tiny3D is given: without a light the module's white ambient and no
+    // sun (the vertex colours as they are); with one its ambient, and its sun
+    // as colour times intensity
+    int amb[3] = {255, 255, 255}, sun[3] = {0, 0, 0};
+    if (got)
+        for (int c = 0; c < 3; c++) {
+            amb[c] = light_byte(got->ambient[c]);
+            sun[c] = light_byte(got->sun_color[c] * got->sun_intensity);
+        }
+    const ValleyFxStats *fs = valley_fx_stats();
+    debugf("VALLEY_LIGHT,%s,valley_light=%s,sun_dir=%s:%s,pass_light=%d,pass_dir=%.3f/%.3f/%.3f,amb=%d/%d/%d,"
+           "sun=%d/%d/%d,shadow_sun=%.3f/%.3f/%.3f,fitting=%d,shadows=%d,projected=%d,ok=%d\n",
+           light_states[light_step].name, lit ? "Sun" : "Baked", settings_choice_name(SETTING_SUN_DIR),
+           row_on ? "on" : "grey", got != NULL, got ? (double)got->direction[0] : 0.0,
+           got ? (double)got->direction[1] : 0.0, got ? (double)got->direction[2] : 0.0, amb[0], amb[1], amb[2],
+           sun[0], sun[1], sun[2], (double)fs->sun[0], (double)fs->sun[1], (double)fs->sun[2], fs->fitting,
+           fs->shadows, fs->projected, ok);
+    view_row("VALLEY_LIGHT_VIEW", light_step, light_states[light_step].name);
+    (void)want; (void)amb; (void)sun; (void)fs;    // debugf is compiled out in release
+    remote_screenshot(light_states[light_step].name);
+    light_step++;
+    light_frames = 0;
+    measuring = false;
 }
 
 // The boot tour: each view settled, measured, written as a VALLEY row and
@@ -727,9 +952,15 @@ static void tour_update(Scene *scene) {
         remote_screenshot("walk_end");
         debugf("VALLEY,END,%d\n", VIEW_COUNT);
         walk_part = -1;
-        tour_done = true;
-        mode = MODE_ROUND;
-        show_view(scene, 0);
+        // Then the light check at the gate's view, and a Reset Scene
+        light_step = 0;
+        light_frames = 0;
+        light_dir_was = settings_choice(SETTING_SUN_DIR);
+        light_lit_was = settings_bool(SETTING_VALLEY_LIGHT);
+        return;
+    }
+    if (light_step >= 0) {
+        light_check(scene);
         return;
     }
     view_frames++;
@@ -741,22 +972,7 @@ static void tour_update(Scene *scene) {
         return;
     }
     if (view_frames < VIEW_MEASURE) return;
-
-    FrameTimeStats ft;
-    frametime_get(&ft, engine_frame_budget_ms());
-    RspSpanStats span;
-    engine_rsp_span(&span);
-    // ... and the effects' share (valley_fx.h): what they drew, the CPU-path
-    // texture uploads, their CPU time (valley_fx's averages, the profiler's)
-    const ValleyFxStats *fs = valley_fx_stats();
-    const ProfilerFrame *pf = profiler_get();
-    debugf("VALLEY,%d,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%u,%.0f,%.0f,%.0f,%.0f\n", view,
-           views[view].name, (double)ft.fps, ft.late, (double)ft.cpu_avg_ms, (double)ft.cpu_max_ms,
-           (double)span.avg_us / 1000.0, (double)span.max_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
-           drawn_parts, drawn_triangles, fs->flames, fs->shadows, fs->fireflies, (unsigned)stats_get()->tex_uploads,
-           (double)pf->avg_us[PROF_SKY], (double)fs->shadow_us, (double)fs->flame_us,
-           (double)(pf->avg_us[PROF_PARTICLE_UPDATE] + pf->avg_us[PROF_PARTICLE_DRAW]));
-    (void)ft; (void)fs; (void)pf;       // debugf is compiled out in release
+    view_row("VALLEY", view, views[view].name);
     remote_screenshot(views[view].name);
     if (view + 1 < VIEW_COUNT) {
         show_view(scene, view + 1);
@@ -785,10 +1001,11 @@ static void valley_update(Scene *scene, float dt) {
     }
     game_menu_apply_system();
     read_options();
-    // Fog and the shadows are applied with the time of day (the fog's range
-    // is the time's, the shadows sit in the scene's light)
+    // Fog, the sun and the shadows are applied with the time of day (the
+    // fog's range is the time's, the sun and the shadows sit in the scene's
+    // light)
     if (settings_take(SETTING_ATMOSPHERE) | settings_take(SETTING_VALLEY_LIGHT) | settings_take(SETTING_FOG) |
-        settings_take(SETTING_SHADOWS) | settings_take(SETTING_SHADOW_DARKNESS))
+        settings_take(SETTING_SHADOWS) | settings_take(SETTING_SHADOW_DARKNESS) | settings_take(SETTING_SUN_DIR))
         apply_time(scene);
     if (settings_take(SETTING_PANORAMA)) valley_fx_set_panorama(opt_panorama);
     valley_fx_update(scene, dt);        // the flames' flicker, the fireflies
@@ -835,45 +1052,46 @@ static void valley_update(Scene *scene, float dt) {
 }
 
 // The Tiny3D pass: the parts this frame shows, chosen and drawn by the
-// scenery, fogged by the scene's fog (on when Environ > Fog is); then on the
-// CPU path the shadows on the scenery and the lanterns' flames (valley_fx.h)
+// scenery, fogged by the scene's fog (on when Environ > Fog is)
 static void valley_draw(Scene *scene) {
+    (void)scene;
     const Camera *cam = scene_view_camera();
     const ModelPassOpts opts = MODEL_PASS_OPTS(
         .fog = true, .point_lights = false,
         .dither = opt_dither ? MODEL_DITHER_SQUARE : MODEL_DITHER_NONE,
         .antialias = opt_aa ? MODEL_AA_STANDARD : MODEL_AA_NONE);
-    if (!model_pass_begin_ex(cam, opt_lit ? scene_view_light() : NULL, &opts)) return;
+    // Lit by the frame's sun (Valley Light = Sun), else the vertex colours as
+    // baked; make VALLEY=1's light check reads back what the pass was given
+    const LightConfig *light = opt_lit ? scene_view_light() : NULL;
+    pass_light = light;
+    if (!model_pass_begin_ex(cam, light, &opts)) return;
     scenery.lod = opt_lod;              // Settings > LOD
     scenery.cull = VALLEY_CULL;
     model_scenery_draw(&scenery, cam);
     model_pass_end();
     drawn_parts = scenery.stats.opaque + scenery.stats.translucent;
     drawn_triangles = (int)scenery.stats.triangles;
-    valley_fx_shadows(scene);
-    valley_fx_flames();
 }
 
+// After the scenery and the scene's objects (the relic), the CPU path's
+// effects (valley_fx.h): the shadows (Z read, no Z write: the relic in front
+// of its shadow hides it), the lanterns' flames (cut-out, Z written), the
+// fireflies (Z read, no Z write); then the HUD and the menu. Called from this
+// frame and nowhere deeper: each drawing phase's stack lies under it
+// (tools/hot_game.py lists the chains), so it keeps nothing across a call and
+// its frame is the ABI's least, 40 bytes (the flames' loop is its own,
+// valley_fx.h says why; the HUD's functions stay out of line)
 static void valley_post_draw(Scene *scene) {
-    (void)scene;
-    // The fireflies, after every opaque surface (Z read, no Z write); called
-    // from here and nowhere deeper: the particle phase's stack lies under this
-    // frame (tools/hot_game.py lists it)
+    valley_fx_shadows(scene);
+    valley_fx_flames_begin();
+    for (const ValleyFlame *f; (f = valley_fx_flame_next()) != NULL;)
+        billboard_draw_at(f->bb, &f->at, f->cam, f->light);
+    valley_fx_flames_end();
     if (VALLEY_FX_ON(VALLEY_FX_FIREFLIES)) {
-        PROF_BEGIN(PROF_PARTICLE_DRAW);
-        particle_draw(scene_view_camera());
-        PROF_END(PROF_PARTICLE_DRAW);
+        particle_draw(valley_fx_fireflies_begin());     // none nearer the eye than a few units
+        valley_fx_fireflies_end();
     }
-    // The HUD (Settings > Debug Text), then the Start menu over it: the
-    // bottom panel rests while the menu is open (the menu's key line is there)
-    if (settings_bool(SETTING_DEBUG_TEXT)) {
-        PROF_BEGIN(PROF_HUD);
-        hud_setup();
-        hud_update();
-        hud_panel_draw(&hud_top, &ui_style_debug);
-        if (!menu_driver_is_open()) hud_panel_draw(&hud_bot, &ui_style_debug);
-        PROF_END(PROF_HUD);
-    }
+    hud_draw();
     menu_driver_draw();
 }
 
@@ -881,7 +1099,8 @@ static void valley_cleanup(Scene *scene) {
     (void)scene;
     if (mode == MODE_TOUR) debugf("VALLEY,ABORTED,%d\n", view);
     menu_driver_end();                  // an open menu closes as Cancel
-    own_rows_leave();                   // the shared rows as the other scenes had them
+    valley_rows_leave(shared_rows, SHARED_ROWS);   // the shared rows as the other scenes had them
+    cleanup_serial = engine_frame_serial_inline(); // an init in this frame is a Reset Scene
     hud_free();
     valley_fx_cleanup();                // the emitters and sheets, the flames' quad (the panorama: the manager)
     // The scenery (its table at once, its matrix later), then the model and

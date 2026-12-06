@@ -2,7 +2,7 @@
   "format": "n64anim",
   "version": 1,
   "name": "valley_fly",
-  "source": {"generator": "assets/blender/valley_fx_assets.py", "from": "assets/sparkle16.png"},
+  "source": {"generator": "assets/blender/valley_fx_assets.py"},
   "image": "valley_fly",
   "frame_size": [16, 16],
   "clips": [

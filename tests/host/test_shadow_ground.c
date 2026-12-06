@@ -125,10 +125,80 @@ static void test_refused(void) {
     CHECK(shadow_ground_quad(&steep, 0, 0, 10.0f, 0.0f, q));
 }
 
+// The round blob (ShadowGroundConfig.sides): which count draws what, the
+// polygon's corners on level ground and on a ramp, and what it refuses
+static void test_round_blob(void) {
+    // Below 5 the quad (0, a zeroed config, included); above the cap, the cap
+    CHECK(shadow_ground_sides(0) == 4);
+    CHECK(shadow_ground_sides(3) == 4);
+    CHECK(shadow_ground_sides(4) == 4);
+    CHECK(shadow_ground_sides(5) == 5);
+    CHECK(shadow_ground_sides(8) == 8);
+    CHECK(shadow_ground_sides(200) == SHADOW_GROUND_MAX_SIDES);
+
+    // Level ground at y = 10, an octagon of radius 20 around (100, 50), lift 1
+    const ShadowGround g = {.point = {5.0f, 10.0f, -3.0f}, .normal = {0.0f, 1.0f, 0.0f}};
+    vec3_t q[SHADOW_GROUND_MAX_SIDES];
+    CHECK(shadow_ground_polygon(&g, 100.0f, 50.0f, 20.0f, 8, 1.0f, q));
+    float xmin = 1e9f, xmax = -1e9f, zmin = 1e9f, zmax = -1e9f;
+    for (int k = 0; k < 8; k++) {
+        const float dx = q[k].x - 100.0f, dz = q[k].z - 50.0f;
+        CHECK_NEAR(sqrtf(dx * dx + dz * dz), 20.0, 1e-3);     // on the circle
+        CHECK_NEAR(q[k].y, 11.0, 1e-5);                       // on the ground, lifted
+        if (q[k].x < xmin) xmin = q[k].x;
+        if (q[k].x > xmax) xmax = q[k].x;
+        if (q[k].z < zmin) zmin = q[k].z;
+        if (q[k].z > zmax) zmax = q[k].z;
+    }
+    // As wide as the quad of half side 20 (an octagon has corners on the axes)
+    CHECK_NEAR(xmax - xmin, 40.0, 1e-3);
+    CHECK_NEAR(zmax - zmin, 40.0, 1e-3);
+    // The first corner toward -x-z as the quad's, the next toward -z
+    CHECK(q[0].x < 100.0f && q[0].z < 50.0f);
+    CHECK_NEAR(q[1].x, 100.0, 1e-3);
+    CHECK(q[1].z < 50.0f);
+    // Turning the same way as the quad: the signed area seen from above has
+    // the quad's sign
+    const ShadowGround flat = {.point = {0, 0, 0}, .normal = {0, 1, 0}};
+    vec3_t sq[4];
+    CHECK(shadow_ground_quad(&flat, 0, 0, 10.0f, 0.0f, sq));
+    CHECK(shadow_ground_polygon(&flat, 0, 0, 10.0f, 8, 0.0f, q));
+    float area_q = 0.0f, area_p = 0.0f;
+    for (int k = 0; k < 4; k++) area_q += sq[k].x * sq[(k + 1) % 4].z - sq[(k + 1) % 4].x * sq[k].z;
+    for (int k = 0; k < 8; k++) area_p += q[k].x * q[(k + 1) % 8].z - q[(k + 1) % 8].x * q[k].z;
+    CHECK(area_q * area_p > 0.0f);
+    // pi/4 of the quad's area at most: an octagon covers 0.707 of it
+    CHECK_NEAR(fabsf(area_p) / fabsf(area_q), 0.70711, 1e-3);
+
+    // On a ramp (rising 0.5 along -x) every corner lies in the plane, lifted
+    // along its normal
+    const float ny = 1.0f / sqrtf(1.25f), nx = 0.5f / sqrtf(1.25f);
+    const ShadowGround ramp = {.point = {0.0f, 0.0f, 0.0f}, .normal = {nx, ny, 0.0f}};
+    CHECK(shadow_ground_polygon(&ramp, 30.0f, -10.0f, 12.0f, 6, 2.0f, q));
+    for (int k = 0; k < 6; k++) {
+        // Back along the normal by the lift: on the plane y = -0.5 x
+        const float px = q[k].x - 2.0f * nx, py = q[k].y - 2.0f * ny;
+        CHECK_NEAR(py, -0.5f * px, 1e-3);
+    }
+
+    // Refused: the quad's counts, no radius, a radius that is not finite,
+    // ground too steep; the output untouched
+    const vec3_t keep = {123.0f, 456.0f, 789.0f};
+    q[0] = keep;
+    CHECK(!shadow_ground_polygon(&g, 0, 0, 10.0f, 4, 1.0f, q));
+    CHECK(!shadow_ground_polygon(&g, 0, 0, 10.0f, SHADOW_GROUND_MAX_SIDES + 1, 1.0f, q));
+    CHECK(!shadow_ground_polygon(&g, 0, 0, 0.0f, 8, 1.0f, q));
+    CHECK(!shadow_ground_polygon(&g, 0, 0, nan_f(), 8, 1.0f, q));
+    const ShadowGround wall = {.point = {0, 0, 0}, .normal = {1.0f, 0.1f, 0.0f}};
+    CHECK(!shadow_ground_polygon(&wall, 0, 0, 10.0f, 8, 1.0f, q));
+    CHECK(q[0].x == keep.x && q[0].y == keep.y && q[0].z == keep.z);
+}
+
 void run_shadow_ground_tests(void) {
     RUN_TEST(test_blob_size);
     RUN_TEST(test_height_scale);
     RUN_TEST(test_flat_ground);
     RUN_TEST(test_ramp_matches_field);
     RUN_TEST(test_refused);
+    RUN_TEST(test_round_blob);
 }

@@ -219,7 +219,7 @@ A new Tiny3D commit is taken between waves, never inside a stage ([RENDER_PATHS.
 | What | Where |
 |---|---|
 | The example's unattended checks: loads and frees, the bridges, the RDP validator with fog and a point light, two Reset Soaks | `make GAME=examples/t3d TOUR=1`, in ares, then on the console (`T3D_EXAMPLE,END`) |
-| The valley: eleven views and the scene-switch soak | `make VALLEY=1` on the console (`VALLEY,END,11`, `VALLEY_SWITCH,END,18`), against the last pin's run in the same sitting ([LARGE_SCENES.md](LARGE_SCENES.md#6-measuring-a-scene-unattended)) |
+| The valley: its views (thirteen since E2) and the scene-switch soak | `make VALLEY=1` on the console (`VALLEY,END,13`, `VALLEY_SWITCH,END,18,rows=ok`), against the last pin's run in the same sitting ([LARGE_SCENES.md](LARGE_SCENES.md#6-measuring-a-scene-unattended)) |
 | The cost table | `make BENCH=1 BENCH_KIND=T3D`, against the last pin's ROM in one sitting ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)) |
 | That linking Tiny3D still leaves the CPU path alone | `BENCH_KIND="ALL AUDIO UI"` built with `T3D=0` and with `T3D_KEEP=1`, the two in one sitting ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T1") |
 

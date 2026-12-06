@@ -110,4 +110,60 @@ static inline bool shadow_ground_quad(const ShadowGround *g, float cx, float cz,
     return true;
 }
 
+// A round blob (ShadowGroundConfig.sides above 4): a regular polygon of
+// `sides` corners inscribed in the circle of `radius` around (cx, cz), each
+// corner dropped onto the ground's plane and lifted as the quad's are. The
+// first corner lies toward -x-z as the quad's does, the others follow in the
+// quad's order (seen from above: -z to +x to +z); drawn as a fan from the
+// first corner, sides - 2 triangles. A blob of radius `half` is as wide as
+// the quad of half side `half` and covers pi/4 of its area at most.
+// SHADOW_GROUND_MAX_SIDES caps the count (the corners live on the stack)
+#ifndef SHADOW_GROUND_MAX_SIDES
+#define SHADOW_GROUND_MAX_SIDES 12
+#endif
+// What ShadowGroundConfig.sides means: below 5 (0 included) the quad, as
+// shadow_draw_blob() draws it; 5 and up a polygon of that many corners, at
+// most SHADOW_GROUND_MAX_SIDES
+static inline int shadow_ground_sides(int sides) {
+    if (sides < 5) return 4;
+    return sides > SHADOW_GROUND_MAX_SIDES ? SHADOW_GROUND_MAX_SIDES : sides;
+}
+
+// The polygon's corners into out[0 .. sides - 1] (sides from
+// shadow_ground_sides(), 5 or more). False (out unchanged) where
+// shadow_ground_unit_normal() is false, the radius is not positive and finite
+// or a corner is not finite
+static inline bool shadow_ground_polygon(const ShadowGround *g, float cx, float cz, float radius, int sides,
+                                         float lift, vec3_t out[]) {
+    vec3_t n;
+    if (sides < 5 || sides > SHADOW_GROUND_MAX_SIDES) return false;
+    if (!shadow_ground_finite(radius) || !(radius > 0.0f)) return false;
+    if (!shadow_ground_unit_normal(g, &n)) return false;
+    const float gx = -n.x / n.y, gz = -n.z / n.y;
+    // The first corner at 225 degrees (-x, -z), turning toward +x first:
+    // angles grow from -x through -z to +x, as the quad's corners run; each
+    // corner the one before turned by the step (one sine and one cosine a
+    // blob, not one a corner). Two passes, the corners checked before any is
+    // written: no array of its own (the caller's frame lies under the shadow
+    // pass, shadow_ground.c)
+    const float step = 6.28318531f / (float)sides;
+    const float cs = cosf(step), sn = sinf(step);
+    for (int pass = 0; pass < 2; pass++) {
+        float c = -0.70710678f, s = -0.70710678f;
+        for (int k = 0; k < sides; k++) {
+            const float x = cx + radius * c;
+            const float z = cz + radius * s;
+            const float y = g->point.y + gx * (x - g->point.x) + gz * (z - g->point.z);
+            const vec3_t p = {x + lift * n.x, y + lift * n.y, z + lift * n.z};
+            if (pass == 1) out[k] = p;
+            else if (!shadow_ground_finite(p.x) || !shadow_ground_finite(p.y) || !shadow_ground_finite(p.z))
+                return false;
+            const float t = c * cs - s * sn;
+            s = s * cs + c * sn;
+            c = t;
+        }
+    }
+    return true;
+}
+
 #endif

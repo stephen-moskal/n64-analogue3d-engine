@@ -1,6 +1,6 @@
 # Large Scenes on Tiny3D: Building One That Holds 60 FPS
 
-A large scene is scenery of many thousands of triangles that the camera moves through: a valley, a town, a cave. On the engine's CPU path the CPU runs out first (64 simple objects fill a 60 FPS frame); Tiny3D, the optional second render path, moves the vertex work to the RSP and leaves the CPU nearly idle, so a large scene is limited by the RDP's time and the RSP's instead. This guide shows how to build such a scene, from Blender to a measured frame on the console, with the demo's **shrine valley** as the worked example: one model of 6,846 triangles in 68 parts (7,326 in 71 since E2, the shrine's roof with a near form), drawn by `src/scenes/valley_scene.c`, every one of its eleven views at 60 FPS on the Analogue 3D. Since E2 the CPU path adds fog, a sky panorama, the lanterns' flames, fireflies and shadows around the Tiny3D pass ([SHOWCASE2.md](SHOWCASE2.md), "The last art pass"; section 4, "The CPU-path layer in the same frame").
+A large scene is scenery of many thousands of triangles that the camera moves through: a valley, a town, a cave. On the engine's CPU path the CPU runs out first (64 simple objects fill a 60 FPS frame); Tiny3D, the optional second render path, moves the vertex work to the RSP and leaves the CPU nearly idle, so a large scene is limited by the RDP's time and the RSP's instead. This guide shows how to build such a scene, from Blender to a measured frame on the console, with the demo's **shrine valley** as the worked example: one model of 6,846 triangles in 68 parts (7,326 in 71 since E2, the shrine's roof with a near form), drawn by `src/scenes/valley_scene.c`, every one of its measured views at 60 FPS on the Analogue 3D (eleven until E2, thirteen since, every effect on). Since E2 the CPU path adds fog, a sky panorama, the lanterns' flames, fireflies and shadows around the Tiny3D pass ([SHOWCASE2.md](SHOWCASE2.md), "The last art pass"; section 4, "The CPU-path layer in the same frame").
 
 It is a how-to. The valley's history, from blocks to the finished scene, with every measurement in the order it was taken, is [SHOWCASE2.md](SHOWCASE2.md); the raw figures are [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · E1". Read first: [GETTING_STARTED.md](GETTING_STARTED.md) (a game of your own), [RENDER_PATHS.md](RENDER_PATHS.md) sections 3 to 5 (the two paths, the three clocks, switching Tiny3D on, mixing the paths) and [MODELS.md](MODELS.md) (the model API).
 
@@ -322,27 +322,29 @@ An object no rule names switches at eight times its radius (`MODEL_SCENERY_DEF(.
 
 ```c src/scenes/valley_scene.c
 // The Tiny3D pass: the parts this frame shows, chosen and drawn by the
-// scenery, fogged by the scene's fog (on when Environ > Fog is); then on the
-// CPU path the shadows on the scenery and the lanterns' flames (valley_fx.h)
+// scenery, fogged by the scene's fog (on when Environ > Fog is)
 static void valley_draw(Scene *scene) {
+    (void)scene;
     const Camera *cam = scene_view_camera();
     const ModelPassOpts opts = MODEL_PASS_OPTS(
         .fog = true, .point_lights = false,
         .dither = opt_dither ? MODEL_DITHER_SQUARE : MODEL_DITHER_NONE,
         .antialias = opt_aa ? MODEL_AA_STANDARD : MODEL_AA_NONE);
-    if (!model_pass_begin_ex(cam, opt_lit ? scene_view_light() : NULL, &opts)) return;
+    // Lit by the frame's sun (Valley Light = Sun), else the vertex colours as
+    // baked; make VALLEY=1's light check reads back what the pass was given
+    const LightConfig *light = opt_lit ? scene_view_light() : NULL;
+    pass_light = light;
+    if (!model_pass_begin_ex(cam, light, &opts)) return;
     scenery.lod = opt_lod;              // Settings > LOD
     scenery.cull = VALLEY_CULL;
     model_scenery_draw(&scenery, cam);
     model_pass_end();
     drawn_parts = scenery.stats.opaque + scenery.stats.translucent;
     drawn_triangles = (int)scenery.stats.triangles;
-    valley_fx_shadows(scene);
-    valley_fx_flames();
 }
 ```
 
-1. **One pass**, at the start of `on_draw`, with the frame's camera, `scene_view_camera()`. Each further pass in a frame costs 0.35 to 0.56 ms of CPU, most of it the CPU path's textures uploaded again after it [console, T2]. What the CPU path draws onto the scenery (shadows, flames) comes after the pass, in the same `on_draw`: the pass has written the depth they are tested against ("The CPU-path layer in the same frame", below).
+1. **One pass**, at the start of `on_draw`, with the frame's camera, `scene_view_camera()`. Each further pass in a frame costs 0.35 to 0.56 ms of CPU, most of it the CPU path's textures uploaded again after it [console, T2]. What the CPU path draws onto the scenery (shadows, flames, fireflies) comes later in the frame, in `on_post_draw`, after the scene's objects: the pass has written the depth they are tested against ("The CPU-path layer in the same frame", below).
 2. **The options** are the scenery's fields, read by its next choice: `lod` (the game's Settings → LOD: off, every object at its full level), `cull` (`VALLEY_CULL` is a measuring switch, `-DVALLEY_CULL=0` draws every part: what the views cost uncut), and `bias` (distances times it: above 1 the plainer levels come nearer, a performance setting).
 3. **`model_scenery_draw()`** chooses each object's level by its squared distance (no square root), from the level it had (the hysteresis), skips the parts `camera_sphere_visible()` leaves out, and draws the rest in the table's order with one `model_draw_part_list()` and the scenery's matrix. Against one draw per part it saves each part's matrix push and mode push and pop ([MODELS.md](MODELS.md#11-parts-bounds-and-statistics)). The model API cost nothing over the hand-written loop it replaced: the overlook 11.97 ms of span against 12.0 [console, valley]; the scenery's own cost is to be measured on the console.
 4. **The figures** for the HUD and the `VALLEY` rows: `scenery.stats` (parts listed, triangles handed to Tiny3D, parts culled, objects at each level).
@@ -424,9 +426,29 @@ static void apply_time(Scene *scene) {
     atmosphere_set_fog_near(valley_fog_scaled(p->fog.near_distance));
     atmosphere_set_fog_far(valley_fog_scaled(p->fog.far_distance));
     atmosphere_set_fog_enabled(VALLEY_FX_ON(VALLEY_FX_FOG) && opt_fog);
-    for (int i = 0; i < 3; i++) scene->lighting.direction[i] = sun_toward[i];
+    // The sun's direction. Valley Light = Sun: Lighting > Sun Dir lights the
+    // scenery (the pass), the relic and casts the shadows. Baked: the
+    // scenery's light is in its vertex colours and cannot turn, so the relic
+    // and the shadows keep the bake's sun and Sun Dir is greyed (the presets
+    // give no direction: the time of day sets the colours only)
+    const float *sun = opt_lit ? settings_vec3(SETTING_SUN_DIR) : sun_toward;
+    for (int i = 0; i < 3; i++) scene->lighting.direction[i] = sun[i];
+    settings_set_disabled(SETTING_SUN_DIR, !opt_lit);
+    valley_fx_set_sun(sun);
     valley_fx_set_shadows(&scene->lighting, opt_shadows, opt_shadow_dark);
-    if (!opt_lit) {
+    if (opt_lit) {
+        // The pass multiplies the bake by this light (valley_calc.h, "Valley
+        // Light = Sun"): the time of day's colours as tints, at a level that
+        // keeps the bake's brightness. The relic, lit by the same light, matches
+        float amb[3], col[3];
+        valley_light_tint(p->lighting.ambient, amb);
+        valley_light_tint(p->lighting.sun_color, col);
+        for (int i = 0; i < 3; i++) {
+            scene->lighting.ambient[i] = VALLEY_SUN_AMBIENT * amb[i];
+            scene->lighting.sun_color[i] = col[i];
+        }
+        scene->lighting.sun_intensity = VALLEY_SUN_DIRECT;
+    } else {
         // The scenery shows its baked dusk, which is brighter than the dusk
         // preset: lift what the CPU path draws (the relic) to match it
         scene->lighting.ambient[0] = 0.62f;
@@ -438,7 +460,7 @@ static void apply_time(Scene *scene) {
 }
 ```
 
-**Fog over a large scene.** A preset's fog colour is matched to its sky (the bottom band, the fog and the background are one colour), its range to the courtyard it was made for. The valley keeps the colour and multiplies the range by `VALLEY_FOG_SCALE` (8, `src/scenes/valley_calc.h`): Dusk's 200 to 900 units become 1,600 to 7,200, so the gate and the lanterns stand clear, the shrine seen from the mouth (80 Blender units away) is two thirds fog, and the far ridge (131 units, 8,400 engine units) is the sky's colour. Keep the far end of the fog inside the camera's far plane (9,000 here): fog past it leaves geometry cut off unfogged at the plane. The sky panorama fades by the fog's far distance against a range of its own, set once in `on_init` with the same factor (`sky_haze_set_range()`, [SKY.md](SKY.md#fog-the-band-fades-into-the-horizon-colour)). The pass fogs the model by the scene's fog with the same fraction at the same depth as the CPU path ([MODELS.md](MODELS.md#6-the-fog-bridge)), so the relic, the flames and the fireflies fade as the scenery does; the shadows are not fogged, which is one reason they are drawn near the camera only. The CPU path's lighting of the relic is matched to the baked scenery by hand here: the unlit scenery does not follow the scene's light, the relic does; its sun comes from the direction the scenery was baked with (`sun_toward`), so the relic's shadow falls the way the baked light does.
+**Fog over a large scene.** A preset's fog colour is matched to its sky (the bottom band, the fog and the background are one colour), its range to the courtyard it was made for. The valley keeps the colour and multiplies the range by `VALLEY_FOG_SCALE` (8, `src/scenes/valley_calc.h`): Dusk's 200 to 900 units become 1,600 to 7,200, so the gate and the lanterns stand clear, the shrine seen from the mouth (80 Blender units away) is two thirds fog, and the far ridge (131 units, 8,400 engine units) is the sky's colour. Keep the far end of the fog inside the camera's far plane (9,000 here): fog past it leaves geometry cut off unfogged at the plane. The sky panorama fades by the fog's far distance against a range of its own, set once in `on_init` with the same factor (`sky_haze_set_range()`, [SKY.md](SKY.md#fog-the-band-fades-into-the-horizon-colour)). The pass fogs the model by the scene's fog with the same fraction at the same depth as the CPU path ([MODELS.md](MODELS.md#6-the-fog-bridge)), so the relic, the flames and the fireflies fade as the scenery does; the shadows are not fogged, which is one reason they are drawn near the camera only. The CPU path's lighting of the relic is matched to the baked scenery by hand here: the unlit scenery does not follow the scene's light, the relic does; its sun comes from the direction the scenery was baked with (`sun_toward`), so the relic's shadow falls the way the baked light does. With Valley Light = Sun the pass lights the scenery with the scene's light, and the sun is Lighting → Sun Dir's for the scenery, the relic and the shadows alike; a baked light cannot turn, so Sun Dir is greyed while the light is the bake's. (Until the E2 review round the sun stayed the bake's in both modes, and Sun lit the scenery from where it was already lit: the switch looked like nothing.)
 
 ### The CPU-path layer in the same frame
 
@@ -459,14 +481,13 @@ The engine draws it after `on_draw`, into the Z-buffer the Tiny3D pass wrote, so
 |---|---|---|
 | 1 | `scene_draw()` | the sky (the time of day's gradient and the valley's panorama) or the scene's background colour, then the Z clear |
 | 2 | `on_draw` (`valley_draw`) | the Tiny3D pass: the parts in view, one call, fogged |
-| 3 | `on_draw`, after the pass | the CPU path on the scenery (`src/scenes/valley_fx.c`): the shadows (Z read, no Z write, lifted off the ground), then the lanterns' flames (animated billboards, `billboard_draw_at()`) |
-| 4 | after `on_draw` | the scene's objects: the relic, by the CPU path (its six textures uploaded after the pass, which reset the TMEM owner) |
-| 5 | `scene_draw()` | the colour grade: off in the valley |
-| 6 | `on_post_draw` | the fireflies (`particle_draw()`, after every opaque surface), the HUD's two panels, then the Start menu |
+| 3 | after `on_draw` | the scene's objects: the relic, by the CPU path (its six textures uploaded after the pass, which reset the TMEM owner) |
+| 4 | `scene_draw()` | the colour grade: off in the valley |
+| 5 | `on_post_draw` (`valley_post_draw`) | the CPU path on the scenery (`src/scenes/valley_fx.c`): the shadows (Z read, no Z write, lifted off the ground; the relic, drawn before, hides its own), the lanterns' flames (animated billboards, `billboard_draw_at()`), the fireflies (`particle_draw()`, after every opaque surface); then the HUD's two panels and the Start menu |
 
-The relic costs the CPU about 0.9 ms in the views that show it ([SHOWCASE2.md](SHOWCASE2.md), "The relic, and walking the valley"). What the effects of step 3 and 6 add, by view: [SHOWCASE2.md](SHOWCASE2.md), "The last art pass".
+The relic costs the CPU about 0.9 ms in the views that show it ([SHOWCASE2.md](SHOWCASE2.md), "The relic, and walking the valley"). What the effects of step 5 add, by view: [SHOWCASE2.md](SHOWCASE2.md), "The last art pass". Step 5 comes after the colour grade: a scene with a grade on that draws 3-D work in its post-draw defers the grade and draws it itself after that work (`grade_set_deferred(true)`, [SKY.md](SKY.md#colour-grade)). The post-draw's own stack frame lies over the engine's drawing functions, whose pinned data are a few hundred bytes below it (`tools/hot_data.py`, the chains in `tools/hot_game.py`): it keeps nothing across a call (its frame is the ABI's least, 40 bytes), and what a drawing call needs comes from the effects' heap block (`valley_fx.h` says how).
 
-**Shadows on Tiny3D scenery.** The scenery's triangles live in blocks the CPU cannot read, so what stands in it casts a blob: the valley gives each lantern and the gate's two posts a `ShadowCaster` with no mesh, sized by its `bound_radius`, and finds the ground under each once at init, with the walker's height field (`heightfield_sample()`), as a `ShadowGround`. Per frame, for the casters near the camera and in view, `shadow_draw_blob_ground()` lays the blob in the ground's plane between `shadow_begin()` and `shadow_end()` ([LIGHTING.md](LIGHTING.md#shadows-on-other-ground)); nothing is queried per frame, nothing moves. The relic, a CPU-path mesh, is projected (`shadow_draw_projected_at()`) onto the level plinth with its own matrix, or, in the blob mode, gets a blob on its pedestal's top. A projection is only right on level ground: blobs on the terrain, the projection on the plinth.
+**Shadows on Tiny3D scenery.** The scenery's triangles live in blocks the CPU cannot read, so what stands in it casts the shadow of a stand-in: the valley gives each lantern and the gate's two posts a `ShadowCaster` whose mesh is a **proxy** (a lantern's shaft, lamp and roof: 26 triangles, the two top faces that lie inside the piece above left out; a post's box: 12; built in `valley_fx.c` from the art script's measures, one mesh per kind shared by every caster, placed by one matrix moved per caster), sized for its blob by its `bound_radius`, and finds the ground under each once at init with the walker's height field (`heightfield_sample()`), as a `ShadowGround`. With Shadows = Projected, `shadow_draw_projected_at()` flattens the proxy along the sun onto the level plane at that height, which is right only where the ground there is level: so a caster may project only if its foot stands on ground within 8 degrees of level and the height field along its shadow (`heightfield_height()` at a third, two thirds and the whole of its length, when the sun changes) stays within 4 engine units of the foot, and its shadow lies those 4 units above the foot's level (ground that rises inside the tolerance cannot hide part of it; where the ground falls it hangs at most 8 units over it). The sun used for the projection is raised to 30 degrees at least, which caps a shadow at 1.7 times its caster's height. Of the casters that may, the eight nearest project, one that projected the frame before counted about 10 % nearer, so the choice holds while the camera moves; a projected caster is culled by its shadow's bounds (`shadow_draw_projected()` does), not by its foot, whose small sphere can be out of view while its shadow lies in front of the camera. Elsewhere, and with Shadows = Blob, `shadow_draw_blob_ground()` lays a round blob (`ShadowGroundConfig.sides = 8`) in the ground's plane. All between `shadow_begin()` and `shadow_end()` ([LIGHTING.md](LIGHTING.md#shadows-on-other-ground)); nothing moves. The relic, a CPU-path mesh, is projected onto the level plinth with its own matrix, or, in the blob mode, gets a blob on its pedestal's top. A limit of the projection: a shadow triangle with a corner behind the eye or past the screen's guard band is dropped whole (`shadow_draw_projected()`, which clips nothing), so with the eye standing in a long shadow (a gate post's, at a low sun) pieces of it near the eye are missing.
 
 ### Free in `on_cleanup`
 
@@ -575,9 +596,15 @@ static void tour_update(Scene *scene) {
         remote_screenshot("walk_end");
         debugf("VALLEY,END,%d\n", VIEW_COUNT);
         walk_part = -1;
-        tour_done = true;
-        mode = MODE_ROUND;
-        show_view(scene, 0);
+        // Then the light check at the gate's view, and a Reset Scene
+        light_step = 0;
+        light_frames = 0;
+        light_dir_was = settings_choice(SETTING_SUN_DIR);
+        light_lit_was = settings_bool(SETTING_VALLEY_LIGHT);
+        return;
+    }
+    if (light_step >= 0) {
+        light_check(scene);
         return;
     }
     view_frames++;
@@ -589,22 +616,7 @@ static void tour_update(Scene *scene) {
         return;
     }
     if (view_frames < VIEW_MEASURE) return;
-
-    FrameTimeStats ft;
-    frametime_get(&ft, engine_frame_budget_ms());
-    RspSpanStats span;
-    engine_rsp_span(&span);
-    // ... and the effects' share (valley_fx.h): what they drew, the CPU-path
-    // texture uploads, their CPU time (valley_fx's averages, the profiler's)
-    const ValleyFxStats *fs = valley_fx_stats();
-    const ProfilerFrame *pf = profiler_get();
-    debugf("VALLEY,%d,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%u,%.0f,%.0f,%.0f,%.0f\n", view,
-           views[view].name, (double)ft.fps, ft.late, (double)ft.cpu_avg_ms, (double)ft.cpu_max_ms,
-           (double)span.avg_us / 1000.0, (double)span.max_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
-           drawn_parts, drawn_triangles, fs->flames, fs->shadows, fs->fireflies, (unsigned)stats_get()->tex_uploads,
-           (double)pf->avg_us[PROF_SKY], (double)fs->shadow_us, (double)fs->flame_us,
-           (double)(pf->avg_us[PROF_PARTICLE_UPDATE] + pf->avg_us[PROF_PARTICLE_DRAW]));
-    (void)ft; (void)fs; (void)pf;       // debugf is compiled out in release
+    view_row("VALLEY", view, views[view].name);
     remote_screenshot(views[view].name);
     if (view + 1 < VIEW_COUNT) {
         show_view(scene, view + 1);
@@ -618,9 +630,30 @@ static void tour_update(Scene *scene) {
 }
 ```
 
+The row, the same for the views and the light check (below):
+
+```c src/scenes/valley_scene.c
+static void view_row(const char *tag, int index, const char *name) {
+    FrameTimeStats ft;
+    frametime_get(&ft, engine_frame_budget_ms());
+    RspSpanStats span;
+    engine_rsp_span(&span);
+    const ValleyFxStats *fs = valley_fx_stats();
+    const ProfilerFrame *pf = profiler_get();
+    debugf("%s,%d,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%u,%.0f,%.0f,%.0f,%.0f\n", tag, index, name,
+           (double)ft.fps, ft.late, (double)ft.cpu_avg_ms, (double)ft.cpu_max_ms,
+           (double)span.avg_us / 1000.0, (double)span.max_us / 1000.0, (double)profiler_rdp_get()->busy_ms,
+           drawn_parts, drawn_triangles, fs->flames, fs->shadows, fs->fireflies, (unsigned)stats_get()->tex_uploads,
+           (double)pf->avg_us[PROF_SKY], (double)fs->shadow_us, (double)fs->flame_us,
+           (double)(pf->avg_us[PROF_PARTICLE_UPDATE] + pf->avg_us[PROF_PARTICLE_DRAW]));
+    (void)tag; (void)index; (void)name; (void)ft; (void)fs; (void)pf;   // debugf is compiled out in release
+}
+```
+
 - `frametime_reset()` starts the window; `frametime_get()` gives the FPS, the frames shown late and the CPU's average and maximum over it.
 - `engine_rsp_span()`'s average and `profiler_rdp_get()`'s busy time are moving averages over about 32 frames; the span's maximum is the longest of the last 32 frames (`RSP_SPAN_RECENT`), not of the 240.
 - `remote_screenshot()` sends the picture to the PC (debug builds on a SummerCart64; nothing elsewhere). It blocks for 0.1 to 0.2 s, so it comes after the window, never inside it ([DEBUGGING.md](DEBUGGING.md#remote-restart-and-pictures-from-the-console)).
+- **After the walk, the menu's options are driven as a player would** (since the E2 review rounds; `light_check()`): Valley Light and Sun Dir set through the settings, each state at the gate's view, settled and measured as a view is, written as a `VALLEY_LIGHT` row with what the Tiny3D pass was given (a light or none, its direction, its ambient and sun as Tiny3D takes them, 0 to 255), the shadows' sun and whether the Sun Dir row is enabled, and a `VALLEY_LIGHT_VIEW` row in the `VALLEY` rows' columns; the picture after the window (the HUD names the state). `VALLEY_LIGHT,END,ok=1` when Baked gives the pass no light and greys Sun Dir and Sun gives it Sun Dir's direction with the row enabled. The last state puts back the values the check started from; then one Reset Scene. Every init writes the Lighting and Environ tabs as the player finds them (`VALLEY_MENU` rows) and a `VALLEY_ROWS` row that checks every offered row is enabled; the switch soak's end row carries the result (`rows=ok`). A self-check of options reads the menu model (`MenuItem.disabled`) and what the drawing code was handed, not the option's value: a row can be enabled and still do nothing.
 
 **A header row at init** with what the run measures (`VALLEY_META`: parts, materials, triangles, the file's size, the options, the heap in use and the heap the scene took; `VALLEY_HDR`: the columns), and an end row (`VALLEY,END,13` since E2, which added two views after the eleven, so that the first eleven rows stay comparable; after the scripted walk the views are followed by: `VALLEY_WALK` rows, the walker's eye every 25 steps, which two builds compare), so that a log is complete or visibly not.
 
@@ -643,7 +676,7 @@ static void valley_switch_soak(float dt) {
     sys_get_heap_stats(&hs);
     debugf("VALLEY_SWITCH,%d,%s,heap=%d\n", step, scene_manager_current(&scene_mgr)->name, hs.used);
     if (step < total) debug_menu_set_item(DBG_ITEM_SCENE, order[step % ARRAY_LEN(order)]);
-    else debugf("VALLEY_SWITCH,END,%d\n", total);
+    else debugf("VALLEY_SWITCH,END,%d,rows=%s\n", total, valley_scene_rows_ok() ? "ok" : "greyed");
     step++;
 }
 ```

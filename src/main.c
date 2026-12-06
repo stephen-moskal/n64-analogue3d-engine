@@ -102,7 +102,7 @@ static void valley_switch_soak(float dt) {
     sys_get_heap_stats(&hs);
     debugf("VALLEY_SWITCH,%d,%s,heap=%d\n", step, scene_manager_current(&scene_mgr)->name, hs.used);
     if (step < total) debug_menu_set_item(DBG_ITEM_SCENE, order[step % ARRAY_LEN(order)]);
-    else debugf("VALLEY_SWITCH,END,%d\n", total);
+    else debugf("VALLEY_SWITCH,END,%d,rows=%s\n", total, valley_scene_rows_ok() ? "ok" : "greyed");
     step++;
 }
 #endif

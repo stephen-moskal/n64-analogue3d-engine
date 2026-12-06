@@ -49,6 +49,38 @@ static bool project(const Camera *cam, const vec3_t *p, float half_depth, float 
     return true;
 }
 
+// A config filled field by field instead of with SHADOW_GROUND_CONFIG() leaves
+// .sides at whatever was there (-ftrivial-auto-var-init's pattern is 0xFE):
+// debug builds say so once; the value is clamped either way
+static int blob_sides(const ShadowGroundConfig *c) {
+#ifndef NDEBUG
+    static bool told;
+    if (c->sides > SHADOW_GROUND_MAX_SIDES && !told) {
+        told = true;
+        debugf("shadow_ground: ShadowGroundConfig.sides = %u, above SHADOW_GROUND_MAX_SIDES (%d): clamped; build the "
+               "config with SHADOW_GROUND_CONFIG() (logged once)\n", (unsigned)c->sides, SHADOW_GROUND_MAX_SIDES);
+    }
+#endif
+    return shadow_ground_sides(c->sides);
+}
+
+// A round blob's corners, projected in place (project() reads a corner before
+// it writes its screen position over it), then a fan from the first. Out of
+// line and with one array, so that the square's path keeps its own small frame
+// and the stack under the shadow pass grows no deeper than the projection's
+static __attribute__((noinline)) void blob_round(const Camera *cam, const ShadowGround *ground, const float *at,
+                                                 int sides, float half_depth) {
+    vec3_t q[SHADOW_GROUND_MAX_SIDES] ENGINE_NOINIT;
+    // at: centre x, centre z, radius, lift
+    if (!shadow_ground_polygon(ground, at[0], at[1], at[2], sides, at[3], q)) return;
+    float (*s)[3] = (float (*)[3])q;
+    for (int k = 0; k < sides; k++) {
+        if (!project(cam, &q[k], half_depth, s[k])) return;     // the whole blob, as the square
+    }
+    for (int k = 1; k + 1 < sides; k++) rdpq_triangle(&TRIFMT_ZBUF, s[0], s[k], s[k + 1]);
+    STATS_ADD(tris_shadow, sides - 2);
+}
+
 void shadow_draw_blob_ground(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
                              const ShadowGround *ground, const ShadowGroundConfig *cfg) {
     const ShadowGroundConfig *c = cfg ? cfg : &ground_defaults;
@@ -62,10 +94,19 @@ void shadow_draw_blob_ground(const Camera *cam, const LightConfig *light, const 
     if (scale <= 0.0f) return;
     const float half = shadow_blob_half(light->shadow.blob_radius, caster->bound_radius, SHADOW_BLOB_REFERENCE_BOUND) *
                        scale;
-    vec3_t q[4];
-    if (!shadow_ground_quad(ground, cx, cz, half, c->lift, q)) return;
     // The depth formula of shadow.c: x * 0.5 + 0.5 + the scene's depth bias
     const float half_depth = 0.5f + light->shadow.depth_bias;
+    const int sides = blob_sides(c);
+    if (sides > 4) {
+        // the centre, the radius (the square's half side: as wide) and the lift
+        // through one pointer: blob_round() takes no arguments on the stack
+        float at[4] = {cx, cz, half, c->lift};
+        blob_round(cam, ground, at, sides, half_depth);
+        return;
+    }
+    // The square, as before the round blob: four corners, two triangles
+    vec3_t q[4];
+    if (!shadow_ground_quad(ground, cx, cz, half, c->lift, q)) return;
     float s[4][3];
     for (int k = 0; k < 4; k++) {
         if (!project(cam, &q[k], half_depth, s[k])) return;     // the whole blob, as shadow_draw_blob()
