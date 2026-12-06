@@ -56,6 +56,7 @@
 #include <stdint.h>
 #include "model_t3d.h"                  // Tiny3D's headers
 #include "model_calc.h"                 // ModelPassOpts, ModelBox: the module's pure part
+#include "model_hot.h"                  // MODEL_HOT: placement of per-object code
 #include "../engine/engine_config.h"
 #include "../render/camera.h"
 #include "../render/lighting.h"
