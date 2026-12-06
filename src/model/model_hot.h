@@ -30,8 +30,8 @@
  * itself (call a cold helper, kept out of line, on the path that never
  * runs); nothing that allocates; and the block is small (its budget is in
  * tools/hot_text.py), so a loop's set-up and its rare cases stay unmarked.
- * A game's own loop over models may be marked the same way, and is then
- * listed in the game's hot_game.py.
+ * A game's own loop over models may be marked the same way: the checker
+ * takes every function it finds in the block, so there is nothing to list.
  */
 
 #if defined(N64)

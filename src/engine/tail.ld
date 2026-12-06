@@ -37,6 +37,12 @@
  * In a build without Tiny3D the parts are empty and set no symbols: its
  * layout and symbol table are unchanged.
  *
+ * Since Phase 4 T5a the tail's code starts with the model block's second
+ * part: Tiny3D's per-object functions and the code marked MODEL_HOT, padded
+ * to the cache colour where the block's fixed part ends (hot_text.ld, "the
+ * model path's fixed part"). The padding is in the tail, so it moves nothing
+ * else; a game that links none of the module has none.
+ *
  * Since Phase 4 T2 the RSP span's
  * objects (src/engine/rsp_span.c, rsp_span_track.c; debug builds) last as
  * well, BEFORE Tiny3D's lines, so that a build with Tiny3D keeps them where
