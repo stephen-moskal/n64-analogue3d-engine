@@ -1,0 +1,185 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+Tiny3D example
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03202,0x200,0x00200,1
+Audio: off (EngineConfig.audio): no mixer, every snd_* call is silent
+MODEL_BLOCK,rom:/models/lantern.t3dm,lantern_stone,words=55,frozen=0
+MODEL_BLOCK,rom:/models/lantern.t3dm,lantern_lamp,words=33,frozen=0
+MODEL_BLOCK,rom:/models/pane.t3dm,pane_water,words=63,frozen=1
+MODEL_BLOCK,rom:/models/pane.t3dm,pane_stone,words=55,frozen=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,switch,Tiny3D example,cleanup_us=0,release_us=94,init_us=17204,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 10:30:21]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,63,16.22,11.91,0.18,3.21,0.01,4.58
+BOOT,1,60,16.67,12.40,0.18,3.19,0.01,7.65
+BOOT,2,61,16.67,12.41,0.18,3.19,0.01,8.09
+BOOT,3,60,16.67,12.40,0.18,3.19,0.01,8.15
+BOOT,4,61,16.67,12.40,0.18,3.19,0.01,8.21
+BOOT,5,60,16.67,12.40,0.18,3.19,0.01,8.16
+BOOT,6,61,16.67,12.40,0.18,3.19,0.01,8.16
+BOOT,7,61,16.65,12.70,0.17,2.91,0.01,7.86
+BOOT,8,61,16.67,13.46,0.13,2.25,0.01,5.36
+T3D_EXAMPLE,row,t=10,fps=60.0,late=0,torn=0,cpu_ms=3.36,t3d=1,matrices=7,peak=7,passes=3,refused=0,model_heap=26112,tris=652,verts=1368,draws=7,heap=881328
+SHOT,t3d_example,320,240
+Wrote 320x240 pixels to [screenshot-261206113444.659964600.png]
+BOOT,9,57,17.59,12.79,0.13,2.26,0.01,4.60
+T3D_MODELS,loads=10,ok=10,heap_before=881328,heap_after=881328,heap_delta=0
+T3D_PANE,parts=2,translucent=1,materials=2,textures=2,tris=38,verts=76,file=1937,load_us=2747,heap=4760,box=-48..48/0..154/-9..9
+T3D_PART,0,pane,translucent=0,box=-48..48/0..154/-9..9
+T3D_PART,1,pane,translucent=1,box=-32..32/6..141/0..0
+model_set_scroll: material 99: no such material
+T3D_SCROLL,water=0,ok=1,stone=1,none=-1,bad_index=0
+model_load: rom:/models/missing.t3dm: no such file: an empty model (draws nothing; logged once for this reason)
+T3D_MISSING,path=rom:/models/missing.t3dm,loaded=0,empty=1
+BOOT,10,61,16.62,13.13,0.13,2.26,0.01,4.47
+T3D_EXAMPLE,missing,t=12,fps=59.3,late=1,torn=0,cpu_ms=3.38,t3d=1,matrices=8,peak=8,passes=3,refused=0,model_heap=26112,tris=652,verts=1368,draws=7,heap=881328
+T3D_SCROLL_CLOCK,red=0,green=2.0,rate=4.0/0.0
+BOOT,11,60,16.67,13.34,0.13,2.26,0.01,4.52
+BOOT,12,61,16.67,13.43,0.13,2.27,0.01,4.78
+SHOT,t3d_scroll_0,320,240
+Wrote 320x240 pixels to [screenshot-261206113448.873909700.png]
+BOOT,13,59,17.75,13.43,0.13,2.27,0.01,4.82
+BOOT,14,61,16.44,13.21,0.13,2.27,0.01,4.85
+BOOT,15,60,16.67,13.43,0.13,2.27,0.01,4.84
+BOOT,16,61,16.67,13.43,0.13,2.27,0.01,4.83
+BOOT,17,61,16.67,13.43,0.13,2.27,0.01,4.83
+SHOT,t3d_scroll_1,320,240
+Wrote 320x240 pixels to [screenshot-261206113453.924028100.png]
+BOOT,18,57,17.78,13.43,0.13,2.27,0.01,4.83
+T3D_EXAMPLE,row,t=20,fps=59.3,late=1,torn=0,cpu_ms=3.10,t3d=1,matrices=8,peak=8,passes=3,refused=0,model_heap=26112,tris=688,verts=1440,draws=8,heap=886088
+BOOT,19,61,16.44,13.18,0.13,2.27,0.01,4.85
+T3D_BRIDGE,fog,near=100,far=500
+SHOT,t3d_fog,320,240
+Wrote 320x240 pixels to [screenshot-261206113459.474574500.png]
+T3D_BRIDGE,point,radius=220,intensity=1.5
+T3D_EXAMPLE,row,t=30,fps=60.0,late=0,torn=0,cpu_ms=3.05,t3d=1,matrices=7,peak=8,passes=3,refused=0,model_heap=26112,tris=652,verts=1368,draws=7,heap=881328
+SHOT,t3d_point,320,240
+Wrote 320x240 pixels to [screenshot-261206113505.524496700.png]
+T3D_EXAMPLE,bridges,t=34,fps=59.3,late=1,torn=0,cpu_ms=3.29,t3d=1,matrices=7,peak=8,passes=3,refused=0,model_heap=26112,tris=652,verts=1368,draws=7,heap=881328
+T3D_CALIB,size=100,d=40/60/80/120,expect=1.562/0.694/0.391/0.174
+SHOT,t3d_calib,320,240
+Wrote 320x240 pixels to [screenshot-261206113511.574744300.png]
+T3D_EXAMPLE,row,t=40,fps=59.3,late=1,torn=0,cpu_ms=3.10,t3d=1,matrices=11,peak=11,passes=3,refused=0,model_heap=26112,tris=652,verts=1368,draws=7,heap=881480
+T3D_CHAIN,file=1,missing=0,hand=2,ratio_ok=1
+model_instances_add: the table is full (48 instances, ModelInstancesDef.capacity): -1 (logged once)
+SCENERY,parts=2,opaque=1,translucent=1,objects=0,ruled=0,unpaired=0,skipped=0,suspect=0,bytes=68
+T3D_TABLE,kinds=0/1/2,added=48,full=1,bytes=5840,scenery=1,scenery_bytes=68
+SHOT,t3d_table,320,240
+Wrote 320x240 pixels to [screenshot-261206113517.125875900.png]
+T3D_TABLE_DRAW,ordered,visible=33,moving=17,culled=15,dropped=0,batches=3,lod0=21,lod1=12,translucent=23,tris=1594,scenery_opaque=1,scenery_translucent=1,scenery_tris=38
+T3D_TABLE_DRAW,table_order,visible=33,moving=17,culled=15,dropped=0,batches=33,lod0=21,lod1=12,translucent=23,tris=1594,scenery_opaque=1,scenery_translucent=1,scenery_tris=38
+T3D_SHORT_TABLE,count=144,added=144,ring=128
+model_instances_draw: 144 moving instances in view and 122 slots left in the frame's ring (MODEL_FRAME_MATRICES): the rest of the moving ones not drawn this frame, the static ones drawn in their groups (stats.dropped; logged once)
+model_frame_matrix: this frame has taken all MODEL_FRAME_MATRICES (128): NULL (logged once)
+T3D_SHORT,visible=122,moving=122,dropped=22,batches=1,ring_used=128,refused_own=0,refused_later=60,ok=1
+T3D_EXAMPLE,row,t=50,fps=54.1,late=28,torn=0,cpu_ms=4.31,t3d=1,matrices=7,peak=128,passes=3,refused=60,model_heap=26112,tris=652,verts=1368,draws=7,heap=881408
+T3D_TABLE_FREE,heap_before=881408,heap_after=881408,heap_delta=0
+SOAK,start,resets=10
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1438,release_us=0,init_us=10622,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1438,release_us=0,init_us=10518,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1433,release_us=0,init_us=10514,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1522,release_us=0,init_us=10622,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1500,release_us=0,init_us=10403,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1521,release_us=0,init_us=10512,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1563,release_us=0,init_us=10397,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1464,release_us=0,init_us=10519,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1478,release_us=0,init_us=10510,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1452,release_us=0,init_us=10509,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1516,release_us=0,init_us=10396,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=881672,heap_after=881672,delta=0,per_reset=0
+SOAK,start,resets=10
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1518,release_us=0,init_us=10510,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1514,release_us=0,init_us=10404,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1425,release_us=0,init_us=10513,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1486,release_us=0,init_us=10395,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1477,release_us=0,init_us=10515,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1496,release_us=0,init_us=10508,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1489,release_us=0,init_us=10510,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1427,release_us=0,init_us=10401,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+T3D_EXAMPLE,row,t=60,fps=60.2,late=0,torn=0,cpu_ms=3.37,t3d=1,matrices=7,peak=7,passes=3,refused=60,model_heap=26112,tris=652,verts=1368,draws=7,heap=881672
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1534,release_us=0,init_us=10511,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1489,release_us=0,init_us=10399,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1489,release_us=0,init_us=10518,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=881672,heap_after=881672,delta=0,per_reset=0
+T3D_VALIDATOR,plain
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+T3D_VALIDATOR,fog
+T3D_VALIDATOR,point
+T3D_EXAMPLE,validator,t=67,fps=60.0,late=0,torn=0,cpu_ms=3.16,t3d=1,matrices=7,peak=7,passes=3,refused=60,model_heap=26112,tris=652,verts=1368,draws=7,heap=881672
+[debug] RDP validator stopped
+T3D_EXAMPLE,row,t=70,fps=60.0,late=0,torn=0,cpu_ms=2.94,t3d=1,matrices=7,peak=7,passes=3,refused=60,model_heap=26112,tris=652,verts=1368,draws=7,heap=881672
+T3D_EXAMPLE,end,t=72,fps=60.0,late=0,torn=0,cpu_ms=2.80,t3d=1,matrices=7,peak=7,passes=3,refused=60,model_heap=26112,tris=652,verts=1368,draws=7,heap=881672
+T3D_EXAMPLE,END

@@ -2333,3 +2333,31 @@ RDP time and FPS are equal in every step. The differences are cold per-frame cod
 **What the default costs in memory:** ROM 944 KB (688 KB with `T3D=0`), static RAM 972 of 1,024 KB (868 KB with `T3D=0`).
 
 Records: `docs/benchmarks/2026-12-06-p4-v1-{plain,default}-{all,audio,ui}-bootbench-debug-a3d.csv`, `...-v1-valley-debug-a3d.txt`, `...-v1-showcase-{plain,default}-debug-a3d.txt`, `...-v1-tour-debug-a3d.txt`.
+
+## Phase 4 · T5b: shadows and colliders of models (2026-12-06, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+What the stage built: blob shadows on any ground (a height field's slope included) and projected shadows from a proxy mesh for models drawn by Tiny3D, colliders from a model's parts, parts hidden from drawing ([MODELS.md](MODELS.md) sections 15–17, [LIGHTING.md](LIGHTING.md) "Shadows on other ground"). All of it is cold code in new files; no pinned code, pinned struct or layout file changed. One unattended chain of five ROMs after V1's; the anchors are V1's default benchmark ROM and yesterday's example tour of `main`, run again in this sitting.
+
+**Nothing that existed moved.** The builds that do not call the new code are byte for byte their base's (the `T3D=0` demo in debug and release; the default demo's release image; its debug image differs by one longer log string). On the console the default demo's Bench = All, Audio and UI (52 steps): −0.3 to +0.0 % against V1's ROM, 0 regressions; the valley's eleven views equal within 0.01 ms (the overlook 11.98 ms of RSP span), its walk and its 18 switches as before.
+
+**The example's tour** (`make GAME=examples/t3d TOUR=1`) ran to `T3D_EXAMPLE,END` with every self-check `ok=1`: the blob's four corners on the ramp's surface and the draws counted (`T3D_SHADOW_GROUND`), the proxy's box against the model's (`T3D_PROXY`, the unit rule between the two asset routes), the gate's hidden collider posts turning the ball back (`T3D_GATE`: 1 part drawn, 2 hidden, 79 contacts at the posts, none in the opening), a collider that follows its object and is not static (`T3D_MOVER`).
+
+| Per call, CPU | µs on the console | ares, for comparison |
+|---|---|---|
+| A model's caster: its matrix with a turn and `model_shadow_caster()` | 16.5 | 27 |
+| + a blob on the floor (`shadow_draw_blob()`, pinned) | 38.3 | 66 |
+| + a blob on given ground (`shadow_draw_blob_ground()`, cold) | 37.4 | 63 |
+| + a blob with the ground found in the collision world (`shadow_draw_grounded()`) | 59.6 | 107 |
+| + the lantern's proxy projected on the floor (42 triangles, 21.8 drawn) | 248.9 | 470 |
+| + the same onto a plane at another height (`shadow_draw_projected_at()`) | 253.6 | 484 |
+| A sphere's overlap test against the example's five colliders | 2.3 | 4.0 |
+| The shadows' ground query (`walker_ground()`, five colliders) | 7.0 | 12.4 |
+| Adding the gate's two colliders (`model_colliders_add()`) | 63 | 92 |
+
+So a grounded blob for a model costs 76 µs with its caster, and a drawn shadow triangle of a projected proxy 11 µs: sixteen grounded blobs are 1.2 ms (9 % of a 60 FPS frame's 13.3 ms, 5 % of a 30 FPS frame's 26.7 ms), sixteen 42-triangle proxies 4.3 ms. The cold blob is no dearer than the pinned one. The example's frame, by its new `T3D_PROFILE` rows: 3.5 to 4.0 ms of CPU against 2.8 to 3.4 ms before the stage, of which its shadows take 0.50 ms in blob mode and 0.76 ms projected (eight casters), the ramp, the gate and the ball the rest.
+
+**Seen in the tour, not failures:** the two Reset Soaks end 8 bytes up and 8 bytes down (958,248 → 958,256 → 958,248, `per_reset=0`): no leak; where the 8 bytes come from was not looked into (in ares both are 0). One torn frame is counted while the RDP validator runs (D18). The example's heap is 892 KB at its start (881 KB before the stage) and 958 KB after the cost steps, which draw every caster many times in a frame: the frame queues keep their largest frame until a scene switch.
+
+**What it costs to link:** about 5.3 KB of code in a game that uses all of it (the keep twin 980 → 988 of 1,024 KB of static RAM); nothing in a game that does not. Left for the layout stage: a projected shadow in a slope (the projection plane as an argument of the pinned function); today it lies on the level under the caster, so slopes take blobs.
+
+Pictures: the example's shadows on the console are `docs/images/t5b-shadow-blob-a3d.png` and `t5b-gate-a3d.png`. Records: `docs/benchmarks/2026-12-06-p4-t5b-{anchor,default}-{all,audio,ui}-bootbench-debug-a3d.csv`, `...-t5b-valley-debug-a3d.txt`, `...-t5b-t3dex-tour-debug-a3d.txt`, `...-t5b-anchor-t3dex-tour-debug-a3d.txt`.
