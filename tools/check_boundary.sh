@@ -62,7 +62,7 @@ GAME_MAIN="main.c"       # src/main.c: the game's main(); its object is main.o
 GAME_ROOTS="examples"     # games in directories of their own (make GAME=<dir>): no engine file includes them
 # Rule 4: the extensions of the files a game ships under rom:/ (sprites,
 # meshes, sprite sheets, dialog banks, sounds, tracker music, Tiny3D models)
-ASSET_EXTS="sprite|mesh|anim|dlg|wav64|xm64|ym64|t3dm"
+ASSET_EXTS="sprite|mesh|anim|dlg|wav64|xm64|ym64|t3dm|lpb|hf"
 # Rules 5 and 6: the engine's Tiny3D module and its one file that includes
 # Tiny3D's headers (relative to src/)
 MODEL_DIR="model"
