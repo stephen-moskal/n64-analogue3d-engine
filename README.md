@@ -36,6 +36,17 @@ In builds with Tiny3D (`libdragon make T3D=1`) the demo has a fifth scene, the *
 | ![The valley from its gate at dusk: stone lanterns either side of a dirt path that leads to stairs and a red gate, pines and green hillsides, the HUD showing 60 FPS](docs/images/valley-scene-gate.png) | ![The shrine's blue tiled roof from above, the valley running down to the gate between pine-covered slopes, the HUD showing 60 FPS](docs/images/valley-scene-overlook.png) |
 | **From the gate**: 4,128 triangles, 60 FPS; the CPU needs 2.3 ms, the RSP and the RDP 9.7 ms | **The overlook**, the heaviest view: 3,812 triangles after culling, 12.0 ms beside the CPU |
 
+### Baked light, and light probes for what moves through it
+
+Scenery can carry its light in its vertex colours: `tools/blender_bake_light.py` bakes an ambient, a sky, suns and lamps with their shadows and the darkening of corners in Blender, for nothing per frame on the console, and bakes **light probes** with the same light. Whatever moves through the scenery then takes the light of the place it stands in: per object on Tiny3D (`model_light_set()`), for the whole frame on the CPU path (`light_probe_to_light()`) ([LIGHTING.md](docs/LIGHTING.md#baking-light)). [examples/lighting/](examples/lighting/) walks a figure (Tiny3D) and an orb (the CPU path) through a courtyard baked at dusk; A switches the probes off, B draws them.
+
+| | |
+|---|---|
+| ![The lighting example in ares: a pale figure and a red orb beside a lamp post at dusk, lit warm pink and red by the probes in the lamp's pool](docs/images/l1-court-lamp-probes-ares.png) | ![The same place with the probes off: the figure blue-grey and the orb dull red, lit by one plain dusk light](docs/images/l1-court-lamp-plain-ares.png) |
+| **Light probes on**: in the lamp's pool the figure (Tiny3D, its own sample) and the orb (CPU path, the frame's light from its sample) take the lamp's warm light | **Probes off**: the same two lit by one plain dusk light, as they would be anywhere in the courtyard |
+
+*Pictures from ares (`make GAME=examples/lighting TOUR=1`), to be replaced by the console's.*
+
 ### Lighting, shadows and atmosphere
 
 The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, where every option of the Start menu applies: sun direction and colour, ambient, point lights, blob or projected shadows, seven atmosphere presets with fog and sky, three cameras, physics, object editing.
@@ -87,7 +98,7 @@ Sprite sheets are described in JSON (clips, frame times, events) and played by a
 | ![Mesh viewer showing the stone arch from Blender with its vertex, triangle and group counts, load time, heap, geometry block and draw time](docs/images/viewer-arch.png) | ![Mesh viewer showing the relic cube: a textured face in a smooth bronze frame, with its counts and costs](docs/images/viewer-relic.png) |
 | **Mesh viewer**: look at a mesh before it goes into a scene: counts, load time, heap, cache placement, draw time | **Every runtime mesh in the ROM**, with its textures resolved by the engine |
 
-Also: **the three clocks of a frame**: CPU work from the profiler, the RDP's busy time from its counters, and the RSP's time per frame from the engine's own RSP span (a syncpoint before and after each frame's commands, timed in an SP interrupt; debug builds, `engine_rsp_span()` for a game), with Bench = T3D putting the CPU path and Tiny3D side by side on all three ([RENDER_PATHS.md](docs/RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 10,007 host unit checks; CI that builds both ROMs, the two example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
+Also: **the three clocks of a frame**: CPU work from the profiler, the RDP's busy time from its counters, and the RSP's time per frame from the engine's own RSP span (a syncpoint before and after each frame's commands, timed in an SP interrupt; debug builds, `engine_rsp_span()` for a game), with Bench = T3D putting the CPU path and Tiny3D side by side on all three ([RENDER_PATHS.md](docs/RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)); a Debug tab a game adds its own scenes and items to; unattended console runs that restart the console into each uploaded ROM and send its log and pictures back; an RDP validator, single-frame RDP captures and golden hashes that prove a change left the triangles alone; Reset Soak (heap after ten scene resets) and Menu Sweep (every option applied once); 11,738 host unit checks; CI that builds both ROMs, the three example games and the builds with Tiny3D, fails on a warning, enforces ROM and RAM budgets, checks the cache layout of the render path and that no engine directory depends on game code.
 
 ## Start Your Own Game
 
@@ -194,6 +205,7 @@ Analogue 3D, 3Dos 1.7.0 with the Unleashed+ overclock (the project's benchmark r
 | **Camera** | Orbital/fixed/follow camera, perspective projection, collision, frustum culling | [CAMERA.md](docs/CAMERA.md) |
 | **Textures** | Sprite slots with per-scene loading; RGBA16 or CI4 (4-bit with a 16-colour palette) per asset, mip levels on request; a TMEM owner that loads a texture only when it is not already in TMEM, with mip chains and a base and detail texture resident together | [TEXTURES.md](docs/TEXTURES.md) |
 | **Lighting** | Blinn-Phong with a configurable sun, ambient and up to 4 point lights, lit once per face group or per vertex for smooth materials | [LIGHTING.md](docs/LIGHTING.md) |
+| **Baked light and light probes** | Light baked into Tiny3D scenery in Blender (`tools/blender_bake_light.py`: suns, lamps, shadows, occlusion), and light probes baked with it that light what moves: per object on Tiny3D, the frame's light on the CPU path | [LIGHTING.md](docs/LIGHTING.md#baking-light) |
 | **Animated lights** | Flicker, pulse, orbit and path animations for point lights, frame-rate independent | [LIGHT_ANIM.md](docs/LIGHT_ANIM.md) |
 | **Shadows and floor** | Blob shadows and projected shadow silhouettes on the floor plane; a checkered floor grid lit and fogged per tile | [LIGHTING.md](docs/LIGHTING.md) |
 | **Atmosphere** | Fog (hardware for meshes, CPU for the floor and particles), sky gradients, 7 presets with linked lighting | [LIGHTING.md](docs/LIGHTING.md), [SKY.md](docs/SKY.md) |
@@ -265,6 +277,7 @@ libdragon make SHOWCASE=1            # -> engine-debug-showcase.z64: the Showcas
 libdragon make TOUR=1                # -> engine-debug-tour.z64: the scripted screenshot tour
 libdragon make GAME=examples/minimal # -> minimal-debug.z64: the minimal example game (docs/GETTING_STARTED.md)
 libdragon make GAME=examples/t3d     # -> t3d-debug.z64: the Tiny3D example (docs/RENDER_PATHS.md)
+libdragon make GAME=examples/lighting   # -> lighting-debug.z64: baked light and light probes (docs/LIGHTING.md)
 
 ares .\engine-debug.z64                # emulator      (macOS: open -a ares engine-debug.z64)
 sc64deployer upload .\engine-debug.z64 # cart, then power on / reset the console
@@ -355,6 +368,7 @@ n64-analogue3d-engine/
 │                              # Reset Soak / Menu Sweep, remote restart and pictures (SC64)
 ├── examples/minimal/          # The minimal example game: a game of its own on the engine (make GAME=examples/minimal)
 ├── examples/t3d/              # The Tiny3D example game: both render paths in one scene (make GAME=examples/t3d)
+├── examples/lighting/         # The lighting example game: a baked courtyard, movers lit by light probes (make GAME=examples/lighting)
 ├── external/tiny3d/           # Tiny3D submodule (MIT, pinned by commit), built by tools/t3d_build.sh
 ├── tests/host/                # Host unit tests + libdragon shim (make -C tests/host run)
 ├── tools/                     # ci_build.sh, wt.sh (worktrees); mesh_build.py, anim_build.py, dialog_build.py,
@@ -426,7 +440,7 @@ RDP: Triangle Rasterize → Texture Sample → Z-Buffer → Framebuffer
 | [Configuration](docs/CONFIG.md) | Every limit, build option and runtime option: its value, where it is set, whether it is safe to change |
 | [Architecture](docs/ARCHITECTURE.md) | N64 hardware overview, libdragon stack, module graph, boot and the frame, a summary of every subsystem, source files |
 | [Rendering Pipeline](docs/RENDERING.md) | RDP modes, Z-buffer, triangle formats, the vertex cache, culling, flat and smooth shading, transparency and decals, material effects (scroll, detail textures, mipmaps), frame structure |
-| [Lighting](docs/LIGHTING.md) | Sun, ambient and point lights, shadows, the floor, fog and the sky gradient, the colour grade and fade: API, call order, example, limits, cost |
+| [Lighting](docs/LIGHTING.md) | Sun, ambient and point lights, light baked in Blender and light probes, shadows, the floor, fog and the sky gradient, the colour grade and fade: API, call order, example, limits, cost |
 | [Animated Lights](docs/LIGHT_ANIM.md) | Flicker, pulse, orbit and path animations for point lights |
 | [Sky and Post-Effects](docs/SKY.md) | The panorama band and its image contract, the colour grade, the bloom verdict |
 | [Display Options](docs/DISPLAY.md) | VI filter and gamma: how a change reaches the VI, cost, how the modes look |

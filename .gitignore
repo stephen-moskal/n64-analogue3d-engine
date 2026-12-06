@@ -18,6 +18,7 @@ filesystem/fonts/
 filesystem/dialog/
 filesystem/meshes/
 filesystem/anim/
+filesystem/probes/
 
 # libdragon submodule working tree (the gitlink itself stays tracked)
 libdragon/

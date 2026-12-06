@@ -2,7 +2,7 @@
 
 What a developer needs on their machine to make models for the Tiny3D render path: Blender, the Fast64 add-on, the template, and the export script, with the traps met on the way. The pipeline itself (what the build does, the checker's rules, the budget): [ASSET_PIPELINE.md](ASSET_PIPELINE.md). Blender and Fast64 are needed to author a model, never to build one: CI and `make` build from the committed `.glb`.
 
-**Contents:** [Tested versions](#tested-versions) · [Installing Fast64](#installing-fast64) · [The template](#the-template) · [A material by hand](#a-material-by-hand) · [The export script](#the-export-script) · [Batch runs](#batch-runs) · [Traps](#traps)
+**Contents:** [Tested versions](#tested-versions) · [Installing Fast64](#installing-fast64) · [The template](#the-template) · [A material by hand](#a-material-by-hand) · [The export script](#the-export-script) · [Baking light](#baking-light) · [Batch runs](#batch-runs) · [Traps](#traps)
 
 ## Tested versions
 
@@ -69,6 +69,10 @@ The export script then stores every field and checks the rest ([ASSET_PIPELINE.m
 - **Batch:** below.
 
 It fixes what Fast64 leaves unset and changes the open scene to do it: save the `.blend` afterwards to keep the fixes. A failed export (any error) writes nothing and leaves the previous `.glb` as it was.
+
+## Baking light
+
+`tools/blender_bake_light.py` (Phase 4 L1) writes light into the `Col` attribute before the export: an ambient, a sky and a ground term, suns, point lights with a range, shadows and ambient occlusion by rays against the scene, from a rig in JSON or the scene's own Blender lights; with `--probes` it also bakes the light probes that light what moves through the scenery. It runs the same three ways as the export script (Run Script with the selection, `BAKE_ARGS = {...}` pasted over MCP, or a batch run with `--factory-startup` and folders of its own) and needs no Fast64. The rig, the options, the example's whole chain and what a bake costs: [LIGHTING.md](LIGHTING.md#baking-light).
 
 ## Batch runs
 

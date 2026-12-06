@@ -6,6 +6,9 @@
 
 #include "model.h"
 
+// Tiny3D's light slots beside the ambient (t3d_light_set_count: 0..7)
+#define T3D_LIGHTS_MAX 7
+
 // The pass the frame has open, as the drawing calls need it
 typedef struct {
     bool     open;              // between model_pass_begin*() and model_pass_end()
@@ -18,6 +21,13 @@ typedef struct {
     bool          frame_pass;   // the current frame has begun a pass
     bool          frame_unlit;  // its light was NULL
     ModelPassOpts frame_opts;
+    // The Tiny3D lights the open pass set (set_lights), which
+    // model_light_reset() puts back after an object lit by a probe
+    uint8_t  light_ambient[4];
+    uint8_t  light_sun_color[4];
+    float    light_sun_dir[3];      // world space, toward the sun
+    uint8_t  light_count;           // Tiny3D's lights: the sun first when light_sun, then the point lights
+    bool     light_sun;
     // What model_draw*() submitted: this frame so far, and the frame before
     uint32_t triangles, vertices, draws;
     uint32_t triangles_last, vertices_last, draws_last;

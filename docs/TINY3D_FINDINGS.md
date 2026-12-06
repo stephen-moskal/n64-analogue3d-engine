@@ -52,6 +52,7 @@ Each of these is turned into a build-time rule of `tools/model_check.py` or hand
 | I12 | Header totals are 16-bit and wrap | `writer.cpp:177-178`, `:283`, `:456-458`; `structs.h:183` | Wrong counts in the file header for very large models (the runtime does not read the totals) |
 | I13 | `--base-scale` is parsed as an unsigned integer | `main.cpp:35`, `args.h:46-50` | `--base-scale=0.5` silently becomes 0 |
 | I14 | The texture filter is masked with two bits but indexes a three-entry table | `materialParser.cpp:259-265` | Not reachable from Fast64, which cannot produce the fourth value |
+| I15 | Vertex colours are raised to the power 0.4545 (a pure 2.2 gamma, not the sRGB curve Blender stores a byte colour attribute in), then truncated to 8 bits | `parser.cpp:252-255`, `converter/meshConverter.cpp:104-108` | A colour painted in Blender arrives lighter in the darks (a byte that Blender shows as 0.02 arrives as 13/255, 0.05 as 20/255, 0.1 as 31/255, against 5, 13 and 26) and one or two steps darker above 0.4 (0.8 as 202/255 against 204); through a byte attribute, 1/255 to 4/255 cannot be reached. `tools/blender_bake_light.py` (Phase 4 L1) stores (c + 0.5/255)^2.2, so a baked value arrives as it was baked ([LIGHTING.md](LIGHTING.md#colours-and-their-steps)); the valley's script stores `srgb_to_linear(c)` and has its darks lifted |
 
 Around the importer, not in it:
 

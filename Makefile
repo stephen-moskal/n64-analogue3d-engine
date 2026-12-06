@@ -250,7 +250,7 @@ endif
 # that calls them. A measurement build: the layout check needs a twin that
 # contains Tiny3D, and the demo does not call it. A function added to
 # model.h goes here too
-T3D_KEEP_SYMBOLS := model_start model_release model_pass_begin model_pass_begin_ex model_pass_end model_frame_matrix model_frame_matrices model_matrix_srt model_matrix_st model_matrix_alloc model_matrix_free model_load model_free model_draw model_draw_translucent model_draw_srt model_draw_part model_draw_part_list model_part_find model_part_name model_part_bounds model_part_translucent model_part_material model_part_triangles model_material_find model_set_scroll model_object_draw model_draw_objects model_stats
+T3D_KEEP_SYMBOLS := model_start model_release model_pass_begin model_pass_begin_ex model_pass_end model_frame_matrix model_frame_matrices model_matrix_srt model_matrix_st model_matrix_alloc model_matrix_free model_load model_free model_draw model_draw_translucent model_draw_srt model_draw_part model_draw_part_list model_part_find model_part_name model_part_bounds model_part_translucent model_part_material model_part_triangles model_material_find model_set_scroll model_object_draw model_draw_objects model_stats model_light_set model_light_reset
 ifeq ($(T3D_KEEP),1)
 ifeq ($(GAME_T3D),1)
 $(error GAME=$(GAME) calls the Tiny3D module (GAME_T3D := 1): it links what it calls, T3D_KEEP is for a game that does not)
@@ -518,6 +518,15 @@ assets_mesh      = $(addprefix $(GAME_FS)/meshes/,$(notdir $(assets_mesh_json:%.
 assets_anim_json = $(wildcard $(GAME_ASSETS)/anim/*.json)
 assets_anim      = $(addprefix $(GAME_FS)/anim/,$(notdir $(assets_anim_json:%.json=%.anim)))
 
+# Light probes: <assets>/probes/*.json -> <fs>/probes/*.lpb (tools/probe_build.py,
+# the LPB1 format; docs/LIGHTING.md "Light probes"), loaded with
+# light_probe_load("rom:/probes/<name>.lpb"). Baked in Blender by
+# tools/blender_bake_light.py --probes (Blender never runs here); the tool checks
+# a set against the limits in src/render/light_probe.h and fails the build with
+# the JSON location of a mistake.
+assets_probe_json = $(wildcard $(GAME_ASSETS)/probes/*.json)
+assets_probe      = $(addprefix $(GAME_FS)/probes/,$(notdir $(assets_probe_json:%.json=%.lpb)))
+
 # Tiny3D models: <assets>/models/*.glb (Blender + Fast64, committed; Blender
 # never runs here) -> rom:/models/<name>.t3dm, in builds with Tiny3D on only
 # (docs/ASSET_PIPELINE.md). tools/model_check.py checks each .glb (an error
@@ -608,6 +617,11 @@ $(GAME_FS)/anim/%.anim: $(GAME_ASSETS)/anim/%.json tools/anim_build.py src/rende
 	@echo "    [ANIM] $@"
 	@python3 tools/anim_build.py "$<" -o $@ --assets $(GAME_ASSETS)
 
+$(GAME_FS)/probes/%.lpb: $(GAME_ASSETS)/probes/%.json tools/probe_build.py src/render/light_probe.h
+	@mkdir -p $(dir $@)
+	@echo "    [PROBES] $@"
+	@python3 tools/probe_build.py "$<" -o $@
+
 # Tiny3D models (above). The importer is Tiny3D's, built by tools/t3d_build.sh
 # in the submodule's tree (its Makefile does not see a header change: the
 # touch keeps the binary newer than its sources once it was asked to build).
@@ -678,7 +692,7 @@ $(ENGINE_LD): $(N64_LIBDIR)/n64.ld $(HOT_TEXT_LD) $(HOT_DATA_LD) $(TAIL_LD) $(EN
 
 $(ROM_NAME).z64: $(BUILD_DIR)/$(ROM_NAME).dfs $(ROM_STAMP)
 
-$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) $(assets_anim) \
+$(BUILD_DIR)/$(ROM_NAME).dfs: $(assets_conv) $(assets_sfx_wav64) $(assets_music_wav64) $(assets_music_xm64) $(assets_font64) $(assets_dialog) $(assets_mesh) $(assets_anim) $(assets_probe) \
                               $(assets_model) $(MODEL_CHECKED) $(debug_assets) $(OPTIONS_STAMP) | $(N64_MKDFS_ROOT)
 ifneq ($(BUILD)$(if $(assets_model),+models),release)
 	@mkdir -p $(dir $@)
@@ -723,7 +737,7 @@ rom_variants = $(foreach d,X -debug,$(foreach b,X -bench,$(foreach t,X -tour,$(f
 GAME_ROMS    = $(foreach v,$(rom_variants),$(GAME_ROM)$(subst X,,$(v)).z64)
 ifeq ($(GAME),demo)
 clean:
-	rm -rf build/debug build/debug-* build/release build/release-* build/t3d-fs $(GAME_ROMS) *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim
+	rm -rf build/debug build/debug-* build/release build/release-* build/t3d-fs $(GAME_ROMS) *.elf *.dfs filesystem/*.sprite filesystem/audio filesystem/fonts filesystem/dialog filesystem/meshes filesystem/anim filesystem/probes
 else
 clean:
 	rm -rf $(GAME_BUILD) $(GAME_ROMS)

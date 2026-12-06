@@ -1,0 +1,8 @@
+{
+  "format": "n64probes", "version": 1, "name": "test_probe_pair",
+  "_comment": "tests/host/test_light_probe.c: two points 100 apart along x, ambient r 0 and 0.5, each reaching 80",
+  "kind": "points",
+  "points": [[0, 0, 0], [100, 0, 0]],
+  "reach": 80,
+  "probes": [[0.0, 0, 0, 0, 0, 0, 0, 0, 0], [0.5, 0, 0, 0, 0, 0, 0, 0, 0]]
+}

@@ -1,6 +1,6 @@
 # Lighting, Shadows, the Floor and Atmosphere
 
-How a scene is lit and what surrounds it: the sun, the ambient light and up to four point lights (`lighting.h`), shadows on the ground (`shadow.h`), the engine's floor grid (`floor.h`), fog and the sky gradient (`atmosphere.h`), and the full-screen colour grade and scene fade (`postfx.h`, `postfx_grade.h`). This page is the reference for those six headers: what each part is for, every public type and function, the order a scene's draw must call them in, a minimal scene that uses them, their limits and what they cost on the Analogue 3D.
+How a scene is lit and what surrounds it: the sun, the ambient light and up to four point lights (`lighting.h`), light baked into scenery in Blender and light probes for what moves through it (`tools/blender_bake_light.py`, `light_probe.h`), shadows on the ground (`shadow.h`), the engine's floor grid (`floor.h`), fog and the sky gradient (`atmosphere.h`), and the full-screen colour grade and scene fade (`postfx.h`, `postfx_grade.h`). This page is the reference for those headers: what each part is for, every public type and function, the order a scene's draw must call them in, a minimal scene that uses them, their limits and what they cost on the Analogue 3D.
 
 Related pages, not repeated here:
 
@@ -15,6 +15,10 @@ Related pages, not repeated here:
 | File | Contents |
 |---|---|
 | `src/render/lighting.h`, `lighting.c` | `LightConfig` (sun, ambient, specular, point lights, shadow settings), `PointLight`, `ShadowConfig`; `lighting_init()`, `lighting_calculate()` (the flat path); the per-vertex lighting of smooth materials (`LightVertex`, `lighting_vertex_setup()`, `lighting_vertex()`, `lighting_spec_squarings()`). Host-tested: `tests/host/test_lighting.c` |
+| `src/render/light_probe.h`, `light_probe.c` | light probes (Phase 4 L1): `LightProbeSet`, `LightProbeSample`; `light_probe_load()`, `light_probe_sample()`, `light_probe_smooth()`, `light_probe_mix()`, `light_probe_to_light()` and the rest ([below](#light-probes)). Pure; host-tested: `tests/host/test_light_probe.c` |
+| `src/model/model_light.h`, `model_light.c` | `model_light_set()`, `model_light_reset()`: a Tiny3D object lit by a probe's sample (builds with Tiny3D on; `model.h` includes it) |
+| `src/debug/light_probe_view.h`, `light_probe_view.c` | `light_probe_view_draw()`: the probes on screen, for tuning |
+| `tools/blender_bake_light.py`, `tools/probe_build.py` | the bake in Blender (vertex colours and probes); the probe set's build (JSON → `rom:/probes/<name>.lpb`) |
 | `src/render/shadow.h`, `shadow.c` | `ShadowCaster`; `shadow_begin()`, `shadow_draw_blob()`, `shadow_draw_projected()`, `shadow_end()` |
 | `src/render/floor.h`, `floor.c` | `floor_draw()` and `FLOOR_Y`: the checkered ground grid |
 | `src/render/atmosphere.h`, `atmosphere.c`, `atmosphere_preset.c` | `FogConfig`, `SkyConfig`, `AtmospherePreset`; fog and sky setters and getters; `atmosphere_apply()`; `fog_calculate_factor()`, `fog_blend_color()`; `sky_draw()`, `sky_covers_screen()`. `atmosphere_preset.c` holds the seven built-in presets (`atmosphere_presets[]`) and `atmosphere_preset_light()`, without rendering code. Host-tested: `tests/host/test_atmosphere.c` |
@@ -163,6 +167,326 @@ A material with `shading = MATERIAL_SHADE_SMOOTH` (from the mesh file or the bui
 ### Animated point lights
 
 `light_anim_update()` (`light_anim.h`) rewrites the position, intensity and radius of `scene->lighting.point_lights[]` once per frame in `on_update`; the renderers see the result through `scene_view_light()` and know nothing about animation. Flicker, pulse, orbit and path, frame-rate independent, about 25 µs a frame for four lights on the console: [LIGHT_ANIM.md](LIGHT_ANIM.md).
+
+## Baking light
+
+Scenery that does not move can carry its light in its vertex colours: any number of lights, their shadows and the darkening of corners (ambient occlusion), computed once in Blender and drawn for nothing per frame. Tiny3D draws such scenery in an unlit pass (`NULL` as the light, [MODELS.md](MODELS.md#5-the-pass-and-its-options)), so what Blender shows is what the console shows, but for the darkest steps: with the tool's encoding the model holds each baked value to one step of 1/255 from 5/255 up and 1/255 to 4/255 arrive as 0, while Blender's viewport shows the attribute's sRGB byte, a step or two lighter than the model in the darks; a colour stored the valley's way (`srgb_to_linear()`) arrives lighter than Blender shows it below about 0.35 (0.05 as 0.08) and a step darker above ([below](#colours-and-their-steps)). `tools/blender_bake_light.py` (Phase 4 L1) computes the colours from a **light rig**, writes them into the mesh's colour attribute (Fast64's `Col`), and bakes [light probes](#light-probes) with the same light for what moves through the scenery.
+
+**What a bake reaches:**
+
+| Asset route | Carries baked light | How |
+|---|---|---|
+| A Tiny3D model (`<assets>/models/<name>.glb`, [ASSET_PIPELINE.md](ASSET_PIPELINE.md)) | yes | the bake writes `Col`; `tools/blender_model_export.py` exports it as the model's vertex colours; draw the model in an unlit pass |
+| A CPU-path mesh (`<assets>/meshes/<name>.json`, MSH1, [MESH_SYSTEM.md](MESH_SYSTEM.md#runtime-meshes-phase-3-s4)) | **no** | MSH1 holds no colour per vertex or face, only a base colour per material, and the CPU path lights every surface when it draws it (`mesh_draw()`). A bake of such a mesh shows in Blender only. Light CPU-path objects from the probes instead ([below](#the-cpu-path-the-scenes-light-from-one-sample)). Carrying a bake would take a colour per vertex in MSH1 and an unlit shade format in the pinned triangle code: a change of the CPU path's cache layout, not made here |
+
+### The light a bake computes
+
+For every face corner, with its world position and its unit normal *n* (Blender's axes, Z up), the colour a white surface shows there:
+
+```
+  ambient · ao  +  sky · max(0, n.z) · ao  +  ground · max(0, -n.z) · ao
++ Σ suns:    color · intensity · max(0, n·d) · shadow
++ Σ points:  color · intensity · falloff(distance) · max(wrap, n·l) · shadow
+  then × exposure, × the tint attribute (if any), clamped to 0..1
+```
+
+- **ao** (ambient occlusion): the share of rays over the hemisphere around the normal (cosine-weighted, a fixed set: the same bake every time) that leave without hitting the scene within `ao.distance`, as `1 − strength × (1 − open)`; 1 without occlusion. It darkens corners, the foot of walls, what stands under a roof.
+- **shadow**: 1, or 0 when a ray from the corner toward the light hits something (soft shadows: `soft` > 0 and `samples` rays over a disc). Faces of an `emissive` material cast none (a lamp's glass, its light inside).
+- **falloff**: `"smooth"`, (1 − (d/range)²)², the CPU path's point lights (`lighting.c`); or `"inverse_square"`, 1 / (1 + (d/knee)²) up to the range, the valley's lanterns. `wrap` lets a light reach faces turned slightly away (0.25: a quarter of it on every side).
+- The colour is what the console shows, the engine's lighting space: stored so that Tiny3D's importer, which raises `COLOR_0` to the power 0.4545, writes this value into the model (the tool stores (c + 0.5/255)^2.2 in the byte attribute's linear accessor; [below](#colours-and-their-steps)).
+
+### The rig
+
+A JSON file (`--rig`), Blender's axes and units; every key is optional. The example's:
+
+```json examples/lighting/assets/blender/room_light.json
+  "ambient": [0.20, 0.22, 0.32],
+  "sky":     [0.10, 0.12, 0.20],
+  "ground":  [0.06, 0.05, 0.04],
+  "sun": {"direction": [-0.6, 0.45, 0.6], "color": [1.0, 0.66, 0.46], "intensity": 0.6, "shadows": true},
+  "points": [
+    {"position": [3.2, 4.6, 2.05], "color": [1.0, 0.55, 0.20], "intensity": 2.2, "range": 5.0,
+     "falloff": "inverse_square", "knee": 1.3, "wrap": 0.15, "shadows": true}
+  ],
+  "ao": {"rays": 24, "distance": 1.5, "strength": 0.85},
+  "emissive": {"lighting_glass": [1.0, 0.86, 0.55]}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ambient` | `[0.2, 0.2, 0.2]` | added on every side (times `ao`) |
+| `sky`, `ground` | black | added times max(0, n.z) (light from above) and max(0, −n.z) (a bounce from below), times `ao` |
+| `sun` / `suns` | none | one sun, or a list: `direction` (toward the sun), `color` `[1, 1, 1]`, `intensity` 1, `shadows` true, `soft` 0 (a disc radius, 0..0.5), `samples` 8 |
+| `points` | none | `position`, `color` `[1, 1, 1]`, `intensity` 1, `range` 10, `falloff` `"smooth"`, `knee` range/4, `wrap` 0, `shadows` true, `soft` 0 (world units), `samples` 8 |
+| `ao` | off | `rays` 0 (off; 16 to 32 are enough), `distance` 2.0, `strength` 1.0 |
+| `exposure` | 1.0 | multiplies the light before the clamp |
+| `emissive` | none | material name → colour: its faces show that colour as it is and cast no shadow |
+| `skip_materials` | none | material names whose faces keep their colours (hand-painted, as the valley's ridges) |
+| `shadow_bias` | 0.01 | how far above a surface its rays start (Blender units) |
+
+Unknown keys are refused; keys starting with `_` are comments. Without `--rig` the scene's own Blender lights are taken (`--lights scene`; `--lights both` adds them to the rig's): a Sun light gives its direction, colour and strength; a Point light (Spot and Area count as points) its position and colour, intensity 1, range 10 (`Custom Distance` when set) and the inverse-square falloff, each overridable with custom properties on the light (`bake_intensity`, `bake_range`, `bake_falloff`, `bake_knee`, `bake_wrap`, `bake_shadows`, `bake_soft`); the World's background colour times its strength is the ambient.
+
+### Running it
+
+Inside Blender, never in the build (the committed `.glb` and probe JSON are what `make` reads). Three ways, as the export script ([BLENDER_SETUP.md](BLENDER_SETUP.md#the-export-script)): select the objects and Run Script in the Text editor (a first line `BAKE_ARGS = {"rig": r"...", "probes": r"...", "probes_out": r"..."}` chooses the arguments); `execute_blender_code` with that line and the file's text ([BLENDER_MCP.md](BLENDER_MCP.md)); or a batch run:
+
+```sh
+blender --background --factory-startup <file>.blend --python tools/blender_bake_light.py -- \
+    --rig <rig>.json --collection <scenery> [--tint Tint] [--occluders baked] \
+    [--probes <spec>.json --probes-out <assets>/probes/<name>.json] [--save <out>.blend]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--object NAME` (repeat), `--collection NAME`, `--all` | the selection | what is baked (meshes) |
+| `--rig FILE`, `--lights rig\|scene\|both` | scene lights without a rig | the light ([above](#the-rig)) |
+| `--attribute NAME` | `Col` | the face-corner byte colour attribute written (made or replaced); Fast64 exports `Col` |
+| `--tint NAME` | none | a colour attribute the light is multiplied by: the colour of surfaces without a texture, painted by hand (the example's script writes `Tint`) |
+| `--compare NAME` | none | prints how far the bake is from that attribute, in steps of 1/255 of what the console gets (`mean_steps`, `max_steps`, `within2`): a new bake against the old one |
+| `--ao RAYS`, `--ao-distance D` | the rig's | occlusion without editing the rig |
+| `--no-shadows` | shadows as the rig says | no shadow rays at all |
+| `--occluders scene\|baked` | `scene` | what casts shadows and occludes: every visible mesh, or only the baked objects (keep a mover's model in the file out of its scenery's bake) |
+| `--probes FILE`, `--probes-out FILE` | none | bake light probes too ([Light probes](#authoring-the-probes)) |
+| `--probe-rays N` | the AO rays, at least 32 | rays per probe (they also find probes buried in geometry) |
+| `--scale N` | 64 | engine units per Blender unit (`MODEL_SCALE`) for the probes' positions |
+| `--save FILE` | none | save the `.blend` afterwards (the bake changes only the attributes) |
+
+It prints a `BAKE` row per object (`tris`, `corners`, `lit`: the corners computed once, those sharing a vertex and a normal computed together, `ms`) and a `BAKE_PROBES` row. Exit code 0, 1 on an error in the arguments or the rig, 2 on an exception. `python3 tools/blender_bake_light.py --selftest` checks its arithmetic without Blender (CI runs it).
+
+### A walk-through: the lighting example
+
+`examples/lighting/` (a game of its own, `make GAME=examples/lighting`) is a courtyard at dusk: a wall along the back and the left, a roofed alcove in the back-left corner, a pillar, and a lamp post in the back wall's shadow. Its chain, from the repository's root, with `BLENDER_USER_SCRIPTS` and `BLENDER_USER_CONFIG` set as [BLENDER_SETUP.md](BLENDER_SETUP.md#batch-runs) says (Fast64 is needed for the materials and the export, not for the bake):
+
+```sh
+blender --background --factory-startup --python examples/lighting/assets/blender/room.py \
+    -- --save build/lighting/room.blend
+blender --background --factory-startup build/lighting/room.blend --python tools/blender_bake_light.py \
+    -- --rig examples/lighting/assets/blender/room_light.json --collection room --tint Tint \
+       --occluders baked --probes examples/lighting/assets/blender/room_probes.json \
+       --probes-out examples/lighting/assets/probes/room.json --save build/lighting/room_baked.blend
+blender --background --factory-startup build/lighting/room_baked.blend --python tools/blender_model_export.py \
+    -- --out examples/lighting/assets/models/room.glb --collection room
+blender --background --factory-startup build/lighting/room_baked.blend --python tools/blender_model_export.py \
+    -- --out examples/lighting/assets/models/figure.glb --collection figure
+```
+
+1. `room.py` builds the courtyard (collection `room`) and the figure that walks through it (collection `figure`), with the template's Fast64 materials, and writes `Tint`: white where a texture gives the colour, dark grey on the lamp's metal. It cuts every surface into half-unit cells: **the light changes only at vertices**, so a shadow's edge or a lamp's pool needs vertices to fall on.
+2. The bake writes `Col` on the room's objects (the figure is left out: `--collection room`, and `--occluders baked` keeps it from casting a shadow into the courtyard) and the probes over the courtyard.
+3. The export writes `Col` as the models' vertex colours; the build turns them into `rom:/models/*.t3dm` and the probes into `rom:/probes/room.lpb`.
+
+![The lighting example's courtyard baked in Blender: a pale sunlit court, a blue shaded strip along the back and left walls, a dark roofed corner and a warm pool of light around the lamp post](images/l1-bake-room-blender.png)
+
+*The courtyard's bake in Blender (Workbench, vertex colours; the textures are not shown): the low sun from behind the back-left corner, the walls' shadow along them, the pillar's shadow on the court, the dark alcove, the lamp's pool on the floor and the back wall. 2,338 triangles; 1,519 of their 4,676 corners computed (the others share a vertex and a normal with one of them), 24 occlusion rays and a shadow ray per light each: 0.11 s [Blender, L1].*
+
+### What a bake costs
+
+Measured with Blender 5.2.2 in a background run on the development PC [Blender, L1]:
+
+| Scene | Triangles | Rig | Time |
+|---|---|---|---|
+| The example's courtyard | 2,338 (1,519 corners lit) | ambient, sky, ground, a sun with shadows, a lamp with shadows, 24 occlusion rays; 432 probes with 32 rays | 0.10–0.13 s (52,153 rays) |
+| The shrine valley, every object | 6,846 (43 objects; 9,277 of 20,538 corners computed) | its rig (16 lanterns), no rays | 0.16–0.25 s |
+| The same | 6,846 | 24 occlusion rays | 0.49–0.62 s (222,648 rays) |
+
+A ray costs about 1.5 µs (Blender's BVH, called from Python), a corner's light terms about 17 µs with the valley's rig (sixteen lanterns, a few in reach). Corners that share a vertex and a normal (a smooth surface) are computed once. Occlusion is the term that costs: rays per corner times corners; shadows cost one ray per light that reaches a corner (`samples` rays when soft). Probes cost their rays (32 by default) each.
+
+### Colours and their steps
+
+Tiny3D's importer reads `COLOR_0` and raises it to the power 0.4545 before it stores 8 bits, and Blender keeps a byte colour attribute as an sRGB byte. The tool stores (c + 0.5/255)^2.2, so the model holds c to one step of 1/255 from 5/255 up; below that the sRGB bytes are coarser than the importer's curve, and 1/255 to 4/255 arrive as 0, less than one step of the 16-bit framebuffer (8/255). A script that stores `srgb_to_linear(c)` instead, as the valley's does, gets its dark values lifted on the console: 0.05 arrives as 0.08 (`tools/blender_bake_light.py --selftest` checks both).
+
+### The valley's bake, reproduced
+
+`assets/blender/valley_light.json` is the shrine valley's dusk as a rig: the constants and the sixteen lantern pools of `assets/blender/valley_art.py`'s `baked_colour()` (which still bakes the valley; the script is not changed). Baked onto a copy of the valley's `terrain_0c` (imported from the committed `valley_art.glb`), the tool gives the same value as the valley's bake for 95.3 % of the colour values of its 768 corners, and within 2/255 for 95.7 %; what differs is the darkening the script adds by hand at the foot of the terrace wall (up to 33/255) [Blender, L1]. As the console gets them (`--compare`) 94.9 % are within 2 steps: the two scripts store a colour differently ([above](#colours-and-their-steps)), a step or two apart in the darks. With occlusion on (`--ao 24`) the tool darkens such places by rays instead: the ground at the lanterns' feet and at the foot of the wall.
+
+![The valley's terrain_0c three times: its own bake, the tool's with the valley's rig, nearly identical, and the tool's with occlusion, the ground darkened at the lanterns' feet and at the wall](images/l1-bake-valley-blender.png)
+
+*Left: the valley's own bake of `terrain_0c`; middle: the tool with `valley_light.json`; right: the same with 24 occlusion rays [Blender, L1].*
+
+### Limits
+
+- **Vertex resolution**: the light is interpolated between corners. A shadow's edge runs along the faces' edges in steps of their size (the courtyard's half-unit cells show it); cut a surface where the light changes, as `room.py` does.
+- **No bounces** beyond the `ground` term and the ambient; no colour bleeding.
+- **One time of day per bake**: several are several sets of colours ([below](#several-times-of-day)).
+- **CPU-path meshes** carry no baked light ([above](#baking-light)).
+- **Skinned or animated meshes** are not baked (Phase 5); a moving object takes its light from the probes.
+- **The bake writes the mesh's own corners**: apply modifiers first (the tool warns about objects with modifiers).
+
+## Light probes
+
+A mover in a baked scene must be lit as the place it stands in is lit: brighter in the lamp's pool, dark in the corner the bake made dark. The scenery's light is in its vertex colours, which a moving model cannot read. **Light probes** are samples of the same baked light at points in space; a mover takes the sample at its position. `src/render/light_probe.h` (Phase 4 L1; pure, host-tested in `tests/host/test_light_probe.c`).
+
+A probe is **an ambient colour and one directional term** (a colour and the direction it comes from): exactly what both render paths light with (ambient + colour × max(0, n·direction)). The bake gathers the light arriving at the probe's point as a surface there would get it: each sun and lamp from its direction, shadowed by the same rays as the scenery's corners; the occluded part of the ambient from the directions the probe's occlusion rays leave open, so that it lands in the key and not evenly on every side (a probe on open ground gets the ambient from above as the floor beside it does, and none from below); the sky from straight up and the ground from straight down, times the open share of the upper and the lower hemisphere. It fits that light to the two terms keeping its mean over every direction and the light on the side the key comes from, the key's direction being that of the light's first moment: one light comes back as it is, two lights from opposite sides become ambient. Between probes, and over time, samples are blended by their mean and first moment (L1 spherical harmonics). On the example's open court a surface facing up on the figure gets 3 % more light than the floor beside it from the probes (6 % at the lowest layer of probes, 0.3 units up); before this rule, which spread the occlusion evenly on every side, it got 8 % less [Blender, L1].
+
+### Authoring the probes
+
+A **probe spec** (JSON, Blender's axes and units) says where the probes stand: a regular grid over a box, the simple and cheap lookup, or loose points.
+
+```json
+{ "name": "room", "grid": { "min": [-5.5, -5.5, 0.3], "max": [5.5, 5.5, 2.3], "count": [12, 12, 3] } }
+{ "name": "cave", "points": [ [0, 0, 1.2], [4.5, 0.5, 1.2], [9, 2, 1.5] ] }
+```
+
+`count` gives the probes along Blender's x, y and z (or `"spacing": 1.0` instead); `points` lists positions. `tools/blender_bake_light.py --probes <spec> --probes-out <assets>/probes/<name>.json` bakes them with the scenery's rig, turned into the engine's axes and units (x, z, −y, times `--scale`). Guidance:
+
+- **Spacing**: about the size over which the light changes; the example uses one Blender unit (64 engine units) across and three heights from the knee to above a head. Light between probes is linear, so a shadow's edge is as soft as the spacing.
+- **Heights**: where movers sample: the example samples a figure half way up it.
+- **Inside geometry**: a probe in a pillar sees only back faces and would be black: the tool finds such probes by their rays and gives each the mean of its open neighbours, blended as the engine blends probes (`BAKE_PROBES,...,buried=6` in the example; a warning says how many); where the neighbours' keys cancel (lit from opposite sides), their light goes into the ambient and the key is black, pointing straight up (the engine's up). Keep loose points out of walls yourself.
+- **Loose points** suit a few places a grid would waste probes on (a corridor, a cave). A set of points has a **reach** (`"reach"` in the spec or the probe file, world units; without it twice the set's widest spacing, `LIGHT_PROBE_REACH_SPACINGS`): a sample blends every point within it, each weighted 1/d² − 1/reach², which reaches 0 at the reach, so a mover's light changes without a step anywhere, also where points are equally far (the centreline of a corridor of cross-sections, the centre of a box: `tests/host/test_light_probe.c` walks both). Outside every point's reach a mover gets the nearest point's light. Give the reach as at least the largest distance a mover can be from its nearest point, or it falls back to the nearest point there. A sample reads every point (one division per point in reach), so keep them few (`LIGHT_PROBE_MAX_POINTS`, 256).
+
+### The build
+
+`<assets>/probes/<name>.json` (committed) → `tools/probe_build.py` (run by the Makefile, rule beside the meshes') → `rom:/probes/<name>.lpb` (LPB1, version `LIGHT_PROBE_FILE_VERSION`), in every build. The tool reads its limits from `light_probe.h`, checks the file (format and version, kind, counts against the limits, the probes' number against the grid, finite numbers, a direction for every probe with a colour) and fails the build naming the JSON location; colours above 1.99 are clamped with a warning. Its source format, which a hand-written set uses too:
+
+```json
+{ "format": "n64probes", "version": 1, "name": "room", "kind": "grid",
+  "grid": { "origin": [-352, 19.2, -352], "cell": [64, 64, 64], "count": [12, 3, 12] },
+  "probes": [ [0.07, 0.08, 0.11, 0.03, 0.05, 0.09, 0.0, 1.0, 0.0], ... ] }
+```
+
+A probe is nine numbers (ambient r, g, b, key colour r, g, b, direction x, y, z) or `{"ambient": [...], "color": [...], "direction": [...]}`; a grid's probes run x fastest, then y, then z, from its origin (its minimum corner) in steps of its cell, in world units; a set of points has `"kind": "points"`, `"points": [[x, y, z], ...]` beside its probes and optionally `"reach"`. Every number must fit a float32 (a value beyond it is refused where it stands). `python3 tools/probe_build.py --selftest` (CI) checks the format and every refusal.
+
+### API
+
+| Declaration | What it does |
+|---|---|
+| `LightProbeSample` | `ambient[3]`, `color[3]`, `direction[3]` (unit, toward the light): what a surface there is lit with. Colours are what a white surface shows (0..1, stored up to 1.99) |
+| `LightProbeSet`, `LIGHT_PROBE_SET_EMPTY` | a loaded set: its kind (`LIGHT_PROBE_EMPTY`, `_GRID`, `_POINTS`), counts, origin and cell, its allocation (`data`, `bytes`), and `fallback`, what an empty set samples to (the engine's default light, `LIGHT_PROBE_FALLBACK_FIELDS`). Hold it by value; read its fields; change only `fallback` (after a load: a load or a free sets the default) |
+| `LightProbeStatus light_probe_load(LightProbeSet *set, const char *path)` | `rom:/probes/<name>.lpb` into one allocation of the file's size, every field checked first. Update code. Anything but `LIGHT_PROBE_OK` (`_IO`, `_FORMAT`, `_VERSION`, `_CRC`, `_LIMIT`, `_NOMEM`) leaves an empty set and logs the path and the reason (debug builds); never an assert |
+| `light_probe_parse(set, data, size)` | the same from memory (copied) |
+| `void light_probe_free(LightProbeSet *set)` | gives the memory back at once (a sample is a copy: frames still queued do not read the set); the set is empty afterwards |
+| `void light_probe_sample(const LightProbeSet *set, const vec3_t *position, LightProbeSample *out)` | the light at a world position: trilinear between a grid's eight nearest probes, clamped to the grid's box outside it; for points, every point within the set's `reach` weighted 1/d² − 1/reach², normalised (no step anywhere; outside every point's reach the nearest point's light; near a point mostly that point's, not exactly). A fixed cost for a grid, one division per point in reach for points, no allocation; an empty set gives its fallback; a position that is not finite (judged by its bits) samples at the grid's origin or on the first point; the result is always finite |
+| `light_probe_smooth(&state, &target, dt, seconds, &out)`, `light_probe_smooth_reset(&state)`, `LightProbeSmooth` | smoothing over time for a mover (52 bytes of state per mover, the caller's): the state moves toward the target by 1 − e^(−dt/seconds), the same at 30 and 60 FPS to 0.1 %; a fresh state takes its first target at once. `LIGHT_PROBE_SMOOTH_SECONDS` (0.15) is a default |
+| `light_probe_mix(&a, &b, t, &out)` | a blend of two samples in the linear form (two bakes of one place, by the hour) |
+| `light_probe_get(set, i, &sample, &position)`, `light_probe_bounds(set, &min, &max)` | a probe as stored and where it stands; the probes' box |
+| `void light_probe_to_light(const LightProbeSample *s, LightConfig *light)` | a sample as the CPU path's light: `ambient`, `sun_color`, `sun_intensity` (a key brighter than 1 goes into the intensity), `direction`; point lights, specular and shadows untouched |
+| `void light_probe_from_light(const LightConfig *light, LightProbeSample *out)` | the other way: a LightConfig's ambient and sun as a sample |
+| `int light_probe_describe(const LightProbeSample *s, char *buf, int size)` | one line for a HUD or the log: `amb 92 89 133 key 306 0 51 dir -62 +45 +64` (colours as the 0..255 a white surface shows, the direction in hundredths); no libc formatting |
+| `void model_light_set(const LightProbeSample *s)`, `void model_light_reset(void)` | `src/model/model_light.h` (included by `model.h`, builds with Tiny3D): in a pass, the light of the draws that follow, until the reset; [below](#tiny3d-a-light-per-object) |
+| `int light_probe_view_draw(const LightProbeSet *set, const Camera *cam, int stride)` | `src/debug/light_probe_view.h`: the probes over the picture, for tuning ([below](#telemetry)) |
+
+### A minimal example
+
+The lighting example's scene, `examples/lighting/court_scene.c`, quoted: load the set in `on_init` beside the models (a missing file leaves it empty, which samples to the fallback):
+
+```c examples/lighting/court_scene.c
+    model_start();
+    model_load(&room, COURT_ROOM_PATH);
+    model_load(&figure, COURT_FIGURE_PATH);
+    room_matrix = model_matrix_alloc();
+    light_probe_load(&court_probes, COURT_PROBES_PATH);
+```
+
+In `on_update`, each mover takes the sample at its position, smoothed as it walks:
+
+```c examples/lighting/court_scene.c
+    const vec3_t at = {m->pos.x, m->pos.y + above, m->pos.z};
+    LightProbeSample s;
+    light_probe_sample(&court_probes, &at, &s);
+    light_probe_smooth(&m->smooth, &s, dt, LIGHT_PROBE_SMOOTH_SECONDS, &m->light);
+```
+
+The CPU path lights the whole frame with one LightConfig, so the orb's sample becomes the scene's light:
+
+```c examples/lighting/court_scene.c
+    take_light(&orb, 0.0f, dt);
+    light_probe_to_light(&orb.light, &scene->lighting);
+```
+
+In the pass, each figure is drawn with its own light, and the pass's light comes back after the last:
+
+```c examples/lighting/court_scene.c
+    T3DMat4FP *m = model_frame_matrices(count);
+    if (!m) return;
+    const vec3_t one = {1.0f, 1.0f, 1.0f};
+    for (int i = 0; i < count; i++) {
+        model_matrix_st(&m[i], &one, &figures[i].pos);
+        if (mode != LIGHT_MODE_PASS) model_light_set(&figures[i].light);
+        model_draw(&figure, &m[i]);
+    }
+    if (mode != LIGHT_MODE_PASS) model_light_reset();
+```
+
+And in `on_cleanup`, `light_probe_free(&court_probes)` beside the models' frees.
+
+What it gives, at the example's three places (its tour stops the movers at each, the probes on and then off; the figure is Tiny3D's, the red orb the CPU path's):
+
+| Place | Probes on | Probes off (one plain dusk light) |
+|---|---|---|
+| The lamp's pool | ![The figure and the orb lit warm by the lamp behind them](images/l1-court-lamp-probes-ares.png) | ![The same two lit blue-grey and dull red](images/l1-court-lamp-plain-ares.png) |
+| The roofed corner | ![The figure and the orb dim and blue in the dark alcove](images/l1-court-corner-probes-ares.png) | ![The same two as bright as anywhere else, standing out of the dark alcove](images/l1-court-corner-plain-ares.png) |
+| The open court in the low sun | ![The figure and the orb lit from the sun's side, warm, with a blue ambient](images/l1-court-open-probes-ares.png) | ![The same two lit by the plain light](images/l1-court-open-plain-ares.png) |
+
+*The example's tour in ares (`make GAME=examples/lighting TOUR=1`; `LIGHTING_PLACE` rows give each sample) [ares, L1]. The figure's light, as `light_probe_describe()` writes it: at the lamp `amb 82 67 71 key 216 141 101` from above and behind, in the corner `amb 36 39 56 key 30 36 56` (what little light there is comes from the alcove's open side and from above), in the open `amb 44 47 67 key 174 130 124` from the sun's side; off, everywhere `amb 77 84 122 key 153 102 71`.*
+
+### Tiny3D: a light per object
+
+`model_light_set(&sample)` in a pass replaces, for the draws that follow, the pass's ambient with the sample's and the pass's sun with the sample's key (Tiny3D's light 0); the pass's point lights still reach the object. In an unlit pass (baked scenery) the object is lit by the sample alone. `model_light_reset()` gives the pass its own light back: call it once after a run of such objects, not after each. A call writes two or three of Tiny3D's light commands; Tiny3D takes the key's direction into view space with the attached camera (a matrix-vector product and a normalisation on the CPU). Tiny3D lights per vertex, diffuse only, and its colours stop at 255 per channel: a key above 1 is drawn as 1, where the CPU path's is not ([MODELS.md](MODELS.md#7-the-light-bridge)). Outside a pass `model_light_set()` does nothing (logged once).
+
+Both functions are per-object code (`MODEL_HOT`, `src/model/model_hot.h`); a game's own loop over probe-lit models may be marked `MODEL_HOT_LOOP` as the example's `draw_figures()` is.
+
+**It takes a draw loop of the game's own.** The light is set between draws, so each probe-lit model is drawn by the game's own `model_draw()` call after its `model_light_set()`, as the example's `draw_figures()` does. `model_draw_objects(scene)` draws every model scene object in one loop with no hook between them: such objects get the pass's light. A model object's translucent parts, which the engine draws later in a pass of their own (`SCENE_OBJ_TRANSLUCENT`, [MODELS.md](MODELS.md#10-scene-objects)), get that pass's light too, the scene's: draw a probe-lit model's translucent parts yourself (`model_light_set()`, `model_draw_translucent()`, `model_light_reset()` in a pass after the opaque geometry).
+
+**A lamp in the probes is not also a point light.** The probes already hold the light of every lamp the bake had; a lamp that is also given to the pass as one of the scene's point lights (with `.point_lights` on) lights a probe-lit object twice. Keep baked lamps out of `LightConfig.point_lights`, or give the pass `.point_lights = false`, and use point lights only for light that moves (a torch carried).
+
+### The CPU path: the scene's light from one sample
+
+The CPU path lights everything of a frame with the frame's copy of `scene->lighting` (pinned per-frame data, [above](#where-the-state-lives)). So it can take a probe **for the scene as a whole**: in `on_update`, `light_probe_to_light(&sample, &scene->lighting)` with the sample at the player, the camera's target or the one object that matters (the example's orb). Every CPU-path object of that frame is then lit as that place is lit. What it cannot do is a sample per object: two CPU-path objects in different light need the light set between their draws, and the object loops, `mesh_draw()`'s light setup and the floor read the one pinned copy. That would take a per-object light (an ambient and a key: 24 bytes per object) beside the instance table and the scene objects, read by the pinned loops and handed to `mesh_draw()` in place of the frame's sun and ambient: a change of the pinned loops and of the hot data layout, for a later stage. Two side effects of the scene-wide light: the projected shadows follow its `direction` (and turn off when the key is near the horizon or below it, `direction[1] < 0.05`), and the floor takes it too. **A sample without a key** (a place lit evenly, or from opposite sides: its colour 0 and its direction straight up) gives the scene a black sun overhead, and the projected shadows then fall straight down, as dark as anywhere else: `light_probe_to_light()` leaves the shadow settings alone, and the engine's shadows are an opaque grey (`darkness` only chooses which grey, [Shadows](#how-they-look-and-their-limits)), so they cannot fade with the light. Where that shows, switch them in the same update by the key's strength: `L->shadow.mode = key_luminance > threshold ? SHADOW_PROJECTED : SHADOW_OFF` (or `SHADOW_BLOB`, which does not follow the direction).
+
+### Telemetry
+
+- **A line for the HUD**: `light_probe_describe()` (the example shows the figure's and the orb's light).
+- **The probes on screen**: `light_probe_view_draw(&set, scene_view_camera(), stride)` in `on_post_draw`, before the HUD: each probe a small square, its left half the ambient, its right half the ambient plus the key, and a dot of the key's colour toward where the key comes from; every `stride`-th probe per axis. Three fill rectangles per probe: a tuning view (the example's B button), not one to measure with. **It holds memory until the next scene switch**: each frame queue keeps its largest frame ([ENGINE.md](ENGINE.md)), so the view's commands stay in every queue it grew (114 bytes of heap per probe drawn in ares, all queues together: 49,184 bytes for the example's 432) until `engine_frame_queue_release()` at the next scene switch. `LIGHT_PROBE_VIEW_SIZE` (4 pixels) and the dot's reach are `#ifndef` defines in its header.
+- **What it costs**: the example's tour (`make GAME=examples/lighting TOUR=1`) writes `PROBE` rows for 1, 8 and 32 walking figures, each lit three ways: `mode=pass` (no light of their own), `plain` (one constant light through `model_light_set()`) and `probes` (each its own sample): `cpu_ms`, `span_ms`, `sample_us` and `draw_us` per frame and per figure.
+
+![The lighting example in ares: the courtyard at dusk with the probes drawn as small squares over it, warm near the lamp, dark blue in the roofed corner](images/l1-probes-ares.png)
+
+*The example's probes drawn over the courtyard (its B button) [ares, L1].*
+
+### Memory and cost
+
+| What | Size |
+|---|---|
+| A probe in a grid | 9 bytes (ambient, key colour, direction) |
+| A loose point | 21 bytes (its position as three floats, and the probe) |
+| A set | its file, one allocation: a 48-byte header plus the probes, rounded up to 4 bytes; the example's 12 × 3 × 12 grid: 3,936 bytes of heap |
+| `LightProbeSet`, `LightProbeSample`, `LightProbeSmooth` | 100, 36 and 52 bytes (the caller's storage) |
+
+| What | Cost |
+|---|---|
+| A sample, grid, with its smoothing | eight probes read and blended, two square roots and two divisions, no allocation: **to be measured on the console** (`PROBE` rows, `sample_per_figure_us`). In ares 77–86 µs per figure with 8 and 32 figures over three runs (114–137 µs for a single one, its code cold) [ares, L1, indicative: ares's CPU timing is not the console's] |
+| A sample, points | every point's distance, then every point within the reach blended (one division each): grows with the count and with the reach |
+| `model_light_set()` and the reset | two or three Tiny3D commands and a matrix-vector product: **to be measured on the console** (`draw_per_figure_us` of `plain` against `pass`). In ares 11–14 µs per figure (a figure drawn with its own light 22.6–28.1 µs, without 11.9–14.4) [ares, L1, indicative] |
+| The CPU path's light from a sample | one sample a frame; the frame's lighting is as before |
+| The probe view (`light_probe_view_draw()`, 432 probes) | about 10 ms of CPU a frame in ares, and 49,184 bytes of heap held in the frame queues until the next scene switch (114 bytes per probe) [ares, L1]: a tuning view |
+
+Against the frame (13.3 ms of CPU at 60 FPS by the engine's 80 % rule, 26.7 ms at 30 FPS): in ares the example's 32 figures each sampled and lit took 6.65–6.98 ms of CPU against 3.96–4.08 ms drawn without a light of their own, 2.48–2.73 ms of it the samples; the same 32 figures (6,784 triangles beside the courtyard's 2,338) kept the RSP busy for 26.5 ms a frame whatever their light (37 FPS in ares) [ares, L1]: a crowd that size is a matter of the triangles, not of the probes. If the console confirms the sample's cost, sample every other frame (the smoothing hides it) or keep a far mover's last sample.
+
+### Limits
+
+| What | Value | Where |
+|---|---|---|
+| Probes along one side of a grid | 64 | `LIGHT_PROBE_MAX_SIDE`, `light_probe.h` |
+| Probes in a grid | 8,192 (72 KB) | `LIGHT_PROBE_MAX_PROBES` |
+| Loose points | 256 (a sample reads every one) | `LIGHT_PROBE_MAX_POINTS` |
+| A set of points' reach | its `"reach"`, else twice its widest spacing | `LIGHT_PROBE_REACH_SPACINGS` |
+| A stored colour | 0 to 1.99 in steps of 1/128 | `LIGHT_PROBE_COLOR_ONE` |
+| A stored direction | steps of 1/127 per axis | `LIGHT_PROBE_DIR_ONE` |
+| Lights per probe | an ambient and one key: the dominant light, the rest folded into the ambient | the format |
+| The CPU path | one sample for the whole frame | [above](#the-cpu-path-the-scenes-light-from-one-sample) |
+
+### Several times of day
+
+The valley has one bake; a scene whose light changes over the day has options, each with its cost:
+
+| Option | What it takes | Memory | Per frame |
+|---|---|---|---|
+| **Baked sets, switched** | a bake per hour (2 to 4), each exported as its own model with the same geometry; load the hour's model on a change, between frames of a fade | the geometry once per hour on the cartridge; one in RAM at a time (the valley's model: 194 KB a copy) | nothing; a change costs a load (a hitch, hidden by a fade) |
+| **Colours swapped in place** | the model's vertex colours as separate streams (one per hour), written into the loaded model's vertex buffers on a change | the colour streams: 4 bytes per vertex per hour (the valley's 10,104 vertices: about 40 KB an hour) | nothing; a change rewrites the colours (CPU time once), and Tiny3D's packed vertices interleave colour with position, so the module would need a writer for them: not built |
+| **Two bakes blended** | the colour of hour A and of hour B per vertex, mixed on the CPU each frame (or on a change of a few percent) | two streams | per vertex per update: far too much for 10,000 vertices each frame; fine for a slow sunset updated in slices |
+| **Baked shape, lit sun** | bake only what does not change (ambient occlusion, lamps), and draw the scenery lit with the hour's sun through the pass (the valley's Valley Light = Sun) | one bake | the RSP lights every vertex (+0.1 ms of span for the valley's sun [console, E1]); no sun shadows on the scenery |
+| **Probes for the hour** | a probe set per hour (4 KB each in the example), mixed with `light_probe_mix()` by the hour | small | one mix per sample |
+
+A game usually combines the last two: the scenery's static light baked, its sun lit, its movers lit from probes blended by the hour.
 
 ## Shadows
 
@@ -548,7 +872,8 @@ void my_custom_atmosphere(Scene *scene) {
 | Point lights per scene | 4 | `MAX_POINT_LIGHTS`, `lighting.h` | the size of `LightConfig`, which the engine copies to a pinned D-cache colour every frame, and of `LightVertex` on `mesh_draw()`'s stack: a cache-layout change, not a tunable. A larger `point_light_count` is drawn as 4 (debug builds log it once) |
 | Point light defaults | white, intensity 1, radius 400, active | `POINT_LIGHT_DEFAULT_RADIUS`, `POINT_LIGHT()`, `lighting.h` | the radius suits the demo's world scale |
 | Shadow darkness | 0..1 | `SHADOW_DARKNESS_MIN`, `SHADOW_DARKNESS_MAX`, `lighting.h` | the frame's copy is clamped to it |
-| Directional lights | 1 (the sun) | `LightConfig` | |
+| Directional lights | 1 (the sun) | `LightConfig` | a probe's sample becomes it through `light_probe_to_light()` ([Light probes](#light-probes)) |
+| Light probes | a grid of up to 64 per side and 8,192 in all, or 256 loose points; 9 bytes a probe | `LIGHT_PROBE_MAX_*`, `light_probe.h` | [Light probes, Limits](#limits-1); the CPU path takes one sample per frame |
 | Specular | white, from the sun only | `lighting.c` | point lights are diffuse only |
 | Shininess | a power of two for smooth materials | `lighting_spec_squarings()` | debug builds assert |
 | Shadow planes | 1, `y = shadow.floor_y` | `ShadowConfig` | shadows fall on nothing else |
@@ -583,5 +908,7 @@ Measured on the Analogue 3D (3Dos 1.7.0, Unleashed+ overclock), debug ROMs, CPU 
 | Sky gradient | about 200 µs CPU (28 rectangles); with the panorama 230–255 µs and +0.27 ms of RDP | [BENCHMARKS.md](BENCHMARKS.md#phase-3--s9-sky-panorama-and-colour-grade-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S9" |
 | Colour grade, scene fade | 1.62 and 1.68 ms of RDP per frame they are drawn; a few µs of CPU | "Phase 3 · S9" |
 | Four animated point lights | 25.4 µs a frame | [BENCHMARKS.md](BENCHMARKS.md#phase-3--s10-mesh-lod-and-animated-point-lights-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S10" |
+| Baked light | nothing per frame (the colours are the model's) | [Baking light](#baking-light) |
+| A light-probe sample, a Tiny3D object lit by it | to be measured on the console: `PROBE` rows of the lighting example's tour | [Light probes, Memory and cost](#memory-and-cost) |
 
 The engine is CPU-bound in most scenes, so the RDP time of the grade and the shadows usually fits beside the CPU work; the floor (about 2 ms) and projected shadows of many-sided casters are the parts of this page that show in a frame's CPU budget.

@@ -1,0 +1,21 @@
+{
+  "_comment": "The lighting example's model budget, enforced by the build (tools/model_check.py; docs/ASSET_PIPELINE.md, 'The budget file'). 'model' limits each model, 'models' one model by name, 'total' all of them together. The room carries its light in its vertex colours, cut into half-unit cells so that the light has vertices to change on.",
+  "model": {
+    "triangles": 3000,
+    "materials": 4,
+    "textures": 2,
+    "tmem_bytes": 4096,
+    "file_bytes": 131072,
+    "cycle2_materials": 0,
+    "translucent_materials": 0,
+    "fog_materials": 0
+  },
+  "models": {
+    "room": { "triangles": 2500 },
+    "figure": { "triangles": 300 }
+  },
+  "total": {
+    "triangles": 3000,
+    "file_bytes": 196608
+  }
+}

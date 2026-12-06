@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -420,6 +420,52 @@ Gotchas:
 - **The parts of a two-material object share a name**: pair levels of detail by name and material.
 - **The engine has no culling, levels of detail, instance tables, terrain collision or shadows for models yet** (T5a, T5b, Phase 5): the scene does the first two itself; walking on the scenery is the scene's own height table, as the valley's `valley_ground.inc` ([LARGE_SCENES.md](LARGE_SCENES.md#5-what-the-engine-does-not-do-yet)).
 - **Judge on the console**, after the 15 s settle and with the RDP validator off: ares's RDP costs nothing.
+
+---
+
+## Bake light into a model
+
+**Files:** the model's `.blend` or the script that builds it (`<assets>/blender/`), a rig `<assets>/blender/<name>_light.json`, the exported `<assets>/models/<name>.glb`; no engine file. Background: [LIGHTING.md](LIGHTING.md#baking-light) (the light a bake computes, the rig's keys, every option, the costs); the whole chain for a courtyard: `examples/lighting/assets/blender/room.py` and its docstring.
+
+1. **Model the scenery for its light**: the light changes only at vertices, so cut the faces where shadows and pools of light fall (the example's courtyard: half-unit cells). Give surfaces without a texture their colour in a corner colour attribute of their own (the example's `Tint`); textured surfaces take theirs from the texture.
+2. **Write the rig**: an ambient, a sky (and ground) colour, the sun's direction and colour, the lamps with their ranges, `"ao": {"rays": 24}` for occlusion, the lamp's glass in `emissive`. Or use the scene's Blender lights (no `--rig`; custom properties `bake_range`, `bake_intensity` ... on a light).
+3. **Bake** in Blender: `blender --background --factory-startup <file>.blend --python tools/blender_bake_light.py -- --rig <rig>.json --collection <scenery> --tint Tint --save <baked>.blend` (or select the objects and Run Script). Look at the result in the viewport's Attribute colour mode; bake again until it is right (`--compare Col` against the last bake, into `--attribute ColNew`).
+4. **Export** the baked `.blend` with `tools/blender_model_export.py` as usual ([the recipe above](#add-a-tiny3d-model-from-blender)): `Col` becomes the model's vertex colours.
+5. **Draw it unlit**: `model_pass_begin_ex(scene_view_camera(), NULL, &MODEL_PASS_OPTS(.fog = false, .point_lights = false))`, then `model_draw()` or a part list. Fog can stay on if the scene has it (`.fog = true`).
+6. **Commit** the rig, the `.glb` and the script or `.blend`; the build reads only the `.glb`.
+
+Gotchas:
+
+- **A CPU-path mesh carries no baked light**: MSH1 has no colour per vertex and the CPU path lights while it draws. Light it from probes ([next recipe](#light-a-moving-object-from-probes)).
+- **What moves is not baked**: keep movers out of the scenery's bake (`--collection` for the scenery, `--occluders baked` so a mover's model in the same file casts no shadow into it) and light them from probes.
+- **Darkest values**: 1/255 to 4/255 arrive as 0 (a byte attribute's sRGB steps), below one step of the 16-bit framebuffer; Blender's viewport shows the darks a step or two lighter than the console.
+- **One time of day per bake**: [LIGHTING.md](LIGHTING.md#several-times-of-day) lists the ways to have several.
+
+---
+
+## Light a moving object from probes
+
+**Files:** a probe spec `<assets>/blender/<name>_probes.json`, the baked set `<assets>/probes/<name>.json` (committed), the scene that draws the mover; no engine file. Background: [LIGHTING.md](LIGHTING.md#light-probes); the whole of it: `examples/lighting/court_scene.c` (a Tiny3D figure and a CPU-path orb walking through a baked courtyard).
+
+1. **Place the probes**: a spec with a name and a grid over the space movers walk (`"grid": {"min": [...], "max": [...], "count": [nx, ny, nz]}`, Blender's axes; about one probe per Blender unit across, a few heights) or loose points.
+2. **Bake them with the scenery's light**: add `--probes <spec>.json --probes-out <assets>/probes/<name>.json` to the bake of the previous recipe. The build turns the JSON into `rom:/probes/<name>.lpb` (every build; `tools/probe_build.py` checks it).
+3. **Load in `on_init`**: `light_probe_load(&set, "rom:/probes/<name>.lpb")` into a `LightProbeSet` in static storage (a failed load leaves an empty set, which samples to its fallback, and logs why).
+4. **Sample in `on_update`**: `light_probe_sample(&set, &position, &s)` at the mover (half way up it), smoothed with `light_probe_smooth(&state, &s, dt, LIGHT_PROBE_SMOOTH_SECONDS, &light)` (a `LightProbeSmooth` per mover).
+5. **A Tiny3D mover**: in the pass, `model_light_set(&light)` before its `model_draw()`; after the last such mover, `model_light_reset()`. A loop over many may be marked `MODEL_HOT_LOOP` (`model/model_hot.h`).
+6. **CPU-path movers**: one sample for the frame: `light_probe_to_light(&light, &scene->lighting)` in `on_update`, at the player or the camera's target. Every CPU-path object of the frame is lit with it.
+7. **Free in `on_cleanup`**: `light_probe_free(&set)` (at once: frames still queued do not read it).
+8. **Tune** with `light_probe_view_draw(&set, scene_view_camera(), 1)` in `on_post_draw` (the probes on screen) and `light_probe_describe()` on the HUD.
+
+Gotchas:
+
+- **The CPU path cannot light two objects from two samples** in one frame (the frame's light is one pinned copy): choose the sample that matters. The projected shadows follow the sample's direction.
+- **A probe inside a wall** is filled from its neighbours by the bake (`buried=` in its row); keep loose points out of geometry yourself.
+- **Tiny3D clamps a key brighter than 1** per channel; the CPU path does not.
+- **Forget `model_light_reset()`** and the rest of the pass is drawn with the last mover's light.
+- **A lamp baked into the probes is counted twice** if it is also one of the scene's point lights given to the pass: keep baked lamps out of `LightConfig.point_lights` (or begin the pass with `.point_lights = false`); point lights are for light that moves.
+- **Probe light needs your own draw loop**: `model_draw_objects()` draws all model scene objects with the pass's light, and a model object's translucent parts drawn by the engine later get the scene's light; draw probe-lit models (and their translucent parts) with your own `model_light_set()` / `model_draw()` calls.
+- **A place without a key** (lit evenly) gives the CPU path a black sun overhead, and its projected shadows fall straight down at their usual grey: switch `shadow.mode` by the key's strength where that shows ([LIGHTING.md](LIGHTING.md#the-cpu-path-the-scenes-light-from-one-sample)).
+- **Loose points have a reach** (`"reach"`, or twice the widest spacing): a mover farther than that from every point takes the nearest point's light.
 
 ---
 

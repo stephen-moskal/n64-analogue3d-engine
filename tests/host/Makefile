@@ -40,6 +40,7 @@ ENGINE_SRCS := \
 	$(SRC)/render/draw_order.c \
 	$(SRC)/render/instance.c \
 	$(SRC)/render/light_anim.c \
+	$(SRC)/render/light_probe.c \
 	$(SRC)/render/lighting.c \
 	$(SRC)/render/material_fx.c \
 	$(SRC)/render/mesh_build.c \
@@ -131,7 +132,16 @@ $(ANIM_FIXTURES): $(BUILD)/anim/%.anim: data/%.json $(ANIM_DEPS)
 	@mkdir -p $(dir $@)
 	python3 $(ANIM_TOOL) --assets ../../assets $< -o $@
 
-run: $(BUILD)/run_tests $(DIALOG_BANK) $(MESH_SHAPES) $(MESH_FIXTURES) $(ANIM_SHEETS) $(ANIM_FIXTURES) | $(MESH_DUMP)
+# The light-probe tests load LPB1 sets built by the real tool from the
+# fixtures data/test_probe_*.json
+PROBE_TOOL     := ../../tools/probe_build.py
+PROBE_FIXTURES := $(patsubst data/%.json,$(BUILD)/probe/%.lpb,$(wildcard data/test_probe_*.json))
+$(PROBE_FIXTURES): $(BUILD)/probe/%.lpb: data/%.json $(PROBE_TOOL) $(SRC)/render/light_probe.h
+	@mkdir -p $(dir $@)
+	python3 $(PROBE_TOOL) $< -o $@
+
+run: $(BUILD)/run_tests $(DIALOG_BANK) $(MESH_SHAPES) $(MESH_FIXTURES) $(ANIM_SHEETS) $(ANIM_FIXTURES) $(PROBE_FIXTURES) \
+		| $(MESH_DUMP)
 	./$(BUILD)/run_tests
 
 clean:

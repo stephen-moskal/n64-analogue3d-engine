@@ -26,8 +26,6 @@
 // normalises it, and a zero vector would make a NaN its float-to-integer
 // conversion traps on
 #define SUN_DIR_MIN_LEN2 1e-6f
-// Tiny3D's light slots beside the ambient (t3d_light_set_count: 0..7)
-#define T3D_LIGHTS_MAX 7
 // The CPU path's smallest fog range (atmosphere.c, fog_calculate_factor)
 #define FOG_RANGE_MIN 1.0f
 
@@ -89,8 +87,8 @@ void model_refuse(int why) {
                    "path drawn after that pass in its frame may have shown Tiny3D's texels (logged once)\n");
         break;
     case MODEL_WHY_NO_PASS:
-        ENGINE_LOG("model_draw: called outside a pass (model_pass_begin() ... model_pass_end()): nothing "
-                   "drawn (logged once)\n");
+        ENGINE_LOG("model: a draw or a light call outside a pass (model_pass_begin() ... model_pass_end()): "
+                   "ignored (logged once)\n");
         break;
     case MODEL_WHY_PASS_ALONE:
         ENGINE_LOG("model_object_draw: a model object drawn in a pass of its own (after on_draw): call "
@@ -239,8 +237,12 @@ static __attribute__((noinline)) void rgba8(uint8_t out[4], const float rgb[3], 
     out[3] = 0xFF;
 }
 
+// What set_lights() sets is kept in model_pass_state for model_light_reset()
 static __attribute__((noinline)) void set_lights(const LightConfig *light, bool points) {
-    uint8_t ambient[4], color[4];
+    ModelPassState *p = &model_pass_state;
+    uint8_t *ambient = p->light_ambient, color[4];
+    p->light_sun = false;
+    p->light_count = 0;
     if (!light) {
         // Tiny3D's microcode has no unlit switch (T3D_FLAG_NO_LIGHT is read
         // nowhere, TINY3D_FINDINGS R4): no light and a white ambient leave
@@ -259,9 +261,11 @@ static __attribute__((noinline)) void set_lights(const LightConfig *light, bool 
         // Both point toward the light; Tiny3D takes the direction into view
         // space with the attached camera, so the viewport comes first. The
         // sun is light 0 (Bench = T3D adds its own lights after it)
-        rgba8(color, light->sun_color, light->sun_intensity);
+        rgba8(p->light_sun_color, light->sun_color, light->sun_intensity);
         const T3DVec3 dir = {{d[0], d[1], d[2]}};
-        t3d_light_set_directional(n++, color, &dir);
+        t3d_light_set_directional(n++, p->light_sun_color, &dir);
+        memcpy(p->light_sun_dir, d, sizeof(p->light_sun_dir));
+        p->light_sun = true;
     }
     // The point lights, as the CPU path takes them: the first
     // point_light_count, active, with a reach. Each costs the RSP time per
@@ -275,6 +279,7 @@ static __attribute__((noinline)) void set_lights(const LightConfig *light, bool 
         t3d_light_set_point(n++, color, &pos, model_point_size(pl->radius, pl->intensity), false);
     }
     t3d_light_set_count(n);
+    p->light_count = (uint8_t)n;
 }
 
 static const rdpq_dither_t DITHERS[] = {

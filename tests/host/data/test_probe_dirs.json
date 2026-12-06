@@ -1,0 +1,10 @@
+{
+  "format": "n64probes", "version": 1, "name": "test_probe_dirs",
+  "_comment": "tests/host/test_light_probe.c: two probes 100 apart along x, one lit from +x, one from -x; a side of one probe along y and z",
+  "kind": "grid",
+  "grid": { "origin": [-50, 10, 0], "cell": [100, 0, 0], "count": [2, 1, 1] },
+  "probes": [
+    { "ambient": [0.25, 0.25, 0.25], "color": [1.0, 1.0, 1.0], "direction": [1, 0, 0] },
+    { "ambient": [0.25, 0.25, 0.25], "color": [1.0, 1.0, 1.0], "direction": [-1, 0, 0] }
+  ]
+}

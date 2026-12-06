@@ -57,6 +57,7 @@
 #include "model_t3d.h"                  // Tiny3D's headers
 #include "model_calc.h"                 // ModelPassOpts, ModelBox: the module's pure part
 #include "model_hot.h"                  // MODEL_HOT: placement of per-object code
+#include "model_light.h"                // model_light_set(): an object lit by a light probe's sample
 #include "../engine/engine_config.h"
 #include "../render/camera.h"
 #include "../render/lighting.h"

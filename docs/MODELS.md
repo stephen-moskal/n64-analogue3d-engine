@@ -34,6 +34,7 @@ Everything is in `model/model.h` (which includes `model/model_calc.h`, the modul
 | `T3DMat4FP *model_matrix_alloc(void)` / `model_matrix_free(m)` | anywhere (free: cleanup code while many go at once) | A matrix of its own for an object that never moves, the identity until written; freed after the RDP |
 | `int model_part_find(m, name)`, `model_part_name()`, `model_part_bounds()`, `model_part_translucent()`, `model_part_material()`, `model_part_triangles()` | anywhere | A model's parts: names, boxes, kinds, their material's index, their triangles |
 | `int model_material_find(m, name)` / `bool model_set_scroll(m, material, s, t)` | update code | Scroll a material's texture on the engine's effect clock |
+| `void model_light_set(const LightProbeSample *s)` / `void model_light_reset(void)` | in a pass | A light per object (L1, [section 7](#7-the-light-bridge)): the sample's ambient and key replace the pass's ambient and sun for the draws that follow, the pass's point lights still reach them; `_reset()` puts the pass's light back. Outside a pass ignored, logged once |
 | `MODEL_OBJECT(&model)` in `SCENE_OBJECT(...)`, `int model_draw_objects(scene)` | `on_init`; in the pass | A scene object that draws a model; the pass draws them all |
 | `void model_stats(ModelStats *out)` | anywhere | The module's heap, matrices, passes, refusals, triangles and vertices submitted; this frame's and the frame before's |
 | `void model_release(void)` | `on_cleanup`, last | The scene's ring back to the heap |
@@ -192,6 +193,8 @@ The tail beyond *r* lights what the CPU path leaves dark (11 % at *r*), and poin
 - **Position:** the light's position is taken into view space and stored in 16 bits at a quarter of a unit, clamped to **±8,191 units** from the camera along each view axis: a light farther than that along an axis lights the scene as if it stood at the clamp. The CPU path has no such limit; a point light that matters is near the camera anyway, but a large level's distant torches can be wrong on Tiny3D (leave them out of the scene's lights, or bake them).
 - **Size:** the size Tiny3D takes is clamped to **4,096 units**. With `MODEL_POINT_SIZE_PER_RADIUS` at 0.65 that is a radius of about **6,300 units**; an intensity above 1 widens the size by √*I* and lowers the largest radius that is carried whole (about 4,450 units at intensity 2). A larger light is drawn with size 4,096: full light to 2,048 units and the same inverse-square tail beyond.
 
+**A light per object (L1).** A model can be lit as the place it stands in is lit: sample the scene's light probes at it (`light_probe_sample()`, [LIGHTING.md](LIGHTING.md), "Light probes"), then `model_light_set(&sample)` before its `model_draw()` and `model_light_reset()` after the last such object. The sample's ambient and its one directional key replace the pass's ambient and sun; the key goes into Tiny3D's light 0 when the pass has a sun, else into the slot after the point lights, which keep their places. A direction that is not finite or has no length means ambient only; a colour that is not finite counts as 0; a channel above 1 is drawn as 1. This takes the game's own draw loop: `model_draw_objects()` draws every model scene object with the pass's light and has no hook between objects, and the translucent parts the engine draws later get the scene's light. A lamp baked into the probes must not also be one of the pass's point lights, or it is counted twice. Both calls are marked `MODEL_HOT` and, with Tiny3D's three light setters, are in the pinned model block ([HARDWARE.md](HARDWARE.md#cpu-caches-and-code-placement)).
+
 ## 8. Translucent parts
 
 A part is translucent when its material blends (Fast64's Transparent render modes; the build's `MODEL_MAT` row says `class=translucent`). The model's `translucent_parts` counts them.
@@ -309,6 +312,7 @@ The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the m
 | A scrolled material | two state commands per run of its parts | design |
 | Fog in a pass | one blender pass in the RDP mode; the fill's cost class "textured with fog", 1.81 ms per screen against 1.80 [console, T2] | |
 | Point lights | each lengthens the RSP's time per vertex (section 5) | [console, T2] |
+| A light per object | `model_light_set()` and one `model_light_reset()`: 11 to 14 µs per object [ares, L1, indicative]; the probe sample beside it about 85 µs per mover [ares, L1]: both **to be measured on the console** (the example's `PROBE` rows) | |
 | A translucent part | a blended fill: 2.39 ms per screen against 1.80 [console, T2]; through a scene object, a pass | |
 
 ## 14. Troubleshooting

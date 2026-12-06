@@ -1,0 +1,5 @@
+{
+  "_comment": "The lighting example's probes (tools/blender_bake_light.py --probes): a grid over the courtyard, a probe every Blender unit across it and at three heights, from knee height to above a head. Blender's axes and units; the tool writes the engine's (64 units per Blender unit, Y up). Probes that fall inside the pillars take their neighbours' light.",
+  "name": "room",
+  "grid": {"min": [-5.5, -5.5, 0.3], "max": [5.5, 5.5, 2.3], "count": [12, 12, 3]}
+}

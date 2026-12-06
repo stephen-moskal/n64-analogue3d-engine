@@ -33,6 +33,8 @@ echo "::group::Tools (self-tests)"
 python3 tools/dialog_build.py --selftest
 python3 tools/mesh_build.py --selftest
 python3 tools/anim_build.py --selftest
+python3 tools/probe_build.py --selftest
+python3 tools/blender_bake_light.py --selftest   # the light baker's arithmetic (outside Blender)
 python3 tools/doc_snippets.py --selftest
 bash tools/check_boundary.sh --selftest
 bash tools/check_rdp_sync.sh --selftest
@@ -41,23 +43,25 @@ python3 tools/sheet_halve.py --selftest
 python3 tools/png_scale.py --selftest
 python3 tools/layout_twin.py --selftest
 python3 tools/model_check.py --selftest      # every rule of the Tiny3D model check, a bad .glb per rule
-python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py assets/blender/valley_art.py
+python3 -m py_compile tools/blender_model_export.py assets/blender/model_template.py examples/t3d/assets/blender/lantern.py examples/t3d/assets/blender/pane.py assets/blender/valley_art.py tools/blender_bake_light.py examples/lighting/assets/blender/room.py
 bash tools/check_boundary.sh                  # no engine file includes the game's code
 bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame without the wait after it (D48)
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
-python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md docs/LARGE_SCENES.md README.md   # their quotes are the examples' code
+python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md docs/LARGE_SCENES.md docs/LIGHTING.md README.md   # their quotes are the examples' code
 # The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the
-# functions src/model/model.h declares: a function added there and not here
+# functions src/model/model.h declares, and the module headers it includes
+# for a game (MODEL_API_HEADERS): a function added there and not here
 # would leave the twin without it
+MODEL_API_HEADERS="src/model/model.h src/model/model_light.h"
 keep="$(sed -n 's/^T3D_KEEP_SYMBOLS := //p' Makefile | tr ' ' '\n' | grep . | sort)"
-declared="$(grep -oE '^[A-Za-z_][A-Za-z0-9_ *]*[ *]model_[a-z0-9_]+\(' src/model/model.h | grep -oE 'model_[a-z0-9_]+' | sort -u)"
+declared="$(grep -hoE '^[A-Za-z_][A-Za-z0-9_ *]*[ *]model_[a-z0-9_]+\(' $MODEL_API_HEADERS | grep -oE 'model_[a-z0-9_]+' | sort -u)"
 if [ -z "$keep" ] || [ "$keep" != "$declared" ]; then
     echo "T3D_KEEP_SYMBOLS: $(echo $keep)"
-    echo "model.h declares: $(echo $declared)"
-    echo "::error::the Makefile's T3D_KEEP_SYMBOLS differ from the functions src/model/model.h declares"
+    echo "the headers declare: $(echo $declared)"
+    echo "::error::the Makefile's T3D_KEEP_SYMBOLS differ from the functions $MODEL_API_HEADERS declare"
     exit 1
 fi
-echo "T3D_KEEP_SYMBOLS: the $(echo "$keep" | wc -l) functions of src/model/model.h"
+echo "T3D_KEEP_SYMBOLS: the $(echo "$keep" | wc -l) functions of $MODEL_API_HEADERS"
 echo "::endgroup::"
 
 echo "::group::Debug ROM"
@@ -92,11 +96,13 @@ echo "::endgroup::"
 #     that draws with Tiny3D, the twin the layout check compares (debug) and
 #     the static RAM the budget counts (release);
 #   - the Tiny3D example game, both variants (GAME_T3D := 1 in its game.mk);
+#   - the lighting example game, both variants (baked light, light probes);
 #   - the demo's boot benchmark Bench = T3D (Phase 4 T2: the two paths and the
 #     three clocks, src/scenes/bench_t3d.c), which exists only in that build,
 #     and a T3D=1 benchmark build without it (the twin of a console sitting:
 #     the kind and its limits must stay out of it)
 T3D_EXAMPLE=examples/t3d
+LIGHTING_EXAMPLE=examples/lighting
 echo "::group::Tiny3D (external/tiny3d) and the builds with it"
 t_t3d=$SECONDS
 bash tools/t3d_build.sh all
@@ -110,12 +116,16 @@ build_rom BUILD=debug T3D=1 T3D_KEEP=1
 build_rom BUILD=release T3D=1 T3D_KEEP=1
 build_rom GAME=$T3D_EXAMPLE BUILD=debug
 build_rom GAME=$T3D_EXAMPLE BUILD=release
+# The lighting example (docs/LIGHTING.md, "Light probes"): baked light, its probes
+build_rom GAME=$LIGHTING_EXAMPLE BUILD=debug
+build_rom GAME=$LIGHTING_EXAMPLE BUILD=release
 # Its model, built from the committed .glb without Blender, inside its budget
 # (examples/t3d/assets/models/budget.json; docs/ASSET_PIPELINE.md)
 test -s build/games/t3d/t3d-fs/models/lantern.t3dm && test -s build/games/t3d/t3d-fs/models/pane.t3dm
+test -s build/games/lighting/t3d-fs/models/room.t3dm && test -s build/games/lighting/filesystem/probes/room.lpb
 build_rom BENCH=1 BENCH_KIND=T3D T3D=1
 build_rom BENCH=1 BENCH_KIND=ALL T3D=1 T3D_KEEP=1
-echo "Tiny3D: the library, the importer, the models and nine ROMs in $((SECONDS - t_t3d)) s"
+echo "Tiny3D: the library, the importer, the models and eleven ROMs in $((SECONDS - t_t3d)) s"
 echo "::endgroup::"
 
 echo "::group::Engine/game boundary (objects)"
@@ -123,6 +133,7 @@ bash tools/check_boundary.sh build/debug      # nor uses or names its symbols
 bash tools/check_boundary.sh build/games/minimal/debug --game-objects game
 bash tools/check_boundary.sh build/debug-t3dkeep
 bash tools/check_boundary.sh build/games/t3d/debug --game-objects game
+bash tools/check_boundary.sh build/games/lighting/debug --game-objects game
 echo "::endgroup::"
 
 echo "::group::Host unit tests"
@@ -141,6 +152,9 @@ python3 tools/rom_budget.py --rom engine-t3dkeep.z64 --elf build/release-t3dkeep
     --max-rom-kb 4096 --max-ram-kb 1024
 printf 'Tiny3D example: '
 python3 tools/rom_budget.py --rom t3d.z64 --elf build/games/t3d/release/t3d.elf \
+    --max-rom-kb 4096 --max-ram-kb 1024
+printf 'lighting example: '
+python3 tools/rom_budget.py --rom lighting.z64 --elf build/games/lighting/release/lighting.elf \
     --max-rom-kb 4096 --max-ram-kb 1024
 echo "::endgroup::"
 
@@ -175,6 +189,10 @@ done
 for elf in build/games/t3d/debug/t3d-debug.elf build/games/t3d/release/t3d.elf; do
     HOT_GAME_FILE=$T3D_EXAMPLE/hot_game.py python3 tools/hot_text.py "$elf"
     HOT_GAME_FILE=$T3D_EXAMPLE/hot_game.py python3 tools/hot_data.py "$elf"
+done
+for elf in build/games/lighting/debug/lighting-debug.elf build/games/lighting/release/lighting.elf; do
+    HOT_GAME_FILE=$LIGHTING_EXAMPLE/hot_game.py python3 tools/hot_text.py "$elf"
+    HOT_GAME_FILE=$LIGHTING_EXAMPLE/hot_game.py python3 tools/hot_data.py "$elf"
 done
 # Tiny3D on and never called (the minimal game): the same symbols, and with
 # one build date the same loadable bytes (the stripped ELF the ROM packs),

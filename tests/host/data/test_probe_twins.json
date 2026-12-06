@@ -1,0 +1,7 @@
+{
+  "format": "n64probes", "version": 1, "name": "test_probe_twins",
+  "_comment": "tests/host/test_light_probe.c: two points on one place (ambient r 0.25 and 0.75) and a third 100 away (0); no reach given (2 x 100)",
+  "kind": "points",
+  "points": [[0, 0, 0], [0, 0, 0], [100, 0, 0]],
+  "probes": [[0.25, 0, 0, 0, 0, 0, 0, 0, 0], [0.75, 0, 0, 0, 0, 0, 0, 0, 0], [0.0, 0, 0, 0, 0, 0, 0, 0, 0]]
+}

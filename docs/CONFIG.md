@@ -107,6 +107,23 @@ What these features do and how a scene sets them up: [LIGHTING.md](LIGHTING.md).
 | `SHADOW_BLOB_REFERENCE_BOUND` | `80.0f` | `src/render/shadow.h` (`#ifndef`) | the caster `bound_radius` whose blob is `blob_radius` wide (others scale, 0.5–2×) | **safe**, compile-time only (pinned code, `shadow_draw_blob()`): a value that is not a round float can add a constant to `shadow.o`'s pinned block |
 | `SHADOW_BLOB_MAX_HEIGHT` | `400.0f` | `src/render/shadow.h` (`#ifndef`) | a caster higher than this above the plane casts no blob | **safe**, as above |
 
+### Light probes (`src/render/light_probe.h`)
+
+What probes are for, the bake and the API: [LIGHTING.md](LIGHTING.md#light-probes). `tools/probe_build.py` reads the limits marked **format** from the header (the `#define NAME number` lines), so the tool and the loader cannot drift.
+
+| Limit | Value | Where | What it sizes (memory per unit) | Change |
+|---|---|---|---|---|
+| `LIGHT_PROBE_MAX_SIDE` | `64` | `src/render/light_probe.h` | probes along one axis of a grid | **safe** up to 65,535 (u16 in LPB1); `probe_build.py` follows |
+| `LIGHT_PROBE_MAX_PROBES` | `8192` | `src/render/light_probe.h` | probes in one grid: 9 B each in the set's one allocation (72 KB at the limit) | **safe** up to 65,535; also bounds the largest file the loader opens |
+| `LIGHT_PROBE_MAX_POINTS` | `256` | `src/render/light_probe.h` | loose points in one set: 21 B each; every sample reads every point | **safe**; a sample's cost grows with it |
+| `LIGHT_PROBE_REACH_SPACINGS` | `2` | `src/render/light_probe.h` | a set of points without a `"reach"` in its source reaches this many times its widest spacing (the largest distance from a point to its nearest neighbour); a sample blends every point within the reach | **safe**: read by `tools/probe_build.py` (a rebuild of the sets); per set, `"reach"` in its JSON |
+| `LIGHT_PROBE_COLOR_ONE`, `LIGHT_PROBE_DIR_ONE` | `128`, `127` | `src/render/light_probe.h` | a stored colour byte per 1.0 (colours 0..1.99), a stored direction component per 1.0 | **format**: every set rebuilt (`make` does it) |
+| `LIGHT_PROBE_RECORD_BYTES`, `_POINT_BYTES`, `_HEADER_BYTES`, `_FILE_VERSION` | `9`, `12`, `48`, `2` | `src/render/light_probe.h` | LPB1's layout (version 2: a set of points carries its reach) | **fixed**: a new layout is a new version |
+| `LIGHT_PROBE_SMOOTH_SECONDS` | `0.15f` | `src/render/light_probe.h` (`#ifndef`) | a default time constant for `light_probe_smooth()` (callers pass their own) | **safe** |
+| `LIGHT_PROBE_LUMA_R`, `_G`, `_B` | `0.30f`, `0.59f`, `0.11f` | `src/render/light_probe.h` (`#ifndef`, all three together) | the weight of each channel in a sample's dominant direction; the bake tool uses the same (`LUMA` in `tools/blender_bake_light.py`) | **safe**; keep the tool's equal |
+| `LIGHT_PROBE_POINT_NEAR` | `1.0f` | `src/render/light_probe.h` (`#ifndef`) | the smallest distance a loose point counts at (world units) | **safe** |
+| `LIGHT_PROBE_VIEW_SIZE`, `_KEY_REACH`, `_POINT_REACH` | `4`, `0.35f`, `24.0f` | `src/debug/light_probe_view.h` (`#ifndef`) | the tuning view's squares (pixels) and how far toward its key a probe's dot is drawn; the view's commands stay in the frame queues until the next scene switch (114 bytes of heap per probe drawn, measured in ares) | **safe** |
+
 ### Camera (`src/render/camera.c`)
 
 | Limit | Value | Where | What it sizes (memory per unit) | Change |
@@ -315,6 +332,7 @@ Compiled only when a build switches Tiny3D on (`T3D`, `GAME_T3D` below; [RENDER_
 | `MODEL_T3DM_VERSION` | `0x04` | `src/model/model_t3d.h` | the `.t3dm` version `model_load()` accepts: Tiny3D's `T3DM_VERSION` at the pin (private to its `t3dmodel.c`) | **fixed**: Tiny3D's; checked after moving the pin ([TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#after-moving-the-tiny3d-pin)) |
 | `MODEL_SCROLL_PERIOD_MAX` | `32768` (1,024 texels in 1/32 texel) | `src/model/model_calc.h` | the longest texture repeat `model_set_scroll()` can scroll | **fixed**: Tiny3D's UV offset is 16 bits of 1/32 texel |
 | Tiny3D's lights | 7 beside the ambient (the sun and up to `MAX_POINT_LIGHTS` point lights are bridged) | `src/model/model.c` (`T3D_LIGHTS_MAX`) | `t3d_light_set_count()`'s limit | **fixed**: Tiny3D's |
+| A probe-lit object's light | the sample's ambient and one key; the pass's point lights still reach it | `src/model/model_light.c` (`model_light_set()`) | the key takes the sun's slot, or the one after the point lights in a pass without a sun (a static assert: `MAX_POINT_LIGHTS` < 7) | **fixed**: Tiny3D's slots ([LIGHTING.md](LIGHTING.md#tiny3d-a-light-per-object)) |
 
 ### Tiny3D models (`tools/model_check.py`, a game's `<assets>/models/budget.json`)
 
