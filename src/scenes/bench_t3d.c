@@ -472,16 +472,20 @@ static void set_aa(void) {
 }
 
 MODEL_HOT static void write_matrix(T3DMat4FP *m, int i, bool rotate) {
+    // The module's builders, the ones a game calls and the model block holds
+    // (Tiny3D's own Euler builder and the fmath sines it calls are not in
+    // the block: docs/HARDWARE.md, "The model block"). Until Phase 4 T5a
+    // these steps used Tiny3D's builder: their figures before and after are
+    // not one series (docs/BENCHMARKS.md, "Phase 4 · T5a")
     const float *p = tb->pos[i];
     const float sx = 40.0f / T3D_UNIT, sy = 100.0f / T3D_UNIT;       // BENCH_PILLAR_SCALE
+    const vec3_t scale = {sx, sy, sx}, pos = {p[0], p[1], p[2]};
     if (rotate) {
-        const float s[3] = {sx, sy, sx}, r[3] = {0.0f, pillar_rot(i), 0.0f};
-        t3d_mat4fp_from_srt_euler(m, s, r, p);
+        const vec3_t rot = {0.0f, pillar_rot(i), 0.0f};
+        model_matrix_srt(m, &scale, &rot, &pos);
     } else {
-        // Scale and translation only: Tiny3D's float-to-fixed conversion
-        // without the Euler builder's sines and cosines
-        const T3DMat4 f = {{{sx, 0, 0, 0}, {0, sy, 0, 0}, {0, 0, sx, 0}, {p[0], p[1], p[2], 1.0f}}};
-        t3d_mat4_to_fixed_3x4(m, &f);
+        // Scale and translation only: no sine or cosine
+        model_matrix_st(m, &scale, &pos);
     }
 }
 

@@ -231,15 +231,24 @@ def read_symbols(elf):
         raise RuntimeError("mips64-elf-nm not found (set N64_INST or run inside the libdragon container)")
     out = subprocess.run([nm, "-n", "-S", elf], check=True, capture_output=True, text=True).stdout
     funcs, marks = {}, {}
+    DUPLICATES.clear()
     for line in out.splitlines():
         parts = line.split()
         if len(parts) == 4 and parts[2] in ("T", "t"):
-            funcs.setdefault(parts[3], (int(parts[0], 16), int(parts[1], 16)))
+            entry = (int(parts[0], 16), int(parts[1], 16))
+            if parts[3] in funcs and entry[1]:
+                DUPLICATES.setdefault(parts[3], [funcs[parts[3]]]).append(entry)
+            funcs.setdefault(parts[3], entry)
         elif len(parts) == 3 and parts[2] in ("__engine_hot_start", "__engine_hot_end", "__engine_hot_rare",
                                               "__engine_warm_start", "__engine_warm_end") + MODEL_MARKS:
             marks[parts[2]] = int(parts[0], 16)
     return funcs, marks
 
+
+# Names two functions share (statics of different files), filled by
+# read_symbols(): the checks go by name, and of two such functions they see
+# the first. check_model() refuses one inside the model block
+DUPLICATES = {}
 
 CALL_RE = re.compile(r"\bj(?:al)?\s+[0-9a-f]+ <([^>+]+)>")
 
@@ -404,6 +413,12 @@ def check_model(elf, funcs, marks, errors, notes, verbose):
         a, s = funcs[name]
         return lo <= a and a + s <= hi
 
+    for name, places in sorted(DUPLICATES.items()):
+        inside = [a for a, s in places if flo <= a < fhi or hlo <= a < hhi]
+        if inside:
+            errors.append(f"model: {len(places)} functions are named {name} (statics of different files), one of "
+                          f"them in the model block at {inside[0]:#x}: this check goes by name and would see only "
+                          "the first; give the one in the block a name of its own")
     fixed = {n for n in funcs if funcs[n][1] and within(n, flo, fhi)}
     marked = {n for n in funcs if funcs[n][1] and within(n, hlo, hhi)}
     if not fixed:

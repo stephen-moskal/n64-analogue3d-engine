@@ -67,7 +67,7 @@
         __engine_model_hot_start = .;
         *libt3d.a:*(.text.t3d_matrix_push .text.t3d_matrix_pop .text.t3d_matrix_set .text.t3d_matrix_push_pos .text.t3d_matrix_stack)
         *libt3d.a:*(.text.t3d_dmem_set_u16 .text.t3d_dmem_set_u32 .text.t3d_state_set_drawflags .text.t3d_state_set_vertex_fx)
-        *libt3d.a:*(.text.t3d_mat4_to_fixed_3x4 .text.t3d_mat4_from_srt_euler .text.t3d_mat4fp_from_srt_euler)
+        *libt3d.a:*(.text.t3d_mat4_to_fixed_3x4)
         *(.model_hot)
         __engine_model_hot_end = .;
         *libt3d.a:*(.text .text.*)

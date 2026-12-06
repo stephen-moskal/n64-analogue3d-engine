@@ -134,7 +134,11 @@
         /* ---- The model path's fixed part (Phase 4 T5a, docs/HARDWARE.md) ----
          * A loop over Tiny3D objects runs, for every object, the module's
          * code, Tiny3D's matrix and state calls, libdragon's block call and
-         * mode push and pop, and for an object that turns the sine and cosine.
+         * mode push and pop, and for an object that turns libm's sine and
+         * cosine (through the engine's mat4_from_srt, which the module's
+         * model_matrix_srt builds with; Tiny3D's own Euler builder and the
+         * fmath sines it calls are left out: the block has no room for two
+         * matrix paths, and a game builds its matrices through the module).
          * Left to the linker these landed on each other in one build and not
          * in the next: 3 to 8 us per object (BENCHMARKS.md, "Phase 4 · T4").
          *
@@ -155,19 +159,18 @@
         *(.text.rspq_block_run)
         *(.text.__rdpq_block_run_maybe_rdp .text.__rdpq_block_run_with_rdp .text.__rdpq_block_run_no_rdp)
         *(.text.rdpq_mode_push .text.rdpq_mode_pop)
-        *(.text.sinf_approx .text.fm_sinf .text.fm_cosf .text.fm_sincosf)
         *libm.a:libm_a-sf_sin.o(.text .text.*)
         *libm.a:libm_a-sf_cos.o(.text .text.*)
         *libm.a:libm_a-kf_sin.o(.text .text.*)
         *libm.a:libm_a-kf_cos.o(.text .text.*)
         *libm.a:libm_a-ef_rem_pio2.o(.text .text.*)
-        /* One size in every game (which of the fm_ functions a game links
-         * varies), so that the part ends on one colour and the code behind
-         * it does not move with it. Today's 3,712 bytes leave 64. The linker
+        /* One size in every game, so that the part ends on one colour and
+         * the code behind it does not move with it. Today's 3,096 bytes
+         * leave 104. The linker
          * refuses to move the location counter backwards when the functions
          * outgrow it (a libdragon upgrade): raise the size then, and check
          * the model phase's room in tools/hot_text.py's output */
-        . = __engine_model_fixed_start + 0xec0;
+        . = __engine_model_fixed_start + 0xc80;
         __engine_model_fixed_end = .;
         /* make LAYOUT_PAD=N: N bytes here move all other code (layout_pad.c) */
         KEEP(*(.text.engine_layout_pad))
