@@ -175,7 +175,7 @@ void texture_cleanup(void);                          // frees every slot
 
 `texture_load_slot()` reads from the ROM filesystem (paths start with `rom:/`; a wrong path stops at libdragon's `File not found` assertion) and asserts `sprite_fits_tmem()`, so an oversized texture fails at load time rather than during rendering. For a file that may be missing, look first with `stat()`, as the mesh texture resolver does: each look is one more walk of the ROM's directory (in ares 0.6–0.8 ms per lookup with this ROM's files: a look tried inside every load during Wave 5 added 6.6 ms to the Legacy scene's init, 6.0 ms to the benchmark's and 4.3 ms to the Showcase's, the reason the loads do not look by themselves). It also describes the sprite for the owner: its TMEM bytes, its tile (format, pitch, size) and, for a colour-indexed one, how many palette entries its texels use (the highest index + 1, read from the texels). Loading or freeing a slot drops the slot's texture from the owner's plan (its TMEM copy no longer belongs to the slot); `texture_cleanup()` drops everything.
 
-`texture_slot_loaded()`, `texture_slot_size()` and `texture_slot_sprite()` are inline reads of the slot table (`texture_slot.h`; `texture.c` alone writes it), because a static billboard asks two of them per draw. While they were functions of their own they lay wherever the code linked before them ended: Phase 4 X1's code moved them from the lines of the smooth-shading and blob-shadow code, which a flat billboard never runs, onto those of `fill_records()` and `mesh_draw()`, which the same draw runs next, and a static billboard cost 8 µs more on the console (70 → 79 µs at 32 billboards; `LAYOUT_PAD` builds of 448 to 2,304 bytes all left them inside the mesh code's 5 KB of I-cache). A per-object query added to the engine follows the same rule: inline, or pinned ([HARDWARE.md](HARDWARE.md), "CPU caches and code placement").
+`texture_slot_loaded()`, `texture_slot_size()` and `texture_slot_sprite()` are inline reads of the slot table (`texture_slot.h`; `texture.c` alone writes it), because a static billboard asks two of them per draw. While they were functions of their own they lay wherever the code linked before them ended: Phase 4 X1's code moved them from the lines of the smooth-shading and blob-shadow code, which a flat billboard never runs, onto those of `fill_records()` and `mesh_draw()`, which the same draw runs next, and a static billboard cost 8 µs more on the console (70 → 79 µs at 32 billboards; inline, 70.7 µs against the 69.9 of the tree before X1; `LAYOUT_PAD` builds of 448 to 2,304 bytes all left them inside the mesh code's 5 KB of I-cache). A per-object query added to the engine follows the same rule: inline, or pinned ([HARDWARE.md](HARDWARE.md), "CPU caches and code placement").
 
 #### Freeing while frames are in flight (D43, Phase 3 S12c)
 
@@ -521,33 +521,37 @@ BENCH_FORMATS_HDR,kind,step,param,variant,format,bind,drawer,textures,tmem_bytes
 
 the format and bind kind of the step's first slot (`texture_slot_info()`), its TMEM bytes and how many such textures fit at once (`texture_format_tmem()`), then per measured frame the uploads and their bytes, the owner's hits and misses, palette loads and their bytes, palettes written, the palette operations' time with `texture_palette_update()` (µs), the object loop's (the profiler's `objects`), the kind's billboards', the particles' (`particle_draw`), and the frame's CPU time.
 
-#### Measured (Phase 4 X1, ares, debug ROM: indicative; to be measured on the console)
+#### Measured (Phase 4 X1, the Analogue 3D, debug ROM, 2026-12-06)
 
-Uploads, hits and palette counts are exact and the same on the console; times in ares run about 1.4 times the console's (S11b's comparison). Every step held 59.8 FPS. Every step was also drawn with the RDP validator on (`BENCH_VALIDATOR=1`, in two runs: groups 1 and 2, then 4): no validator warning or error, only the `VI WARNING` lines the validator's own timing causes (D18).
+3Dos 1.7.0 with the Unleashed+ overclock; the record is `docs/benchmarks/2026-12-06-p4-x1-m1-h1-formats-bootbench-debug-a3d.csv` ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · X1, M1 and H1"). Every step ran at 60.0 FPS with no frame shown late. In ares every step was also drawn with the RDP validator on (`BENCH_VALIDATOR=1`): no warning or error beside the `VI WARNING` lines the validator's own timing causes (D18).
 
 | Step | Uploads / frame (bytes) | Hits | `objects` µs | CPU ms |
 |---|---|---|---|---|
-| 16 boxes RGBA16 / CI4 / CI8 | 1 (2,048 / 544 / 1,536) | 15 | 4,374 / 4,448 / 4,415 | 6.00 / 5.97 / 6.01 |
-| 16 boxes I4 / I8 / IA4 / IA8 / IA16 | 1 (512 / 1,024 / 512 / 1,024 / 2,048) | 15 | 4,362–4,397 | 5.94–5.96 |
-| 16 boxes RGBA32 32×32 / 16×16 | 1 (4,096 / 1,024): resident across the draws (before X1, one load per draw) | 15 | 4,486 / 4,509 | 6.06 / 6.08 |
-| 16 boxes I8 / IA8 translucent | 1 | 15 | 4,663 / 4,716 | 6.31 / 6.36 |
-| 16 boxes of four formats (I4, IA8, CI4, RGBA32 16×16), grouped | 4 (3,104): all four resident together | 12 | 4,915 | 6.57 |
-| 32 billboards IA4 / I4 | 1 | 31 | 4,170 / 4,134 for the billboards (130 µs each) | 5.80 |
-| 64 particles I8 smoke / I4 glow | 1 | | 2,625 / 2,601 for the particles | 4.51 / 4.76 |
-| 16 boxes, CI4 flipbook | 1 (1,032) | 15 | 4,853: +25 µs per draw against the plain CI4 boxes (a scroll's cost) | 6.48 |
+| 16 boxes RGBA16 / CI4 / CI8 | 1 (2,048 / 544 / 1,536) | 15 | 2,367 / 2,411 / 2,401 | 3.43 / 3.40 / 3.43 |
+| 16 boxes I4 / I8 / IA4 / IA8 / IA16 | 1 (512 / 1,024 / 512 / 1,024 / 2,048) | 15 | 2,365–2,373 | 3.37–3.39 |
+| 16 boxes RGBA32 32×32 / 16×16 | 1 (4,096 / 1,024): resident across the draws (before X1, one load per draw) | 15 | 2,439 / 2,447 | 3.45 / 3.47 |
+| 16 boxes I8 / IA8 translucent | 1 | 15 | 2,557 / 2,584 | 3.62 / 3.65 |
+| 16 boxes of four formats (I4, IA8, CI4, RGBA32 16×16), grouped | 4 (3,104): all four resident together | 12 | 2,692 | 3.76 |
+| 32 billboards IA4 / I4 | 1 | 31 | 2,352 / 2,335 for the billboards (73 µs each) | 3.41 / 3.42 |
+| 64 particles I8 smoke / I4 glow | 1 | | 1,489 / 1,478 for the particles | 2.69 / 2.82 |
+| 16 boxes, CI4 flipbook | 1 (1,032) | 15 | 2,701: +18 µs per draw against the plain CI4 boxes (a scroll's cost) | 3.76 |
+
+**A format costs what its bytes cost to load, once**: the eight formats' box steps lie within 0.08 ms of each other (3.37 to 3.45 ms), because each texture is loaded once a frame and re-pointed fifteen times. RGBA32 costs 5 µs more per draw (its two tiles), a translucent draw 10 to 13 µs more (the cold mode helper).
 
 Palette operations, 16 CI4 boxes over k textures (each its own slot and palette; the palette time is the operations with `texture_palette_update()`, measured in the update):
 
 | Step | k | Palettes written / frame | Palette µs / frame | CPU ms |
 |---|---|---|---|---|
-| cycle (an entry a frame) | 1 / 4 / 16 | 1 / 4 / 16 | 66 / 111 / 328 | 6.11 / 7.07 / 8.95 |
-| swap of two team colours, every frame | 1 / 4 / 16 | 1 / 4 / 16 | 45 / 89 / 265 | 6.10 / 7.05 / 8.88 |
-| tint, every frame | 16 | 16 | 502 | 9.12 |
-| CI8 cycle of 256 entries | 1 / 4 | 1 / 4 | 149 / 480 | 6.21 / 8.76 |
-| attached, still (the due checks) | 16 | 0 | 66 | 8.67 |
-| no palette work (the reference) | 16 | 0 | 22 (the measurement itself) | 8.72 |
+| cycle (an entry a frame) | 1 / 4 / 16 | 1 / 4 / 16 | 39 / 75 / 226 | 3.49 / 4.20 / 5.33 |
+| swap of two team colours, every frame | 1 / 4 / 16 | 1 / 4 / 16 | 34 / 55 / 149 | 3.49 / 4.18 / 5.23 |
+| tint, every frame | 16 | 16 | 322 | 5.40 |
+| CI8 cycle of 256 entries | 1 / 4 | 1 / 4 | 82 / 263 | 3.55 / 5.30 |
+| attached, still (the due checks) | 16 | 0 | 32 | 5.11 |
+| no palette work (the reference) | 16 | 0 | 9 (the measurement itself) | 5.15 |
 
-So, in ares: a written CI4 palette costs 15–30 µs (a swap the least, a tint the most: a 5-bit lerp per entry), a 256-entry CI8 one about 130 µs, an animated slot that did not change about 3 µs. Against the frame budgets (16.7 ms at 60 FPS, 13.3 ms by the engine's 80 % rule; 33.3 and 26.7 ms at 30 FPS): sixteen palettes changed every frame are 2–4 % of the 60 FPS budget, one CI8 cycle about 1 %. The loads they cause are a texture's (the changed slot loads texels and palette at its next bind): in these steps every frame starts with an empty TMEM anyway (the status line), so there are none extra. The k = 16 steps load 16 textures a frame because 16 distinct CI4 textures do not fit (4 do); the CI8 step with 4 textures loads at every one of its 16 draws (24.6 KB a frame): two CI8 palettes never stay resident together, so draw CI8 textures grouped (`texture_order_table()`).
+So, on the console: **a written CI4 palette costs 9 to 20 µs** (a swap 9, a cycle 14, a tint 20: a 5-bit lerp per entry), **a 256-entry CI8 one 64 to 73 µs**, an animated slot that did not change 1.4 µs. Against the frame budgets (16.7 ms at 60 FPS, 13.3 ms by the engine's 80 % rule; 33.3 and 26.7 ms at 30 FPS): sixteen palettes changed every frame are 1.1 to 2.4 % of the 60 FPS budget (half that at 30 FPS), one CI8 cycle 0.5 %. The loads they cause are a texture's (the changed slot loads texels and palette at its next bind): in these steps every frame starts with an empty TMEM anyway (the status line), so there are none extra. The k = 16 steps load 16 textures a frame because 16 distinct CI4 textures do not fit (4 do), which is why their CPU time is 1.7 ms over the k = 1 steps with or without palette work; the CI8 step with 4 textures loads at every one of its 16 draws (24.6 KB a frame): two CI8 palettes never stay resident together, so draw CI8 textures grouped (`texture_order_table()`).
+
+With the frame queue off (`BENCH_FORMATS_GROUPS=8`) the palettes are written in place and the step's own check reads `written=1588,rewrites=0,early=0`: no queued frame saw a palette before its time.
 
 ### Bench = TMEM
 

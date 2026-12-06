@@ -2185,3 +2185,126 @@ Lanterns of 72 triangles in a grid; the camera sees 64 of 64 and 207 of 256 (49 
 | The demo with the whole module linked (the keep twin) | 980.0 KB | 9.1 KB: 3.1 fixed + 6.0 marked, 1,308 bytes of room; choosing loops 1.2 KB on the fixed part's colours |
 | `examples/t3d` | 644.0 KB | 8.5 KB, 1,912 bytes of room |
 | `examples/lighting` | 636.0 KB | 7.2 KB, 3,304 bytes of room |
+
+## Phase 4 · X1, M1 and H1: texture formats and palettes, materials on Tiny3D, terrain (2026-12-06)
+
+Analogue 3D, 3Dos 1.7.0, Unleashed+ overclock; debug builds. The anchor is `main` at `e37c0d6` (T5a and L1, the section above), built for each sitting. The tree under test is `wave/10`: X1 (texture formats, palette operations, flipbook materials), M1 (every material class on Tiny3D) and H1 (height fields and the walker). Three unattended chains in one day: the first found two regressions, both fixed by their stages' developers; H1 ran its own; the last (`f62ec49`, 22 ROMs with seven anchors, then seven more for one question) is the record: `docs/benchmarks/2026-12-06-p4-x1-m1-h1-*`.
+
+### What the tree changed in what was there before
+
+| Compared in the last sitting | Result |
+|---|---|
+| anchor → this tree, `BENCH_KIND="ALL AUDIO UI"`, 52 steps | 0 regressions: −3.1 to +0.1 % (the text-heavy UI steps 1.4 to 3.1 % faster, the band of unpinned text code); 64 pillars 14.69 ms in both; 0 frames late, 0 torn, 0 audio gaps |
+| anchor → this tree's build with Tiny3D, the same 52 steps | 0 regressions: −0.5 to +1.2 % |
+| anchor → this tree, `BENCH_KIND="TMEM ALPHA SPRITES MATERIAL"`, 73 steps | 0 regressions: −4.3 to +0.6 % |
+| the Showcase tour, ten views | 60.0 FPS in every view of both; CPU within 0.04 ms (8.11 to 11.13 ms) |
+| Bench = T3D, 48 steps | 0 regressions: −3.2 to +2.2 % (step 18064, 64 pillars: 1.92 → 1.91 ms) |
+| Bench = T3D's instance group, 10 steps | the eight grouped steps within 2.1 %; the two in table order 3.29 → 3.42 ms (64 instances, +4.0 %) and 7.12 → 7.59 ms (256, +6.6 %, over the gate): see "Found in the last sitting" below |
+| the valley, eleven views (`make T3D=1 VALLEY=1`) | the same parts and triangles; 60.0 FPS, 0 late; CPU within 0.01 ms (1.28 to 2.31 ms); RSP span within 0.01 ms in ten views (the overlook 11.98 ms in both), the relic view 9.47 → 9.40; RDP time equal |
+| the lighting example's tour | RSP span equal (8 figures 9.78 ms, 32 figures 18.36 ms); a probe sample 47.5 against 51.5 µs per figure |
+
+The golden RDP capture of Bench = Mesh was taken in ares for X1's branch: 24 of 24 hashes.
+
+### Found in the first sitting, and fixed
+
+**A static billboard cost 8 µs more** (32 billboards of a sheet that fits TMEM: 70.4 → 78.8 µs each; 64: 67.0 → 75.2). X1 changes no pinned code, and its new cold code moved two small cold functions that a billboard asks per draw, `texture_slot_loaded()` and `texture_slot_size()`, from I-cache lines the draw never runs onto lines of `fill_records()` and `mesh_draw()`, which the same draw runs next. `LAYOUT_PAD` builds of 448, 1,024 and 2,304 bytes all measured the same 8 µs: the mesh phase spans 5 KB of colours, and a pad smaller than the phase a cold function lies on moves it along the phase, not off it. The fix makes the two queries inline reads of the slot table (`src/render/texture_slot.h`). After it: 70.7 and 66.8 µs against the anchor's 69.9 and 66.4.
+
+**A material change on the Tiny3D path cost 25 to 30 µs more of RSP time.** M1's review round had wrapped Tiny3D's material in rdpq's mode freeze on both sides, so a material block changed between the two RSP overlays six times instead of twice, and each change loads the other overlay's code (TINY3D_FINDINGS). It showed where materials change most: 64 instances drawn in table order 52.9 → 43.5 FPS, the valley's RSP span +0.18 to +0.28 ms a view. The fix records a plain material's block word for word as before M1 and puts one freeze ahead of Tiny3D's material only where a material needs it; debug builds log each block (`MODEL_BLOCK,<file>,<material>,words=,frozen=`). After it the span is the anchor's in every row above (64 in table order 18.85 ms in both).
+
+Both were found by pairing each ROM with an anchor of the same sitting, and neither showed in ares.
+
+### Found in the last sitting: draws in table order move with the heap
+
+One step stayed over the gate: 256 instances of four kinds, one draw per instance (207 in view), 7.12 → 7.59 ms of CPU (+6.6 %), with the RSP span equal (58.95 and 58.96 ms). The code it runs is the model block, at the same colours in both builds. The same two ROMs built with the heap moved (`HEAP_PAD`, identical code):
+
+| 207 draws in table order, CPU ms | heap as built | +1,040 | +2,064 | +4,112 |
+|---|---|---|---|---|
+| the anchor | 7.12 | 6.92 | – | 7.37 |
+| this tree | 7.59 | 7.22 | 7.37 | 7.35 |
+| 64 draws: the anchor / this tree | 3.28 / 3.42 | 3.20 / 3.28 | – / 3.33 | 3.36 / 3.32 |
+
+Each tree moves by 0.4 ms (±3 %, about 1 µs per draw) with where the heap lies, and the two ranges overlap. A draw in table order reads its model's records (parts, materials, blocks), four models in turn, from wherever the allocator put them; which of those lines share a D-cache colour with the stack or with each other is the heap's layout, which a game's load order decides. It is not a cost of M1. The grouped draws, which read each model's records once a frame, do not move (2.00 ms for 64 of four kinds in every one of these builds). Table order remains the expensive way; its figure is now given as a range.
+
+### X1: texel formats, palettes, flipbooks (`make BENCH=1 BENCH_KIND=FORMATS`)
+
+Every one of the 29 steps at 60.0 FPS, 0 late. Uploads, hits and palette counts as in ares.
+
+| 16 boxes of one 32×32 texture | TMEM bytes | Fit at once | Upload bytes / frame | CPU ms |
+|---|---|---|---|---|
+| RGBA16 | 2,048 | 2 | 2,048 | 3.43 |
+| CI4 (with its palette) | 640 | 4 | 544 | 3.40 |
+| CI8 (with its palette) | 3,072 | 1 | 1,536 | 3.43 |
+| I4 / IA4 | 512 | 8 | 512 | 3.37 / 3.38 |
+| I8 / IA8 | 1,024 | 4 | 1,024 | 3.38 |
+| IA16 | 2,048 | 2 | 2,048 | 3.39 |
+| RGBA32 32×32 / 16×16 | 4,096 / 1,024 | 1 / 4 | 4,096 / 1,024 | 3.45 / 3.47 |
+
+- **A format costs its upload, once a frame**: one upload and fifteen hits in every row, RGBA32 included (before X1 it loaded at every draw). Per draw RGBA32 is 5 µs dearer (two tiles).
+- Four formats in one frame, grouped (I4, IA8, CI4, RGBA32 16×16): 4 uploads, 12 hits, 3.76 ms: all four resident together.
+- Billboards of IA4 or I4: 73 µs each; 64 textured particles of I8 or I4: 23 µs each; a flipbook material: +18 µs per draw (a scroll's cost).
+
+| Palette work, 16 CI4 boxes over k textures | k = 1 | 4 | 16 |
+|---|---|---|---|
+| cycle, an entry a frame: palette µs a frame | 39 | 75 | 226 |
+| swap of two colours every frame | 34 | 55 | 149 |
+| tint every frame | | | 322 |
+| CI8 cycle of 256 entries | 82 | 263 | |
+| attached and still / no palette work | | | 32 / 9 |
+
+- **A written CI4 palette is 9 to 20 µs** (swap, cycle, tint), a 256-entry CI8 one 64 to 73 µs, an animated slot that did not change 1.4 µs. Sixteen palettes changed every frame: 0.14 to 0.31 ms, 1.1 to 2.4 % of a 60 FPS frame's 13.3 ms.
+- With the frame queue off (`BENCH_FORMATS_GROUPS=8`): `written=1588,rewrites=0,early=0`; no `TEXPAL` line in either run.
+
+### M1: a screen of each material class (`make GAME=examples/materials TOUR=1`)
+
+![The material gallery on the console: fifteen objects, one per class](images/m1-gallery-a3d.png)
+
+Four full-screen layers of a class, 240 frames; the RDP column is per screen. The tour ran to `MATERIALS,END,shots=41,measured=24`; the RDP validator over the gallery and every layer, fogged and unfogged: 0 errors; the mipmap and 2-cycle pairs that asserted on the RSP before M1's fix (`MATERIALS_PAIRS`): drawn; Reset Soak `delta=0`. One picture of 41 (`fog_pairs`) was lost on the way to the PC while the validator filled the log.
+
+| Class | RDP ms per screen | RSP span ms (four layers) |
+|---|---|---|
+| cut-out | 1.47 | 3.56 |
+| opaque, vertex colour, decal, environment map, cel, scroll, tint | 1.85–1.87 | 4.29–4.37 |
+| translucent, additive | 2.44 / 2.45 | 5.48 / 5.50 |
+| detail, blend by vertex alpha, blend by vertex colour, mip levels | 2.60–2.61 | 5.79–5.87 |
+| fogged: opaque / 2-cycle classes | 1.86 / 2.60–2.61 | 4.35 / 5.80–5.87 |
+| fogged: translucent | 3.19 | 6.97 |
+| an outline around a screen-sized sphere of 360 triangles | +2.69 | +3.2 per sphere (four: 48.6 FPS) |
+
+- CPU: 0.61 to 0.66 ms for the four draws of any class (the empty frame 0.41).
+- Screens that fill a frame's 80 % alone, at 60 / 30 FPS (13.3 / 26.7 ms): cut-out 9.0 / 18.1, 1-cycle 7.1 / 14.3, blended 5.4 / 10.9, 2-cycle 5.1 / 10.2, fogged translucent 4.1 / 8.3. MATERIALS.md, "Choosing", works an example on the valley.
+
+### H1: terrain (`make BENCH=1 BENCH_KIND=TERRAIN`, `make GAME=examples/terrain TOUR=1`)
+
+![The terrain example on the console: the field's grid around the walker](images/terrain-example-grid-a3d.png)
+
+The valley's field: 97 × 105 heights, 81 posts and 4 boxes, 22,128 bytes, loaded in 9.7 ms. Two builds (H1's own sitting / the last):
+
+| Operation | µs each |
+|---|---|
+| height | 2.88 / 2.88 |
+| sample (height, normal, slope) | 4.05 / 4.05 |
+| ray straight down, with the 85 solids | 29.0 / 27.3 |
+| the same through `collision_raycast()` | 34.0 / 36.9 |
+| slanted ray of 256 / 1,024 / 4,096 units | 41.2 / 64.8 / 93.6 and 40.7 / 64.5 / 94.0 |
+| sphere against the ground | 19.3 / 19.3 |
+| a walker's step among the 85 solids | 80.9 / 77.5 |
+
+- One walker and a dozen bodies' ground rays: under 0.5 ms a frame. A hundred long rays: 9.4 ms, a third of a 30 FPS frame's budget.
+- The example's tour: `TERRAIN,END,checks=14,failed=0` (the walk's legs, the ball at rest, the camera kept out of the hills), Reset Soak `delta=0`, the validator 0 errors.
+- **The valley walks on the field**: `VALLEY_WALK,END,4195,46.367,12.889,16.033`, the figures of ares to the last digit; `VALLEY_SWITCH,END,18` with the heap repeating (1,168,864 bytes in the valley: 22,192 more than the anchor, the field now on the heap while the scene runs instead of in static data).
+
+### The tours
+
+- **The Tiny3D example**: `T3D_EXAMPLE,END`; both Reset Soaks `delta=0`; the forced shortfall `T3D_SHORT ... dropped=22 ... ok=1`; 60.0 FPS and 2.80 ms of CPU at its end.
+- **The lighting example**: `LIGHTING,END`; 13 loads and frees `heap_delta=0`; Reset Soak `delta=0`, then `delta=8` once (the allocator settling, as before).
+- **The demo's tour**: the Dialog Soak `opens=60`, Reset Soak `delta=0`, the Menu Sweep `items=35,options=157`, the heap's peak 1,253,688 bytes (1,224 of the budget's 1,536 KB).
+
+### What the tree costs
+
+| Build | Static RAM |
+|---|---|
+| The plain demo | 868.0 KB |
+| The demo with the whole module linked (the keep twin) | 980.0 of 1,024 KB; the model block 9.0 KB with 1,456 bytes of room |
+| `examples/minimal` | 596.0 KB |
+| `examples/t3d` | 652.0 KB |
+| `examples/lighting` / `examples/materials` / `examples/terrain` | 636.0 / 596.0 / 636.0 KB |

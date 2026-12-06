@@ -1,0 +1,277 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+Tiny3D materials
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03202,0x200,0x00200,1
+Audio: off (EngineConfig.audio): no mixer, every snd_* call is silent
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_scroll,words=55,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_opaque,words=55,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_additive,words=60,frozen=1
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_mipmap,words=82,frozen=1
+model_load: rom:/models/gallery.t3dm: material m_blend_alpha depends on the shade alpha (vertex alpha), which a fogged pass gives the fog: it is drawn without fog there (docs/MATERIALS.md; logged once)
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_blend_alpha,words=76,frozen=1
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_cel,words=54,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_decal,words=55,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_cutout,words=55,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_blend_color,words=69,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_decal_base,words=55,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_floor,words=55,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_detail,words=67,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_envmap,words=52,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_mipmap_off,words=52,frozen=0
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_translucent,words=44,frozen=1
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_tint,words=39,frozen=1
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_outline,words=39,frozen=1
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_vcol,words=39,frozen=1
+MODEL_BLOCK,rom:/models/gallery.t3dm,m_dark,words=39,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_scroll,words=55,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_additive,words=60,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_blend_alpha,words=76,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_cel,words=54,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_decal,words=55,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_cutout,words=55,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_blend_color,words=69,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_decal_base,words=55,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_detail,words=67,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_mipmap,words=82,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_envmap,words=52,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_mipmap_off,words=52,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_opaque,words=55,frozen=0
+MODEL_BLOCK,rom:/models/layers.t3dm,m_translucent,words=44,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_solid2,words=40,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_tint,words=39,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_vcol,words=39,frozen=1
+MODEL_BLOCK,rom:/models/layers.t3dm,m_outline,words=39,frozen=1
+Scene loaded: Materials (0 objects)
+SCENE,switch,Materials,cleanup_us=0,release_us=89,init_us=109676,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 10:29:05]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,63,16.14,13.56,0.15,1.52,0.01,2.59
+BOOT,1,61,16.67,14.12,0.15,1.51,0.01,4.34
+BOOT,2,60,16.67,14.12,0.15,1.52,0.01,4.58
+MATERIALS,start,classes=15,measures=24,heap=909264
+MATERIALS_VALIDATOR,on
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+BOOT,3,45,23.31,16.17,0.14,1.43,0.01,4.74
+MATERIALS_PAIRS,pairs,fog=0,layers=3,draws=3,tris=42
+SHOT,pairs,320,240
+Wrote 320x240 pixels to [screenshot-261206062802.920842300.png]
+MATERIALS_SHOT,pairs,t=5.5
+BOOT,4,16,67.99,61.82,0.02,0.51,0.01,21.01
+BOOT,5,15,70.94,66.46,0.04,2.23,0.01,36.80
+BOOT,6,9,113.71,92.79,0.03,10.47,0.01,41.06
+Error: Invalid header datatype for screenshot metadata
+MATERIALS_SHOT,fog_pairs,t=8.3
+BOOT,7,9,113.91,84.43,0.02,3.32,0.01,42.49
+BOOT,8,11,95.36,83.09,1.07,0.44,0.01,40.41
+BOOT,9,15,66.70,65.35,0.02,0.51,0.01,46.25
+MATERIALS_PAIRS,batch,fog=0,layers=3,draws=1,tris=1170
+SHOT,batch,320,240
+Wrote 320x240 pixels to [screenshot-261206062808.218061600.png]
+MATERIALS_SHOT,batch,t=10.8
+BOOT,10,15,68.89,62.96,0.02,0.50,0.01,54.10
+BOOT,11,14,72.62,71.17,0.02,0.50,0.01,57.94
+MATERIALS_PAIRS,batch,fog=1,layers=3,draws=1,tris=1170
+SHOT,fog_batch,320,240
+Wrote 320x240 pixels to [screenshot-261206062810.357268400.png]
+MATERIALS_SHOT,fog_batch,t=12.9
+MATERIALS_VALIDATOR,off
+[debug] RDP validator stopped
+BOOT,12,15,66.69,58.57,0.04,0.66,0.01,59.73
+SHOT,gallery,320,240
+Wrote 320x240 pixels to [screenshot-261206062812.148121600.png]
+MATERIALS_SHOT,gallery,t=14.7
+BOOT,13,57,17.80,14.72,0.11,1.02,0.01,27.94
+BOOT,14,61,16.43,14.45,0.11,1.07,0.01,7.32
+SHOT,opaque,320,240
+Wrote 320x240 pixels to [screenshot-261206062813.697703700.png]
+MATERIALS_SHOT,opaque,t=16.2
+BOOT,15,58,17.53,14.39,0.11,1.12,0.01,3.22
+BOOT,16,60,16.67,14.64,0.11,1.12,0.01,2.49
+SHOT,vcol,320,240
+Wrote 320x240 pixels to [screenshot-261206062815.247450800.png]
+MATERIALS_SHOT,vcol,t=17.8
+BOOT,17,58,17.53,14.38,0.11,1.12,0.01,2.36
+SHOT,cutout,320,240
+Wrote 320x240 pixels to [screenshot-261206062816.797728400.png]
+MATERIALS_SHOT,cutout,t=19.3
+BOOT,18,58,17.53,14.39,0.11,1.12,0.01,2.43
+BOOT,19,60,16.67,14.64,0.11,1.12,0.01,2.56
+SHOT,decal,320,240
+Wrote 320x240 pixels to [screenshot-261206062818.347723000.png]
+MATERIALS_SHOT,decal,t=20.9
+SHOT,translucent,320,240
+Wrote 320x240 pixels to [screenshot-261206062819.897541400.png]
+MATERIALS_SHOT,translucent,t=22.4
+SHOT,additive,320,240
+Wrote 320x240 pixels to [screenshot-261206062821.445315900.png]
+MATERIALS_SHOT,additive,t=24.0
+SHOT,detail,320,240
+Wrote 320x240 pixels to [screenshot-261206062822.997989200.png]
+MATERIALS_SHOT,detail,t=25.5
+SHOT,blend_alpha,320,240
+Wrote 320x240 pixels to [screenshot-261206062824.548061300.png]
+MATERIALS_SHOT,blend_alpha,t=27.1
+SHOT,blend_color,320,240
+Wrote 320x240 pixels to [screenshot-261206062826.098553300.png]
+MATERIALS_SHOT,blend_color,t=28.6
+SHOT,mipmap,320,240
+Wrote 320x240 pixels to [screenshot-261206062827.647077700.png]
+MATERIALS_SHOT,mipmap,t=30.2
+SHOT,envmap,320,240
+Wrote 320x240 pixels to [screenshot-261206062829.197995400.png]
+MATERIALS_SHOT,envmap,t=31.7
+SHOT,cel,320,240
+Wrote 320x240 pixels to [screenshot-261206062830.748165100.png]
+MATERIALS_SHOT,cel,t=33.3
+SHOT,outline,320,240
+Wrote 320x240 pixels to [screenshot-261206062832.297015400.png]
+MATERIALS_SHOT,outline,t=34.8
+SHOT,scroll,320,240
+Wrote 320x240 pixels to [screenshot-261206062833.848378300.png]
+MATERIALS_SHOT,scroll,t=36.4
+SHOT,tint,320,240
+Wrote 320x240 pixels to [screenshot-261206062835.399029300.png]
+MATERIALS_SHOT,tint,t=37.9
+SHOT,fog_blend_alpha,320,240
+Wrote 320x240 pixels to [screenshot-261206062836.948171700.png]
+MATERIALS_SHOT,fog_blend_alpha,t=39.5
+SHOT,fog_blend_color,320,240
+Wrote 320x240 pixels to [screenshot-261206062838.498040400.png]
+MATERIALS_SHOT,fog_blend_color,t=41.0
+SHOT,fog_detail,320,240
+Wrote 320x240 pixels to [screenshot-261206062840.048182000.png]
+MATERIALS_SHOT,fog_detail,t=42.6
+SHOT,fog_translucent,320,240
+Wrote 320x240 pixels to [screenshot-261206062841.597316400.png]
+MATERIALS_SHOT,fog_translucent,t=44.1
+MATERIALS_VALIDATOR,on
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+MATERIALS_VALIDATOR,gallery,fog=0
+MATERIALS_VALIDATOR,gallery,fog=1
+MATERIALS_VALIDATOR,layers,fog=0
+MATERIALS_VALIDATOR,layers,fog=1
+MATERIALS_VALIDATOR,off
+MATERIAL_HDR,class,layers,fog,cpu_avg_ms,cpu_p99_ms,span_avg_ms,span_p99_ms,rdp_avg_ms,rdp_p99_ms,rdp_per_layer_ms,fps,late,tris,verts
+[debug] RDP validator stopped
+MATERIAL,none,0,0,0.41,2.50,0.43,0.44,0.19,0.23,-1.00,60.0,0,0,0
+SHOT,layer_opaque,320,240
+Wrote 320x240 pixels to [screenshot-261206062855.648869700.png]
+MATERIALS_SHOT,layer_opaque,t=58.2
+MATERIAL,opaque,4,0,0.63,3.02,4.34,4.41,7.64,7.69,1.86,60.0,0,8,16
+SHOT,layer_vcol,320,240
+Wrote 320x240 pixels to [screenshot-261206062900.198751700.png]
+MATERIALS_SHOT,layer_vcol,t=62.7
+MATERIAL,vcol,4,0,0.63,2.98,4.29,4.35,7.59,7.64,1.85,60.0,0,8,16
+SHOT,layer_cutout,320,240
+Wrote 320x240 pixels to [screenshot-261206062904.749221900.png]
+MATERIALS_SHOT,layer_cutout,t=67.3
+MATERIAL,cutout,4,0,0.63,3.02,3.56,3.63,6.06,6.12,1.47,60.0,0,8,16
+SHOT,layer_decal,320,240
+Wrote 320x240 pixels to [screenshot-261206062909.299357400.png]
+MATERIALS_SHOT,layer_decal,t=71.8
+MATERIAL,decal,4,0,0.66,3.06,11.80,11.86,15.10,15.15,3.73,60.0,0,16,32
+SHOT,layer_translucent,320,240
+Wrote 320x240 pixels to [screenshot-261206062913.848168000.png]
+MATERIALS_SHOT,layer_translucent,t=76.4
+MATERIAL,translucent,4,0,0.62,2.90,5.48,5.55,9.96,10.02,2.44,60.0,0,8,16
+SHOT,layer_additive,320,240
+Wrote 320x240 pixels to [screenshot-261206062918.398172900.png]
+MATERIALS_SHOT,layer_additive,t=80.9
+MATERIAL,additive,4,0,0.63,2.92,5.50,5.58,9.98,10.04,2.45,60.0,0,8,16
+SHOT,layer_detail,320,240
+Wrote 320x240 pixels to [screenshot-261206062922.949287500.png]
+MATERIALS_SHOT,layer_detail,t=85.5
+MATERIAL,detail,4,0,0.63,3.00,5.87,5.92,10.62,10.66,2.61,60.0,0,8,16
+SHOT,layer_blend_alpha,320,240
+Wrote 320x240 pixels to [screenshot-261206062927.499487700.png]
+MATERIALS_SHOT,layer_blend_alpha,t=90.0
+MATERIAL,blend_alpha,4,0,0.63,2.97,5.79,5.84,10.61,10.66,2.60,60.0,0,8,16
+SHOT,layer_blend_color,320,240
+Wrote 320x240 pixels to [screenshot-261206062932.050084100.png]
+MATERIALS_SHOT,layer_blend_color,t=94.6
+MATERIAL,blend_color,4,0,0.61,2.99,5.87,5.92,10.64,10.69,2.61,60.0,0,8,16
+SHOT,layer_mipmap,320,240
+Wrote 320x240 pixels to [screenshot-261206062936.599896500.png]
+MATERIALS_SHOT,layer_mipmap,t=99.1
+MATERIAL,mipmap,4,0,0.63,2.96,5.82,5.88,10.59,10.63,2.60,60.0,0,8,16
+SHOT,layer_mipmap_off,320,240
+Wrote 320x240 pixels to [screenshot-261206062941.150548500.png]
+MATERIALS_SHOT,layer_mipmap_off,t=103.7
+MATERIAL,mipmap_off,4,0,0.63,3.02,4.36,4.42,7.66,7.72,1.87,60.0,0,8,16
+SHOT,layer_envmap,320,240
+Wrote 320x240 pixels to [screenshot-261206062945.700702000.png]
+MATERIALS_SHOT,layer_envmap,t=108.2
+MATERIAL,envmap,4,0,0.63,3.02,4.36,4.42,7.66,7.71,1.87,60.0,0,8,16
+SHOT,layer_cel,320,240
+Wrote 320x240 pixels to [screenshot-261206062950.250632200.png]
+MATERIALS_SHOT,layer_cel,t=112.8
+MATERIAL,cel,4,0,0.63,2.99,4.37,4.43,7.63,7.68,1.86,60.0,0,8,16
+SHOT,layer_scroll,320,240
+Wrote 320x240 pixels to [screenshot-261206062954.800512300.png]
+MATERIALS_SHOT,layer_scroll,t=117.3
+MATERIAL,scroll,4,0,0.64,3.04,4.35,4.41,7.64,7.69,1.86,60.0,0,8,16
+SHOT,layer_tint,320,240
+Wrote 320x240 pixels to [screenshot-261206062959.350630900.png]
+MATERIALS_SHOT,layer_tint,t=121.9
+MATERIAL,tint,4,0,0.64,3.01,4.35,4.41,7.63,7.68,1.86,60.0,0,8,16
+SHOT,layer_outline_off,320,240
+Wrote 320x240 pixels to [screenshot-261206063003.898949400.png]
+MATERIALS_SHOT,layer_outline_off,t=126.4
+MATERIAL,outline_off,4,0,0.63,2.90,7.75,7.80,9.36,9.40,2.29,60.0,0,1440,1144
+SHOT,layer_outline,320,240
+Wrote 320x240 pixels to [screenshot-261206063008.450988900.png]
+MATERIALS_SHOT,layer_outline,t=131.0
+MATERIAL,outline,4,0,0.66,2.73,20.48,20.59,20.13,32.99,4.98,48.6,56,2880,2288
+MATERIAL,none,0,1,0.41,2.50,0.43,0.44,0.19,0.23,-1.00,60.0,0,0,0
+MATERIAL,opaque,4,1,0.64,3.03,4.35,4.41,7.64,7.69,1.86,60.0,0,8,16
+MATERIAL,detail,4,1,0.64,3.02,5.87,5.92,10.62,10.66,2.61,60.0,0,8,16
+MATERIAL,blend_alpha,4,1,0.65,3.00,5.80,5.85,10.61,10.65,2.60,60.0,0,8,16
+MATERIAL,translucent,4,1,0.64,3.04,6.97,7.04,12.95,13.00,3.19,60.0,0,8,16
+MATERIAL,mipmap,4,1,0.64,2.98,5.82,5.88,10.59,10.64,2.60,60.0,0,8,16
+SOAK,start,resets=10
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1468,release_us=0,init_us=46972,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1448,release_us=0,init_us=46622,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1376,release_us=0,init_us=46736,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1374,release_us=0,init_us=46844,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1419,release_us=0,init_us=46626,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1414,release_us=0,init_us=46731,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1441,release_us=0,init_us=46741,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1398,release_us=0,init_us=46856,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1418,release_us=0,init_us=46660,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1442,release_us=0,init_us=46848,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Materials
+Scene loaded: Materials (0 objects)
+SCENE,reset,Materials,cleanup_us=1371,release_us=0,init_us=46731,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=909568,heap_after=909568,delta=0,per_reset=0
+MATERIALS,END,shots=41,measured=24,heap=909568

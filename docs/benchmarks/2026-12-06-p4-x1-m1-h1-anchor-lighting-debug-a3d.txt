@@ -1,0 +1,973 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+Lighting example
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03202,0x200,0x00200,1
+Audio: off (EngineConfig.audio): no mixer, every snd_* call is silent
+Scene loaded: Courtyard (1 objects)
+SCENE,switch,Courtyard,cleanup_us=0,release_us=93,init_us=21720,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 10:23:37]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,62,16.47,13.05,0.27,2.18,0.01,6.67
+BOOT,1,61,16.67,13.28,0.27,2.17,0.01,11.24
+BOOT,2,61,16.67,13.30,0.27,2.16,0.01,11.88
+BOOT,3,60,16.67,13.32,0.27,2.14,0.01,11.96
+BOOT,4,61,16.67,13.29,0.27,2.16,0.01,11.98
+BOOT,5,61,16.67,13.30,0.27,2.16,0.01,11.97
+BOOT,6,61,16.66,13.29,0.27,2.16,0.01,11.96
+BOOT,7,61,16.65,13.53,0.25,1.97,0.01,11.46
+BOOT,8,60,16.67,14.05,0.20,1.57,0.01,7.51
+COURT,row,t=10,fps=60.0,late=0,cpu_ms=2.60,span_ms=7.40,mode=probes,figures=1,sample_us=77,draw_us=42,probes=432,probe_bytes=3936,heap=872280
+LIGHTING_SHOT,court_walk,t=10.0
+SHOT,court_walk,320,240
+Wrote 320x240 pixels to [screenshot-261206061945.855701900.png]
+LIGHTING,probes=432,kind=1,bytes=3936,count=12x3x12
+BOOT,9,58,17.53,13.75,0.20,1.59,0.01,6.33
+BOOT,10,60,16.67,14.07,0.18,1.58,0.01,5.77
+BOOT,11,61,16.67,14.07,0.18,1.58,0.01,5.56
+LIGHTING_SHOT,court_lamp_probes,t=13.1
+SHOT,court_lamp_probes,320,240
+Wrote 320x240 pixels to [screenshot-261206061948.903842800.png]
+LIGHTING_PLACE,court_lamp_probes,figure=amb 82 67 71 key 216 141 101 dir -3 +94 -35,orb=amb 78 64 69 key 215 136 90 dir -33 +94 -10
+BOOT,12,57,17.54,13.79,0.18,1.59,0.01,5.53
+BOOT,13,61,16.66,14.07,0.18,1.58,0.01,5.53
+BOOT,14,61,16.66,14.13,0.11,1.59,0.01,5.53
+BOOT,15,60,16.67,14.17,0.08,1.59,0.01,5.53
+BOOT,16,60,16.67,14.17,0.08,1.59,0.01,5.53
+LIGHTING_SHOT,court_lamp_plain,t=17.6
+SHOT,court_lamp_plain,320,240
+Wrote 320x240 pixels to [screenshot-261206061953.454338800.png]
+LIGHTING_PLACE,court_lamp_plain,figure=amb 77 84 122 key 153 102 71 dir -62 +62 -47,orb=amb 77 84 122 key 153 102 71 dir -62 +62 -47
+BOOT,17,58,17.53,13.88,0.08,1.59,0.01,5.53
+BOOT,18,60,16.67,14.16,0.09,1.58,0.01,5.55
+COURT,row,t=20,fps=59.3,late=1,cpu_ms=2.37,span_ms=7.21,mode=probes,figures=1,sample_us=56,draw_us=42,probes=432,probe_bytes=3936,heap=872280
+BOOT,19,60,16.67,14.07,0.16,1.56,0.01,6.24
+LIGHTING_SHOT,court_corner_probes,t=22.2
+SHOT,court_corner_probes,320,240
+Wrote 320x240 pixels to [screenshot-261206061958.003473200.png]
+LIGHTING_PLACE,court_corner_probes,figure=amb 36 39 56 key 30 36 56 dir +14 +96 +23,orb=amb 33 36 51 key 25 29 46 dir +4 +82 +56
+LIGHTING_SHOT,court_corner_plain,t=26.7
+SHOT,court_corner_plain,320,240
+Wrote 320x240 pixels to [screenshot-261206062002.554184000.png]
+LIGHTING_PLACE,court_corner_plain,figure=amb 77 84 122 key 153 102 71 dir -62 +62 -47,orb=amb 77 84 122 key 153 102 71 dir -62 +62 -47
+COURT,row,t=30,fps=59.3,late=1,cpu_ms=2.36,span_ms=6.06,mode=probes,figures=1,sample_us=75,draw_us=42,probes=432,probe_bytes=3936,heap=872448
+LIGHTING_SHOT,court_open_probes,t=31.3
+SHOT,court_open_probes,320,240
+Wrote 320x240 pixels to [screenshot-261206062007.104326200.png]
+LIGHTING_PLACE,court_open_probes,figure=amb 44 47 67 key 174 130 124 dir -46 +82 -34,orb=amb 46 49 70 key 173 128 121 dir -47 +81 -35
+LIGHTING_SHOT,court_open_plain,t=35.8
+SHOT,court_open_plain,320,240
+Wrote 320x240 pixels to [screenshot-261206062011.654590600.png]
+LIGHTING_PLACE,court_open_plain,figure=amb 77 84 122 key 153 102 71 dir -62 +62 -47,orb=amb 77 84 122 key 153 102 71 dir -62 +62 -47
+COURT,row,t=40,fps=59.1,late=1,cpu_ms=7.30,span_ms=10.34,mode=probes,figures=1,sample_us=83,draw_us=51,probes=432,probe_bytes=3936,heap=921632
+LIGHTING_SHOT,court_probes_shown,t=41.4
+SHOT,court_probes_shown,320,240
+Wrote 320x240 pixels to [screenshot-261206062017.204390500.png]
+LIGHTING_VIEW,probes=432,heap_before=872448,heap_after=921632,bytes=49184,per_probe=113.9
+PROBE,1,mode=pass,cpu_ms=2.06,span_ms=7.29,span_max_ms=7.33,sample_us=8.0,draw_us=23.1,sample_per_figure_us=8.04,draw_per_figure_us=23.13,fps=60.0,late=0
+COURT,row,t=50,fps=60.0,late=0,cpu_ms=2.07,span_ms=7.27,mode=plain,figures=1,sample_us=8,draw_us=42,probes=432,probe_bytes=3936,heap=921632
+PROBE,1,mode=plain,cpu_ms=2.08,span_ms=7.28,span_max_ms=7.33,sample_us=8.0,draw_us=42.2,sample_per_figure_us=8.04,draw_per_figure_us=42.23,fps=60.0,late=0
+PROBE,1,mode=probes,cpu_ms=2.19,span_ms=7.28,span_max_ms=7.33,sample_us=77.2,draw_us=42.2,sample_per_figure_us=77.23,draw_per_figure_us=42.23,fps=60.0,late=0
+PROBE,8,mode=pass,cpu_ms=2.18,span_ms=9.78,span_max_ms=9.83,sample_us=48.3,draw_us=91.5,sample_per_figure_us=6.03,draw_per_figure_us=11.44,fps=60.0,late=0
+COURT,row,t=60,fps=60.2,late=0,cpu_ms=2.14,span_ms=9.82,mode=plain,figures=8,sample_us=48,draw_us=155,probes=432,probe_bytes=3936,heap=921632
+PROBE,8,mode=plain,cpu_ms=2.25,span_ms=9.82,span_max_ms=9.88,sample_us=48.3,draw_us=155.8,sample_per_figure_us=6.04,draw_per_figure_us=19.47,fps=60.0,late=0
+PROBE,8,mode=probes,cpu_ms=2.68,span_ms=9.82,span_max_ms=9.87,sample_us=412.2,draw_us=156.0,sample_per_figure_us=51.52,draw_per_figure_us=19.50,fps=60.0,late=0
+COURT,row,t=70,fps=53.8,late=12,cpu_ms=2.86,span_ms=18.31,mode=pass,figures=32,sample_us=232,draw_us=349,probes=432,probe_bytes=3936,heap=921632
+PROBE,32,mode=pass,cpu_ms=2.86,span_ms=18.36,span_max_ms=18.43,sample_us=222.5,draw_us=361.1,sample_per_figure_us=6.95,draw_per_figure_us=11.28,fps=54.0,late=20
+PROBE,32,mode=plain,cpu_ms=3.06,span_ms=18.57,span_max_ms=18.67,sample_us=219.0,draw_us=585.2,sample_per_figure_us=6.84,draw_per_figure_us=18.29,fps=53.2,late=23
+COURT,row,t=80,fps=53.1,late=21,cpu_ms=4.64,span_ms=18.56,mode=probes,figures=32,sample_us=1604,draw_us=574,probes=432,probe_bytes=3936,heap=921632
+PROBE,32,mode=probes,cpu_ms=4.65,span_ms=18.56,span_max_ms=18.62,sample_us=1613.6,draw_us=590.8,sample_per_figure_us=50.43,draw_per_figure_us=18.46,fps=53.2,late=23
+light_probe_load: rom:/probes/missing.lpb: io: an empty set
+LIGHTING_MISSING,path=rom:/probes/missing.lpb,status=io,empty=1,fallback=1
+LIGHTING_LOADS,loads=13,ok=13,set_bytes=3936,heap_before=921632,heap_after=921632,heap_delta=0
+SOAK,start,resets=10
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1496,release_us=0,init_us=20724,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1531,release_us=0,init_us=20606,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1482,release_us=0,init_us=20494,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1494,release_us=0,init_us=20603,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1508,release_us=0,init_us=20606,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1469,release_us=0,init_us=20608,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1481,release_us=0,init_us=20600,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1480,release_us=0,init_us=20605,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1523,release_us=0,init_us=20612,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1523,release_us=0,init_us=20604,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1461,release_us=0,init_us=20614,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=921896,heap_after=921904,delta=8,per_reset=0
+SOAK,start,resets=10
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1511,release_us=0,init_us=20605,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1530,release_us=0,init_us=20656,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1438,release_us=0,init_us=20603,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1428,release_us=0,init_us=20607,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1498,release_us=0,init_us=20604,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1507,release_us=0,init_us=20620,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1447,release_us=0,init_us=20608,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+COURT,row,t=90,fps=59.3,late=3,cpu_ms=3.07,span_ms=7.34,mode=probes,figures=1,sample_us=77,draw_us=42,probes=432,probe_bytes=3936,heap=921896
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1489,release_us=0,init_us=20610,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1480,release_us=0,init_us=20607,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1442,release_us=0,init_us=20606,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Courtyard
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Courtyard (1 objects)
+SCENE,reset,Courtyard,cleanup_us=1426,release_us=0,init_us=20612,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=921896,heap_after=921896,delta=0,per_reset=0
+LIGHTING_VALIDATOR,figures=8
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+[0x0] 0000000000000000    NOP
+[0xa013e200] e40e40a0030d008c    TEX_RECT         tile=3 xy=(52.00,35.00)-(57.00,40.00)
+[0xa013e208] 01e0018004000400                     st=(15.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e210] e40fc0a0030e808c    TEX_RECT         tile=3 xy=(58.00,35.00)-(63.00,40.00)
+[0xa013e218] 0000018004000400                     st=(0.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e220] e41140a001100084    TEX_RECT         tile=1 xy=(64.00,33.00)-(69.00,40.00)
+[0xa013e228] 0000000004000400                     st=(0.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e230] e41440a002130084    TEX_RECT         tile=2 xy=(76.00,33.00)-(81.00,40.00)
+[0xa013e238] 032000e004000400                     st=(25.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e240] e415c0a002148084    TEX_RECT         tile=2 xy=(82.00,33.00)-(87.00,40.00)
+[0xa013e248] 032000e004000400                     st=(25.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e250] e418c0a002178084    TEX_RECT         tile=2 xy=(94.00,33.00)-(99.00,40.00)
+[0xa013e258] 032000e004000400                     st=(25.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e260] e41a40a002190084    TEX_RECT         tile=2 xy=(100.00,33.00)-(105.00,40.00)
+[0xa013e268] 014000e004000400                     st=(10.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e270] e41d40a0021c0084    TEX_RECT         tile=2 xy=(112.00,33.00)-(117.00,40.00)
+[0xa013e278] 028000e004000400                     st=(20.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e280] e41ec0a0021d8084    TEX_RECT         tile=2 xy=(118.00,33.00)-(123.00,40.00)
+[0xa013e288] 014000e004000400                     st=(10.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e290] e421c0a002208084    TEX_RECT         tile=2 xy=(130.00,33.00)-(135.00,40.00)
+[0xa013e298] 00a0000004000400                     st=(5.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e2a0] e42340a00322008c    TEX_RECT         tile=3 xy=(136.00,35.00)-(141.00,40.00)
+[0xa013e2a8] 00a0018004000400                     st=(5.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e2b0] e424c0a80223808c    TEX_RECT         tile=2 xy=(142.00,35.00)-(147.00,42.00)
+[0xa013e2b8] 000000e004000400                     st=(0.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e2c0] e427c0a003268084    TEX_RECT         tile=3 xy=(154.00,33.00)-(159.00,40.00)
+[0xa013e2c8] 0140000004000400                     st=(10.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e2d0] e42940a002280084    TEX_RECT         tile=2 xy=(160.00,33.00)-(165.00,40.00)
+[0xa013e2d8] 000001c004000400                     st=(0.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e2e0] e42ac0a002298084    TEX_RECT         tile=2 xy=(166.00,33.00)-(171.00,40.00)
+[0xa013e2e8] 01e000e004000400                     st=(15.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e2f0] e42dc0a0032c8084    TEX_RECT         tile=3 xy=(178.00,33.00)-(183.00,40.00)
+[0xa013e2f8] 0140000004000400                     st=(10.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e300] e42f40a0032e0084    TEX_RECT         tile=3 xy=(184.00,33.00)-(189.00,40.00)
+[0xa013e308] 00a0000004000400                     st=(5.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e310] e430c0a0022f8084    TEX_RECT         tile=2 xy=(190.00,33.00)-(195.00,40.00)
+[0xa013e318] 0000000004000400                     st=(0.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e320] e433c0a003328084    TEX_RECT         tile=3 xy=(202.00,33.00)-(207.00,40.00)
+[0xa013e328] 0140000004000400                     st=(10.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e330] e43540a003340084    TEX_RECT         tile=3 xy=(208.00,33.00)-(213.00,40.00)
+[0xa013e338] 00a0000004000400                     st=(5.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e340] e436c0a002358084    TEX_RECT         tile=2 xy=(214.00,33.00)-(219.00,40.00)
+[0xa013e348] 032000e004000400                     st=(25.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e350] e439c0a001388084    TEX_RECT         tile=1 xy=(226.00,33.00)-(231.00,40.00)
+[0xa013e358] 014001c004000400                     st=(10.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e360] e43b40a0023a0084    TEX_RECT         tile=2 xy=(232.00,33.00)-(237.00,40.00)
+[0xa013e368] 0140000004000400                     st=(10.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e370] e43cc0a0033b808c    TEX_RECT         tile=3 xy=(238.00,35.00)-(243.00,40.00)
+[0xa013e378] 01e000e004000400                     st=(15.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e380] e43fc094003e8090    TEX_RECT         tile=0 xy=(250.00,36.00)-(255.00,37.00)
+[0xa013e388] 014002a004000400                     st=(10.00,21.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e390] e44140a002400084    TEX_RECT         tile=2 xy=(256.00,33.00)-(261.00,40.00)
+[0xa013e398] 032000e004000400                     st=(25.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e3a0] e442c0a002418084    TEX_RECT         tile=2 xy=(262.00,33.00)-(267.00,40.00)
+[0xa013e3a8] 0000000004000400                     st=(0.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e3b0] e445c09c03448088    TEX_RECT         tile=3 xy=(274.00,34.00)-(279.00,39.00)
+[0xa013e3b8] 0000022004000400                     st=(0.00,17.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e3c0] e44740a002460084    TEX_RECT         tile=2 xy=(280.00,33.00)-(285.00,40.00)
+[0xa013e3c8] 014000e004000400                     st=(10.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e3d0] e448c0a002478084    TEX_RECT         tile=2 xy=(286.00,33.00)-(291.00,40.00)
+[0xa013e3d8] 000001c004000400                     st=(0.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e3e0] e44bc094004a8090    TEX_RECT         tile=0 xy=(298.00,36.00)-(303.00,37.00)
+[0xa013e3e8] 014002a004000400                     st=(10.00,21.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e3f0] e44d40a0024c0084    TEX_RECT         tile=2 xy=(304.00,33.00)-(309.00,40.00)
+[0xa013e3f8] 000001c004000400                     st=(0.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013e400] e44ec0a0024d8084    TEX_RECT         tile=2 xy=(310.00,33.00)-(315.00,40.00)
+[0xa013e408] 032001c004000400                     st=(25.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 72
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 130
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 136
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 154
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 88
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 136
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 154
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 124
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 128
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 124
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 68
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 134
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 126
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 128
+VI WARNING: __vblank_interrupt outside of vblank period: 82
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 82
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 134
+VI WARNING: __vblank_interrupt outside of vblank period: 88
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 128
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 154
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 132
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+LIGHTING_VALIDATOR,probes_shown
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 128
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 130
+VI WARNING: __vblank_interrupt outside of vblank period: 130
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 128
+VI WARNING: __vblank_interrupt outside of vblank period: 240
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 208
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 136
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 72
+VI WARNING: __vblank_interrupt outside of vblank period: 82
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 124
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 192
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 166
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 242
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 208
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VI WARNING: __vblank_interrupt outside of vblank period: 246
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 248
+VI WARNING: __vblank_interrupt outside of vblank period: 88
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+,mode=probes,figures=8,sample_us=2495,draw_us=175,probes=432,probe_bytes=3936,heap=921896
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 234
+VI WARNING: __vblank_interrupt outside of vblank period: 126
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 128
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VI WARNING: __vblank_interrupt outside of vblank period: 154
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 238
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 120
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 134
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 194
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 176
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 178
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 242
+VI WARNING: __vblank_interrupt outside of vblank period: 82
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 156
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 130
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 176
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 134
+VI WARNING: __vblank_interrupt outside of vblank period: 100
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 182
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 68
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VI WARNING: __vblank_interrupt outside of vblank period: 252
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 72
+VI WARNING: __vblank_interrupt outside of vblank period: 72
+VI WARNING: __vblank_interrupt outside of vblank period: 212
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 192
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 68
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 198
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 134
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 202
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 162
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 128
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 126
+VI WARNING: __vblank_interrupt outside of vblank period: 238
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 184
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 190
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 242
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 222
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 246
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 100
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 120
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 256
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 200
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 198
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 174
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 100
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 250
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 82
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 246
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 246
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 204
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 68
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 204
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 154
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 170
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 132
+VI WARNING: __vblank_interrupt outside of vblank period: 100
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 88
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 218
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 136
+VI WARNING: __vblank_interrupt outside of vblank period: 154
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+COURT,validator,t=106,fps=18.8,late=256,cpu_ms=41.21,span_ms=53.39,mode=probes,figures=8,sample_us=430,draw_us=4550,probes=432,probe_bytes=3936,heap=921896
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+[debug] RDP validator stopped
+COURT,row,t=110,fps=50.5,late=19,cpu_ms=6.37,span_ms=10.00,mode=probes,figures=8,sample_us=411,draw_us=155,probes=432,probe_bytes=3936,heap=921896
+COURT,end,t=111,fps=60.0,late=0,cpu_ms=2.68,span_ms=9.98,mode=probes,figures=8,sample_us=411,draw_us=155,probes=432,probe_bytes=3936,heap=921896
+LIGHTING,END

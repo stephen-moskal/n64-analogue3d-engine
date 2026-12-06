@@ -1,0 +1,388 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+Terrain example
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03202,0x200,0x00200,1
+Audio: off (EngineConfig.audio): no mixer, every snd_* call is silent
+Scene loaded: Terrain (23 objects)
+SCENE,switch,Terrain,cleanup_us=0,release_us=97,init_us=12762,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 09:23:22]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+TERRAIN_META,cols=17,rows=17,spacing=64,bytes=728,posts=3,boxes=2,min=-38.0,max=517.0,heap=934720
+SHOT,terrain_start,320,240
+Wrote 320x240 pixels to [screenshot-261206063054.404418100.png]
+BOOT,0,57,17.89,5.43,0.45,10.32,0.01,4.61
+TERRAIN_WALK,15,0,-3.527,-0.683,-0.434,0x00
+TERRAIN_BALL,30,5.500,-3.000,2.221,456.9,0
+TERRAIN_WALK,30,0,-3.946,0.365,-0.171,0x00
+TERRAIN_WALK,45,0,-4.362,1.188,0.000,0x08
+TERRAIN_BALL,60,4.305,-2.798,1.935,181.9,0
+TERRAIN_WALK,60,0,-4.654,1.188,0.000,0x08
+BOOT,1,60,16.72,5.49,0.57,9.87,0.01,7.84
+TERRAIN_WALK,75,0,-4.816,1.188,0.000,0x08
+TERRAIN_BALL,90,3.007,-2.645,1.429,147.1,1
+TERRAIN_WALK,90,0,-4.902,1.188,0.000,0x08
+TERRAIN_WALK,105,0,-4.948,1.188,0.000,0x08
+TERRAIN_BALL,120,2.028,-2.575,0.973,135.2,1
+TERRAIN_WALK,120,0,-4.973,1.188,0.000,0x08
+BOOT,2,61,16.61,6.31,0.59,8.62,0.01,7.99
+TERRAIN_WALK,135,0,-4.985,1.188,0.000,0x08
+TERRAIN_BALL,150,1.127,-2.588,0.616,119.2,1
+TERRAIN_WALK,150,0,-4.992,1.188,0.000,0x08
+TERRAIN_WALK,165,0,-4.996,1.188,0.000,0x08
+TERRAIN_BALL,180,0.366,-2.655,0.404,87.7,1
+TERRAIN_WALK,180,0,-4.998,1.188,0.000,0x08
+BOOT,3,61,16.67,6.41,0.59,8.57,0.01,7.85
+TERRAIN_WALK,195,0,-4.999,1.188,0.000,0x08
+TERRAIN_LEG,0,to=-5.00/3.00,reached=0,want=0,at=-4.999/1.188/0.000,hits=0x08,want_hits=0x08,frames=197,ok=1
+TERRAIN_BALL,210,-0.254,-2.694,0.240,83.2,1
+TERRAIN_WALK,210,1,-4.022,1.154,0.000,0x00
+TERRAIN_WALK,225,1,-2.894,1.116,0.000,0x00
+TERRAIN_BALL,240,-0.882,-2.666,0.060,85.9,1
+TERRAIN_WALK,240,1,-1.766,1.077,0.000,0x00
+BOOT,4,60,16.74,5.10,0.55,9.98,0.01,8.05
+TERRAIN_WALK,255,1,-0.639,1.039,0.000,0x00
+TERRAIN_LEG,1,to=0.50/1.00,reached=1,want=1,at=0.414/1.003/0.168,hits=0x00,want_hits=0x00,frames=72,ok=1
+TERRAIN_BALL,270,-1.464,-2.561,-0.075,70.8,1
+TERRAIN_WALK,270,2,0.488,1.010,0.198,0x00
+TERRAIN_WALK,285,2,1.854,1.144,0.674,0x00
+BOOT,5,51,20.08,2.84,0.57,15.91,0.01,9.83
+TERRAIN_BALL,300,-2.082,-2.386,-0.200,54.9,1
+TERRAIN_WALK,300,2,3.039,1.102,1.037,0x08
+TERRAIN_WALK,315,2,4.395,1.146,1.528,0x00
+TERRAIN_LEG,2,to=5.50/1.50,reached=1,want=1,at=5.401/1.468/1.890,hits=0x08,want_hits=0x08,frames=57,ok=1
+SHOT,terrain_post,320,240
+Wrote 320x240 pixels to [screenshot-261206063100.373827200.png]
+TERRAIN_BALL,330,-2.444,-2.173,-0.236,30.2,1
+TERRAIN_WALK,330,3,5.259,1.975,1.813,0x00
+BOOT,6,37,27.50,4.26,0.63,19.97,0.01,11.26
+TERRAIN_WALK,345,3,4.878,3.346,1.694,0x00
+TERRAIN_BALL,360,-2.646,-1.989,-0.258,24.4,1
+TERRAIN_WALK,360,3,4.459,3.995,1.574,0x11
+TERRAIN_WALK,375,3,4.291,3.995,1.524,0x11
+BOOT,7,47,21.42,4.68,0.56,15.48,0.01,10.26
+TERRAIN_BALL,390,-2.799,-2.004,-0.268,21.4,1
+TERRAIN_WALK,390,3,4.184,3.995,1.493,0x11
+TERRAIN_WALK,405,3,4.117,3.995,1.472,0x11
+TERRAIN_BALL,420,-2.950,-1.995,-0.278,20.1,1
+TERRAIN_WALK,420,3,4.060,4.000,1.455,0x11
+TERRAIN_WALK,435,3,4.038,4.000,1.449,0x11
+BOOT,8,61,16.67,3.51,0.45,12.09,0.01,7.00
+TERRAIN_BALL,450,-3.021,-1.999,-0.280,6.8,1
+TERRAIN_WALK,450,3,4.024,4.000,1.445,0x11
+TERRAIN_WALK,465,3,4.015,4.000,1.442,0x11
+TERRAIN_BALL,480,-3.005,-1.999,-0.281,4.0,1
+TERRAIN_WALK,480,3,4.010,4.000,1.440,0x11
+TERRAIN_WALK,495,3,4.006,4.000,1.439,0x11
+BOOT,9,60,16.67,3.51,0.45,12.09,0.01,6.08
+TERRAIN_ROW,t=10,fps=50.5,late=44,cpu_ms=16.02,feet=4.00/4.00/1.44,hits=0x11,ball=1,heap=1065888
+TERRAIN_BALL,510,-3.004,-2.000,-0.281,0.4,1
+TERRAIN_WALK,510,3,4.004,4.000,1.439,0x11
+TERRAIN_LEG,3,to=4.00/6.50,reached=0,want=0,at=4.003/4.000/1.438,hits=0x11,want_hits=0x11,frames=194,ok=1
+TERRAIN_WALK,525,4,3.824,3.669,1.394,0x00
+TERRAIN_BALL,540,-2.999,-2.000,-0.281,3.5,1
+TERRAIN_WALK,540,4,3.289,2.676,1.223,0x00
+TERRAIN_WALK,555,4,2.754,1.682,0.974,0x00
+BOOT,10,60,16.71,3.76,0.43,11.83,0.01,5.99
+TERRAIN_BALL,570,-3.000,-2.000,-0.281,2.0,1
+TERRAIN_WALK,570,4,2.219,0.689,0.800,0x00
+TERRAIN_WALK,585,4,1.656,0.503,0.642,0x08
+TERRAIN_BALL,600,-3.000,-2.000,-0.281,1.3,1
+TERRAIN_WALK,600,4,1.124,-0.465,0.478,0x00
+TERRAIN_WALK,615,4,0.662,-1.494,0.228,0x00
+BOOT,11,60,16.70,1.70,0.42,13.89,0.01,6.03
+TERRAIN_BALL,630,-3.000,-2.000,-0.281,1.2,1
+TERRAIN_WALK,630,4,0.199,-2.523,0.051,0x00
+TERRAIN_WALK,645,4,-0.294,-3.621,-0.041,0x00
+TERRAIN_BALL,660,-3.000,-2.000,-0.281,1.5,1
+TERRAIN_WALK,660,4,-0.756,-4.650,-0.017,0x00
+TERRAIN_WALK,675,4,-1.218,-5.680,0.188,0x00
+TERRAIN_LEG,4,to=-1.25/-5.75,reached=1,want=1,at=-1.218/-5.680/0.188,hits=0x08,want_hits=0x00,frames=155,ok=1
+SHOT,terrain_step,320,240
+Wrote 320x240 pixels to [screenshot-261206063106.538861400.png]
+BOOT,12,57,18.02,0.59,0.39,15.17,0.01,5.85
+TERRAIN_BALL,690,-3.000,-2.000,-0.281,0.5,1
+TERRAIN_WALK,690,5,-2.644,-5.775,0.000,0x00
+TERRAIN_WALK,705,5,-3.770,-5.851,0.000,0x00
+TERRAIN_BALL,720,-3.000,-2.000,-0.281,1.9,1
+TERRAIN_WALK,720,5,-4.896,-5.926,0.000,0x00
+TERRAIN_WALK,735,5,-4.971,-5.976,0.000,0x14
+BOOT,13,61,16.63,7.33,0.39,8.17,0.01,4.36
+TERRAIN_BALL,750,-3.000,-2.000,-0.281,2.2,1
+TERRAIN_WALK,750,5,-4.971,-5.992,0.000,0x14
+TERRAIN_WALK,765,5,-4.971,-5.998,0.000,0x14
+TERRAIN_BALL,780,-3.000,-2.000,-0.281,1.7,1
+TERRAIN_WALK,780,5,-4.971,-5.999,0.000,0x14
+TERRAIN_WALK,795,5,-4.971,-6.000,0.000,0x14
+BOOT,14,61,16.67,7.54,0.39,7.75,0.01,3.40
+TERRAIN_BALL,810,-3.000,-2.000,-0.281,1.9,1
+TERRAIN_WALK,810,5,-4.971,-6.000,0.000,0x24
+TERRAIN_WALK,825,5,-4.971,-6.000,0.000,0x24
+TERRAIN_BALL,840,-3.000,-2.000,-0.281,1.7,1
+TERRAIN_WALK,840,5,-4.971,-6.000,0.000,0x24
+TERRAIN_WALK,855,5,-4.971,-6.000,0.000,0x24
+BOOT,15,61,16.67,7.56,0.36,7.76,0.01,3.26
+TERRAIN_LEG,5,to=-6.00/-6.00,reached=0,want=0,at=-4.971/-6.000/0.000,hits=0x34,want_hits=0x04,frames=185,ok=1
+TERRAIN_BALL,870,-2.999,-2.000,-0.281,2.0,1
+TERRAIN_WALK,870,6,-4.522,-5.396,0.000,0x00
+TERRAIN_WALK,885,6,-3.850,-4.490,-0.140,0x00
+TERRAIN_BALL,900,-3.000,-2.000,-0.281,3.5,1
+TERRAIN_WALK,900,6,-3.177,-3.584,-0.401,0x00
+TERRAIN_WALK,915,6,-2.504,-2.679,-0.520,0x00
+BOOT,16,60,16.67,7.28,0.37,8.01,0.01,3.51
+TERRAIN_LEG,6,to=-2.00/-2.00,reached=1,want=1,at=-2.056/-2.075/-0.530,hits=0x00,want_hits=0x00,frames=65,ok=1
+TERRAIN_BALL,930,-2.999,-2.000,-0.281,2.0,1
+TERRAIN_BALL,960,-3.000,-2.000,-0.281,1.7,1
+BOOT,17,60,16.68,6.64,0.37,8.74,0.01,4.48
+TERRAIN_BALL,990,-3.000,-2.000,-0.281,1.7,1
+TERRAIN_BALL,1020,-3.000,-2.000,-0.281,1.6,1
+BOOT,18,61,16.67,6.64,0.36,8.77,0.01,4.84
+TERRAIN_BALL,1050,-3.000,-2.000,-0.281,1.9,1
+TERRAIN_BALL,1080,-2.999,-2.000,-0.281,2.1,1
+TERRAIN_ROW,t=20,fps=60.0,late=0,cpu_ms=9.45,feet=-2.06/-2.07/-0.53,hits=0x00,ball=1,heap=1065888
+BOOT,19,61,16.70,6.63,0.36,8.77,0.01,4.89
+TERRAIN_BALL,1110,-3.000,-2.000,-0.281,1.6,1
+TERRAIN_BALL,1140,-3.000,-2.000,-0.281,0.5,1
+TERRAIN_BALL,1170,-3.001,-2.000,-0.281,2.0,1
+TERRAIN_BALL,1200,-2.998,-1.999,-0.281,1.4,1
+TERRAIN_BALL,1230,-2.999,-2.001,-0.281,1.7,1
+TERRAIN_BALL,1260,-3.000,-2.000,-0.281,4.0,1
+TERRAIN_BALL,1290,-3.000,-1.999,-0.281,1.7,1
+TERRAIN_BALL,1320,-3.000,-2.000,-0.281,1.8,1
+TERRAIN_BALL,1350,-3.000,-2.000,-0.281,1.7,1
+TERRAIN_BALL,1380,-3.001,-2.000,-0.281,0.5,1
+TERRAIN_BALL,1410,-3.000,-2.000,-0.281,2.4,1
+TERRAIN_BALL,1440,-2.998,-2.000,-0.281,1.7,1
+TERRAIN_BALL,1470,-3.000,-1.999,-0.281,1.1,1
+TERRAIN_BALL,1500,-2.999,-2.000,-0.281,1.9,1
+TERRAIN_BALL,1530,-3.000,-2.000,-0.281,2.8,1
+TERRAIN_BALL,1560,-2.999,-2.000,-0.281,1.4,1
+TERRAIN_BALL,1590,-3.000,-2.000,-0.281,1.5,1
+TERRAIN_BALL,1620,-3.000,-1.999,-0.281,1.1,1
+TERRAIN_BALL,1650,-3.001,-2.000,-0.281,1.7,1
+TERRAIN_BALL,1680,-3.000,-2.000,-0.281,1.3,1
+TERRAIN_ROW,t=30,fps=60.0,late=0,cpu_ms=9.62,feet=-2.06/-2.07/-0.53,hits=0x00,ball=1,heap=1065888
+TERRAIN_BALL,1710,-3.001,-2.001,-0.281,1.1,1
+TERRAIN_BALL,1740,-2.999,-2.000,-0.281,1.8,1
+TERRAIN_BALL,1770,-3.000,-2.000,-0.281,1.1,1
+TERRAIN_BALL,1800,-3.000,-2.000,-0.281,1.1,1
+TERRAIN_BALL,1830,-3.000,-2.000,-0.281,0.6,1
+TERRAIN_BALL,1860,-3.000,-2.000,-0.281,0.6,1
+TERRAIN_BALL,1890,-3.000,-2.000,-0.281,0.6,1
+TERRAIN_BALL,1920,-3.000,-2.000,-0.281,2.0,1
+TERRAIN_BALL,1950,-3.000,-2.000,-0.281,2.1,1
+TERRAIN_BALL,1980,-3.000,-2.000,-0.281,1.9,1
+TERRAIN_BALL,2010,-3.001,-2.000,-0.281,0.5,1
+TERRAIN_BALL,2040,-3.000,-2.000,-0.281,0.4,1
+TERRAIN_BALL,2070,-3.000,-2.000,-0.281,0.4,1
+TERRAIN_BALL,2100,-3.000,-2.000,-0.281,1.5,1
+TERRAIN_BALL,2130,-3.000,-2.000,-0.281,2.5,1
+TERRAIN_BALL,2160,-3.000,-2.000,-0.281,1.1,1
+TERRAIN_BALL,2190,-3.000,-2.000,-0.281,1.2,1
+TERRAIN_BALL,2220,-3.000,-2.000,-0.281,1.1,1
+TERRAIN_BALL,2250,-3.000,-2.000,-0.281,1.1,1
+TERRAIN_BALL,2280,-3.000,-2.000,-0.281,1.1,1
+TERRAIN_ROW,t=40,fps=60.0,late=0,cpu_ms=9.61,feet=-2.06/-2.07/-0.53,hits=0x00,ball=1,heap=1065888
+TERRAIN_BALL,2310,-3.000,-2.000,-0.281,1.1,1
+TERRAIN,ball_rest,frame=2323,x=-3.000,y=-2.000,z=-0.281,speed=0.54,in_bowl=1
+TERRAIN_BALL,2340,-3.000,-2.000,-0.281,1.1,1
+TERRAIN_BALL,2370,-2.999,-2.000,-0.281,1.3,1
+TERRAIN_BALL,2400,-3.000,-1.999,-0.281,1.0,1
+TERRAIN_BALL,2430,-3.000,-2.000,-0.281,1.0,1
+TERRAIN,ball_grounded,frames=120,ok=1
+TERRAIN_QUERY,down,hit=1,ray_y=-33.923,height=-33.923,agree=1
+TERRAIN_QUERY,across,hit=1,x=2.064,y=0.684,on_surface=1
+TERRAIN_QUERY,hole,through=1,where=1
+TERRAIN_QUERY,hud,ground -33.9 slope 0.09 cell 5,10
+TERRAIN_VALIDATOR,on
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+[0x0] 0000000000000000    NOP
+[0xa013c200] e408c0e0020780c4    TEX_RECT         tile=2 xy=(30.00,49.00)-(35.00,56.00)
+[0xa013c208] 01e0000004000400                     st=(15.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c210] e40bc0e8010a80cc    TEX_RECT         tile=1 xy=(42.00,51.00)-(47.00,58.00)
+[0xa013c218] 028001c004000400                     st=(20.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c220] e40d40e0030c00cc    TEX_RECT         tile=3 xy=(48.00,51.00)-(53.00,56.00)
+[0xa013c228] 01e000e004000400                     st=(15.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c230] e40ec0e0030d80cc    TEX_RECT         tile=3 xy=(54.00,51.00)-(59.00,56.00)
+[0xa013c238] 0280014004000400                     st=(20.00,10.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c240] e41040e0030f00cc    TEX_RECT         tile=3 xy=(60.00,51.00)-(65.00,56.00)
+[0xa013c248] 00a000e004000400                     st=(5.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c250] e411c0e0031080cc    TEX_RECT         tile=3 xy=(66.00,51.00)-(71.00,56.00)
+[0xa013c258] 0320014004000400                     st=(25.00,10.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c260] e41340e0011200c4    TEX_RECT         tile=1 xy=(72.00,49.00)-(77.00,56.00)
+[0xa013c268] 014001c004000400                     st=(10.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c270] e414c0e0031380cc    TEX_RECT         tile=3 xy=(78.00,51.00)-(83.00,56.00)
+[0xa013c278] 00a0018004000400                     st=(5.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c280] e41640e0011500c4    TEX_RECT         tile=1 xy=(84.00,49.00)-(89.00,56.00)
+[0xa013c288] 014001c004000400                     st=(10.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c290] e41940e0031800c4    TEX_RECT         tile=3 xy=(96.00,49.00)-(101.00,56.00)
+[0xa013c298] 00a0000004000400                     st=(5.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c2a0] e41ac0e0031980c4    TEX_RECT         tile=3 xy=(102.00,49.00)-(107.00,56.00)
+[0xa013c2a8] 0000000004000400                     st=(0.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[0xa013c2b0] e41c40e0031b00cc    TEX_RECT         tile=3 xy=(108.00,51.00)-(113.00,56.00)
+[0xa013c2b8] 014000e004000400                     st=(10.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+SHOT,terrain_grid,320,240
+Wrote 320x240 pixels to [screenshot-261206063138.266174100.png]
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 154
+VI WARNING: __vblank_interrupt outside of vblank period: 126
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+TERRAIN_DEBUG,lines=242
+TERRAIN_VALIDATOR,off
+[debug] RDP validator stopped
+SOAK,start,resets=10
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1508,release_us=0,init_us=11654,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1398,release_us=0,init_us=11318,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1454,release_us=0,init_us=11319,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1507,release_us=0,init_us=11314,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1425,release_us=0,init_us=11205,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1436,release_us=0,init_us=11321,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1447,release_us=0,init_us=11311,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1476,release_us=0,init_us=11202,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+TERRAIN_ROW,t=50,fps=58.1,late=9,cpu_ms=9.64,feet=-3.00/-2.00/-0.59,hits=0x00,ball=0,heap=1066152
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1501,release_us=0,init_us=11200,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1464,release_us=0,init_us=11314,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Terrain
+MESH_HEAP,blocks=20,bytes=25264,heap=39696,unpooled=61584,pages=11,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Terrain (23 objects)
+SCENE,reset,Terrain,cleanup_us=1426,release_us=0,init_us=11312,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=1066152,heap_after=1066152,delta=0,per_reset=0
+TERRAIN,END,checks=14,failed=0

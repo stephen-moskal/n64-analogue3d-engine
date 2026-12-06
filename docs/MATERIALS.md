@@ -4,7 +4,7 @@ A model drawn by Tiny3D ([MODELS.md](MODELS.md)) carries its materials from Blen
 
 **The telemetry for this page is a ROM:** `examples/materials` draws every class in a gallery, and its tour (`make GAME=examples/materials TOUR=1`) takes a picture of each and measures a screen of each on the frame's three clocks, unattended ([section 3](#3-the-example-and-its-tour)). A developer who changes a material, or wants the figures for a console of their own, runs it.
 
-**Status (M1, 2026-12-06):** every class below is enabled, checked by `tools/model_check.py` and drawn by the example; verified in ares with the RDP validator over every class, fogged and unfogged. **On the console: to be measured** (the orchestrator's sitting fills the cost rows from the tour's `MATERIAL` rows). Every picture on this page is *[ares]*: the emulator's window at twice the console's 320 × 240, from the tour's run (`MATERIALS_SHOT` rows), to be replaced by the console's.
+**Status (M1, 2026-12-06):** every class below is enabled, checked by `tools/model_check.py` and drawn by the example; verified in ares with the RDP validator over every class, fogged and unfogged, and **on the Analogue 3D 2026-12-06**: the tour ran to `MATERIALS,END` with every class pictured and measured, the validator without an error, the Reset Soak `delta=0` ([section 8](#8-costs); [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · X1, M1 and H1"). The pictures on this page are the console's, enlarged three times, from the tour's run (`MATERIALS_SHOT` rows).
 
 **Contents:** [1. The classes at a glance](#1-the-classes-at-a-glance) · [2. The API](#2-the-api) · [3. The example and its tour](#3-the-example-and-its-tour) · [4. The classes one by one](#4-the-classes-one-by-one) · [5. Fog and the blender's two cycles](#5-fog-and-the-blenders-two-cycles) · [6. Vertex alpha](#6-vertex-alpha) · [7. What cannot be combined](#7-what-cannot-be-combined) · [8. Costs](#8-costs) · [9. Troubleshooting](#9-troubleshooting)
 
@@ -105,7 +105,7 @@ libdragon make GAME=examples/materials TOUR=1   # -> materials-debug-tour.z64: p
 
 The gallery: fifteen objects on a stone floor, one per class, built by `examples/materials/assets/blender/gallery.py` from the template's materials ([BLENDER_SETUP.md](BLENDER_SETUP.md#the-template)). **L / R** (or D-Left / D-Right) step from class to class, **A** shows them all, the **stick** orbits, **C-Up / C-Down** zoom, **B** turns the scene's fog on and off. The HUD names the class, says in one line how it is made, and shows the frame's three clocks (CPU, RSP span, RDP busy: debug builds; [RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)).
 
-The tour (`examples/materials/tour.c`), under three minutes (175 s in ares, boot included, to `MATERIALS,END`):
+The tour (`examples/materials/tour.c`), under three minutes (172 s on the console, 175 s in ares, boot included, to `MATERIALS,END`):
 
 1. **the check of materials that follow each other in one draw**, with the RDP validator on: the layers model drawn as one part list (`pairs`: a 2-cycle material, then a mipmapped one, a 2-cycle one without a texture, the mipmapped one again; a material drawn without fog, then the fog's return before a textured and a mipmapped one) and as an instance table's batch (`batch`: every opaque layer, each material set once for three copies), each unfogged and fogged; a `MATERIALS_PAIRS,<name>,fog=<0|1>,layers=..,draws=..,tris=..` row and a picture each. A combination libdragon's RSP code refuses stops the tour here with its crash screen (TINY3D_FINDINGS R9);
 2. a picture of the whole gallery and of each class (`remote_screenshot()`: an SC64 sends them to the PC; a `MATERIALS_SHOT,<name>,t=<s>` row each), then four in the fog (`fog_<name>`);
@@ -130,25 +130,25 @@ Each class: what it is for, how to author it (Fast64's fields; the template's `m
 
 The baseline: one texture times the lit vertex colour, or the lit vertex colour alone. Fast64: Cycle Type **1 Cycle**, Render Mode **Opaque** in both cycles, combiner `(TEXEL0 − 0) × SHADE + 0` (or `0 + SHADE`), alpha 1; Texture 0 a PNG at the top of the assets folder with its sidecar. The template's `t3d_opaque_textured` and `t3d_opaque_vcol`.
 
-![Opaque and vertex colour](images/m1-opaque-ares.png)
+![Opaque and vertex colour](images/m1-opaque-a3d.png)
 
 ### Cut-out
 
 Foliage, grilles, fences: texels whose alpha is below a threshold are not drawn, the rest is opaque and writes Z, so a cut-out needs no sorting. Fast64: Render Mode **Cutout** in both cycles, Set Blend Color with its alpha the threshold (0.5: 127; the export script sets 0.5 when none was chosen), the alpha from Texture 0 (`0 + TEXEL0`), Cull Back off for leaves seen from both sides. The edge is hard: RDP anti-aliasing (the pass's `.antialias`) softens it at its cost. The checker warns at a threshold of 255 (only fully opaque texels).
 
-![Cut-out leaves](images/m1-cutout-ares.png)
+![Cut-out leaves](images/m1-cutout-a3d.png)
 
 ### Decal
 
 A marking, a stain, a sign lying on a surface: drawn only where its depth equals what is already there, so it never fights the surface in Z. Fast64: Render Mode **Opaque Decal** (or Transparent Decal) in both cycles; the template's `make_class_material("decal", ...)`. **It needs its surface drawn first in the frame:** the module draws a model's opaque decal parts after its other opaque parts (Tiny3D's importer orders objects by name, TINY3D_FINDINGS I10), so a decal on a surface of the same model always works; on another model, draw that model first; on the CPU path's floor it cannot (the Tiny3D pass comes before the CPU path). A part list (`model_draw_part_list()`) draws in the list's order: list the decal after its surface. A scenery puts a model's opaque decals after its other opaque parts in its material order too; an instance table's batch draws a model's parts in the module's order, decals last. The order is the load's: a Transparent Decal made opaque later by `model_set_material()` keeps its place in the file's order (author it Opaque Decal if it is drawn opaque). In the example the marking is named `decal`, its slab `decal_base`: the importer puts the marking first, the module after.
 
-![A decal on its slab](images/m1-decal-ares.png)
+![A decal on its slab](images/m1-decal-a3d.png)
 
 ### Translucent
 
 Glass, water, ghosts: blended over what is behind (the combiner's alpha: Primitive Color's alpha, Texture 0's, or the vertex alpha), Z read without Z write. Fast64: Render Mode **Transparent** in both cycles; the template's `t3d_translucent`. Its parts are drawn by `model_draw_translucent()` or a scene object flagged `SCENE_OBJ_TRANSLUCENT`, after every opaque surface, farthest first ([MODELS.md](MODELS.md#8-translucent-parts)); the module turns Z writes off (Tiny3D's importer leaves them on, R3). In a fogged pass libdragon uses both of the blender's cycles, fog then blend ([section 5](#5-fog-and-the-blenders-two-cycles)). The checker warns at each (where to draw it, its fill cost).
 
-![Glass in front of a post](images/m1-translucent-ares.png)
+![Glass in front of a post](images/m1-translucent-a3d.png)
 
 ### Additive
 
@@ -162,8 +162,8 @@ It is drawn as a translucent part (Z read, no Z write, after every opaque surfac
 
 | | |
 |---|---|
-| ![An additive glow over a dark wall](images/m1-additive-ares.png) | ![Four additive glow layers stacked: rings of purple, green and cyan where the sum wraps](images/m1-additive-wrap-ares.png) |
-| **One glow** over a dark wall *[ares]*: the sum stays under full brightness | **Four glows stacked** (the tour's `additive` step) *[ares]*: where the sum passes full brightness each channel wraps, the rings. ares draws the RDP's blender exactly (paraLLEl-RDP): the console is expected to show the same |
+| ![An additive glow over a dark wall](images/m1-additive-a3d.png) | ![Four additive glow layers stacked: rings of purple, green and cyan where the sum wraps](images/m1-additive-wrap-a3d.png) |
+| **One glow** over a dark wall: the sum stays under full brightness | **Four glows stacked** (the tour's `additive` step): where the sum passes full brightness each channel wraps, the rings. The console draws them as ares does |
 
 ### Two textures
 
@@ -175,24 +175,24 @@ Fast64 materials with **Cycle Type 2 Cycle**: the RDP samples both textures in t
 
 | | |
 |---|---|
-| ![Detail texture](images/m1-detail-ares.png) | ![Grass to dirt by vertex alpha](images/m1-blend_alpha-ares.png) |
-| **Detail** *[ares]*: brick × a grain four times as fine | **Blend by vertex alpha** *[ares]*: grass, a winding dirt path (the patch beside it is the blend by vertex colour) |
-| ![Grass to dirt by vertex colour, unlit](images/m1-blend_color-ares.png) | |
-| **Blend by vertex colour** *[ares]*: the same path from the vertex colour, in an unlit pass | |
+| ![Detail texture](images/m1-detail-a3d.png) | ![Grass to dirt by vertex alpha](images/m1-blend_alpha-a3d.png) |
+| **Detail**: brick × a grain four times as fine | **Blend by vertex alpha**: grass, a winding dirt path (the patch beside it is the blend by vertex colour) |
+| ![Grass to dirt by vertex colour, unlit](images/m1-blend_color-a3d.png) | |
+| **Blend by vertex colour**: the same path from the vertex colour, in an unlit pass | |
 
-Cost: a 2-cycle fill, about 2.52 ms per screen against 1.80 in 1 cycle [console, T2]; the checker warns at each 2-cycle material (`cost`) and a budget can refuse them (`cycle2_materials`).
+Cost: a 2-cycle fill, 2.60 ms per screen against 1.86 in 1 cycle [console, [section 8](#8-costs)]; the checker warns at each 2-cycle material (`cost`) and a budget can refuse them (`cycle2_materials`).
 
 ### Mip levels
 
 A texture that runs into the distance shimmers; its mip levels (smaller copies the RDP chooses and blends by the texel's size on screen) calm it. Author nothing in Fast64: the texture's sidecar adds **`--mipmap BOX`** (`gal_check.mksprite`: `--format RGBA16 --mipmap BOX`), libdragon's sprite upload loads the levels into the following tiles and turns the interpolation on, and the RDP draws the material in 2-cycle mode. One texture only (the levels take Texture 1's tiles), a 1-cycle combiner (libdragon asserts on a 2-cycle one), TMEM for all levels (a 32×32 RGBA16 with its levels: 2,720 bytes). The checker counts it as 2-cycle and warns (`cost`).
 
-![Mip levels on the right, none on the left](images/m1-mipmap-ares.png)
+![Mip levels on the right, none on the left](images/m1-mipmap-a3d.png)
 
 ### Environment map
 
 Chrome, water, polished stone: Texture 0 placed by the view-space normal (Tiny3D's spherical vertex effect), so it moves over the surface as the camera does. Fast64: **Texture Gen** on (Geometry Mode), Texture 0 an image of what is reflected (`make_class_material("envmap", ...)`: mirrored on both axes), any combiner (the example's: × the lit vertex colour). Smooth normals (Blender's Shade Smooth): the effect reads them. The checker refuses Texture Gen without Texture 0 in the combiner. It cannot scroll (both are vertex effects). Cost: as its combiner's fill; the RSP's per-vertex work grows by the effect (hidden behind the RDP in a fill-bound frame).
 
-![An environment-mapped sphere](images/m1-envmap-ares.png)
+![An environment-mapped sphere](images/m1-envmap-a3d.png)
 
 ### Cel shading
 
@@ -204,7 +204,7 @@ model_set_material(&m, model_material_find(&m, "cel"), &MODEL_MATERIAL_OPTS(.ver
 
 `MODEL_VFX_CEL_ALPHA` reads the lit alpha instead; the module's light bridge gives the lights full alpha, so with it the vertex alpha chooses the band (a ramp by painted alpha, not by light). The light that chooses the band is the pass's (ambient, sun, point lights): a lit pass. A cel material cannot scroll.
 
-![Cel shading in three bands](images/m1-cel-ares.png)
+![Cel shading in three bands](images/m1-cel-a3d.png)
 
 ### Outline
 
@@ -216,7 +216,7 @@ The ink line of a toon look: the part drawn again, its vertices pushed outwards 
 
 `size` is Tiny3D's (1..64), a width on the screen whatever the distance: the example's 16 gives a rim of about 2 to 3 pixels at 320 × 240 [ares]. Normals split at hard edges open gaps in the rim: smooth an outlined mesh's normals. It costs the part's vertices and triangles once more on the RSP and, on the RDP, its back faces over the part's whole silhouette (rejected by the Z test inside it, after their setup) plus the rim's fill (`MATERIAL,outline` against `outline_off`). It is Tiny3D's outline vertex effect drawn by the module itself, not a material effect (TINY3D_FINDINGS R8).
 
-![An outlined sphere](images/m1-outline-ares.png)
+![An outlined sphere](images/m1-outline-a3d.png)
 
 ### Scrolling texture
 
@@ -235,7 +235,7 @@ The checker warns (`color`) at every such material, since a switch left off by m
 
 **What the colour is when the game sets none:** whatever the RDP's primitive or environment register got last in command order: a material drawn earlier in the same draw that sets its own colour, an outline (`model_draw_outline()` sets the primitive colour), a CPU-path draw or the HUD, or the frame before. **Within one draw a material drawn before the tinted part can replace the game's colour**: in `model_draw()` of a model whose other materials set the environment colour, the tint is whatever the last of them set. So draw a tinted part on its own (`model_draw_part()`), or give the model's other materials no colour of their own in that register. Cost: one RDP command per draw. A textured tint is `(TEXEL0 − 0) × SHADE + 0` then `(COMBINED − 0) × ENVIRONMENT + 0` in 2 Cycle (a 2-cycle fill), or `(TEXEL0 − 0) × ENVIRONMENT + 0` unlit in 1 Cycle.
 
-![One cube in three tints](images/m1-tint-ares.png)
+![One cube in three tints](images/m1-tint-a3d.png)
 
 ## 5. Fog and the blender's two cycles
 
@@ -248,12 +248,12 @@ The pass fogs every material by the scene's fog ([MODELS.md](MODELS.md#6-the-fog
 | detail texture, blend by vertex colour, mip levels | fogged: their combiner's two cycles and the blender's two are separate units. With no blend, libdragon puts the fog in the blender's **second** cycle, where the RDP reads the shade alpha one pixel late (a hardware bug the validator warns about: "in 2cycle mode, the second pass of the blender will use a SHADE_ALPHA value shifted by one pixel"): the fog's amount lags by a pixel along each line, which a fog that changes smoothly hides |
 | **blend by vertex alpha**, and any material whose picture depends on the shade alpha: its colour reads `SHADE_ALPHA`, or its alpha reads `SHADE` and is used (a translucency or a cut-out by vertex alpha; in two cycles also the first cycle's alpha when the second reads it) | **drawn without fog**: the fog amount and the vertex alpha are the same per-vertex value; the module turns the fog off for that material and back on after it, and logs it once at load; the checker warns (`fog`). An opaque surface whose alpha reads the shade but nobody uses it (Fast64's `MODULATERGBA` without a compare) is fogged as usual |
 
-The validator's findings over the tour (ares, M1): no error; the warning above for every 2-cycle material in a fogged frame, and in the first frame after the validator starts one warning per glyph of the HUD's text ("textured primitive drawn but the color combiner does not use the TEX0/TEX1 slots", the combiner last sent before the validator began: the engine's text, not a material).
+The validator's findings over the tour (ares and the console, M1): no error; the warning above for every 2-cycle material in a fogged frame, and in the first frame after the validator starts one warning per glyph of the HUD's text ("textured primitive drawn but the color combiner does not use the TEX0/TEX1 slots", the combiner last sent before the validator began: the engine's text, not a material).
 
 | | |
 |---|---|
-| ![The blend by vertex alpha in the fog: the floor fades, the grass-and-dirt patch keeps its colours](images/m1-fog-blend_alpha-ares.png) | ![The blend by vertex colour in the fog: the patch fades with the floor](images/m1-fog-blend_color-ares.png) |
-| **By vertex alpha, fogged** *[ares]*: the patch is drawn without fog, the floor around it fades | **By vertex colour, fogged** *[ares]*: the patch fades with the floor (its own unlit pass) |
+| ![The blend by vertex alpha in the fog: the floor fades, the grass-and-dirt patch keeps its colours](images/m1-fog-blend_alpha-a3d.png) | ![The blend by vertex colour in the fog: the patch fades with the floor](images/m1-fog-blend_color-a3d.png) |
+| **By vertex alpha, fogged**: the patch is drawn without fog, the floor around it fades | **By vertex colour, fogged**: the patch fades with the floor (its own unlit pass) |
 
 A fogged scene that needs a seamless ground blend takes the blend from the vertex colour in an unlit pass (the light then baked into the textures), or from a texture's alpha; a game that wants the vertex-alpha blend fogged would draw the ground twice, the second time as a fog layer over it: not built.
 
@@ -305,37 +305,57 @@ In ares the RSP span is the RSP's own work, since the emulated RDP takes no time
 | mipmapped (`m_mipmap`) | 79 | 88 | 82 | one (frozen against the assert of R9), two |
 | fogless (`m_blend_alpha`, two textures) | 67 | 82 | 76 | one (the fog off frozen in), two; Tiny3D's fog off after it |
 
-The review round froze every material and wrapped Tiny3D's material in rdpq's commands on both sides: nine more words and four more overlay changes per material change, 25 to 30 µs of RSP time each on the console; the valley's RSP span in ares, the same views and triangles: before M1 10.52 / 11.94 / 3.91 ms (mouth, overlook, hillside), the review round 11.05 / 12.49 / 4.25, now 10.52 / 11.93 / 3.91.
+The review round froze every material and wrapped Tiny3D's material in rdpq's commands on both sides: nine more words and four more overlay changes per material change, 25 to 30 µs of RSP time each on the console; the valley's RSP span in ares, the same views and triangles: before M1 10.52 / 11.94 / 3.91 ms (mouth, overlook, hillside), the review round 11.05 / 12.49 / 4.25, now 10.52 / 11.93 / 3.91. On the console, with the blocks as they are now, the valley's span equals the tree before M1 in every view (the overlook 11.98 ms in both) and so does the span of 64 instances drawn in table order (18.85 ms in both).
 
 **Code** [link, M1 review: the CI's builds]. The per-part draws are placed with the module's per-object code (`src/model/model_hot.h`), so their size counts against that block's room: `draw_parts` (every `model_draw*()`) is 624 bytes and the batch draw of the instance tables 616, against T5a's 696 and 628 before M1, because a material change that needs more than its block (a scroll, the fog off and back on, an unshaded material in a fogged pass) goes through one cold function shared by both (`batch_material_extra`, 240 bytes), and the scroll's offset left the block with it (76 bytes). The block's room after M1: 1,456 bytes in the demo's Tiny3D twin (debug; 1,884 release), 2,060 in `examples/t3d` (2,488). The material blocks' recording (`record_material`) and the load's checks are cold. `model_set_material()` (about 0.75 KB) and `model_draw_outline()` (about 0.5 KB) link only into a game that calls them.
 
-**On the console: to be measured.** The rows to read: `MATERIAL,<class>,...` of `materials-debug-tour.z64`; per class the `rdp_per_layer_ms` column is what a screen of it costs the RDP. The orchestrator's sitting fills this table:
+**Measured on the console** [Analogue 3D, 3Dos 1.7.0, Unleashed+, 2026-12-06; `docs/benchmarks/2026-12-06-p4-x1-m1-h1-materials-tour-debug-a3d.txt`]. The rows are `MATERIAL,<class>,...` of `materials-debug-tour.z64`: four full-screen layers of a class (eight triangles), 240 frames. The RDP column is `rdp_per_layer_ms`, what one screen of the class costs the RDP. These frames are a few triangles with much fill, so the RDP outlasts the RSP's span: the frame is budgeted on the RDP column here.
 
-| Class | RDP per screen, ms [console] | CPU, ms | RSP span, ms |
+| Class | RDP per screen, ms | CPU, ms (four layers) | RSP span, ms (four layers) |
 |---|---|---|---|
-| none (the frame's fixed part) | | | |
-| opaque | | | |
-| vcol | | | |
-| cutout | | | |
-| decal (− opaque: the decal alone) | | | |
-| translucent | | | |
-| additive | | | |
-| detail | | | |
-| blend_alpha | | | |
-| blend_color | | | |
-| mipmap / mipmap_off | | | |
-| envmap | | | |
-| cel | | | |
-| scroll | | | |
-| tint | | | |
-| outline (− outline_off) | | | |
-| fogged: opaque, detail, blend_alpha, translucent, mipmap | | | |
+| none (the frame's fixed part: 0.19 ms of RDP) | – | 0.41 | 0.43 |
+| opaque | 1.86 | 0.63 | 4.34 |
+| vcol | 1.85 | 0.63 | 4.29 |
+| cutout | 1.47 | 0.63 | 3.56 |
+| decal (with the opaque layer under it: 3.73) | 1.87 | 0.66 | 11.80 |
+| translucent | 2.44 | 0.62 | 5.48 |
+| additive | 2.45 | 0.63 | 5.50 |
+| detail | 2.61 | 0.63 | 5.87 |
+| blend_alpha | 2.60 | 0.63 | 5.79 |
+| blend_color | 2.61 | 0.61 | 5.87 |
+| mipmap / mipmap_off | 2.60 / 1.87 | 0.63 | 5.82 / 4.36 |
+| envmap | 1.87 | 0.63 | 4.36 |
+| cel | 1.86 | 0.63 | 4.37 |
+| scroll | 1.86 | 0.64 | 4.35 |
+| tint | 1.86 | 0.64 | 4.35 |
+| four screen-sized spheres of 360 triangles (`outline_off`) | 2.29 | 0.63 | 7.75 |
+| the same with their outlines (`outline`; − `outline_off`: 2.69 per sphere) | 4.98 | 0.66 | 20.48 (48.6 FPS) |
+| fogged: opaque / detail / blend_alpha / mipmap | 1.86 / 2.61 / 2.60 / 2.60 | 0.64–0.65 | 4.35 / 5.87 / 5.80 / 5.82 |
+| fogged: translucent | 3.19 | 0.64 | 6.97 |
 
-For comparison, Bench = T3D's fill classes [console, T2]: 1-cycle shaded or textured 1.80 ms per screen, textured with fog 1.81, alpha cut-out 1.44, blended 2.39, RDP anti-aliasing 2.48, 2-cycle 2.52 ([RENDER_PATHS.md](RENDER_PATHS.md#the-cost-table)).
+What the rows say:
+
+- **Three prices.** A 1-cycle surface is 1.86 ms per screen whatever it does in the combiner or on the RSP (opaque, vertex colour, environment map, cel, scroll, tint, a decal); a blended one 2.44 (translucent, additive); a 2-cycle one 2.60 (detail, both blends, mip levels). A cut-out is the cheapest, 1.47: the pixels its alpha test drops are not written.
+- **Fog is free on opaque surfaces** (1.86 with and without, 2.60 for the 2-cycle ones) and **costs a translucent surface 0.75 ms per screen** (3.19 against 2.44: the fogged blend takes both of the blender's cycles).
+- **Mip levels cost what a second texture costs** (2.60 against 1.87 for the same surface without them): they draw in two cycles. They pay where a texture shimmers in the distance, not everywhere.
+- **An outline draws its object a second time**: per screen-sized sphere of 360 triangles +2.69 ms of RDP time and +3.2 ms of RSP span, and four of them miss 60 FPS (48.6). Outline what is small on the screen.
+- **The CPU does not see the class**: 0.61 to 0.66 ms for four draws of any of them, 0.055 ms per `model_draw_part()` with its matrix.
+
+They agree with Bench = T3D's fill classes [console, T2]: 1-cycle shaded or textured 1.80 ms per screen, textured with fog 1.81, alpha cut-out 1.44, blended 2.39, 2-cycle 2.52 ([RENDER_PATHS.md](RENDER_PATHS.md#the-cost-table)).
 
 ### Choosing: what a screen of each class costs at 60 and at 30 FPS
 
-A frame's budget beside the CPU is the RSP's time before the first release plus the RDP's busy time, at most 80 % of the frame: **13.3 ms at 60 FPS, 26.7 ms at 30 FPS** ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)). *To be completed from the console's rows:* for each class, how many screens of it fit in each budget after a typical scene's fixed part and triangle setup.
+A frame's budget beside the CPU is the RSP's time before the first release plus the RDP's busy time, at most 80 % of the frame: **13.3 ms at 60 FPS, 26.7 ms at 30 FPS** ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)). How many screens of one class fill that budget alone, with nothing else drawn:
+
+| Class | ms per screen | Screens in 13.3 ms (60 FPS) | Screens in 26.7 ms (30 FPS) |
+|---|---|---|---|
+| cut-out | 1.47 | 9.0 | 18.1 |
+| 1-cycle opaque (and decal, environment map, cel, scroll, tint), fogged or not | 1.86 | 7.1 | 14.3 |
+| translucent, additive | 2.44 | 5.4 | 10.9 |
+| 2-cycle: detail, blends, mip levels, fogged or not | 2.60 | 5.1 | 10.2 |
+| translucent in the fog | 3.19 | 4.1 | 8.3 |
+
+A scene is never one class, so read the table as prices. The shrine valley's fullest view (the overlook) takes 10.87 ms of RDP time and 11.98 ms of RSP span at 60 FPS: it has 1.3 ms left under the rule, half a screen of water or of a 2-cycle ground blend. At 30 FPS the same view has 14.7 ms left: five screens of 2-cycle ground and glass. That is the trade the 30 FPS lock buys: about twice the overdraw and the expensive classes on large surfaces. Turning one screen of opaque ground into a detail-textured or blended one costs 0.74 ms, into a mipmapped one the same; a screen of water over it 2.44 ms (3.19 in the fog).
 
 ## 9. Troubleshooting
 

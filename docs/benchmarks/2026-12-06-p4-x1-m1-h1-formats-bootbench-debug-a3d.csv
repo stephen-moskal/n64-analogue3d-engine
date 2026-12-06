@@ -1,0 +1,454 @@
+REMOTE,sc64,reset_type=1,mode=irq
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03202,0x200,0x00200,1
+Sound bank: id 11: rom:/audio/bench/demo_opus.wav64 not in the ROM, silent
+Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing
+Audio initialized: 22050 Hz, 12 channels (8 SFX voices); fastest music 22050 Hz, SFX 22050 Hz
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+BENCH_SETTLE,start,0.3 s after reset,measuring from 15 s
+BENCH_META,build=debug,date=Dec  6 2026 10:27:43,rdram=8388608,benchmark=formats,steps=29,warmup=60,measure=240,heap_pad=0,layout_pad=0,vi_filter=bilinear,gamma=off,hold_release=0
+BENCH_HDR,kind,step,param,frames,fps,avg_ms,p99_ms,low1_fps,cpu_avg_ms,cpu_max_ms,rdp_busy_ms,rdp_busy_pct,tris,tex_uploads,heap_kb
+BENCH_PRESENT_HDR,kind,step,param,presents,vb1,vb2,vb3,vb4plus,late,avg_vblanks,torn,torn_worst_halfline,lag_avg_vblanks,lag_min,lag_max
+BENCH_PROF_HDR,kind,step,param,update_us,draw_us,objects_us,mesh_cull_us,mesh_light_us,mesh_tris_us,audio_us,menu_us,hud_us,dialog_us,input_us,wait_input_us,particle_us,rsp_wait_us,audio_wait_us
+BENCH_RSPSTATE_HDR,kind,step,param,polls,rsp_running,rdp_busy,rdp_behind,starved
+BENCH_RSPSPAN_HDR,kind,step,param,frames,lost,span_avg_us,span_p99_us,span_max_us,lag_avg_us,busy_permille,samples,in_idle,in_audio,in_alone,in_with_rdp,out_idle,out_audio,out_alone,out_with_rdp,rdp_full,syncfull_pending,rdp_busy
+BENCH_INPUT_HDR,kind,step,param,sync,pacing,fresh_pct,read_us,wait_us,wait_max_us,timeouts,auto_skips
+BENCH_FORMATS_HDR,kind,step,param,variant,format,bind,drawer,textures,tmem_bytes,together,frames,uploads,upload_bytes,hits,misses,pal_loads,pal_bytes,pal_writes,pal_us,objects_us,draw_us,particle_us,cpu_avg_ms
+Loaded texture slot 0: rom:/texfmt/fmt_rgba16.sprite (32x32 FMT_RGBA16)
+Scene loaded: Benchmark (0 objects)
+SCENE,switch,Benchmark,cleanup_us=0,release_us=73,init_us=39955,tex_freed=8,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 10:27:28]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,62,16.35,11.58,0.04,3.79,0.09,1.29
+BOOT,1,60,16.67,11.94,0.04,3.78,0.09,2.17
+BOOT,2,61,16.67,11.95,0.04,3.78,0.09,2.30
+BOOT,3,61,16.67,11.95,0.04,3.78,0.09,2.31
+BOOT,4,61,16.67,11.95,0.04,3.78,0.09,2.32
+BOOT,5,60,16.67,11.95,0.04,3.77,0.09,2.32
+BOOT,6,61,16.66,11.96,0.04,3.77,0.09,2.31
+BOOT,7,61,16.65,12.35,0.04,3.39,0.08,2.18
+BOOT,8,61,16.67,13.08,0.03,2.74,0.07,1.37
+BOOT,9,61,16.67,13.08,0.03,2.74,0.07,1.14
+BOOT,10,61,16.67,13.08,0.03,2.74,0.07,1.11
+BOOT,11,61,16.67,13.08,0.03,2.74,0.07,1.11
+BOOT,12,60,16.67,13.08,0.03,2.74,0.07,1.11
+BOOT,13,61,16.67,13.08,0.03,2.74,0.07,1.11
+BENCH_SETTLE,done
+BOOT,14,60,16.67,13.04,0.09,2.72,0.07,1.11
+BOOT,15,60,16.67,13.00,0.11,2.73,0.07,1.18
+BOOT,16,61,16.67,12.91,0.12,2.82,0.07,1.27
+BOOT,17,61,16.67,12.91,0.12,2.82,0.07,1.29
+BOOT,18,60,16.67,12.91,0.12,2.82,0.07,1.27
+BENCH_LAYOUT,draw_frame=0x807ffd80,pillar_vtx=0x801ac740,pillar_vtx_bytes=1600,pillar_idx=0x801acd80,pillar_idx_bytes=192,pillar_mesh=0x800eb8a0,pillar_draw=0x801ac520
+BENCH_LAYOUT,rspq=0xa01aedcc,rdp_buf0=0xa01761e0,rdp_buf1=0xa0186200,zbuf=0xa07ca800,fb0=0xa0129100,fb1=0xa014e940,fb2=0xa01038c0
+BENCH,formats,0,16,239,60.0,16.67,16.76,59.5,3.43,5.65,1.26,7.6,96,1.0,836
+BENCH_PRESENT,formats,0,16,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,0,16,120,2819,2367,64,464,1397,67,0,380,0,67,322,7,0,0
+BENCH_RSPSTATE,formats,0,16,239,0,0,0,0
+BENCH_RSPSPAN,formats,0,16,239,0,2078,2141,2146,40,125,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,0,16,auto,throughput,100.0,407,321,373,0,0
+BENCH_FORMATS,formats,0,16,0,RGBA16,owner,mesh,1,2048,2,238,1.00,2048,15.00,1.00,0.00,0,0.00,1.0,2367,0,7,3.43
+Loaded texture slot 0: rom:/texfmt/fmt_ci4.sprite (32x32 FMT_CI4)
+BOOT,19,61,16.66,12.70,0.38,2.76,0.07,1.23
+BENCH,formats,1,1016,239,60.0,16.67,16.77,59.6,3.40,5.63,1.21,7.2,96,1.0,835
+BENCH_PRESENT,formats,1,1016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,1,1016,119,2826,2411,66,465,1398,66,0,344,0,64,322,7,0,0
+BENCH_RSPSTATE,formats,1,1016,239,0,0,0,0
+BENCH_RSPSPAN,formats,1,1016,239,0,2110,2181,2187,40,127,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,1,1016,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,1,1016,1,CI4,owner,mesh,1,640,4,238,1.00,544,15.00,1.00,1.00,32,0.00,1.0,2411,0,7,3.40
+Loaded texture slot 0: rom:/texfmt/fmt_ci8.sprite (32x32 FMT_CI8)
+BENCH,formats,2,2016,239,60.0,16.67,16.79,59.5,3.43,5.69,1.26,7.6,96,1.0,835
+BENCH_PRESENT,formats,2,2016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,2,2016,120,2855,2401,66,462,1398,66,0,382,0,68,322,7,0,0
+BENCH_RSPSTATE,formats,2,2016,239,0,0,0,0
+BENCH_RSPSPAN,formats,2,2016,239,0,2132,2199,2201,40,128,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,2,2016,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,2,2016,2,CI8,owner,mesh,1,3072,1,238,1.00,1536,15.00,1.00,1.00,512,0.00,1.0,2401,0,7,3.43
+Loaded texture slot 0: rom:/texfmt/fmt_i4.sprite (32x32 FMT_I4)
+BENCH,formats,3,3016,239,60.0,16.67,16.76,59.6,3.37,5.61,1.23,7.4,96,1.0,835
+BENCH_PRESENT,formats,3,3016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,3,3016,120,2799,2365,64,465,1396,66,0,364,0,64,322,7,0,0
+BENCH_RSPSTATE,formats,3,3016,239,0,0,0,0
+BENCH_RSPSPAN,formats,3,3016,239,0,2078,2148,2152,40,125,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,3,3016,auto,throughput,100.0,407,322,374,0,0
+BENCH_FORMATS,formats,3,3016,3,I4,owner,mesh,1,512,8,238,1.00,512,15.00,1.00,0.00,0,0.00,1.0,2365,0,7,3.37
+Loaded texture slot 0: rom:/texfmt/fmt_i8.sprite (32x32 FMT_I8)
+BENCH,formats,4,4016,239,60.0,16.67,16.77,59.6,3.38,5.68,1.24,7.4,96,1.0,835
+BENCH_PRESENT,formats,4,4016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,4,4016,121,2800,2368,64,461,1399,66,0,362,0,67,322,7,0,0
+BENCH_RSPSTATE,formats,4,4016,239,0,0,0,0
+BENCH_RSPSPAN,formats,4,4016,239,0,2081,2150,2153,40,125,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,4,4016,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,4,4016,4,I8,owner,mesh,1,1024,4,238,1.00,1024,15.00,1.00,0.00,0,0.00,1.0,2368,0,7,3.38
+Loaded texture slot 0: rom:/texfmt/fmt_ia4.sprite (32x32 FMT_IA4)
+BENCH,formats,5,5016,239,60.0,16.67,16.76,59.5,3.38,5.63,1.24,7.4,96,1.0,835
+BENCH_PRESENT,formats,5,5016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,5,5016,120,2802,2365,64,464,1397,65,0,366,0,64,323,7,0,0
+BENCH_RSPSTATE,formats,5,5016,239,0,0,0,0
+BENCH_RSPSPAN,formats,5,5016,239,0,2081,2149,2153,40,125,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,5,5016,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,5,5016,5,IA4,owner,mesh,1,512,8,238,1.00,512,15.00,1.00,0.00,0,0.00,1.0,2365,0,7,3.38
+Loaded texture slot 0: rom:/texfmt/fmt_ia8.sprite (32x32 FMT_IA8)
+BENCH,formats,6,6016,239,60.0,16.67,16.77,59.6,3.38,5.61,1.24,7.4,96,1.0,835
+BENCH_PRESENT,formats,6,6016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,6,6016,120,2803,2368,64,461,1399,66,0,364,0,67,323,7,0,0
+BENCH_RSPSTATE,formats,6,6016,239,0,0,0,0
+BENCH_RSPSPAN,formats,6,6016,239,0,2082,2149,2154,40,125,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,6,6016,auto,throughput,100.0,407,322,374,0,0
+BENCH_FORMATS,formats,6,6016,6,IA8,owner,mesh,1,1024,4,238,1.00,1024,15.00,1.00,0.00,0,0.00,1.0,2368,0,7,3.38
+Loaded texture slot 0: rom:/texfmt/fmt_ia16.sprite (32x32 FMT_IA16)
+BENCH,formats,7,7016,239,60.0,16.67,16.76,59.6,3.39,5.64,1.24,7.5,96,1.0,837
+BENCH_PRESENT,formats,7,7016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,7,7016,119,2812,2373,65,467,1397,65,0,369,0,64,323,7,0,0
+BENCH_RSPSTATE,formats,7,7016,239,0,0,0,0
+BENCH_RSPSPAN,formats,7,7016,239,0,2089,2156,2160,40,126,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,7,7016,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,7,7016,7,IA16,owner,mesh,1,2048,2,238,1.00,2048,15.00,1.00,0.00,0,0.00,1.0,2373,0,7,3.39
+Texture slot 0: RGBA32, 2048 bytes in each half of TMEM
+Loaded texture slot 0: rom:/texfmt/fmt_rgba32.sprite (32x32 FMT_RGBA32)
+BENCH,formats,8,8016,239,60.0,16.67,16.77,59.6,3.45,5.70,1.26,7.6,96,1.0,838
+BENCH_PRESENT,formats,8,8016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,8,8016,120,2876,2439,64,478,1396,65,0,366,0,67,323,7,0,0
+BENCH_RSPSTATE,formats,8,8016,239,0,0,0,0
+BENCH_RSPSPAN,formats,8,8016,239,0,2100,2162,2170,40,126,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,8,8016,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,8,8016,8,RGBA32,split,mesh,1,4096,1,238,1.00,4096,15.00,1.00,0.00,0,0.00,1.0,2439,0,7,3.45
+Texture slot 0: RGBA32, 512 bytes in each half of TMEM
+Loaded texture slot 0: rom:/texfmt/fmt_rgba32s.sprite (16x16 FMT_RGBA32)
+BENCH,formats,9,9016,239,60.0,16.67,16.77,59.6,3.47,5.77,1.25,7.5,96,1.0,836
+BENCH_PRESENT,formats,9,9016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,9,9016,119,2892,2447,64,482,1396,67,0,376,0,63,321,7,0,0
+BENCH_RSPSTATE,formats,9,9016,239,0,0,0,0
+BENCH_RSPSPAN,formats,9,9016,239,0,2083,2148,2157,40,125,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,9,9016,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,9,9016,9,RGBA32,split,mesh,1,1024,4,238,1.00,1024,15.00,1.00,0.00,0,0.00,1.0,2447,0,7,3.47
+Loaded texture slot 0: rom:/texfmt/fmt_i8.sprite (32x32 FMT_I8)
+BENCH,formats,10,10016,239,60.0,16.67,16.76,59.5,3.62,5.81,1.60,9.6,96,1.0,835
+BENCH_PRESENT,formats,10,10016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,10,10016,120,3043,2557,64,465,1477,69,0,386,0,67,319,7,0,0
+BENCH_RSPSTATE,formats,10,10016,239,0,0,0,0
+BENCH_RSPSPAN,formats,10,10016,239,0,2489,2557,2566,40,150,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,10,10016,auto,throughput,100.0,407,320,372,0,0
+BENCH_FORMATS,formats,10,10016,10,I8,owner,mesh,1,1024,4,238,1.00,1024,15.00,1.00,0.00,0,0.00,1.0,2557,0,7,3.62
+Loaded texture slot 0: rom:/texfmt/fmt_ia8.sprite (32x32 FMT_IA8)
+BENCH,formats,11,11016,239,60.0,16.67,16.78,59.5,3.65,5.85,1.60,9.6,96,1.0,836
+BENCH_PRESENT,formats,11,11016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,11,11016,119,3076,2584,65,470,1483,68,0,391,0,64,320,7,0,0
+BENCH_RSPSTATE,formats,11,11016,239,0,0,0,0
+BENCH_RSPSPAN,formats,11,11016,239,0,2490,2560,2566,40,150,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,11,11016,auto,throughput,100.0,407,320,373,0,0
+BENCH_FORMATS,formats,11,11016,11,IA8,owner,mesh,1,1024,4,238,1.00,1024,15.00,1.00,0.00,0,0.00,1.0,2584,0,7,3.65
+Loaded texture slot 0: rom:/texfmt/fmt_i4.sprite (32x32 FMT_I4)
+Loaded texture slot 1: rom:/texfmt/fmt_ia8.sprite (32x32 FMT_IA8)
+Loaded texture slot 2: rom:/texfmt/fmt_ci4.sprite (32x32 FMT_CI4)
+Texture slot 3: RGBA32, 512 bytes in each half of TMEM
+Loaded texture slot 3: rom:/texfmt/fmt_rgba32s.sprite (16x16 FMT_RGBA32)
+BENCH,formats,12,12016,239,60.0,16.67,16.77,59.6,3.76,5.99,1.31,7.9,96,4.0,842
+BENCH_PRESENT,formats,12,12016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,12,12016,120,3184,2692,71,495,1438,67,0,420,0,67,321,7,0,0
+BENCH_RSPSTATE,formats,12,12016,239,0,0,0,0
+BENCH_RSPSPAN,formats,12,12016,239,0,2147,2213,2222,40,129,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,12,12016,auto,throughput,100.0,407,321,373,0,0
+BENCH_FORMATS,formats,12,12016,12,I4,owner,mesh,4,512,8,238,4.00,3104,12.00,4.00,1.00,32,0.00,1.0,2692,0,7,3.76
+Loaded texture slot 0: rom:/texfmt/fmt_ia4.sprite (32x32 FMT_IA4)
+BENCH,formats,13,20032,239,60.0,16.67,16.76,59.7,3.41,5.63,1.08,6.5,64,1.0,833
+BENCH_PRESENT,formats,13,20032,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,13,20032,118,2833,9,139,262,954,67,0,399,0,67,322,7,0,0
+BENCH_RSPSTATE,formats,13,20032,239,0,0,0,0
+BENCH_RSPSPAN,formats,13,20032,239,0,2153,2191,2208,40,130,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,13,20032,auto,throughput,100.0,407,321,373,0,0
+BENCH_FORMATS,formats,13,20032,20,IA4,owner,billboard,1,512,8,238,1.00,512,31.00,1.00,0.00,0,0.00,0.9,9,2352,7,3.41
+Loaded texture slot 0: rom:/texfmt/fmt_i4.sprite (32x32 FMT_I4)
+BENCH,formats,14,21032,239,60.0,16.67,16.76,59.6,3.42,5.61,1.15,6.9,64,1.0,833
+BENCH_PRESENT,formats,14,21032,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,14,21032,118,2837,9,139,261,954,67,0,420,0,67,322,7,0,0
+BENCH_RSPSTATE,formats,14,21032,239,0,0,0,0
+BENCH_RSPSPAN,formats,14,21032,239,0,2219,2260,2273,40,134,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,14,21032,auto,throughput,100.0,407,321,372,0,0
+BENCH_FORMATS,formats,14,21032,21,I4,owner,billboard,1,512,8,238,1.00,512,31.00,1.00,0.00,0,0.00,0.9,9,2335,7,3.42
+Loaded texture slot 0: rom:/fmt_smoke.sprite (64x32 FMT_I8)
+anim_texture_load: rom:/anim/fmt_smoke.anim: slot 0, 64x32, whole in TMEM
+BENCH,formats,15,22064,239,60.0,16.67,16.82,59.4,2.69,5.10,1.70,10.2,112,1.0,835
+BENCH_PRESENT,formats,15,22064,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,15,22064,376,1972,9,0,0,0,66,0,405,0,67,322,1489,0,0
+BENCH_RSPSTATE,formats,15,22064,239,0,0,0,0
+BENCH_RSPSPAN,formats,15,22064,239,0,2218,2532,2558,39,134,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,15,22064,auto,throughput,100.0,407,322,373,0,0
+BENCH_FORMATS,formats,15,22064,22,I8,owner,particle,1,2048,2,238,1.00,2048,0.00,1.00,0.00,0,0.00,1.0,9,0,1489,2.69
+Loaded texture slot 0: rom:/fmt_glow.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/fmt_glow.anim: slot 0, 64x32, whole in TMEM
+BENCH,formats,16,23064,239,60.0,16.67,16.83,59.4,2.82,5.08,1.73,10.4,121,1.0,834
+BENCH_PRESENT,formats,16,23064,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,16,23064,392,1970,9,0,0,0,66,0,414,0,67,322,1478,0,0
+BENCH_RSPSTATE,formats,16,23064,239,0,0,0,0
+BENCH_RSPSPAN,formats,16,23064,239,0,2387,2525,2529,40,144,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,16,23064,auto,throughput,100.0,407,322,374,0,0
+BENCH_FORMATS,formats,16,23064,23,I4,owner,particle,1,1024,4,238,1.00,1024,0.00,1.00,0.00,0,0.00,1.0,9,0,1478,2.82
+Loaded texture slot 0: rom:/texfmt/fmt_flip.sprite (64x32 FMT_CI4)
+BENCH,formats,17,24016,239,60.0,16.67,16.76,59.6,3.76,6.04,1.29,7.7,96,1.0,837
+BENCH_PRESENT,formats,17,24016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,17,24016,121,3185,2701,66,472,1442,67,0,413,0,64,321,7,0,0
+BENCH_RSPSTATE,formats,17,24016,239,0,0,0,0
+BENCH_RSPSPAN,formats,17,24016,239,0,2138,2204,2212,40,129,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,17,24016,auto,throughput,100.0,407,320,373,0,0
+BENCH_FORMATS,formats,17,24016,24,CI4,owner,flipbook,1,1152,2,238,1.00,1032,15.00,1.00,1.00,8,0.00,1.0,2701,0,7,3.76
+Loaded texture slot 0: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 11 colours, ring, 296 bytes of heap
+BENCH,formats,18,30001,239,60.0,16.67,16.77,59.6,3.49,5.76,1.27,7.6,96,1.0,836
+BENCH_PRESENT,formats,18,30001,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,18,30001,162,2874,2402,66,462,1398,66,0,400,0,67,322,7,0,0
+BENCH_RSPSTATE,formats,18,30001,239,0,0,0,0
+BENCH_RSPSPAN,formats,18,30001,239,0,2128,2198,2200,41,128,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,18,30001,auto,throughput,100.0,407,321,373,0,0
+BENCH_FORMATS,formats,18,30001,30,CI4,owner,palette,1,640,4,238,1.00,534,15.00,1.00,1.00,22,1.00,38.5,2402,0,7,3.49
+Loaded texture slot 0: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 1: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 1, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 2: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 2, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 3: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 3, 11 colours, ring, 296 bytes of heap
+BENCH,formats,19,30004,239,60.0,16.67,16.76,59.6,4.20,6.53,1.29,7.7,96,4.0,846
+BENCH_PRESENT,formats,19,30004,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,19,30004,202,3536,3058,82,509,1586,66,0,403,0,68,322,7,0,0
+BENCH_RSPSTATE,formats,19,30004,239,0,0,0,0
+BENCH_RSPSPAN,formats,19,30004,239,0,2223,2290,2295,40,134,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,19,30004,auto,throughput,100.0,407,321,374,0,0
+BENCH_FORMATS,formats,19,30004,30,CI4,owner,palette,4,640,4,238,4.00,2136,12.00,4.00,4.00,88,4.00,75.1,3058,0,7,4.20
+Loaded texture slot 0: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 1: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 1, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 2: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 2, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 3: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 3, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 4: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 4, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 5: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 5, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 6: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 6, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 7: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 7, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 8: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 8, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 9: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 9, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 10: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 10, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 11: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 11, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 12: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 12, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 13: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 13, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 14: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 14, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 15: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 15, 11 colours, ring, 296 bytes of heap
+BENCH,formats,20,30016,239,60.0,16.67,16.75,59.7,5.33,7.54,1.33,8.0,96,16.0,881
+BENCH_PRESENT,formats,20,30016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,20,30016,379,4477,3995,113,595,1591,70,0,408,0,68,318,7,0,0
+BENCH_RSPSTATE,formats,20,30016,239,0,0,0,0
+BENCH_RSPSPAN,formats,20,30016,239,0,2363,2434,2443,40,142,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,20,30016,auto,throughput,100.0,407,320,373,0,0
+BENCH_FORMATS,formats,20,30016,30,CI4,owner,palette,16,640,4,238,16.00,8544,0.00,16.00,16.00,352,16.00,226.0,3995,0,7,5.33
+Loaded texture slot 0: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 6 colours, ring, 216 bytes of heap
+BENCH,formats,21,31001,239,60.0,16.67,16.78,59.6,3.49,5.79,1.27,7.6,96,1.0,837
+BENCH_PRESENT,formats,21,31001,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,21,31001,156,2880,2410,66,466,1398,69,0,398,0,64,319,7,0,0
+BENCH_RSPSTATE,formats,21,31001,239,0,0,0,0
+BENCH_RSPSPAN,formats,21,31001,239,0,2129,2196,2200,40,128,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,21,31001,auto,throughput,100.0,407,321,373,0,0
+BENCH_FORMATS,formats,21,31001,31,CI4,owner,palette,1,640,4,238,1.00,524,15.00,1.00,1.00,12,1.00,33.9,2410,0,7,3.49
+Loaded texture slot 0: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 1: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 1, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 2: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 2, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 3: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 3, 6 colours, ring, 216 bytes of heap
+BENCH,formats,22,31004,239,60.0,16.67,16.78,59.5,4.18,6.45,1.28,7.7,96,4.0,844
+BENCH_PRESENT,formats,22,31004,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,22,31004,179,3533,3060,82,508,1586,69,0,400,0,67,319,7,0,0
+BENCH_RSPSTATE,formats,22,31004,239,0,0,0,0
+BENCH_RSPSPAN,formats,22,31004,239,0,2220,2288,2300,40,134,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,22,31004,auto,throughput,100.0,407,321,374,0,0
+BENCH_FORMATS,formats,22,31004,31,CI4,owner,palette,4,640,4,238,4.00,2096,12.00,4.00,4.00,48,4.00,55.4,3060,0,7,4.18
+Loaded texture slot 0: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 1: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 1, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 2: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 2, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 3: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 3, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 4: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 4, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 5: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 5, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 6: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 6, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 7: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 7, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 8: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 8, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 9: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 9, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 10: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 10, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 11: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 11, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 12: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 12, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 13: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 13, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 14: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 14, 6 colours, ring, 216 bytes of heap
+Loaded texture slot 15: rom:/texfmt/pal_team.sprite (32x32 FMT_CI4)
+texture_palette: slot 15, 6 colours, ring, 216 bytes of heap
+BENCH,formats,23,31016,239,60.0,16.67,16.77,59.5,5.23,7.46,1.33,8.0,96,16.0,877
+BENCH_PRESENT,formats,23,31016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,23,31016,282,4475,3996,113,595,1590,69,0,406,0,68,319,7,0,0
+BENCH_RSPSTATE,formats,23,31016,239,0,0,0,0
+BENCH_RSPSPAN,formats,23,31016,239,0,2365,2435,2439,40,142,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,23,31016,auto,throughput,100.0,407,320,373,0,0
+BENCH_FORMATS,formats,23,31016,31,CI4,owner,palette,16,640,4,238,16.00,8384,0.00,16.00,16.00,192,16.00,149.2,3996,0,7,5.23
+Loaded texture slot 0: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 1: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 1, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 2: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 2, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 3: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 3, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 4: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 4, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 5: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 5, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 6: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 6, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 7: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 7, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 8: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 8, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 9: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 9, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 10: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 10, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 11: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 11, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 12: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 12, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 13: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 13, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 14: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 14, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 15: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 15, 11 colours, ring, 296 bytes of heap
+BENCH,formats,24,32016,239,60.0,16.67,16.80,59.5,5.40,7.63,1.33,8.0,96,16.0,878
+BENCH_PRESENT,formats,24,32016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,24,32016,457,4478,3996,113,595,1591,68,0,406,0,68,320,7,0,0
+BENCH_RSPSTATE,formats,24,32016,239,0,0,0,0
+BENCH_RSPSPAN,formats,24,32016,239,0,2365,2434,2442,40,142,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,24,32016,auto,throughput,100.0,407,320,373,0,0
+BENCH_FORMATS,formats,24,32016,32,CI4,owner,palette,16,640,4,238,16.00,8544,0.00,16.00,16.00,352,16.00,321.8,3996,0,7,5.40
+Loaded texture slot 0: rom:/texfmt/pal_fire.sprite (32x32 FMT_CI8)
+texture_palette: slot 0, 256 colours, ring, 2696 bytes of heap
+BENCH,formats,25,33001,239,60.0,16.67,16.78,59.6,3.55,5.79,1.29,7.7,96,1.0,839
+BENCH_PRESENT,formats,25,33001,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,25,33001,205,2885,2402,66,462,1399,68,0,409,0,68,320,7,0,0
+BENCH_RSPSTATE,formats,25,33001,239,0,0,0,0
+BENCH_RSPSPAN,formats,25,33001,239,0,2136,2205,2210,40,129,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,25,33001,auto,throughput,100.0,407,320,372,0,0
+BENCH_FORMATS,formats,25,33001,33,CI8,owner,palette,1,3072,1,238,1.00,1536,15.00,1.00,1.00,512,1.00,82.1,2402,0,7,3.55
+Loaded texture slot 0: rom:/texfmt/pal_fire.sprite (32x32 FMT_CI8)
+texture_palette: slot 0, 256 colours, ring, 2696 bytes of heap
+Loaded texture slot 1: rom:/texfmt/pal_fire.sprite (32x32 FMT_CI8)
+texture_palette: slot 1, 256 colours, ring, 2696 bytes of heap
+Loaded texture slot 2: rom:/texfmt/pal_fire.sprite (32x32 FMT_CI8)
+texture_palette: slot 2, 256 colours, ring, 2696 bytes of heap
+Loaded texture slot 3: rom:/texfmt/pal_fire.sprite (32x32 FMT_CI8)
+texture_palette: slot 3, 256 colours, ring, 2696 bytes of heap
+BENCH,formats,26,33004,239,60.0,16.67,16.77,59.6,5.30,7.48,1.41,8.5,96,16.0,860
+BENCH_PRESENT,formats,26,33004,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,26,33004,391,4448,3962,113,590,1621,68,0,411,0,68,320,7,0,0
+BENCH_RSPSTATE,formats,26,33004,239,0,0,0,0
+BENCH_RSPSPAN,formats,26,33004,239,0,2447,2510,2518,41,147,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,26,33004,auto,throughput,100.0,407,320,371,0,0
+BENCH_FORMATS,formats,26,33004,33,CI8,owner,palette,4,3072,1,238,16.00,24576,0.00,16.00,16.00,8192,4.00,263.4,3962,0,7,5.30
+Loaded texture slot 0: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 0, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 1: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 1, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 2: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 2, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 3: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 3, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 4: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 4, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 5: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 5, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 6: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 6, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 7: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 7, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 8: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 8, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 9: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 9, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 10: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 10, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 11: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 11, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 12: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 12, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 13: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 13, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 14: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 14, 11 colours, ring, 296 bytes of heap
+Loaded texture slot 15: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+texture_palette: slot 15, 11 colours, ring, 296 bytes of heap
+BENCH,formats,27,34016,239,60.0,16.67,16.76,59.6,5.11,7.33,1.34,8.0,96,16.0,881
+BENCH_PRESENT,formats,27,34016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,27,34016,169,4476,3989,113,594,1590,68,0,413,0,67,321,7,0,0
+BENCH_RSPSTATE,formats,27,34016,239,0,0,0,0
+BENCH_RSPSPAN,formats,27,34016,239,0,2367,2438,2442,40,143,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,27,34016,auto,throughput,100.0,407,320,373,0,0
+BENCH_FORMATS,formats,27,34016,34,CI4,owner,palette,16,640,4,238,16.00,8544,0.00,16.00,16.00,352,0.00,32.3,3989,0,7,5.11
+Loaded texture slot 0: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 8: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 9: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 10: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 11: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 12: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 13: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 14: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+Loaded texture slot 15: rom:/texfmt/pal_water.sprite (32x32 FMT_CI4)
+BENCH,formats,28,35016,239,60.0,16.67,16.76,59.6,5.15,7.36,1.34,8.0,96,16.0,876
+BENCH_PRESENT,formats,28,35016,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,formats,28,35016,130,4557,4068,113,600,1599,68,0,417,0,67,320,7,0,0
+BENCH_RSPSTATE,formats,28,35016,239,0,0,0,0
+BENCH_RSPSPAN,formats,28,35016,239,0,2369,2438,2444,40,143,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,formats,28,35016,auto,throughput,100.0,407,321,373,0,0
+BENCH_FORMATS,formats,28,35016,35,CI4,owner,palette,16,640,4,238,16.00,8544,0.00,16.00,16.00,352,0.00,9.2,4068,0,7,5.15
+BENCH,END,29,145.2

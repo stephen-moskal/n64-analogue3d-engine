@@ -214,7 +214,7 @@ A collision world holds `COLLISION_MAX_COLLIDERS` (64) colliders, and a forest h
 
 ## Seeing the field
 
-`heightfield_debug_draw(&hf, scene_view_camera(), x, z, &HEIGHTFIELD_DEBUG_OPTS(...))` in `on_post_draw` (debug builds; it draws nothing in release builds) draws the grid's edges around a point in green, those steeper than `max_slope` in red, each sample's normal in white and the solids near it in yellow, as one-pixel lines over the frame (two thin triangles each, no Z test). `.cells` (default 4, at most `HEIGHTFIELD_DEBUG_MAX_CELLS` 6: a larger value is drawn as 6 and logged once) sets the window: n cells each way draw (2n + 1)² normals and 2 · (2n + 1) · 2n edges, (2n + 1)(6n + 1) lines plus the solids near the point. Each line is two triangles of about 100 bytes of frame queue each, and every queue of the engine's pool keeps its largest frame until a scene switch ([ENGINE.md](ENGINE.md)): the default window (225 lines) grows each queue to about 45 KB, the largest (481 lines) to about 96 KB. Use it while looking, not in a measured build. `heightfield_debug_describe(&hf, x, z, buf, size)` writes a HUD line: "ground 12.5 slope 0.35 cell 4,7", "over a hole" or "off the field". The terrain example has both (Start → Field Grid; [a picture in ares](images/terrain-example-grid-ares.png)); the valley logs the sample under the camera in its `VALLEY_FREE` rows.
+`heightfield_debug_draw(&hf, scene_view_camera(), x, z, &HEIGHTFIELD_DEBUG_OPTS(...))` in `on_post_draw` (debug builds; it draws nothing in release builds) draws the grid's edges around a point in green, those steeper than `max_slope` in red, each sample's normal in white and the solids near it in yellow, as one-pixel lines over the frame (two thin triangles each, no Z test). `.cells` (default 4, at most `HEIGHTFIELD_DEBUG_MAX_CELLS` 6: a larger value is drawn as 6 and logged once) sets the window: n cells each way draw (2n + 1)² normals and 2 · (2n + 1) · 2n edges, (2n + 1)(6n + 1) lines plus the solids near the point. Each line is two triangles of about 100 bytes of frame queue each, and every queue of the engine's pool keeps its largest frame until a scene switch ([ENGINE.md](ENGINE.md)): the default window (225 lines) grows each queue to about 45 KB, the largest (481 lines) to about 96 KB. Use it while looking, not in a measured build. `heightfield_debug_describe(&hf, x, z, buf, size)` writes a HUD line: "ground 12.5 slope 0.35 cell 4,7", "over a hole" or "off the field". The terrain example has both (Start → Field Grid; [a picture in ares](images/terrain-example-grid-a3d.png)); the valley logs the sample under the camera in its `VALLEY_FREE` rows.
 
 ## Several fields
 
@@ -252,21 +252,21 @@ The walker and the rays have none of these errors (they test the surface itself)
 
 **Heap per field:** the file, `40 + 2 · cols · rows (padded to 4) + 20 · posts + 24 · boxes` bytes: the valley's 97 × 105 field with 81 posts and 4 boxes is 22,128 bytes; the example's 17 × 17 with 3 and 2, 728. A field over your own arrays costs nothing on the heap. **Static RAM:** none per field (a `HeightField` is 64 bytes where you keep it); the code, in a release build that uses all of it: the queries, rays and collider about 11.5 KB, the walker 6 KB, the loader 1.9 KB, the HUD line 0.5 KB (debug builds add the drawing). A game that calls none of it links none of it; the collision module's dispatch to external kinds is about 230 bytes in every game. In the demo with Tiny3D (980 KB of 1,024) the valley's table left 20.9 KB of static data and the terrain code it now calls took about 20 KB: the field's 22 KB live on the heap only while the valley runs.
 
-**Time:** Bench = Terrain (`make BENCH=1 BENCH_KIND=TERRAIN`, boot-only, compiled only into a ROM that runs it) runs each operation in batches on the valley's field in the scene's update and prints a `BENCH_TERRAIN` row per step: `param,op,count,frames,us_per_op,us_per_op_max_frame,ms_per_frame,found_pct` (and `BENCH_TERRAIN_META`: the load's time and the field's size). Its operations: `height`, `sample`, `ray_down`, `ray_256`, `ray_1024`, `ray_4096` (slanted rays of those lengths), `world_ray` (`collision_raycast()` through the scene's world), `sphere`, `walker`. **The console figures are to be measured** (the stage's sitting); until then, what ares gave for the same ROM, indicative only:
+**Time:** Bench = Terrain (`make BENCH=1 BENCH_KIND=TERRAIN`, boot-only, compiled only into a ROM that runs it) runs each operation in batches on the valley's field in the scene's update and prints a `BENCH_TERRAIN` row per step: `param,op,count,frames,us_per_op,us_per_op_max_frame,ms_per_frame,found_pct` (and `BENCH_TERRAIN_META`: the load's time and the field's size). Its operations: `height`, `sample`, `ray_down`, `ray_256`, `ray_1024`, `ray_4096` (slanted rays of those lengths), `world_ray` (`collision_raycast()` through the scene's world), `sphere`, `walker`. On the Analogue 3D (3Dos 1.7.0, Unleashed+; 2026-12-06, the record `docs/benchmarks/2026-12-06-p4-x1-m1-h1-terrain-bootbench-debug-a3d.csv`), the valley's field (97 × 105 points, 81 posts and 4 boxes; loaded in 9.7 ms):
 
-| `BENCH_TERRAIN` op (count a frame) | ares, µs each | Share of a 60 FPS frame's 13.3 ms (80 %) per 100 operations | of a 30 FPS frame's 26.7 ms |
+| `BENCH_TERRAIN` op (count a frame) | µs each | Share of a 60 FPS frame's 13.3 ms (80 %) per 100 operations | of a 30 FPS frame's 26.7 ms |
 |---|---|---|---|
-| `height` (800) | 5.0 | 3.7 % | 1.9 % |
-| `sample` (800): height, normal, slope | 7.3 | 5.5 % | 2.7 % |
-| `ray_down` (500): straight down, the field and its 85 solids | 58 | 43 % | 22 % |
-| `world_ray` (500): the same through `collision_raycast()` | 65 | 49 % | 24 % |
-| `ray_256` (200): slanted, about 4 cells | 82 | 62 % | 31 % |
-| `ray_1024` (100): about 16 cells | 123 | 92 % | 46 % |
-| `ray_4096` (50): about 64 cells | 173 | 130 % | 65 % |
-| `sphere` (500): radius 20 near the ground | 38 | 29 % | 14 % |
-| `walker` (100): one step each of 100 walkers among the 85 solids | 114 | 86 % | 43 % |
+| `height` (800) | 2.9 | 2.2 % | 1.1 % |
+| `sample` (800): height, normal, slope | 4.0 | 3.0 % | 1.5 % |
+| `ray_down` (500): straight down, the field and its 85 solids | 27–29 | 21 % | 11 % |
+| `world_ray` (500): the same through `collision_raycast()` | 34–37 | 27 % | 13 % |
+| `ray_256` (200): slanted, about 4 cells | 41 | 31 % | 15 % |
+| `ray_1024` (100): about 16 cells | 65 | 49 % | 24 % |
+| `ray_4096` (50): about 64 cells | 94 | 71 % | 35 % |
+| `sphere` (500): radius 20 near the ground | 19 | 14 % | 7 % |
+| `walker` (100): one step each of 100 walkers among the 85 solids | 78–81 | 60 % | 30 % |
 
-ares does not time the VR4300's caches or its floating point unit as the console does: read these as the shape of the costs, not their size (the console's figures replace this table at the stage's sitting). What the shape says: a point query is a few microseconds; a ray or a walker step on the valley costs mostly its solids (85 tested one by one: the field keeps no index of them) plus a quadratic per cell crossed; a game with a few walkers and the physics bodies' ground rays spends well under a millisecond a frame, and one that casts hundreds of rays a frame has to budget them.
+The ranges are two builds of one day (the stage's own sitting and the wave's last): the ray and walker steps move by 2 to 3 µs with where the code lands, like all cold code. ares had said about 1.8 times these figures in the same proportions. What they say: a point query is 3 to 4 µs; a ray or a walker step on the valley costs mostly its solids (85 tested one by one: the field keeps no index of them) plus a quadratic per cell crossed, about 1 µs a cell; **a game with one walker and a dozen physics bodies' ground rays spends under half a millisecond a frame** (80 µs + 12 × 29 µs), and one that casts hundreds of rays a frame has to budget them: 100 long rays are a third of a 30 FPS frame's budget.
 
 Rules of thumb that hold whatever the figures: a ray costs one quadratic per cell it crosses, so a long ray across a fine grid is the expensive query; a walker call with no step makes 1 ground query; otherwise each sub-step makes 1 for its start, 1 for the step, up to 3 for the slides and 1 after a push-out (at most 6), and up to `iterations` push-out passes plus one check pass, each over every collider and solid in its mask.
 
