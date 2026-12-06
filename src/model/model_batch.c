@@ -21,19 +21,21 @@ MODEL_HOT_LOOP void model_draw_batch(const Model *m, const void *const *matrices
     int copies = 0;
     for (int k = 0; k < count; k++) copies += matrices[k] != NULL;
     if (!copies) return;
+    const unsigned extra = model_draw_extra_mask();
     t3d_matrix_push_pos(1);
     rdpq_mode_push();
     int last = -1;
-    bool offset = false;
+    unsigned state = 0;
     uint32_t tris = 0, verts = 0;
     for (int i = 0; i < d->part_count; i++) {
         const ModelPart *p = &d->part[i];
         if (p->translucent != translucent) continue;
         if (p->mat != last && p->mat != NO_MATERIAL) {
+            // As draw_parts(): the block, or the cold change for a material
+            // that needs more (a scroll, the fog after a fogless material)
             const ModelMat *mm = &d->mat[p->mat];
-            rspq_block_run(mm->block);
-            if ((mm->unshaded && model_pass_state.fog) || mm->rate[0] || mm->rate[1])
-                offset |= batch_material_extra(mm);
+            if ((state & MODEL_DRAW_FOG_OFF) || (mm->extra & extra)) state = batch_material_extra(d, mm, state);
+            else rspq_block_run(mm->block);
             last = p->mat;
         }
         for (int k = 0; k < count; k++) {
@@ -45,9 +47,10 @@ MODEL_HOT_LOOP void model_draw_batch(const Model *m, const void *const *matrices
         tris += p->obj->triCount;
         verts += p->vertices;
     }
+    if (state & MODEL_DRAW_FOG_OFF) rspq_block_run(d->fog_on);
     rdpq_mode_pop();
     t3d_state_set_drawflags((enum T3DDrawFlags)model_pass_state.drawflags);
-    if (offset || d->vertex_fx) t3d_state_set_vertex_fx(T3D_VERTEX_FX_NONE, 0, 0);
+    if ((state & MODEL_DRAW_OFFSET) || d->vertex_fx) t3d_state_set_vertex_fx(T3D_VERTEX_FX_NONE, 0, 0);
     t3d_matrix_pop(1);
     model_pass_state.triangles += tris * (uint32_t)copies;
     model_pass_state.vertices += verts * (uint32_t)copies;

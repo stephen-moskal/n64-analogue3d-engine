@@ -264,11 +264,16 @@ typedef struct {
 // once): a model m holds stays loaded. Tiny3D's own loader asserts on a file
 // it cannot allocate, and libdragon on a block it cannot allocate while
 // recording: keep a heap margin of the file's size and more. Costs the file's
-// size, the part table (16 bytes, 12 per part, 20 per material), the blocks
+// size, the part table (20 bytes, 12 per part, 20 per material), the blocks
 // (about 680 bytes each in the example's pane: one per part and one per
 // material, so a model of many small parts takes more for its blocks than for
 // its file) and the textures (shared with other models through Tiny3D's
-// texture cache).
+// texture cache). The parts keep the file's order but for the opaque decals,
+// which come after the other parts (a decal draws only on a surface drawn
+// before it); a material whose picture depends on the shade alpha (the
+// vertex alpha: its colour reads it, or its alpha does and it is blended or
+// alpha-compared) is drawn without fog in a fogged pass, since Tiny3D writes
+// the fog amount there (logged once; docs/MATERIALS.md).
 bool model_load(Model *m, const char *path);
 
 // Frees m once the frames that may still draw it have run: everything it
@@ -377,6 +382,103 @@ int  model_material_find(const Model *m, const char *name);
 // coordinates must stay within +-(1,024 - one repeat) texels: Tiny3D's sum
 // saturates at +-1,024 texels.
 bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_second);
+
+// --- Material classes from code (docs/MATERIALS.md) ---
+//
+// What Fast64 and Tiny3D's importer cannot say, a game sets per material after
+// model_load(): an additive blend (the importer reads Fast64's "Add" render
+// mode as opaque), cel shading (no Fast64 field), a colour of its own or a
+// colour taken from the draw (a tint per object). The material's block is
+// recorded again with the change; its parts move between model_draw() and
+// model_draw_translucent() when the change makes them blend or stop blending.
+
+// The blend (the RDP's blender in the material's second cycle)
+typedef enum {
+    MODEL_BLEND_KEEP,       // the file's
+    MODEL_BLEND_OPAQUE,     // none: Z written, drawn by model_draw()
+    MODEL_BLEND_ALPHA,      // the combiner's alpha over what is behind (Fast64's Transparent): Z read,
+                            //   not written, drawn by model_draw_translucent()
+    MODEL_BLEND_ADD,        // colour x alpha added to what is behind: glows, beams, sparks. As
+                            //   MODEL_BLEND_ALPHA for Z and drawing. The RDP does not clamp the sum: a
+                            //   channel that passes full brightness wraps to dark (libdragon's
+                            //   RDPQ_BLENDER_ADDITIVE): keep colour x alpha + background under 1
+} ModelBlend;
+
+// The vertex effect Tiny3D's microcode applies as it loads the vertices
+typedef enum {
+    MODEL_VFX_KEEP,         // the file's (Fast64's Texture Gen: MODEL_VFX_SPHERICAL)
+    MODEL_VFX_NONE,
+    MODEL_VFX_SPHERICAL,    // environment mapping: Texture 0's coordinates from the view-space normal
+    MODEL_VFX_CEL_COLOR,    // cel shading: Texture 0's S from the lit colour's brightest channel (0..255
+                            //   times 128, in 1/32 texels): an 8-texel ramp with Shift S 7 and Clamp S
+                            //   makes the light's bands
+    MODEL_VFX_CEL_ALPHA,    // S from the lit alpha: the module's lights carry full alpha, so this is the
+                            //   vertex alpha (a ramp chosen by painted alpha)
+} ModelVertexFx;
+
+// Where the material's prim or env colour comes from
+typedef enum {
+    MODEL_COLOR_KEEP,       // the file's: set by the material when Fast64's Set Prim / Env Color is on
+    MODEL_COLOR_SET,        // the colour given here, set by the material
+    MODEL_COLOR_DRAW,       // not set by the material: the colour the draw finds, a tint per object
+                            //   (rdpq_set_prim_color() / rdpq_set_env_color() in the pass, before the
+                            //   draw; Fast64's Set Prim / Env Color off says the same). With none set it
+                            //   is whatever the register got last in command order: an earlier material
+                            //   of the same draw that sets its own, an outline (the prim colour), a
+                            //   CPU-path or HUD draw, the frame before. Within one draw a material drawn
+                            //   before the tinted part replaces the game's colour: draw a tinted part on
+                            //   its own (model_draw_part()) or keep the model's other materials off it
+} ModelColorSource;
+
+typedef struct {
+    uint8_t blend;          // ModelBlend
+    uint8_t vertex_fx;      // ModelVertexFx
+    uint8_t prim_source;    // ModelColorSource
+    uint8_t env_source;     // ModelColorSource
+    color_t prim, env;      // with MODEL_COLOR_SET
+} ModelMaterialOpts;
+
+// Every field "keep the file's", then the fields named (a later one wins):
+//   model_set_material(&m, model_material_find(&m, "glow"), &MODEL_MATERIAL_OPTS(.blend = MODEL_BLEND_ADD));
+#define MODEL_MATERIAL_OPTS_DEFAULT_FIELDS \
+    .blend = MODEL_BLEND_KEEP, .vertex_fx = MODEL_VFX_KEEP, .prim_source = MODEL_COLOR_KEEP, \
+    .env_source = MODEL_COLOR_KEEP, .prim = {0xFF, 0xFF, 0xFF, 0xFF}, .env = {0xFF, 0xFF, 0xFF, 0xFF}
+#define MODEL_MATERIAL_OPTS(...) ((ModelMaterialOpts){MODEL_MATERIAL_OPTS_DEFAULT_FIELDS, __VA_ARGS__})
+
+// Changes material `material` of m as opts says (NULL: every field kept, the
+// block recorded again all the same) and records its block again (the old one
+// is freed after the frames that may still run it). Load-time code (on_init,
+// after model_load()), not per frame: every call records a block (a few
+// hundred bytes of heap, as at load; libdragon's rspq_block_begin() asserts
+// when the heap is out) and queues a deferred free (engine_call_after_rdp(),
+// at most ENGINE_AFTER_RDP_PER_FRAME a frame). A model loaded again starts
+// from its file. Parts keep their place in the model's order (an opaque decal
+// made translucent, or a Transparent Decal made opaque, is not moved). Set a
+// model's materials before building a scenery or an instance table from it:
+// a table built earlier keeps the opaque and translucent parts it found and
+// must be rebuilt when a call moves a part between them (debug builds log
+// such a table once at its selection). A scene object whose parts become
+// translucent needs SCENE_OBJ_TRANSLUCENT from the game. False (nothing
+// changes; debug builds log why, once per reason) while a frame records, for
+// an index out of range, a value outside its enum, a vertex effect on a
+// material that scrolls (model_set_scroll(); stop the scroll first) or a
+// spherical or cel effect on a material without a texture.
+bool model_set_material(Model *m, int material, const ModelMaterialOpts *opts);
+
+// Draws part `part` of m (MODEL_ALL_PARTS: every opaque part) again as an
+// outline (Tiny3D's vertex effect OUTLINE): every vertex pushed outwards on
+// the screen along its normal by `size` (1..64, Tiny3D's units: docs/MATERIALS.md
+// gives the width in pixels), back faces only, in one flat colour, so that a
+// rim shows around the part drawn with the same matrix (before or after it).
+// In a pass; fogged with it. Costs the part's vertices and triangles once
+// more on the RSP, and on the RDP its back faces over the part's whole
+// silhouette (rejected by the Z test inside it) plus the rim's fill; normals
+// split at hard edges open gaps there (smooth the normals of an outlined mesh
+// in Blender). A size below 1 or a part out of range draws nothing, a size
+// above 64 draws at 64 (debug builds log each once). The prim colour is left
+// set to `color`. Otherwise as model_draw()
+#define MODEL_ALL_PARTS (-1)
+void model_draw_outline(const Model *m, int part, const T3DMat4FP *matrix, color_t color, int size);
 
 // --- Scene objects that draw a model ---
 //

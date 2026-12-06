@@ -154,7 +154,108 @@ static void test_file_check(void) {
     CHECK(model_file_check(ok, 0, 0x04) == MODEL_FILE_SHORT);
 }
 
+// The combiners as Tiny3D's importer builds them (materialParser.cpp): a
+// 1-cycle material's formula in both cycles, a 2-cycle material's two formulas
+#define CC1_RGB(a, b, c, d) (((uint64_t)(a) << 52) | ((uint64_t)(b) << 28) | ((uint64_t)(c) << 47) | \
+                             ((uint64_t)(d) << 15) | ((uint64_t)(a) << 37) | ((uint64_t)(b) << 24) | \
+                             ((uint64_t)(c) << 32) | ((uint64_t)(d) << 6))
+#define CC1_A(a, b, c, d)   (((uint64_t)(a) << 44) | ((uint64_t)(b) << 12) | ((uint64_t)(c) << 41) | \
+                             ((uint64_t)(d) << 9) | ((uint64_t)(a) << 21) | ((uint64_t)(b) << 3) | \
+                             ((uint64_t)(c) << 18) | ((uint64_t)(d) << 0))
+#define CC2(r1, a1, r2, a2) ((1ull << 63) | \
+                             ((uint64_t)(r1[0]) << 52) | ((uint64_t)(r1[1]) << 28) | ((uint64_t)(r1[2]) << 47) | \
+                             ((uint64_t)(r1[3]) << 15) | ((uint64_t)(a1[0]) << 44) | ((uint64_t)(a1[1]) << 12) | \
+                             ((uint64_t)(a1[2]) << 41) | ((uint64_t)(a1[3]) << 9) | \
+                             ((uint64_t)(r2[0]) << 37) | ((uint64_t)(r2[1]) << 24) | ((uint64_t)(r2[2]) << 32) | \
+                             ((uint64_t)(r2[3]) << 6) | ((uint64_t)(a2[0]) << 21) | ((uint64_t)(a2[1]) << 3) | \
+                             ((uint64_t)(a2[2]) << 18) | ((uint64_t)(a2[3]) << 0))
+// Fast64's (and the RDP's) input numbers
+enum { C_COMBINED = 0, C_TEX0 = 1, C_TEX1 = 2, C_PRIM = 3, C_SHADE = 4, C_ENV = 5, C_ONE = 6,
+       C_COMBINED_ALPHA = 7, C_SHADE_ALPHA = 11, C_RGB_ZERO_A = 8, C_RGB_ZERO_C = 16, C_RGB_ZERO_D = 7,
+       C_A_ZERO = 7, C_A_LOD = 0 };
+
+static void test_shade_alpha(void) {
+    const uint8_t one[4] = {C_A_ZERO, C_A_ZERO, C_A_ZERO, C_ONE}, shade_a[4] = {C_A_ZERO, C_A_ZERO, C_A_ZERO, C_SHADE};
+    const uint64_t tex_shade = CC1_RGB(C_TEX0, C_RGB_ZERO_A, C_SHADE, C_RGB_ZERO_D);
+    // TEXEL0 x SHADE, alpha 1: the template's opaque material reads the shade colour only
+    CHECK(!model_combiner_reads_shade_alpha(tex_shade | CC1_A(C_A_ZERO, C_A_ZERO, C_A_ZERO, C_ONE), true));
+    // Its alpha from the vertices: read where the alpha is used (blended,
+    // alpha-compared), not on an opaque surface, whose fog then stays
+    // (Fast64's MODULATERGBA: alpha = TEXEL0 x SHADE)
+    const uint64_t vertex_alpha = tex_shade | CC1_A(C_A_ZERO, C_A_ZERO, C_A_ZERO, C_SHADE);
+    const uint64_t modulate = tex_shade | CC1_A(C_TEX0, C_A_ZERO, C_SHADE, C_A_ZERO);
+    CHECK(model_combiner_reads_shade_alpha(vertex_alpha, true));
+    CHECK(!model_combiner_reads_shade_alpha(vertex_alpha, false));
+    CHECK(model_combiner_reads_shade_alpha(modulate, true));
+    CHECK(!model_combiner_reads_shade_alpha(modulate, false));
+    // The colour multiplied by SHADE_ALPHA: always, the alpha used or not
+    const uint64_t rgb_by_shade_alpha = CC1_RGB(C_TEX0, C_RGB_ZERO_A, C_SHADE_ALPHA, C_RGB_ZERO_D) |
+                                        CC1_A(C_A_ZERO, C_A_ZERO, C_A_ZERO, C_ONE);
+    CHECK(model_combiner_reads_shade_alpha(rgb_by_shade_alpha, false));
+    // Two textures blended by vertex alpha, then lit: (TEX1 - TEX0) x SHADE_ALPHA + TEX0, then x SHADE
+    const uint8_t blend_rgb[4] = {C_TEX1, C_TEX0, C_SHADE_ALPHA, C_TEX0};
+    const uint8_t lit_rgb[4] = {C_COMBINED, C_RGB_ZERO_A, C_SHADE, C_RGB_ZERO_D};
+    CHECK(model_combiner_reads_shade_alpha(CC2(blend_rgb, one, lit_rgb, one), false));
+    // ... by vertex colour (SHADE as the factor, PRIM in the second cycle): no shade alpha
+    const uint8_t vcol_rgb[4] = {C_TEX1, C_TEX0, C_SHADE, C_TEX0}, prim_rgb[4] = {C_COMBINED, C_RGB_ZERO_A, C_PRIM, C_RGB_ZERO_D};
+    CHECK(!model_combiner_reads_shade_alpha(CC2(vcol_rgb, one, prim_rgb, one), true));
+    // A detail texture: TEX0 x TEX1, then x SHADE; the second cycle's alpha from the shade
+    const uint8_t detail_rgb[4] = {C_TEX0, C_RGB_ZERO_A, C_TEX1, C_RGB_ZERO_D};
+    CHECK(!model_combiner_reads_shade_alpha(CC2(detail_rgb, one, lit_rgb, one), true));
+    CHECK(model_combiner_reads_shade_alpha(CC2(detail_rgb, one, lit_rgb, shade_a), true));
+    CHECK(!model_combiner_reads_shade_alpha(CC2(detail_rgb, one, lit_rgb, shade_a), false));
+    // The first cycle's alpha from the shade: only when the second reads it
+    // (COMBINED_ALPHA as its colour multiplier, or COMBINED as an alpha input
+    // of a used alpha), never when the second cycle ignores it
+    const uint8_t by_combined_alpha[4] = {C_COMBINED, C_RGB_ZERO_A, C_COMBINED_ALPHA, C_RGB_ZERO_D};
+    const uint8_t pass_alpha[4] = {C_A_ZERO, C_A_ZERO, C_A_ZERO, C_COMBINED};
+    CHECK(model_combiner_reads_shade_alpha(CC2(detail_rgb, shade_a, by_combined_alpha, one), false));
+    CHECK(model_combiner_reads_shade_alpha(CC2(detail_rgb, shade_a, lit_rgb, pass_alpha), true));
+    CHECK(!model_combiner_reads_shade_alpha(CC2(detail_rgb, shade_a, lit_rgb, pass_alpha), false));
+    CHECK(!model_combiner_reads_shade_alpha(CC2(detail_rgb, shade_a, lit_rgb, one), true));
+    // The alpha multiplier's 0 is the LOD fraction, not COMBINED: no read of the first cycle
+    const uint8_t lod_alpha[4] = {C_A_ZERO, C_A_ZERO, C_A_LOD, C_ONE};
+    CHECK(!model_combiner_reads_shade_alpha(CC2(detail_rgb, shade_a, lit_rgb, lod_alpha), true));
+    // No combiner (an unset material): nothing
+    CHECK(!model_combiner_reads_shade_alpha(0, true));
+}
+
+// Each field's place on its own: SHADE in one alpha input of one cycle (every
+// other input zero), SHADE_ALPHA in one colour multiplier, so that a wrong
+// offset in model_calc.h fails here
+static void test_shade_alpha_fields(void) {
+    const uint64_t zero_rgb = CC1_RGB(C_RGB_ZERO_A, C_RGB_ZERO_A, C_RGB_ZERO_C, C_RGB_ZERO_D);
+    const uint64_t zero_a = CC1_A(C_A_ZERO, C_A_ZERO, C_A_ZERO, C_A_ZERO);
+    static const int alpha_at[2][4] = {{44, 12, 9, 41}, {21, 3, 0, 18}};       // sub_a, sub_b, add, mul
+    for (int cycle = 0; cycle < 2; cycle++) {
+        for (int k = 0; k < 4; k++) {
+            const int at = alpha_at[cycle][k];
+            // A two-cycle combiner with only this input SHADE; the second cycle
+            // reads the first's alpha (COMBINED in its add) when the field is the first's
+            uint64_t cc = (1ull << 63) | zero_rgb | (zero_a & ~(7ull << at)) | ((uint64_t)C_SHADE << at);
+            if (cycle == 0) cc = (cc & ~7ull) | C_COMBINED;
+            CHECK(model_combiner_reads_shade_alpha(cc, true));
+            CHECK(!model_combiner_reads_shade_alpha(cc, false));
+            // Any other input there: nothing
+            const uint64_t other = (cc & ~(7ull << at)) | ((uint64_t)C_PRIM << at);
+            CHECK(!model_combiner_reads_shade_alpha(other, true));
+        }
+    }
+    for (int at = 32; at <= 47; at += 15) {     // the colour multiplier of the second cycle, then the first
+        const uint64_t cc = (1ull << 63) | (zero_rgb & ~(31ull << at)) | ((uint64_t)C_SHADE_ALPHA << at) | zero_a;
+        CHECK(model_combiner_reads_shade_alpha(cc, false));
+        CHECK(!model_combiner_reads_shade_alpha((cc & ~(31ull << at)) | ((uint64_t)C_RGB_ZERO_C << at), true));
+    }
+    // The second cycle's colour multiplier COMBINED_ALPHA reads the first cycle's alpha
+    const uint64_t first_shade = (1ull << 63) | (zero_rgb & ~(31ull << 32)) | ((uint64_t)C_COMBINED_ALPHA << 32) |
+                                 (zero_a & ~(7ull << 9)) | ((uint64_t)C_SHADE << 9);
+    CHECK(model_combiner_reads_shade_alpha(first_shade, false));
+    CHECK(!model_combiner_reads_shade_alpha((first_shade & ~(31ull << 32)) | ((uint64_t)C_RGB_ZERO_C << 32), false));
+}
+
 void run_model_calc_tests(void) {
+    RUN_TEST(test_shade_alpha);
+    RUN_TEST(test_shade_alpha_fields);
     RUN_TEST(test_pass_opts);
     RUN_TEST(test_boxes);
     RUN_TEST(test_point_light);

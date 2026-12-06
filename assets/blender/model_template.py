@@ -55,6 +55,16 @@ except ImportError:          # outside Blender: the module still imports (py_com
 MODEL_SCALE_DEFAULT = 64
 
 KINDS = ("opaque_textured", "opaque_vcol", "cutout", "translucent")
+# The other material classes (docs/MATERIALS.md), for scripts that build a
+# model with them (examples/materials/assets/blender/gallery.py); the template
+# scene shows the four above
+CLASS_KINDS = ("decal", "translucent_textured", "glow", "detail", "blend_alpha", "blend_color", "envmap",
+               "cel", "tint")
+# The kinds that take a second image (Texture 1), sampled in the first cycle
+TWO_TEXTURE_KINDS = ("detail", "blend_alpha", "blend_color")
+# A cel ramp's S shift: Tiny3D's cel effect writes the light (0..255) x 128 as
+# 1/32 texels into S, 0..1020 texels, which a shift of 7 brings onto 8 texels
+CEL_RAMP_SHIFT = 7
 
 
 # ---- textures -------------------------------------------------------------
@@ -192,18 +202,20 @@ def setup_scene(scene=None):
     return scene
 
 
-def _set_tile(tex, size, wrap_s=True, wrap_t=True):
+def _set_tile(tex, size, wrap_s=True, wrap_t=True, shift=0, mirror=False):
     """Every tile field Tiny3D's importer reads, written explicitly: Blender stores a
     property only once it has been set, and the importer reads low, high, mask and
-    shift without defaults. Wrapping needs a power-of-two side (libdragon asserts)."""
+    shift without defaults. Wrapping needs a power-of-two side (libdragon asserts).
+    shift: the texture's scale on the surface as a power of two (-2: four times
+    smaller, repeating four times as often; a detail texture's)."""
     tex.autoprop = False
     for axis, n, wrap in ((tex.S, size[0], wrap_s), (tex.T, size[1], wrap_t)):
         axis.low = 0.0
         axis.high = float(n - 1)
         axis.mask = max(0, (n - 1).bit_length())
-        axis.shift = 0
+        axis.shift = shift
         axis.clamp = not wrap
-        axis.mirror = False
+        axis.mirror = bool(mirror and wrap)
 
 
 def _set_combiner(comb, rgb, alpha):
@@ -269,6 +281,117 @@ def make_material(kind, name, obj, image=None):
         f3d.tex0.ci_format = "RGBA16"
         _set_tile(f3d.tex0, image.size, wrap_s=True, wrap_t=True)
     f3d.tex1.tex_set = False
+    return mat
+
+
+def _set_texture(tex, image, fmt, **tile):
+    tex.tex = image
+    tex.tex_set = True
+    tex.tex_format = fmt
+    if fmt.startswith("CI"):
+        tex.ci_format = "RGBA16"
+    _set_tile(tex, image.size, **tile)
+
+
+def make_class_material(kind, name, obj, image=None, image2=None, fmt="CI4", fmt2="I8", color=None):
+    """A Fast64 material of one of the other classes (CLASS_KINDS; docs/MATERIALS.md
+    has each one's picture and cost) on `obj`, fog off, back faces culled, bilinear,
+    every field the importer reads set. `fmt`, `fmt2`: Fast64's format of the images
+    (the sprites' sidecars must say the same); `color`: the primitive colour (RGBA).
+
+    decal                 Texture 0 x the lit vertex colour, drawn only where a surface
+                          drawn before it lies (Opaque Decal in both cycles)
+    translucent_textured  Texture 0 x the lit vertex colour, blended by the primitive
+                          colour's alpha (color, default 0.5)
+    glow                  Texture 0 x the primitive colour, its alpha Texture 0's (an I8
+                          texture: its intensity): authored Transparent; additive is set
+                          by the game, model_set_material(.blend = MODEL_BLEND_ADD)
+    detail                2 cycles: Texture 0 x Texture 1 (a detail texture, four times
+                          as fine: Shift -2), then x the lit vertex colour
+    blend_alpha           2 cycles: Texture 0 to Texture 1 by the vertex alpha, then x the
+                          lit vertex colour; drawn without fog in a fogged pass
+    blend_color           2 cycles: Texture 0 to Texture 1 by the vertex colour (grey: one
+                          factor), then x the primitive colour: for an unlit pass, since
+                          lit the light would move the blend
+    envmap                Texture 0 placed by the view-space normal (Fast64's Texture
+                          Gen), mirrored, x the lit vertex colour
+    cel                   Texture 0, an 8-texel ramp the light chooses from once the game
+                          sets MODEL_VFX_CEL_COLOR (no Fast64 field), x the primitive colour;
+                          Shift S 7, Clamp S and Point filtering (hard bands): Tiny3D writes
+                          the light x 128 into S
+    tint                  the lit vertex colour x the environment colour, which the
+                          material does not set (Set Env Color off): each draw's, a tint
+    """
+    if kind not in CLASS_KINDS:
+        raise ValueError("make_class_material(%r): not one of %s" % (kind, ", ".join(CLASS_KINDS)))
+    textured = kind not in ("tint",)
+    if textured and image is None:
+        raise ValueError("make_class_material(%r): needs an image" % kind)
+    if kind in TWO_TEXTURE_KINDS and image2 is None:
+        raise ValueError("make_class_material(%r): needs a second image (image2)" % kind)
+    mat = _create_f3d_material(obj, "shaded_texture" if textured else "shaded_solid")
+    mat.name = name
+    f3d = mat.f3d_mat
+    rdp = f3d.rdp_settings
+    two = kind in TWO_TEXTURE_KINDS
+    rdp.g_mdsft_cycletype = "G_CYC_2CYCLE" if two else "G_CYC_1CYCLE"
+    rdp.g_fog = False
+    rdp.g_cull_back = True
+    rdp.g_cull_front = False
+    rdp.g_tex_gen = kind == "envmap"
+    rdp.g_mdsft_text_filt = "G_TF_POINT" if kind == "cel" else "G_TF_BILERP"   # a ramp's bands: hard edges
+    rdp.g_lighting = True
+    rdp.g_shade_smooth = True
+    rdp.set_rendermode = True
+    rdp.rendermode_advanced_enabled = False
+    blended = kind in ("translucent_textured", "glow")
+    if two:
+        # The second cycle is the surface; the first passes the combiner on
+        rdp.rendermode_preset_cycle_1, rdp.rendermode_preset_cycle_2 = "G_RM_PASS", "G_RM_AA_ZB_OPA_SURF2"
+    elif kind == "decal":
+        rdp.rendermode_preset_cycle_1, rdp.rendermode_preset_cycle_2 = "G_RM_AA_ZB_OPA_DECAL", "G_RM_AA_ZB_OPA_DECAL2"
+    elif blended:
+        rdp.rendermode_preset_cycle_1, rdp.rendermode_preset_cycle_2 = "G_RM_AA_ZB_XLU_SURF", "G_RM_AA_ZB_XLU_SURF2"
+    else:
+        rdp.rendermode_preset_cycle_1, rdp.rendermode_preset_cycle_2 = "G_RM_AA_ZB_OPA_SURF", "G_RM_AA_ZB_OPA_SURF2"
+    one = ("0", "0", "0", "1")
+    passed = (("0", "0", "0", "COMBINED"), ("0", "0", "0", "COMBINED"))
+    cycle1, cycle2 = {
+        "decal": ((("TEXEL0", "0", "SHADE", "0"), one), passed),
+        "translucent_textured": ((("TEXEL0", "0", "SHADE", "0"), ("0", "0", "0", "PRIMITIVE")), passed),
+        "glow": ((("TEXEL0", "0", "PRIMITIVE", "0"), ("0", "0", "0", "TEXEL0")), passed),
+        # The textures are sampled in the first cycle only: in the second the RDP's
+        # TEXEL0 input is Texture 1, and TEXEL1 the next pixel's Texture 0
+        "detail": ((("TEXEL0", "0", "TEXEL1", "0"), one), (("COMBINED", "0", "SHADE", "0"), ("0", "0", "0", "COMBINED"))),
+        "blend_alpha": ((("TEXEL1", "TEXEL0", "SHADE_ALPHA", "TEXEL0"), one),
+                        (("COMBINED", "0", "SHADE", "0"), ("0", "0", "0", "COMBINED"))),
+        "blend_color": ((("TEXEL1", "TEXEL0", "SHADE", "TEXEL0"), one),
+                        (("COMBINED", "0", "PRIMITIVE", "0"), ("0", "0", "0", "COMBINED"))),
+        "envmap": ((("TEXEL0", "0", "SHADE", "0"), one), passed),
+        "cel": ((("TEXEL0", "0", "PRIMITIVE", "0"), one), passed),
+        "tint": ((("ENVIRONMENT", "0", "SHADE", "0"), one), passed),
+    }[kind]
+    _set_combiner(f3d.combiner1, *cycle1)
+    _set_combiner(f3d.combiner2, *cycle2)
+    uses_prim = kind in ("translucent_textured", "glow", "blend_color", "cel")
+    default_prim = {"translucent_textured": (1.0, 1.0, 1.0, 0.5), "glow": (1.0, 0.55, 0.2, 1.0)}
+    f3d.set_prim = uses_prim
+    f3d.prim_color = color or default_prim.get(kind, (1.0, 1.0, 1.0, 1.0))
+    f3d.set_env = False                               # tint: the colour comes from each draw
+    f3d.env_color = (1.0, 1.0, 1.0, 1.0)
+    f3d.set_blend = False
+    f3d.blend_color = (0.0, 0.0, 0.0, 0.5)
+    if textured:
+        tile = {"envmap": {"mirror": True}, "cel": {"wrap_s": False}}.get(kind, {})
+        _set_texture(f3d.tex0, image, fmt, **tile)
+        if kind == "cel":
+            # Tiny3D's cel effect writes the lit colour's brightest channel x 128
+            # into S (1/32 texels: 0..1020 texels): a shift of 7 maps it onto 8 texels
+            f3d.tex0.S.shift = CEL_RAMP_SHIFT
+    if kind in TWO_TEXTURE_KINDS:
+        _set_texture(f3d.tex1, image2, fmt2, shift=-2 if kind == "detail" else 0)
+    else:
+        f3d.tex1.tex_set = False
     return mat
 
 

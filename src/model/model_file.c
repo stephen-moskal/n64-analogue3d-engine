@@ -30,7 +30,9 @@
 // release build keeps no string of it)
 enum {
     FAIL_NONE, FAIL_NO_FILE, FAIL_VERSION, FAIL_NOT_T3DM, FAIL_TEXTURE, FAIL_SKELETON, FAIL_MATERIALS, FAIL_HEAP,
-    FAIL_SCROLL_INDEX, FAIL_SCROLL_NO_TEXTURE, FAIL_SCROLL_VERTEX_FX, FAIL_SCROLL_CLAMPED, FAIL_COUNT
+    FAIL_SCROLL_INDEX, FAIL_SCROLL_NO_TEXTURE, FAIL_SCROLL_VERTEX_FX, FAIL_SCROLL_CLAMPED,
+    FAIL_MAT_RECORDING, FAIL_MAT_VALUE, FAIL_MAT_SCROLLS, FAIL_OUTLINE_SIZE, FAIL_OUTLINE_CLAMPED, FAIL_OUTLINE_PART,
+    FAIL_COUNT
 };
 #if ENGINE_DEBUG
 static const char *const FAIL_WHY[] = {
@@ -41,6 +43,12 @@ static const char *const FAIL_WHY[] = {
     [FAIL_SCROLL_INDEX] = "no such material", [FAIL_SCROLL_NO_TEXTURE] = "it has no texture",
     [FAIL_SCROLL_VERTEX_FX] = "it has a vertex effect of its own",
     [FAIL_SCROLL_CLAMPED] = "a scrolled side must repeat (Clamp off, a power of two)",
+    [FAIL_MAT_RECORDING] = "a frame records (change materials in update code: on_init)",
+    [FAIL_MAT_VALUE] = "a value outside its enum (ModelBlend, ModelVertexFx, ModelColorSource)",
+    [FAIL_MAT_SCROLLS] = "it scrolls (model_set_scroll(..., 0, 0) first: the scroll is a vertex effect too)",
+    [FAIL_OUTLINE_SIZE] = "a size below 1: nothing drawn",
+    [FAIL_OUTLINE_CLAMPED] = "a size above 64 (OUTLINE_SIZE_MAX): drawn at 64",
+    [FAIL_OUTLINE_PART] = "no such part (MODEL_ALL_PARTS: every opaque part): nothing drawn",
 };
 #endif
 
@@ -60,6 +68,22 @@ static void log_load(const char *path, int fail, const char *texture) {
     (void)path;
     (void)fail;
     (void)texture;
+#endif
+}
+
+// A refusal of model_set_material() or model_draw_outline(), logged once per
+// reason: a game that repeats the call (each scene, each frame) does not fill
+// the log. `index`: the material or the part
+static void log_refusal(const char *fn, int index, int fail) {
+#if ENGINE_DEBUG
+    static bool logged[FAIL_COUNT];
+    if (fail <= FAIL_NONE || fail >= FAIL_COUNT || logged[fail]) return;
+    logged[fail] = true;
+    ENGINE_LOG("%s: %d: %s (logged once for this reason)\n", fn, index, FAIL_WHY[fail]);
+#else
+    (void)fn;
+    (void)index;
+    (void)fail;
 #endif
 }
 
@@ -97,8 +121,10 @@ static color_t not_color(color_t c) {
 // Its vertex effect too, "none" included: the material before it in a draw
 // may have had one (Fast64's texture generation), and a scroll is set after
 // the block. Its fog is left to the pass (the bridge decides; a material's
-// Fast64 fog switch is not used)
-static rspq_block_t *record_material(T3DMaterial *mat, bool translucent) {
+// Fast64 fog switch is not used), except that a material whose picture
+// depends on the shade alpha turns it off: a fogged pass would hand it the
+// fog amount there (the draw turns it back on after it)
+static rspq_block_t *record_material(T3DMaterial *mat, bool translucent, bool fogless, bool mip_off) {
     T3DModelState st = t3d_model_state_create();
     st.lastFogMode = mat->fogMode;
     st.lastVertFXFunc = (typeof(st.lastVertFXFunc))~mat->vertexFxFunc;
@@ -110,12 +136,73 @@ static rspq_block_t *record_material(T3DMaterial *mat, bool translucent) {
     st.lastEnvColor = not_color(mat->envColor);
     st.lastBlendColor = not_color(mat->blendColor);
     rspq_block_begin();
+    // The material's mode changes evaluated together (TINY3D_FINDINGS R9):
+    // Tiny3D uploads the textures before it sets the combiner, and an upload
+    // with mip levels turns their interpolation on at once, which libdragon
+    // refuses while the combiner is still a 2-cycle material's from before
+    // (an RSP assert, RDPQ_ASSERT_MIPMAP_COMB2). Frozen here, the upload's
+    // change waits for Tiny3D's rdpq_mode_end(), which sees the new combiner.
+    // A material without a texture never uploads, so it would keep the
+    // levels of a mipmapped material drawn before it: it turns them off
+    // inside the freeze, before that evaluation meets its combiner
+    rdpq_mode_begin();
+    if (mip_off) rdpq_mode_mipmap(MIPMAP_NONE, 0);
     t3d_model_draw_material(mat, &st);
+    rdpq_mode_begin();
     // The importer's material leaves Z writes to the frame's mode (its mode
     // mask has no Z-update bit, TINY3D_FINDINGS R3): a translucent one turns
     // them off here, and the draw's mode pop turns them back on
     if (translucent) rdpq_mode_zbuf(true, false);
+    if (fogless) rdpq_mode_fog(0);
+    rdpq_mode_end();                // also the end of the first freeze when Tiny3D set no mode
+    if (fogless) t3d_fog_set_enabled(false);
     return rspq_block_end();
+}
+
+static bool textured(const T3DMaterial *mat) {
+    return mat->textureA.texPath || mat->textureB.texPath;
+}
+
+// A material's texture with mip levels (its sprite is loaded once its block is recorded)
+static bool mip_levels(const T3DMaterialTexture *tex) {
+    return tex->texture && sprite_get_lod_pixels(tex->texture, 1).buffer;
+}
+
+static void free_block(void *block) { rspq_block_free(block); }
+
+// Which materials draw in a fogged pass without fog, named once a run
+static void log_fogless(const char *path, const T3DMaterial *mat) {
+#if ENGINE_DEBUG
+    static bool logged;
+    if (logged) return;
+    logged = true;
+    ENGINE_LOG("model_load: %s: material %s depends on the shade alpha (vertex alpha), which a fogged pass gives the "
+               "fog: it is drawn without fog there (docs/MATERIALS.md; logged once)\n", path,
+               mat->name ? mat->name : "?");
+#else
+    (void)path;
+    (void)mat;
+#endif
+}
+
+// Whether a material's alpha reaches the picture: blended, or compared
+static bool alpha_used(const T3DMaterial *mat) {
+    return mat->blendMode != 0 || (mat->otherModeValue & SOM_ALPHACOMPARE_MASK);
+}
+
+// What a draw hands to batch_material_extra() for this material (ModelMat.extra)
+static void mat_extra(ModelMat *mm) {
+    mm->extra = (uint8_t)(((mm->rate[0] || mm->rate[1]) ? MODEL_MAT_SCROLL : 0) |
+                          ((mm->unshaded || mm->fogless) ? MODEL_MAT_FOGGED : 0));
+}
+
+// The block that turns Tiny3D's fog on again after a fogless material, once
+// per model
+static void need_fog_on(ModelData *d) {
+    if (d->fog_on) return;
+    rspq_block_begin();
+    t3d_fog_set_enabled(true);
+    d->fog_on = rspq_block_end();
 }
 
 static int find_material(const ModelData *d, const T3DMaterial *mat) {
@@ -130,6 +217,7 @@ static void free_data(void *p) {
     for (int i = 0; i < d->mat_count; i++) {
         if (d->mat[i].block) rspq_block_free(d->mat[i].block);
     }
+    if (d->fog_on) rspq_block_free(d->fog_on);
     t3d_model_free(d->t3d);         // the parts' blocks (userBlock) and the textures (Tiny3D's cache)
     free(d);
 }
@@ -193,41 +281,64 @@ bool model_load(Model *m, const char *path) {
     d->t3d = t;
     d->part = (ModelPart *)&d->mat[mats];
 
-    // The materials, then the parts, each recorded into a block of its own
+    // The materials, then the parts, each recorded into a block of its own.
+    // The textured materials first: recording one loads its textures, which
+    // say whether the model has mip levels that an untextured material must
+    // turn off (in file order in mat[]: the parts find theirs by pointer)
     uint32_t hashes[2 * MODEL_MAX_MATERIALS];
     int textures = 0;
-    T3DModelIter it = t3d_model_iter_create(t, T3D_CHUNK_TYPE_MATERIAL);
-    while (t3d_model_iter_next(&it)) {
-        T3DMaterial *mat = it.material;
-        ModelMat *mm = &d->mat[d->mat_count++];
-        mm->mat = mat;
-        mm->translucent = mat->blendMode != 0;
-        mm->unshaded = !(mat->renderFlags & T3D_FLAG_SHADED);
-        mm->block = record_material(mat, mm->translucent);
-        if (mat->vertexFxFunc != T3D_VERTEX_FX_NONE) d->vertex_fx = true;
-        const uint32_t h[2] = {mat->textureA.texPath ? mat->textureA.textureHash : 0,
-                               mat->textureB.texPath ? mat->textureB.textureHash : 0};
-        for (int k = 0; k < 2; k++) {
-            bool seen = h[k] == 0;
-            for (int j = 0; j < textures && !seen; j++) seen = hashes[j] == h[k];
-            if (!seen) hashes[textures++] = h[k];
+    bool has_mips = false;
+    T3DModelIter it;
+    for (int with_texture = 1; with_texture >= 0; with_texture--) {
+        it = t3d_model_iter_create(t, T3D_CHUNK_TYPE_MATERIAL);
+        for (int i = 0; t3d_model_iter_next(&it); i++) {
+            T3DMaterial *mat = it.material;
+            if (textured(mat) != (with_texture == 1)) continue;
+            ModelMat *mm = &d->mat[i];
+            mm->mat = mat;
+            mm->translucent = mat->blendMode != 0;
+            mm->unshaded = !(mat->renderFlags & T3D_FLAG_SHADED);
+            mm->fogless = model_combiner_reads_shade_alpha(mat->colorCombiner, alpha_used(mat));
+            mm->mip_off = !with_texture && has_mips;
+            if (mm->fogless) {
+                log_fogless(path, mat);
+                need_fog_on(d);
+            }
+            mat_extra(mm);
+            mm->block = record_material(mat, mm->translucent, mm->fogless, mm->mip_off);
+            has_mips |= mip_levels(&mat->textureA) || mip_levels(&mat->textureB);
+            if (mat->vertexFxFunc != T3D_VERTEX_FX_NONE) d->vertex_fx = true;
+            const uint32_t h[2] = {mat->textureA.texPath ? mat->textureA.textureHash : 0,
+                                   mat->textureB.texPath ? mat->textureB.textureHash : 0};
+            for (int k = 0; k < 2; k++) {
+                bool seen = h[k] == 0;
+                for (int j = 0; j < textures && !seen; j++) seen = hashes[j] == h[k];
+                if (!seen) hashes[textures++] = h[k];
+            }
         }
     }
+    d->mat_count = (uint16_t)mats;
+    // The parts in the file's order, but the opaque decals after every other
+    // part: a decal draws only where the surface under it is drawn already,
+    // and the importer orders objects by name alone (TINY3D_FINDINGS I10)
     uint32_t tris = 0, verts = 0;
-    it = t3d_model_iter_create(t, T3D_CHUNK_TYPE_OBJECT);
-    while (t3d_model_iter_next(&it)) {
-        T3DObject *obj = it.object;
-        ModelPart *p = &d->part[d->part_count++];
-        p->obj = obj;
-        p->mat = (uint8_t)find_material(d, obj->material);
-        p->translucent = p->mat != NO_MATERIAL && d->mat[p->mat].translucent;
-        for (uint32_t k = 0; k < obj->numParts; k++) p->vertices = (uint16_t)(p->vertices + obj->parts[k].vertLoadCount);
-        rspq_block_begin();
-        t3d_model_draw_object(obj, NULL);
-        p->block = obj->userBlock = rspq_block_end();
-        tris += obj->triCount;
-        verts += p->vertices;
-        if (p->translucent) m->translucent_parts++;
+    for (int decals = 0; decals < 2; decals++) {
+        it = t3d_model_iter_create(t, T3D_CHUNK_TYPE_OBJECT);
+        while (t3d_model_iter_next(&it)) {
+            T3DObject *obj = it.object;
+            if (model_mat_opaque_decal(obj->material) != (decals == 1)) continue;
+            ModelPart *p = &d->part[d->part_count++];
+            p->obj = obj;
+            p->mat = (uint8_t)find_material(d, obj->material);
+            p->translucent = p->mat != NO_MATERIAL && d->mat[p->mat].translucent;
+            for (uint32_t k = 0; k < obj->numParts; k++) p->vertices = (uint16_t)(p->vertices + obj->parts[k].vertLoadCount);
+            rspq_block_begin();
+            t3d_model_draw_object(obj, NULL);
+            p->block = obj->userBlock = rspq_block_end();
+            tris += obj->triCount;
+            verts += p->vertices;
+            if (p->translucent) m->translucent_parts++;
+        }
     }
 
     m->data = d;
@@ -255,8 +366,10 @@ enum { DRAW_OPAQUE, DRAW_TRANSLUCENT, DRAW_ONE };
 // Parts first .. end - 1 of the kind `which` (with a list: the parts
 // list[first] .. list[end - 1], whatever their kind) with `matrix`, then the
 // pass's state back: the RDP mode (pushed before, popped after: whatever the
-// materials changed through rdpq's mode calls), Tiny3D's draw flags and its
-// vertex effect (a scroll's or a material's)
+// materials changed through rdpq's mode calls), Tiny3D's fog after a fogless
+// material, its draw flags and its vertex effect (a scroll's or a
+// material's). A material change is the material's block; one that needs
+// more (a scroll, fog handling) goes through the cold batch_material_extra()
 MODEL_HOT_LOOP static void draw_parts(const Model *m, const T3DMat4FP *matrix, int which, int first, int end, const uint16_t *list) {
     model_frame_sync();
     if (!m->data || !matrix) return;
@@ -265,10 +378,11 @@ MODEL_HOT_LOOP static void draw_parts(const Model *m, const T3DMat4FP *matrix, i
         return;
     }
     const ModelData *d = m->data;
+    const unsigned extra = model_draw_extra_mask();
     t3d_matrix_push(matrix);
     rdpq_mode_push();
     int last = -1;
-    bool offset = false;
+    unsigned state = 0;
     uint32_t tris = 0, verts = 0;
     for (int i = first; i < end; i++) {
         const int index = list ? list[i] : i;
@@ -277,49 +391,55 @@ MODEL_HOT_LOOP static void draw_parts(const Model *m, const T3DMat4FP *matrix, i
         if (which != DRAW_ONE && p->translucent != (which == DRAW_TRANSLUCENT)) continue;
         if (p->mat != last && p->mat != NO_MATERIAL) {
             const ModelMat *mm = &d->mat[p->mat];
-            rspq_block_run(mm->block);
-            // In a fogged pass the blender reads the shade alpha, which a
-            // triangle without shade does not have (the RDP's result is
-            // undefined, libdragon's validator calls it an error): such a
-            // material's triangles are sent shaded there, as the CPU path
-            // switches to its shade formats when fog is on
-            if (mm->unshaded && model_pass_state.fog)
-                t3d_state_set_drawflags((enum T3DDrawFlags)(mm->mat->renderFlags | T3D_FLAG_SHADED));
-            if (mm->rate[0] || mm->rate[1]) {
-                // Before the part's vertex loads, which add it
-                const uint64_t now = material_fx_time();
-                t3d_state_set_vertex_fx(T3D_VERTEX_FX_UV_OFFSET,
-                                        (int16_t)model_scroll_offset(mm->rate[0], now, mm->period[0]),
-                                        (int16_t)model_scroll_offset(mm->rate[1], now, mm->period[1]));
-                offset = true;
-            }
+            if ((state & MODEL_DRAW_FOG_OFF) || (mm->extra & extra)) state = batch_material_extra(d, mm, state);
+            else rspq_block_run(mm->block);
             last = p->mat;
         }
         rspq_block_run(p->block);
         tris += p->obj->triCount;
         verts += p->vertices;
     }
+    if (state & MODEL_DRAW_FOG_OFF) rspq_block_run(d->fog_on);
     rdpq_mode_pop();
     t3d_state_set_drawflags((enum T3DDrawFlags)model_pass_state.drawflags);
-    if (offset || d->vertex_fx) t3d_state_set_vertex_fx(T3D_VERTEX_FX_NONE, 0, 0);
+    if ((state & MODEL_DRAW_OFFSET) || d->vertex_fx) t3d_state_set_vertex_fx(T3D_VERTEX_FX_NONE, 0, 0);
     t3d_matrix_pop(1);
     model_pass_state.triangles += tris;
     model_pass_state.vertices += verts;
     model_pass_state.draws++;
 }
 
-// What draw_parts() does after a material's block, for a batch's materials
-// that need more (model_internal.h). Here, beside draw_parts(), so that both
-// call this file's one copy of model_scroll_offset() (a second file calling
-// it would link a second marked copy of the same name)
-__attribute__((noinline)) bool batch_material_extra(const ModelMat *mm) {
-    if (mm->unshaded && model_pass_state.fog)
-        t3d_state_set_drawflags((enum T3DDrawFlags)(mm->mat->renderFlags | T3D_FLAG_SHADED));
-    if (!mm->rate[0] && !mm->rate[1]) return false;
-    const uint64_t now = material_fx_time();
-    t3d_state_set_vertex_fx(T3D_VERTEX_FX_UV_OFFSET, (int16_t)model_scroll_offset(mm->rate[0], now, mm->period[0]),
-                            (int16_t)model_scroll_offset(mm->rate[1], now, mm->period[1]));
-    return true;
+// A material change that needs more than the block (model_internal.h), for
+// draw_parts() and the batch draw alike. Cold: the common material change of
+// a draw is its block alone, run by the marked loop
+__attribute__((noinline)) unsigned batch_material_extra(const ModelData *d, const ModelMat *mm, unsigned state) {
+    if (state & MODEL_DRAW_FOG_OFF) {
+        // The material before turned the pass's fog off: its blender back
+        // (the pass's mode, popped and pushed again) and Tiny3D's fog
+        rdpq_mode_pop();
+        rdpq_mode_push();
+        rspq_block_run(d->fog_on);
+        state &= ~(unsigned)MODEL_DRAW_FOG_OFF;
+    }
+    rspq_block_run(mm->block);
+    if (model_pass_state.fog) {
+        if (mm->fogless) state |= MODEL_DRAW_FOG_OFF;
+        // In a fogged pass the blender reads the shade alpha, which a
+        // triangle without shade does not have (the RDP's result is
+        // undefined, libdragon's validator calls it an error): such a
+        // material's triangles are sent shaded there, as the CPU path
+        // switches to its shade formats when fog is on
+        if (mm->unshaded)
+            t3d_state_set_drawflags((enum T3DDrawFlags)(mm->mat->renderFlags | T3D_FLAG_SHADED));
+    }
+    if (mm->rate[0] || mm->rate[1]) {
+        // Before the part's vertex loads, which add it
+        const uint64_t now = material_fx_time();
+        t3d_state_set_vertex_fx(T3D_VERTEX_FX_UV_OFFSET, (int16_t)model_scroll_offset(mm->rate[0], now, mm->period[0]),
+                                (int16_t)model_scroll_offset(mm->rate[1], now, mm->period[1]));
+        state |= MODEL_DRAW_OFFSET;
+    }
+    return state;
 }
 
 MODEL_HOT void model_draw(const Model *m, const T3DMat4FP *matrix) {
@@ -417,7 +537,137 @@ bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_se
     mm->rate[1] = rate[1];
     mm->period[0] = period[0];
     mm->period[1] = period[1];
+    mat_extra(mm);
     return true;
+}
+
+// --- Material classes from code ---
+
+static const uint32_t BLENDS[] = {
+    [MODEL_BLEND_OPAQUE] = 0, [MODEL_BLEND_ALPHA] = RDPQ_BLENDER_MULTIPLY, [MODEL_BLEND_ADD] = RDPQ_BLENDER_ADDITIVE,
+};
+static const uint8_t VERTEX_FX[] = {
+    [MODEL_VFX_NONE] = T3D_VERTEX_FX_NONE, [MODEL_VFX_SPHERICAL] = T3D_VERTEX_FX_SPHERICAL_UV,
+    [MODEL_VFX_CEL_COLOR] = T3D_VERTEX_FX_CELSHADE_COLOR, [MODEL_VFX_CEL_ALPHA] = T3D_VERTEX_FX_CELSHADE_ALPHA,
+};
+
+// A colour's source: Tiny3D's material sets a colour only when its flag is on
+// (setColorFlags: 1 prim, 2 env), else the draw's colour stays
+static void color_source(T3DMaterial *mat, color_t *color, uint8_t flag, int source, color_t value) {
+    if (source == MODEL_COLOR_SET) {
+        mat->setColorFlags |= flag;
+        *color = value;
+    } else if (source == MODEL_COLOR_DRAW) {
+        mat->setColorFlags &= (uint8_t)~flag;
+    }
+}
+
+bool model_set_material(Model *m, int material, const ModelMaterialOpts *opts) {
+    ModelData *d = m->data;
+    ModelMat *mm = (d && material >= 0 && material < m->materials) ? &d->mat[material] : NULL;
+    const ModelMaterialOpts o = opts ? *opts : MODEL_MATERIAL_OPTS();
+    const bool fx = o.vertex_fx != MODEL_VFX_KEEP && o.vertex_fx != MODEL_VFX_NONE;
+    // Recording a block asserts while a frame records
+    const int fail = engine_frame_recording_inline() ? FAIL_MAT_RECORDING : !mm ? FAIL_SCROLL_INDEX
+                   : (o.blend > MODEL_BLEND_ADD || o.vertex_fx > MODEL_VFX_CEL_ALPHA ||
+                      o.prim_source > MODEL_COLOR_DRAW || o.env_source > MODEL_COLOR_DRAW) ? FAIL_MAT_VALUE
+                   : (fx && (mm->rate[0] || mm->rate[1])) ? FAIL_MAT_SCROLLS
+                   : (fx && !mm->mat->textureA.texPath) ? FAIL_SCROLL_NO_TEXTURE : FAIL_NONE;
+    if (fail) {
+        log_refusal("model_set_material: material", material, fail);
+        return false;
+    }
+    // The material in the loaded file, then its block from it (a load starts from the file again)
+    T3DMaterial *mat = mm->mat;
+    if (o.blend != MODEL_BLEND_KEEP) mat->blendMode = BLENDS[o.blend];
+    if (o.vertex_fx != MODEL_VFX_KEEP) mat->vertexFxFunc = VERTEX_FX[o.vertex_fx];
+    color_source(mat, &mat->primColor, 1, o.prim_source, o.prim);
+    color_source(mat, &mat->envColor, 2, o.env_source, o.env);
+    rspq_block_t *old = mm->block;
+    mm->translucent = mat->blendMode != 0;
+    // A blend makes the alpha count: what it reads may now be the fog's in a
+    // fogged pass (model_load())
+    mm->fogless = model_combiner_reads_shade_alpha(mat->colorCombiner, alpha_used(mat));
+    if (mm->fogless) need_fog_on(d);
+    mat_extra(mm);
+    mm->block = record_material(mat, mm->translucent, mm->fogless, mm->mip_off);
+    engine_call_after_rdp(free_block, old);      // frames still queued may run it
+    // The parts follow their material between model_draw() and
+    // model_draw_translucent(); in their place (an opaque decal that turns
+    // translucent, or the other way round, keeps it). A part that changes
+    // kind makes the tables built from the model stale (ModelData.generation)
+    d->vertex_fx = false;
+    for (int i = 0; i < d->mat_count; i++) d->vertex_fx |= d->mat[i].mat->vertexFxFunc != T3D_VERTEX_FX_NONE;
+    m->translucent_parts = 0;
+    bool moved = false;
+    for (int i = 0; i < d->part_count; i++) {
+        ModelPart *p = &d->part[i];
+        const bool translucent = p->mat != NO_MATERIAL && d->mat[p->mat].translucent;
+        moved |= translucent != p->translucent;
+        p->translucent = translucent;
+        m->translucent_parts += p->translucent;
+    }
+    if (moved) d->generation++;
+    return true;
+}
+
+// The outline's largest offset (Tiny3D's units); beyond it the shell detaches
+#define OUTLINE_SIZE_MAX 64
+
+void model_draw_outline(const Model *m, int part, const T3DMat4FP *matrix, color_t color, int size) {
+    model_frame_sync();
+    const ModelData *d = m->data;
+    if (!d || !matrix) return;
+    const int fail = size < 1 ? FAIL_OUTLINE_SIZE : (part < MODEL_ALL_PARTS || part >= m->parts) ? FAIL_OUTLINE_PART
+                   : size > OUTLINE_SIZE_MAX ? FAIL_OUTLINE_CLAMPED : FAIL_NONE;
+    if (fail) {
+        log_refusal("model_draw_outline: part", part, fail);
+        if (fail != FAIL_OUTLINE_CLAMPED) return;
+    }
+    if (!model_pass_state.open) {
+        model_refuse(MODEL_WHY_NO_PASS);
+        return;
+    }
+    const int first = part == MODEL_ALL_PARTS ? 0 : part, end = part == MODEL_ALL_PARTS ? d->part_count : part + 1;
+    t3d_matrix_push(matrix);
+    rdpq_mode_push();
+    // The pass's mode with one flat colour; shaded only for the fog blender,
+    // which reads the shade alpha (as draw_parts() sends unshaded materials)
+    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
+    rdpq_set_prim_color(color);
+    t3d_state_set_drawflags((enum T3DDrawFlags)(T3D_FLAG_DEPTH | T3D_FLAG_CULL_FRONT |
+                                                (model_pass_state.fog ? T3D_FLAG_SHADED : 0)));
+    const int16_t px = (int16_t)(size > OUTLINE_SIZE_MAX ? OUTLINE_SIZE_MAX : size);
+    t3d_state_set_vertex_fx(T3D_VERTEX_FX_OUTLINE, px, px);
+    uint32_t tris = 0, verts = 0;
+    for (int i = first; i < end; i++) {
+        const ModelPart *p = &d->part[i];
+        if (p->translucent && part == MODEL_ALL_PARTS) continue;
+        rspq_block_run(p->block);       // the part's loads and triangles: no material in it
+        tris += p->obj->triCount;
+        verts += p->vertices;
+    }
+    rdpq_mode_pop();
+    t3d_state_set_drawflags((enum T3DDrawFlags)model_pass_state.drawflags);
+    t3d_state_set_vertex_fx(T3D_VERTEX_FX_NONE, 0, 0);
+    t3d_matrix_pop(1);
+    model_pass_state.triangles += tris;
+    model_pass_state.vertices += verts;
+    model_pass_state.draws++;
+}
+
+// A table built from a model before model_set_material() moved a part
+// between opaque and translucent (model_internal.h)
+void model_table_stale(const char *who) {
+#if ENGINE_DEBUG
+    static bool logged;
+    if (logged) return;
+    logged = true;
+    ENGINE_LOG("%s: built before model_set_material() changed which parts of its model are translucent: rebuild it "
+               "(set a model's materials before building tables from it; docs/MATERIALS.md; logged once)\n", who);
+#else
+    (void)who;
+#endif
 }
 
 // --- Matrices ---

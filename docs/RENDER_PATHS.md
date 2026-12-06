@@ -148,7 +148,7 @@ The objects are the benchmark's pillar (8 sides, 32 triangles, 50 Tiny3D vertice
 | RDP anti-aliasing | 2.48 |
 | 2-cycle (a detail texture) | 2.52 |
 
-[console, T2]. Overdraw, blending, anti-aliasing and 2-cycle effects multiply screens: count them per class.
+[console, T2]. Overdraw, blending, anti-aliasing and 2-cycle effects multiply screens: count them per class. Every material class a Tiny3D model can have (two textures, vertex-alpha and vertex-colour blends, mip levels, environment maps, decals, additive, cel shading, outlines, tints), with the cost of a screen of each from the `examples/materials` tour: [MATERIALS.md](MATERIALS.md#8-costs).
 
 **Per pass** (`model_pass_begin()` … `model_pass_end()`): the same 32 Tiny3D pillars and 32 textured CPU-path boxes in 1, 4 or 16 passes cost 8.22, 9.89 and 13.50 ms of CPU (`11032`–`13032`): 0.35 to 0.56 ms for each further pass, most of it the textures a pass makes the CPU path upload again [console, T2]. Group a frame's Tiny3D drawing into one pass, two at most; `MODEL_PASSES_PER_FRAME` (4) is a ceiling, not a target.
 

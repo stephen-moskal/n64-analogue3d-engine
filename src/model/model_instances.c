@@ -223,6 +223,7 @@ static int add_kind(ModelInstances *t, const Model *const *level, int count, con
     for (int l = 0; l < count; l++) {
         const Model *m = level[l];
         t->models[id][l] = m;
+        k->generation = (uint16_t)(k->generation + model_generation(m));
         if (!m || !m->data) continue;
         if (m->parts > m->translucent_parts) k->opaque |= (uint8_t)(1u << l);
         if (m->translucent_parts) k->translucent |= (uint8_t)(1u << l);
@@ -360,6 +361,21 @@ void model_instances_select(ModelInstances *t, const Camera *cam) {
     model_frame_sync();
     const uint32_t frame = model_pass_state.frame;
     if (tb->chosen && t->frame == frame && t->cam == cam) return;
+#if ENGINE_DEBUG
+    // Its kinds note which levels have opaque and translucent parts as they
+    // were when each was added (model_set_material()). A level freed since
+    // (before its table: it draws nothing) is not a change of materials
+    for (int k = 0; k < t->kinds_used; k++) {
+        uint16_t g = 0;
+        bool loaded = true;
+        for (int l = 0; l < MODEL_LOD_MAX_LEVELS; l++) {
+            const Model *m = t->models[k][l];
+            loaded &= !m || m->data != NULL;
+            g = (uint16_t)(g + model_generation(m));
+        }
+        if (loaded && g != t->kinds[k].generation) model_table_stale("model_instances_select");
+    }
+#endif
     t->stats = (ModelInstanceStats){0};
     memset(tb->group, 0, sizeof(uint16_t) * (tb->kinds * MODEL_LOD_MAX_LEVELS + 1u));
     // A second choice in one frame (another camera, a change of the table)

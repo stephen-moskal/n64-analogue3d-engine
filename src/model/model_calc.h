@@ -12,7 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "../render/material_fx.h"      // the effect clock's and the scroll rates' units
-#include "model_hot.h"                  // MODEL_HOT: the scroll offset runs per scrolled material of a draw
+#include "model_hot.h"                  // MODEL_HOT, for the module's files that include this through model.h
 
 // --- The pass's options (model_pass_begin_ex) ---
 
@@ -192,10 +192,57 @@ _Static_assert(MATERIAL_FX_RATE_ONE == 1 << MODEL_SCROLL_RATE_SHIFT, "rates are 
 // `rate` (MATERIAL_FX_RATE units) at clock time `time` (material_fx_time()),
 // with the repeat `period32` (model_scroll_period()). Exact however long the
 // clock runs: the product's wrap at 2^64 is a multiple of every period
-MODEL_HOT static inline int32_t model_scroll_offset(int16_t rate, uint64_t time, uint32_t period32) {
+static inline int32_t model_scroll_offset(int16_t rate, uint64_t time, uint32_t period32) {
     if (rate == 0 || period32 == 0 || (period32 & (period32 - 1)) || period32 > MODEL_SCROLL_PERIOD_MAX) return 0;
     const uint64_t p = (uint64_t)(int64_t)rate * time;
     return -(int32_t)((uint32_t)(p >> MODEL_SCROLL_SHIFT) & (period32 - 1u));
+}
+
+// --- Materials (docs/MATERIALS.md) ---
+//
+// What a material's colour combiner reads, from the combiner as Tiny3D's
+// importer stores it (rdpq_combiner_t: bit 63 set for two cycles; both
+// cycles' fields, the second a copy of the first in a 1-cycle material). The
+// fields are the RDP's SET_COMBINE_MODE: per cycle the colour's multiplier
+// (5 bits) and the alpha's four inputs (3 bits each)
+#define MODEL_CC_2PASS          (1ull << 63)
+#define MODEL_CC_ALPHA_SHADE    4u      // an alpha input: the shade alpha
+#define MODEL_CC_ALPHA_COMBINED 0u      // alpha sub_a, sub_b, add: the first cycle's alpha (mul: the LOD fraction)
+#define MODEL_CC_SHADE_ALPHA    11u     // the colour multiplier: the shade alpha
+#define MODEL_CC_COMBINED_ALPHA 7u      // the colour multiplier: the first cycle's alpha
+// The colour multiplier's place in the first cycle and in the second
+#define MODEL_CC_RGB_MUL0 47
+#define MODEL_CC_RGB_MUL1 32
+
+static inline unsigned model_cc_field(uint64_t cc, int at, unsigned mask) { return (unsigned)(cc >> at) & mask; }
+
+// A cycle's alpha (0 the first, 1 the second) reads `input` in sub_a, sub_b
+// or add, or (with_mul) in mul
+static inline bool model_cc_alpha_reads(uint64_t cc, int cycle, unsigned input, bool with_mul) {
+    static const uint8_t at[2][4] = {{44, 12, 9, 41}, {21, 3, 0, 18}};     // sub_a, sub_b, add, mul
+    for (int k = 0; k < (with_mul ? 4 : 3); k++)
+        if (model_cc_field(cc, at[cycle][k], 7u) == input) return true;
+    return false;
+}
+
+// Whether what the material draws depends on the shade alpha: a colour
+// multiplier SHADE_ALPHA, or an alpha input SHADE where the alpha is used
+// (alpha_used: the material is blended or alpha-compared; in two cycles also
+// the first cycle's alpha when the second reads it, as COMBINED_ALPHA or as an
+// alpha input). In a fogged pass Tiny3D writes the fog amount into the shade
+// alpha instead of the vertex alpha, so the module draws such a material
+// without fog there (two textures blended by vertex alpha, a translucency by
+// vertex alpha; model_load()). An opaque surface whose alpha nobody reads
+// (Fast64's MODULATERGBA without a compare) keeps its fog
+static inline bool model_combiner_reads_shade_alpha(uint64_t cc, bool alpha_used) {
+    const int last = (cc & MODEL_CC_2PASS) ? 1 : 0;      // a 1-cycle combiner: the two copies are one
+    if (model_cc_field(cc, MODEL_CC_RGB_MUL1, 31u) == MODEL_CC_SHADE_ALPHA) return true;
+    if (alpha_used && model_cc_alpha_reads(cc, last, MODEL_CC_ALPHA_SHADE, true)) return true;
+    if (!last) return false;
+    if (model_cc_field(cc, MODEL_CC_RGB_MUL0, 31u) == MODEL_CC_SHADE_ALPHA) return true;
+    const bool first_alpha_used = model_cc_field(cc, MODEL_CC_RGB_MUL1, 31u) == MODEL_CC_COMBINED_ALPHA ||
+                                  (alpha_used && model_cc_alpha_reads(cc, 1, MODEL_CC_ALPHA_COMBINED, false));
+    return first_alpha_used && model_cc_alpha_reads(cc, 0, MODEL_CC_ALPHA_SHADE, true);
 }
 
 // --- A model file's header (.t3dm) ---

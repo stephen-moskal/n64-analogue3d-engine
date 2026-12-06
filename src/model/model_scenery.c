@@ -141,6 +141,7 @@ bool model_scenery_build(ModelScenery *s, const Model *m, const ModelSceneryDef 
             .name = model_part_name(m, i), .box = identity ? box : model_box_transform(&box, place.m),
             .material = (int16_t)mat, .triangles = (uint16_t)(tris > 0xFFFF ? 0xFFFF : tris),
             .translucent = model_part_translucent(m, i),
+            .decal = mat >= 0 && model_mat_opaque_decal(m->data->mat[mat].mat),
         };
     }
     table_carve(&s->table, mem, m->parts, level1);
@@ -152,6 +153,7 @@ bool model_scenery_build(ModelScenery *s, const Model *m, const ModelSceneryDef 
                "bytes=%u\n", m->parts, plan.opaque, plan.translucent, plan.objects, plan.ruled, plan.unpaired,
                plan.skipped, plan.suspect, (unsigned)bytes);
     s->model = m;
+    s->generation = model_generation(m);
     s->matrix = matrix;
     s->heap = d.memory ? NULL : mem;
     s->lod = true;
@@ -172,6 +174,10 @@ void model_scenery_select(ModelScenery *s, const Camera *cam) {
     model_frame_sync();
     const uint32_t frame = model_pass_state.frame;
     if (s->selected && s->frame == frame && s->cam == cam) return;
+#if ENGINE_DEBUG
+    // Its lists split the parts as they were at the build (model_set_material())
+    if (s->model->data && model_generation(s->model) != s->generation) model_table_stale("model_scenery_select");
+#endif
     s->stats = (ModelSceneryStats){0};
     s->table.scale = s->lod ? s->bias * s->bias : 0.0f;
     s->table.cull = s->cull;

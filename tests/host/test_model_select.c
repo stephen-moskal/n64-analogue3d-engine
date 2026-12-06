@@ -314,6 +314,30 @@ static void test_far_first(void) {
     CHECK(idx[0] == 5);
 }
 
+// An opaque decal comes after every other opaque part, whatever its material:
+// it draws only where its surface is drawn already (materials in file order
+// would put the sign, material 0, before the wall under it, material 2)
+static void test_decal_order(void) {
+    static const struct { const char *name; int mat; bool translucent, decal; } p[] = {
+        {"glass", 0, true, false}, {"sign", 0, false, true}, {"rock", 1, false, false},
+        {"wall", 2, false, false}, {"moss", 3, false, true}, {"veil", 1, true, true},
+    };
+    const int n = (int)(sizeof(p) / sizeof(p[0]));
+    for (int i = 0; i < n; i++) {
+        in[i] = (ModelSceneryIn){.name = p[i].name, .box = box_at(0.0f, 0.0f, -100.0f * (float)(i + 1), 10.0f),
+                                 .material = (int16_t)p[i].mat, .triangles = 1, .translucent = p[i].translucent,
+                                 .decal = p[i].decal};
+    }
+    ModelSceneryTable t = table_of(n);
+    model_scenery_plan(&t, in, n, NULL, 0, MODEL_LOD_DEFAULT_RATIO, 0.1f, NULL);
+    // rock, wall; then the decals sign, moss; then the translucent glass and veil (a translucent decal)
+    static const uint16_t want[] = {2, 3, 1, 4, 0, 5};
+    int same = 0;
+    for (int k = 0; k < n; k++) same += part[k].part == want[k];
+    CHECK(same == n);
+    CHECK(t.opaque_parts == 4 && t.translucent_parts == 2);
+}
+
 // --- Names a developer may get wrong, rules without a prefix ------------------------------
 
 static void test_suspect_names(void) {
@@ -668,6 +692,7 @@ void run_model_select_tests(void) {
     RUN_TEST(test_plan);
     RUN_TEST(test_pick);
     RUN_TEST(test_far_first);
+    RUN_TEST(test_decal_order);
     RUN_TEST(test_suspect_names);
     RUN_TEST(test_rule_prefixes);
     RUN_TEST(test_slots);

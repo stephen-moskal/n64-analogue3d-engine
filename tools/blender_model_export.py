@@ -272,17 +272,34 @@ def _check_material(run, mat, assets, fix):
             run.error(where, "Render Mode is set with Advanced on: Tiny3D's importer reads only the presets; "
                       "turn Advanced off and pick a preset")
         one_cycle = rdp.g_mdsft_cycletype == "G_CYC_1CYCLE"
-        if rdp.rendermode_preset_cycle_1 not in SUPPORTED_PRESETS_1:
-            run.error(where, "Render Mode preset %s (cycle 1) is not one the engine supports: use Opaque, Opaque "
-                      "Decal, Cutout, Transparent or Transparent Decal (docs/ASSET_PIPELINE.md)"
-                      % rdp.rendermode_preset_cycle_1)
-        elif one_cycle and rdp.rendermode_preset_cycle_1 in ("G_RM_FOG_SHADE_A", "G_RM_FOG_PRIM_A", "G_RM_PASS"):
-            run.error(where, "Render Mode %s is the first cycle of a 2-cycle material: with 1 Cycle choose the "
-                      "surface (Opaque, Cutout, Transparent ...)" % rdp.rendermode_preset_cycle_1)
-        if rdp.rendermode_preset_cycle_2 not in SUPPORTED_PRESETS_2:
-            run.error(where, "Render Mode preset %s (cycle 2) is not one the engine supports: use Opaque, Opaque "
-                      "Decal, Cutout, Transparent or Transparent Decal; in 1-cycle mode set it to the same surface "
-                      "as cycle 1 (the importer reads both)" % rdp.rendermode_preset_cycle_2)
+        first_cycle = ("G_RM_FOG_SHADE_A", "G_RM_FOG_PRIM_A", "G_RM_PASS")
+        p1, p2 = rdp.rendermode_preset_cycle_1, rdp.rendermode_preset_cycle_2
+        if "G_RM_ADD" in (p1, p2):
+            run.error(where, "Render Mode Add: Tiny3D's importer has no additive blender and draws it opaque. Choose "
+                      "Transparent and make the material additive in the game after the load: "
+                      "model_set_material(&model, material, &MODEL_MATERIAL_OPTS(.blend = MODEL_BLEND_ADD)) "
+                      "(docs/MATERIALS.md)")
+        else:
+            if not one_cycle and p1 not in first_cycle:
+                # In 2 Cycle the surface is cycle 2's preset; the first passes the colour on
+                if fix:
+                    run.fix(where, "2 Cycle: Render Mode cycle 1 %s set to Pass (the surface is cycle 2's, %s)" % (
+                        p1, p2))
+                    rdp.rendermode_preset_cycle_1 = p1 = "G_RM_PASS"
+                else:
+                    run.error(where, "2 Cycle with Render Mode cycle 1 %s: in 2-cycle mode the surface is cycle 2's "
+                              "preset (%s) and cycle 1 passes the colour on (Pass, Fog Shade or Fog Primitive); "
+                              "the build's checker refuses it. --fix sets Pass" % (p1, p2))
+            if p1 not in SUPPORTED_PRESETS_1:
+                run.error(where, "Render Mode preset %s (cycle 1) is not one the engine supports: use Opaque, Opaque "
+                          "Decal, Cutout, Transparent or Transparent Decal (docs/ASSET_PIPELINE.md)" % p1)
+            elif one_cycle and p1 in first_cycle:
+                run.error(where, "Render Mode %s is the first cycle of a 2-cycle material: with 1 Cycle choose the "
+                          "surface (Opaque, Cutout, Transparent ...)" % p1)
+            if p2 not in SUPPORTED_PRESETS_2:
+                run.error(where, "Render Mode preset %s (cycle 2) is not one the engine supports: use Opaque, Opaque "
+                          "Decal, Cutout, Transparent or Transparent Decal; in 1-cycle mode set it to the same "
+                          "surface as cycle 1 (the importer reads both)" % p2)
     # A cut-out compares texel alpha with Blend Color's alpha, which the importer reads
     # whenever Set Blend Color is stored, on or off. Fast64's default and its cut-out
     # presets leave it at 1.0 with Set Blend Color off: every texel that is not fully
@@ -304,6 +321,20 @@ def _check_material(run, mat, assets, fix):
         _check_texture(run, where, f3d, f3d.tex0, 0, assets, fix)
     if uses.get("Texture 1"):
         _check_texture(run, where, f3d, f3d.tex1, 1, assets, fix)
+
+
+def _check_vertex_alpha(run, where, mesh):
+    """Fast64's vertex alpha is its "Alpha" attribute (grey: white is opaque): its export
+    writes Alpha's brightness into Col's alpha, so alpha painted into Col itself is lost."""
+    col, alpha = mesh.color_attributes.get("Col"), mesh.color_attributes.get("Alpha")
+    if col is None or len(col.data) == 0:
+        return
+    col_alpha = any(d.color[3] < 0.999 for d in col.data)
+    alpha_set = alpha is not None and any(min(d.color[:3]) < 0.999 for d in alpha.data)
+    if col_alpha and not alpha_set:
+        run.warn(where, 'its "Col" attribute has alpha below 1, but Fast64 takes the vertex alpha from the '
+                 '"Alpha" attribute (grey; white is opaque) and writes it over the alpha of Col at export: paint the '
+                 'alpha into "Alpha" (docs/MATERIALS.md, "Vertex alpha")')
 
 
 def _check_objects(run, objs, assets, fix):
@@ -344,6 +375,7 @@ def _check_objects(run, objs, assets, fix):
         if "UVMap" not in obj.data.uv_layers:
             run.error(where, 'has no UV map named "UVMap" (Fast64 needs it): rename the UV map, or add one')
         names = [a.name for a in obj.data.color_attributes]
+        _check_vertex_alpha(run, where, obj.data)
         if names and "Col" not in names:
             run.warn(where, 'has colour attributes (%s) but none named "Col": the vertex colours exported are '
                      'Fast64\'s "Col" attribute; rename the one to use' % ", ".join(names))

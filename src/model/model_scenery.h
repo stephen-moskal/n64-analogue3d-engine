@@ -76,6 +76,7 @@ typedef struct {
     const Camera      *cam;             // the last selection's camera and frame
     uint32_t           frame;
     bool               selected;
+    uint16_t           generation;      // which of the model's parts were translucent at the build
 } ModelScenery;
 
 #define MODEL_SCENERY_EMPTY ((ModelScenery){0})

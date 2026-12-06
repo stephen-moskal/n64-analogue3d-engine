@@ -96,9 +96,12 @@ static bool lod_like(const char *name) {
     return false;
 }
 
-// Draw order: opaque before translucent, then by material (none first), then file order
+// Draw order: opaque, the opaque decals, translucent; then by material (none
+// first), then file order. A decal draws only where its surface is drawn
+// already: its material may come first in the file, so it never orders a
+// decal before the other opaque parts
 static int order_key(const ModelSceneryIn *p) {
-    return (p->translucent ? 0x10000 : 0) + p->material + 1;
+    return (p->translucent ? 0x20000 : p->decal ? 0x10000 : 0) + p->material + 1;
 }
 
 static void box_grow(ModelBox *b, const ModelBox *by, bool first) {

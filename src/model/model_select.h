@@ -111,6 +111,7 @@ typedef struct {
     int16_t     material;               // -1: none
     uint16_t    triangles;
     bool        translucent;
+    bool        decal;                  // opaque, drawn only where a surface drawn before it lies (Opaque Decal)
 } ModelSceneryIn;
 
 #define MODEL_SCENERY_ALWAYS 0xFFFF     // ModelSceneryPart.object of a part drawn at every distance
@@ -168,8 +169,9 @@ typedef struct {
 } ModelSceneryStats;
 
 // Builds the table of n parts: t->part in draw order (the opaque parts by
-// material, those without one first, then the translucent ones the same way;
-// file order within a material), t->object the objects with levels. Parts are
+// material, those without one first, then the opaque decals the same way,
+// after every surface they may lie on, then the translucent ones; file order
+// within a material), t->object the objects with levels. Parts are
 // paired into an object by their name's base (model_lod_name_level()); an
 // object has levels when it has a level 0 and a level 1; a level after a
 // missing one is never drawn; a coarser level without a level 0 is drawn
@@ -231,6 +233,7 @@ typedef struct {
     ModelLodBands bands;                // switch points in multiples of the instance's radius, squared
     uint8_t       opaque;               // bit k: level k has opaque parts
     uint8_t       translucent;          // bit k: level k has translucent parts
+    uint16_t      generation;           // its levels' model generations summed when it was added (stale check)
 } ModelInstanceKind;
 
 // One instance (96 bytes, 16-aligned)

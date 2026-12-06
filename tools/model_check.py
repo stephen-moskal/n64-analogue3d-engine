@@ -113,8 +113,16 @@ IMPORTER_RM1 = ((False, 0), (False, 0), (False, _ZMODE_DECAL), (False, _ZMODE_IN
 IMPORTER_RM2 = ((False, 0), (False, 0), (False, _ZMODE_DECAL), (False, _ZMODE_INTERPEN), (False, _ALPHA_COMPARE),
                 (True, 0), (True, _ZMODE_DECAL), (True, _ZMODE_INTERPEN), (False, 0), (False, 0), (False, 0),
                 (False, _ZMODE_DECAL), (True, 0), (True, _ZMODE_DECAL), (False, 0), (False, 0), (False, 0))
-# The combiner inputs the importer looks for (structs.h, CC::)
+# The combiner inputs the importer looks for (structs.h, CC::), and the RDP's
+# (Fast64 stores the RDP's numbers): Primitive, Environment, their alphas as the
+# colour's multiplier, Shade Alpha
 CC_TEX0, CC_TEX1, CC_SHADE, CC_TEX0_ALPHA, CC_TEX1_ALPHA = 1, 2, 4, 8, 9
+CC_PRIM, CC_ENV, CC_PRIM_ALPHA, CC_SHADE_ALPHA, CC_ENV_ALPHA = 3, 5, 10, 11, 12
+CC_COMBINED_ALPHA = 7            # the colour multiplier: the first cycle's alpha
+CC_ALPHA_COMBINED = 0            # an alpha input A, B or D: the first cycle's alpha (C: the LOD fraction)
+# The RDP's fill cost per screen of the classes a warning names (docs/RENDER_PATHS.md,
+# section 3: the console, stage T2): 1 cycle, 2 cycles, blended
+FILL_MS_1CYCLE, FILL_MS_2CYCLE, FILL_MS_BLENDED = 1.80, 2.52, 2.39
 
 # mksprite's formats: bits per texel, whether a palette is loaded
 SPRITE_FORMATS = {"I4": 4, "IA4": 4, "CI4": 4, "I8": 8, "IA8": 8, "CI8": 8, "RGBA16": 16, "IA16": 16,
@@ -417,8 +425,31 @@ def _uses_texture(cc, tex):
     return tex in (cc["A_alpha"], cc["B_alpha"], cc["C_alpha"], cc["D_alpha"])
 
 
-def _uses_shade_alpha(cc):
-    return CC_SHADE in (cc["A_alpha"], cc["B_alpha"], cc["C_alpha"], cc["D_alpha"])
+def _alpha_reads(cc, value, with_mul=True):
+    """A cycle's alpha reads `value` in A, B or D, or (with_mul) in C"""
+    return value in (cc["A_alpha"], cc["B_alpha"], cc["D_alpha"]) or (with_mul and cc["C_alpha"] == value)
+
+
+def _reads_shade_alpha(cc1, cc2, two, alpha_used):
+    """Whether what the material draws depends on the shade alpha (the vertex alpha):
+    a colour multiplier SHADE_ALPHA, or an alpha input SHADE where the alpha is used
+    (alpha_used: blended or alpha-compared; in 2 cycles also the first cycle's alpha
+    when the second reads it, as COMBINED_ALPHA or as an alpha input). What
+    model_combiner_reads_shade_alpha() finds at load: an opaque surface whose alpha
+    nobody reads (Fast64's MODULATERGBA without a compare) keeps its fog."""
+    if not two:
+        return cc1["C"] == CC_SHADE_ALPHA or (alpha_used and _alpha_reads(cc1, CC_SHADE))
+    if CC_SHADE_ALPHA in (cc1["C"], cc2["C"]) or (alpha_used and _alpha_reads(cc2, CC_SHADE)):
+        return True
+    first_used = cc2["C"] == CC_COMBINED_ALPHA or (alpha_used and _alpha_reads(cc2, CC_ALPHA_COMBINED, False))
+    return first_used and _alpha_reads(cc1, CC_SHADE)
+
+
+def _uses_input(cc, value):
+    """The colour combiner reads `value` (PRIMITIVE, ENVIRONMENT) as a colour, or its alpha"""
+    alpha_c = {CC_PRIM: CC_PRIM_ALPHA, CC_ENV: CC_ENV_ALPHA}[value]
+    return value in (cc["A"], cc["B"], cc["C"], cc["D"], cc["A_alpha"], cc["B_alpha"], cc["C_alpha"],
+                     cc["D_alpha"]) or cc["C"] == alpha_c
 
 
 def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
@@ -486,7 +517,8 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
                 return None
 
     info = {"name": name, "textures": [], "tmem": 0, "cycle": 1, "fog": False, "class": "opaque",
-            "filter": "point", "cull": "none", "uvgen": False, "threshold": None}
+            "filter": "point", "cull": "none", "uvgen": False, "threshold": None, "fogless": False,
+            "from_draw": []}
     cycletype = rdp["g_mdsft_cycletype"]
     if cycletype not in (0, 1):
         rep.error("cycle-type", "%s: Cycle Type is %s: copy and fill modes are for rectangles, never triangles "
@@ -496,6 +528,10 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
         return None
     two = cycletype == 1
     info["cycle"] = 2 if two else 1
+    if two:
+        rep.warn("cost", "%s: 2 Cycle: the RDP fills about %.2f ms per screen against %.2f in 1 Cycle (two textures, "
+                 "a blend by the vertex alpha or colour need it; docs/MATERIALS.md). A budget can refuse it: "
+                 "cycle2_materials 0" % (where, FILL_MS_2CYCLE, FILL_MS_1CYCLE))
     cc1, cc2 = ccs["combiner1"], ccs["combiner2"]
     info["fog"] = bool(rdp["g_fog"])
     info["uvgen"] = bool(rdp["g_tex_gen"])
@@ -522,6 +558,12 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
         n1, c1 = PRESETS_1[p1]
         n2, c2 = PRESETS_2[p2]
         supported = "Opaque, Opaque Decal, Cutout, Transparent or Transparent Decal (with or without AA)"
+        if "Add" in (n1, n2):
+            rep.error("render-mode", "%s: Render Mode 'Add': Tiny3D's importer has no additive blender and draws "
+                      "Fast64's Add as opaque (its tables, fast64Types.h). Choose Transparent and make the material "
+                      "additive in the game after the load: model_set_material(&model, material, "
+                      "&MODEL_MATERIAL_OPTS(.blend = MODEL_BLEND_ADD)) (docs/MATERIALS.md)" % where)
+            return None
         if two:
             if c1 != "2cycle_first":
                 rep.error("render-mode", "%s: 2-cycle material with %r as cycle 1's render mode: in 2-cycle mode "
@@ -557,11 +599,14 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
                                                                               "cutout" if som else "opaque"))
     if blend:
         info["class"] = "translucent_decal" if (som & _ZMODE_DECAL) == _ZMODE_DECAL else "translucent"
-        rep.warn("translucent", "%s: translucent: draw its parts with model_draw_translucent() (or as a scene "
-                 "object flagged SCENE_OBJ_TRANSLUCENT), after every opaque surface, CPU path included: the "
-                 "module draws them blended without Z writes; a scenery or an instance table orders its own back to "
-                 "front, other translucent objects are the game's to order (docs/MODELS.md, 'Translucent parts'). It costs a blended fill. "
-                 "A budget can refuse it: translucent_materials 0" % where)
+        rep.warn("translucent", "%s: translucent: blended over what is behind it, Z read without Z write (the "
+                 "importer leaves Z writes on; the module turns them off for this material). Draw its parts with "
+                 "model_draw_translucent() (or as a scene object flagged SCENE_OBJ_TRANSLUCENT), after every opaque "
+                 "surface, CPU path included; a scenery or an instance table orders its own back to front, other "
+                 "translucent objects are the game's to order (docs/MODELS.md, 'Translucent parts'); additive: "
+                 "model_set_material() (docs/MATERIALS.md). A blended fill costs about %.2f ms of RDP time per "
+                 "screen against %.2f opaque; a budget can refuse it: translucent_materials 0" % (
+                     where, FILL_MS_BLENDED, FILL_MS_1CYCLE))
     elif som & _ALPHA_COMPARE:
         info["class"] = "cutout"
         bc = f3d.get("blend_color") if "set_blend" in f3d else None
@@ -580,18 +625,36 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
                  "materials included (sent shaded then), and a pass with .fog = false fogs none "
                  "(docs/MODELS.md, 'The fog bridge'). Turn Fog off; in a fogged pass Tiny3D's fog takes "
                  "the shade alpha" % where)
-        for key, cc in (("combiner1", cc1), ("combiner2", cc2)):
-            if (key == "combiner1" or two) and _uses_shade_alpha(cc):
-                rep.error("fog", "%s: Fog is on and the alpha combiner reads Shade Alpha: with fog the shade "
-                          "alpha holds the fog factor, not the vertex alpha. Take the alpha from elsewhere, or "
-                          "turn Fog off and draw the model in a pass with .fog = false (a fogged pass fogs it "
-                          "whatever this switch says)" % where)
-                return None
+    # The shade alpha: in a fogged pass Tiny3D writes the fog amount there, so the
+    # module draws a material whose picture depends on it without fog (model_load())
+    if _reads_shade_alpha(cc1, cc2, two, bool(blend) or bool(som & _ALPHA_COMPARE)):
+        info["fogless"] = True
+        rep.warn("fog", "%s: what the material draws depends on the shade alpha (the vertex alpha, Fast64's Alpha "
+                 "attribute: the colour reads it, or the alpha does and is blended or compared): in a fogged pass "
+                 "Tiny3D puts the fog amount there, so the module draws this material without fog "
+                 "(docs/MATERIALS.md, 'Fog'). Fine in a pass without fog; for a fogged scene take the alpha or the "
+                 "blend from elsewhere (a texture's alpha, the vertex colour in an unlit pass)" % where)
+    # The colours the material leaves to the draw: a tint per object, or a mistake
+    for value, switch, label, call in ((CC_PRIM, "set_prim", "Primitive Color", "rdpq_set_prim_color"),
+                                       (CC_ENV, "set_env", "Environment Color", "rdpq_set_env_color")):
+        if (_uses_input(cc1, value) or (two and _uses_input(cc2, value))) and not f3d.get(switch):
+            info["from_draw"].append(label.split()[0].lower())
+            rep.warn("color", "%s: the combiner reads the %s, but Set %s is off: the material does not set it, "
+                     "so it draws with the colour the frame holds. A tint per object: %s() in the pass before "
+                     "each draw (docs/MATERIALS.md, 'Tints'); else turn Set %s on" % (
+                         where, label, label, call, label))
 
     # Textures: the importer loads Texture 0 and Texture 1 (whichever has an image)
-    # as soon as the combiner uses either
-    used0 = _uses_texture(cc1, CC_TEX0) or (two and _uses_texture(cc2, CC_TEX0))
-    used1 = _uses_texture(cc1, CC_TEX1) or (two and _uses_texture(cc2, CC_TEX1))
+    # as soon as the combiner uses either. In a 2-cycle material's second cycle
+    # the RDP reads Texture 1 for TEXEL0 and the next pixel's Texture 0 for
+    # TEXEL1 (libdragon's TEX0_BUG): Fast64 previews them swapped as well
+    used0 = _uses_texture(cc1, CC_TEX0) or (two and _uses_texture(cc2, CC_TEX1))
+    used1 = _uses_texture(cc1, CC_TEX1) or (two and _uses_texture(cc2, CC_TEX0))
+    if info["uvgen"] and not used0:
+        rep.error("texture-missing", "%s: Texture Gen is on but the combiner uses no Texture 0: Tiny3D's spherical "
+                  "effect places Texture 0 by the normal, sized by its image. Use Texture 0 in the combiner, or "
+                  "turn Texture Gen off" % where)
+        return None
     if not (used0 or used1):
         return info
     if used1 and not used0:
@@ -600,6 +663,21 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
                   "image), so Texture 1 would be sampled at the wrong scale. Put the image in Texture 0 and use "
                   "Texture 0 in the combiner" % where)
         return None
+    if used1 and not two:
+        rep.error("texture-cycle", "%s: the combiner reads Texture 1 in a 1-cycle material: the RDP samples one "
+                  "texel per pixel in 1-cycle mode, and its TEXEL1 input is the next pixel's Texture 0 (libdragon's "
+                  "one-pass combiners have no TEX1). Set Cycle Type to 2 Cycle, sample both textures in cycle 1 "
+                  "and use Combined in cycle 2 (docs/MATERIALS.md, 'Two textures')" % where)
+        return None
+    if two and _uses_texture(cc2, CC_TEX1):
+        rep.warn("texture-cycle", "%s: combiner cycle 2 reads TEXEL1: in the second cycle the RDP reads the next "
+                 "pixel's Texture 0 there (libdragon's TEX0_BUG), one pixel off what Fast64 previews. Sample the "
+                 "textures in cycle 1 and use Combined in cycle 2" % where)
+    if two and cc1["C"] == CC_SHADE and {cc1["A"], cc1["B"]} == {CC_TEX0, CC_TEX1}:
+        rep.warn("shade-blend", "%s: blends Texture 0 and Texture 1 by the shade colour: in a lit pass the light "
+                 "is part of it and moves the blend. Draw these parts in an unlit pass (model_pass_begin_ex() "
+                 "with a NULL light), or blend by the vertex alpha in a pass without fog (docs/MATERIALS.md, "
+                 "'Two textures')" % where)
     textures = []
     for slot, key, used in ((0, "tex0", used0), (1, "tex1", used1)):
         tex = f3d.get(key)
@@ -730,6 +808,9 @@ def check_material(rep, glb_path, assets, mat, obj, sprite_flags):
                       "Use 1 Cycle, or drop --mipmap" % where)
             return None
         info["cycle"] = 2                       # the RDP blends two levels in its second cycle
+        rep.warn("cost", "%s: mip levels: the RDP interpolates them in its second cycle, about %.2f ms per screen "
+                 "against %.2f without (docs/MATERIALS.md, 'Mip levels'); counted as cycle2_materials" % (
+                     where, FILL_MS_2CYCLE, FILL_MS_1CYCLE))
     # TMEM as libdragon's multi-texture upload counts it: the levels' rows padded to
     # 8 bytes (RGBA32 at half), within 4,096 bytes, or 2,048 once a CI texture (its
     # palettes take the upper half) or an RGBA32 one (its second half lies there) is in
@@ -1073,10 +1154,12 @@ def _rows(rep, name, have_t3dm):
     for info in s.get("material_info", []):
         tex = "+".join("%s:%s:%dx%d%s" % (t["stem"], t["fmt"], t["w"], t["h"], ":mip%d" % t["levels"] if t["mipmap"] else "")
                        for t in info["textures"]) or "-"
-        rep.rows.append("MODEL_MAT,%s,%s,class=%s,cycle=%d,tris=%d,tex=%s,tmem=%d,filter=%s,cull=%s,fog=%d%s" % (
+        rep.rows.append("MODEL_MAT,%s,%s,class=%s,cycle=%d,tris=%d,tex=%s,tmem=%d,filter=%s,cull=%s,fog=%d%s%s%s%s" % (
             name, info["name"], info["class"], info["cycle"], info.get("tris", 0), tex, info["tmem"],
             info["filter"], info["cull"], 1 if info["fog"] else 0,
-            ",threshold=%d" % info["threshold"] if info["threshold"] is not None else ""))
+            ",threshold=%d" % info["threshold"] if info["threshold"] is not None else "",
+            ",uvgen=1" if info.get("uvgen") else "", ",fogless=1" if info.get("fogless") else "",
+            ",from_draw=%s" % "+".join(info["from_draw"]) if info.get("from_draw") else ""))
 
 
 def check_total(glbs, assets, t3dm_dir, scale=MODEL_SCALE_DEFAULT, budget_path=None,
@@ -1361,11 +1444,13 @@ def _selftest(tmp, verbose):
     run("format_detail", make_model([mat(image="detail.png", fmt="I4")]), "texture-format")
     run("tmem_big", make_model([mat(image="big.png", fmt="RGBA16")]), "tmem")
     f = _f3d()
-    f["combiner1"]["B"] = 2                                           # TEXEL1 too
+    f["combiner1"]["B"] = 2                                           # TEXEL1 too, in 2 cycles
+    f["rdp_settings"].update(g_mdsft_cycletype=1, rendermode_preset_cycle_1=8, rendermode_preset_cycle_2=1)
     f["tex1"] = {"tex_set": 1, "tex": {"name": "leaf.png"}, "tex_format": 5, "S": f["tex0"]["S"], "T": f["tex0"]["T"]}
     run("two_ci", make_model([{"name": "stone", "extras": {"f3d_mat": f}}]), "texture-pair")
     f = _f3d(image="mip.png")
-    f["combiner1"]["B"] = 2                                           # TEXEL1 too
+    f["combiner1"]["B"] = 2                                           # TEXEL1 too, in 2 cycles
+    f["rdp_settings"].update(g_mdsft_cycletype=1, rendermode_preset_cycle_1=8, rendermode_preset_cycle_2=1)
     f["tex1"] = {"tex_set": 1, "tex": {"name": "i4.png"}, "tex_format": 0, "S": f["tex0"]["S"], "T": f["tex0"]["T"]}
     run("mip_two", make_model([{"name": "stone", "extras": {"f3d_mat": f}}]), "texture-pair")
     run("mip_2cycle", make_model([mat_rdp(image="mip.png", g_mdsft_cycletype=1, rendermode_preset_cycle_1=8,
@@ -1379,10 +1464,35 @@ def _selftest(tmp, verbose):
     run("texture_twice", make_model([mat(image="twice.png")]), "texture-missing")
     run("texture_deep", make_model([mat(image="deep.png")]), "texture-missing")
     run("texture_beside", make_model([mat(image="next.png")]), "texture-missing")
-    f = _f3d(False)
-    f["rdp_settings"]["g_fog"] = 1
-    f["combiner1"]["D_alpha"] = 4                                     # the alpha from Shade
-    run("fog_shade_alpha", make_model([{"name": "glass", "extras": {"f3d_mat": f}}]), "fog")
+    # The shade alpha where it reaches the picture (blended, alpha-compared, the
+    # colour's multiplier): drawn without fog. On an opaque surface whose alpha
+    # nobody reads: fogged as any other (Fast64's MODULATERGBA)
+    def shade_alpha(label, preset, alpha, rgb_c=None, two=None, textured=False, expect_fogless=True):
+        f = _f3d(textured, image="leaf.png") if textured else _f3d(False)
+        f["rdp_settings"].update(rendermode_preset_cycle_1=preset, rendermode_preset_cycle_2=preset)
+        f["combiner1"].update(zip(("A_alpha", "B_alpha", "C_alpha", "D_alpha"), alpha))
+        if rgb_c is not None:
+            f["combiner1"]["C"] = rgb_c
+        if two:
+            f["rdp_settings"].update(g_mdsft_cycletype=1, rendermode_preset_cycle_1=10, rendermode_preset_cycle_2=preset)
+            f["combiner2"] = dict(zip(COMBINER_FIELDS, two))
+        r = run(label, make_model([{"name": "glass", "extras": {"f3d_mat": f}}]), None)
+        said = any("[fog]" in w and "without fog" in w for w in r.warnings)
+        row = any(",fogless=1" in x for x in r.rows)
+        if said != expect_fogless or row != expect_fogless:
+            failures.append("%s: fogless expected %s, warning %s, row %s: %s" % (label, expect_fogless, said, row,
+                                                                               r.warnings))
+    shade_alpha("fog_shade_alpha", 5, (7, 7, 7, 4))                   # Transparent, the alpha from Shade
+    shade_alpha("shade_alpha_cutout", 4, (1, 7, 4, 7), textured=True) # Cutout, TEXEL0 x SHADE
+    shade_alpha("shade_alpha_rgb", 1, (7, 7, 7, 6), rgb_c=CC_SHADE_ALPHA)   # opaque, the colour x SHADE_ALPHA
+    shade_alpha("shade_alpha_opaque", 1, (1, 7, 4, 7), textured=True, expect_fogless=False)  # MODULATERGBA
+    shade_alpha("shade_alpha_vertex_opaque", 1, (7, 7, 7, 4), expect_fogless=False)
+    # Two cycles: the first cycle's shade alpha counts where the second reads it
+    shade_alpha("shade_alpha_combined_alpha", 1, (7, 7, 7, 4),
+                two=(0, 8, CC_COMBINED_ALPHA, 7, 7, 7, 7, 6))          # cycle 2: COMBINED x COMBINED_ALPHA
+    shade_alpha("shade_alpha_passed_blended", 5, (7, 7, 7, 4), two=(0, 8, 4, 7, 7, 7, 7, 0))
+    shade_alpha("shade_alpha_passed_opaque", 1, (7, 7, 7, 4), two=(0, 8, 4, 7, 7, 7, 7, 0), expect_fogless=False)
+    shade_alpha("shade_alpha_ignored", 5, (7, 7, 7, 4), two=(0, 8, 4, 7, 7, 7, 7, 6), expect_fogless=False)
     far = [(600.0, 0.0, 0.0), (601.0, 0.0, 0.0), (601.0, 1.0, 0.0), (600.0, 1.0, 0.0)]
     run("position_range", make_model(positions=far), "position-range")
     run("position_node", make_model(node={"translation": [0.0, 0.0, -520.0]}), "position-range")
@@ -1435,9 +1545,11 @@ def _selftest(tmp, verbose):
     run("t3dm_path", make_model(), "texture-missing", t3dm=wrong)
     # Two textures (the review of T3): CI with non-CI refused, either way round;
     # two non-CI and one CI file in both slots accepted; RGBA32 counted as libdragon does
-    def two_tex(img0, fmt0, img1, fmt1):
+    def two_tex(img0, fmt0, img1, fmt1, cycles=2):
         f = _f3d(image=img0, fmt=fmt0)
         f["combiner1"]["B"] = 2                                       # TEXEL0 - TEXEL1: both used
+        if cycles == 2:
+            f["rdp_settings"].update(g_mdsft_cycletype=1, rendermode_preset_cycle_1=8, rendermode_preset_cycle_2=1)
         f["tex1"] = {"tex_set": 1, "tex": {"name": img1}, "tex_format": FAST64_TEX_FORMATS.index(fmt1),
                      "S": dict(f["tex0"]["S"]), "T": dict(f["tex0"]["T"])}
         return make_model([{"name": "stone", "extras": {"f3d_mat": f}}])
@@ -1448,6 +1560,8 @@ def _selftest(tmp, verbose):
     run("mip_pair", two_tex("mipi4.png", "I4", "i4.png", "I4"), "texture-pair")
     run("rgba32_alone", make_model([mat(image="rgba32.png", fmt="RGBA32")]), None)
     run("rgba32_pair", two_tex("rgba32s.png", "RGBA32", "rgba16.png", "RGBA16"), "tmem")
+    # Texture 1 needs 2 cycles (M1): in 1 cycle the RDP's TEXEL1 is the next pixel's Texture 0
+    run("tex1_one_cycle", two_tex("i4.png", "I4", "ia8.png", "IA8", cycles=1), "texture-cycle")
     f = _f3d(textured=False)
     f["combiner1"]["A"] = 2                                           # TEXEL1 only
     f["tex1"] = {"tex_set": 1, "tex": {"name": "i4.png"}, "tex_format": 0,
@@ -1497,6 +1611,69 @@ def _selftest(tmp, verbose):
     c2 = run("cutout_255", make_model([cut255]), None)
     if not any("[cutout]" in w for w in c2.warnings):
         failures.append("cutout_255: no warning")
+    # The material classes (M1, docs/MATERIALS.md): accepted, each with its warning
+    def mat2(name, cc1, cc2, **over):
+        f = _f3d(image="i4.png", fmt="I4")
+        f["rdp_settings"].update(g_mdsft_cycletype=1, rendermode_preset_cycle_1=8, rendermode_preset_cycle_2=1)
+        f["combiner1"] = dict(zip(COMBINER_FIELDS, cc1))
+        f["combiner2"] = dict(zip(COMBINER_FIELDS, cc2))
+        f["tex1"] = {"tex_set": 1, "tex": {"name": "ia8.png"}, "tex_format": FAST64_TEX_FORMATS.index("IA8"),
+                     "S": dict(f["tex0"]["S"]), "T": dict(f["tex0"]["T"])}
+        f.update(over)
+        return make_model([{"name": name, "extras": {"f3d_mat": f}}])
+    lit = (0, 8, 4, 7, 7, 7, 7, 0)                                    # (COMBINED - 0) x SHADE, alpha COMBINED
+    detail = run("class_detail", mat2("detail", (1, 8, 2, 7, 7, 7, 7, 6), lit), None)
+    if not any("[cost]" in w for w in detail.warnings) or detail.stats.get("cycle2_materials") != 1:
+        failures.append("class_detail: no cost warning, or not counted 2-cycle: %s" % detail.warnings)
+    # ... and none it should not have: no fog note (it reads no shade alpha), no
+    # second-cycle TEXEL1 (it samples both textures in cycle 1)
+    if any("[fog]" in w or "[texture-cycle]" in w for w in detail.warnings) or \
+            any(",fogless=1" in r for r in detail.rows):
+        failures.append("class_detail: a fog or texture-cycle warning it should not have: %s" % detail.warnings)
+    if any("[fog]" in w for w in good.warnings) or any(",fogless=1" in r for r in good.rows):
+        failures.append("good: a fog warning or fogless row: %s %s" % (good.warnings, good.rows))
+    by_alpha = run("class_blend_alpha", mat2("ground", (2, 1, 11, 1, 7, 7, 7, 6), lit), None)
+    if not any("[fog]" in w for w in by_alpha.warnings):
+        failures.append("class_blend_alpha: no warning that it draws without fog")
+    if any("[shade-blend]" in w for w in by_alpha.warnings):
+        failures.append("class_blend_alpha: a shade-blend warning (it blends by the alpha): %s" % by_alpha.warnings)
+    by_colour = run("class_blend_color", mat2("ground", (2, 1, 4, 1, 7, 7, 7, 6), (0, 8, 3, 7, 7, 7, 7, 0),
+                                              set_prim=1), None)
+    if not any("[shade-blend]" in w for w in by_colour.warnings):
+        failures.append("class_blend_color: no warning about the light in the blend")
+    bug = run("class_cycle2_texel1", mat2("detail", (1, 8, 2, 7, 7, 7, 7, 6), (0, 8, 2, 7, 7, 7, 7, 0)), None)
+    if not any("[texture-cycle]" in w for w in bug.warnings):
+        failures.append("class_cycle2_texel1: no warning about the second cycle's TEXEL1")
+    env = run("class_tint", make_model([mat("tint", textured=False,
+                                            combiner1={"A": 5, "B": 8, "C": 4, "D": 7, "A_alpha": 7, "B_alpha": 7,
+                                                       "C_alpha": 7, "D_alpha": 6})]), None)
+    if not any("[color]" in w and "Environment" in w for w in env.warnings) or \
+            not any(",from_draw=environment" in r for r in env.rows):
+        failures.append("class_tint: no warning or row for a colour from the draw: %s %s" % (env.warnings, env.rows))
+    env_set = run("env_set", make_model([mat("tint", textured=False, set_env=1,
+                                             combiner1={"A": 5, "B": 8, "C": 4, "D": 7, "A_alpha": 7, "B_alpha": 7,
+                                                        "C_alpha": 7, "D_alpha": 6})]), None)
+    if any("[color]" in w for w in env_set.warnings) or any("from_draw" in r for r in env_set.rows):
+        failures.append("env_set: Set Env Color on, still a colour from the draw: %s" % env_set.warnings)
+    # The second cycle's TEXEL0 is Texture 1 (the swap): a material that samples
+    # Texture 0 in cycle 1 and TEXEL0 in cycle 2 uses both, so Texture 1 needs
+    # an image; without the swap the checker would take it for Texture 0 alone
+    swap = (0, 8, 1, 7, 7, 7, 7, 0)                                   # cycle 2: COMBINED x TEXEL0 (= Texture 1)
+    swapped = mat2("swap", (1, 8, 4, 7, 7, 7, 7, 6), swap)
+    swapped[0]["materials"][0]["extras"]["f3d_mat"]["tex1"] = {"tex_set": 1}
+    run("cycle2_swap_tex1", swapped, "texture-missing")
+    run("cycle2_swap_tex1_ok", mat2("swap", (1, 8, 4, 7, 7, 7, 7, 6), swap), None)
+    gen = run("class_texgen", make_model([mat_rdp(g_tex_gen=1)]), None)
+    if not any(",uvgen=1" in r for r in gen.rows):
+        failures.append("class_texgen: no uvgen in the row: %s" % gen.rows)
+    run("texgen_no_texture", make_model([mat_rdp("shiny", False, g_tex_gen=1)]), "texture-missing")
+    dec = run("class_decal", make_model([mat_rdp(rendermode_preset_cycle_1=2, rendermode_preset_cycle_2=2)]), None)
+    if dec.stats.get("decal_materials") != 1:
+        failures.append("class_decal: not counted")
+    mip = run("class_mipmap", make_model([mat(image="mip.png")]), None)
+    if not any("[cost]" in w and "mip" in w for w in mip.warnings) or not any(":mip" in r for r in mip.rows):
+        failures.append("class_mipmap: no cost warning or levels in the row: %s" % mip.warnings)
+
     # Fog on alone: a warning that the switch is not read (the pass decides), no error
     fogw = _f3d(False)
     fogw["rdp_settings"]["g_fog"] = 1
