@@ -2063,6 +2063,7 @@ Bench = T3D (`make BENCH=1 BENCH_KIND=T3D T3D=1`), CPU ms of the sun-lit pillar 
 | pinned plain build → pinned build with Tiny3D | 0 regressions; every step within ±1.5 % (it was ±3 % in T4's sitting) |
 | the Showcase tour (`make SHOWCASE=1`), ten views | every view 60.0 FPS in both; CPU +0.01 to +0.08 ms per view (8.09 → 8.14 ms at the least, 11.13 → 11.18 ms at the most), under 1 % |
 | audio gaps, frames shown late, torn frames | 0 in the three benchmark ROMs |
+| the golden RDP capture (`BENCH_KIND=MESH BENCH_RDPLOG=1`, in ares) | 24 of 24 steps identical: the triangles the CPU path sends are what they were |
 
 The plain build changed too: the block's fixed part (3,776 bytes, libdragon's and libm's functions gathered after the warm block) is in every build, so all unpinned code moved by its size. The figures above are that move's whole effect.
 
