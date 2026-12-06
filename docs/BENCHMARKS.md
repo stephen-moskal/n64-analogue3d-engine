@@ -2308,3 +2308,28 @@ The valley's field: 97 × 105 heights, 81 posts and 4 boxes, 22,128 bytes, loade
 | `examples/minimal` | 596.0 KB |
 | `examples/t3d` | 652.0 KB |
 | `examples/lighting` / `examples/materials` / `examples/terrain` | 636.0 / 596.0 / 636.0 KB |
+
+## Phase 4 · V1: the valley is the demo's default (2026-12-06, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The owner's decision of 2026-12-06: the demo's default build has Tiny3D on and boots into the shrine valley; `make T3D=0` is the CPU-path-only demo (suffix `-plain`), which boots into the Showcase ([RENDER_PATHS.md](RENDER_PATHS.md), section 4). One unattended chain of eight ROMs, no reset pressed. The anchors are yesterday's ROMs of `main` (`bc82d8c`), run again in this sitting.
+
+**The `T3D=0` build is the old default.** Its stripped ELFs and filesystem are byte for byte the base's in debug and release (the review compared them section by section), and on the console its Bench = All, Audio and UI (52 steps) repeat the anchor's: −0.2 to +0.2 %, 64 pillars 14.69 ms in both. Records and anchors from before this date are therefore compared with a `T3D=0` build.
+
+**What the default build costs the CPU path.** The default build links the valley and the model module: its pinned code and data are where the `T3D=0` build has them (the hot map is identical), but most cold code and data lie elsewhere (3,028 of 3,365 symbols). Against the `T3D=0` build of the same tree, same sitting:
+
+| Kind | Steps | CPU, default against `T3D=0` | The largest |
+|---|---|---|---|
+| All | 28 | 0.0 to +3.1 %, 0 regressions | textures 8: 4.21 → 4.34 ms; the fill-rate steps 1.01 → 1.04 ms (the benchmark HUD's text, in every step); 64 pillars 14.69 ms in both |
+| Audio | 4 | +0.2 to +0.5 % | 6.71 → 6.74 ms |
+| UI | 20 | +1.1 to +3.9 % | the Start menu's steps 7.02 → 7.28 ms (+0.26 ms) |
+| The Showcase's tour (`make SHOWCASE=1`) | 10 views | +0.04 to +0.10 ms | 8.09–11.13 → 8.17–11.22 ms, every view 60 FPS |
+
+RDP time and FPS are equal in every step. The differences are cold per-frame code at other addresses: text and menu drawing, which no profiler slot of the mesh path shows and which the pinned blocks do not hold (the cold per-frame code, which the pinned layout leaves to the linker). They stay under the gate (5 % and 0.15 ms together) in every step but the menu steps, which pass on the 5 %. Pinning the text path is a layout-stage item (ROADMAP_v2 §8.3, "Waves").
+
+**The valley** (`make VALLEY=1`) against yesterday's `T3D=1 VALLEY=1` ROM of the same code: the eleven views equal within 0.01 ms of CPU and of RSP span (the overlook 11.98 ms in both), the same parts and triangles, 60 FPS with no frame late; `VALLEY_WALK,END,4195,46.367,12.889,16.033` in both; `VALLEY_SWITCH,END,18` with the heap at each stop repeating from round to round (the valley 1,168,864 bytes, within 32 bytes of the anchor's).
+
+**The tour** (`make TOUR=1`, now with Tiny3D): `DIALOG_SOAK,END,opens=60`, the Showcase's Reset Soak `delta=0`, `SWEEP,END,items=38,options=163` (the valley's three Environ rows are in the sweep), the new stop `valley` with its picture, its Reset Soak `SOAK,resets=10,heap_before=1181560,heap_after=1181560,delta=0`, `TOUR,21,end`. The heap budget's figure, the peak of the `TOUR_HEAP` rows, is unchanged: 1,253,728 bytes (the Showcase's menu) of 1,536 KB; the valley's stop holds 1,181,560. At boot the default ROM holds 1,085,336 bytes after the valley's init, 296 KB of it the scene's.
+
+**What the default costs in memory:** ROM 944 KB (688 KB with `T3D=0`), static RAM 972 of 1,024 KB (868 KB with `T3D=0`).
+
+Records: `docs/benchmarks/2026-12-06-p4-v1-{plain,default}-{all,audio,ui}-bootbench-debug-a3d.csv`, `...-v1-valley-debug-a3d.txt`, `...-v1-showcase-{plain,default}-debug-a3d.txt`, `...-v1-tour-debug-a3d.txt`.
