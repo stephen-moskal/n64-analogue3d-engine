@@ -124,7 +124,7 @@ Every view ran at 60.0 FPS with no frame late, in all six builds. What the numbe
 
 ## The first art pass (2026-12-05)
 
-`valley_art.py` (now `assets/blender/valley_art.py`) replaces the blocks with shaped, textured models: 5,528 triangles in nine materials, eight of them textured with 16-colour textures the script generates (grass and stone 64×64, the others 32×32 to 32×64), and the dusk's light baked into vertex colours: a cool ambient, a low warm sun, a pool of light around each of the sixteen lanterns, soft shade under the pines, the walls and the shrine's roof. The model is drawn unlit and dithered, still whole and uncut, by the same measuring game.
+`valley_art.py` (now `assets/blender/valley_art.py`) replaces the blocks with shaped, textured models: 5,528 triangles in nine materials, eight of them textured with 16-colour textures the script generates (grass and stone 64×64, the others 16×32 to 32×64), and the dusk's light baked into vertex colours: a cool ambient, a low warm sun, a pool of light around each of the sixteen lanterns, soft shade under the pines, the walls and the shrine's roof. The model is drawn unlit and dithered, still whole and uncut, by the same measuring game.
 
 ![The art pass on the console: the mouth](images/showcase2-art1-console-mouth.png)
 
@@ -178,7 +178,7 @@ The measuring game now draws the art pass the way the finished scene will: the m
 
 - **Every view is inside the 13.3 ms rule now**, the overlook with 2.2 ms to spare and most views with 4 to 7 ms. The CPU's share rose from 0.95 to about 1.1 ms for the 68 visibility tests and the per-object draws.
 - **Culling helps the views that look at a part of the valley** (the ridges 8.1 to 4.5 ms); **levels of detail help the views that see far** (the overlook 14.3 to 11.1 ms, the mouth 12.1 to 8.7).
-- **With anti-aliasing every view still runs at 60 FPS without a late frame**, eight of ten inside the rule; the overlook (15.5 ms) and the relic's close view (13.1 ms) are over it.
+- **With anti-aliasing every view still runs at 60 FPS without a late frame**, nine of ten inside the rule's 13.3 ms; the overlook (15.5 ms) is over it, and the relic's close view (13.1 ms) is at its edge.
 
 **What is left to spend.** At the overlook about 2 ms, elsewhere 4 to 7 ms: on more detail close to the camera, on a third level of detail to buy room at the overlook, on anti-aliasing where a view affords it, and on the CPU path's layers (the relic, the flames, particles, the sky panorama), which have 12 ms of CPU time to themselves.
 
@@ -254,7 +254,9 @@ The three Environ rows are new and exist in builds with Tiny3D only; the Legacy 
 
 Every view is at 60 FPS with no frame shown late; the heaviest, the overlook, takes 11.97 ms beside the CPU, what the hand-written loop took (12.0 ms): the engine's API costs nothing over it. The scene holds 271 KB of heap (the model file is 194 KB of it; the rest is its blocks, the module's matrix ring and the relic), 1,060 KB in use while it runs. Record: `docs/benchmarks/2026-12-05-p4-e1-valley-demo-scene-a3d.txt`.
 
-**The switch soak.** After its views the measuring build switches through the game's scenes with the valley between each two (Legacy, Valley, Showcase, Valley, Viewer, Valley), three times round, and prints a `VALLEY_SWITCH` row with the heap at every stop: the unattended test that a Tiny3D scene comes and goes among CPU-path scenes without a leak or a hang. It is built and in CI; its first console run is still to do.
+**The switch soak.** After its views the measuring build switches through the game's scenes with the valley between each two (Legacy, Valley, Showcase, Valley, Viewer, Valley), three times round, and prints a `VALLEY_SWITCH` row with the heap at every stop: the unattended test that a Tiny3D scene comes and goes among CPU-path scenes without a leak or a hang. On the console (2026-12-05) it ran its 18 switches without a hang, a texture freed early or a leak: from the second round on the heap at each stop repeats to the byte (in use while the valley runs 1,143,640 bytes, the Legacy scene 943,664, the Showcase 1,147,864, the viewer 998,000), and a switch into the valley takes 107 ms ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4").
+
+**Levels of detail, corrected the same day.** The documentation audit found that the scene paired a plainer twin with the first part of its object's name, whatever its material: a pine region is a bark part and a foliage part of one name, so one material's two levels measured their distance from different points, and in a narrow band of distance that material was drawn twice or not at all. Every part of an object now changes level by one point ([LARGE_SCENES.md](LARGE_SCENES.md#build-the-part-table-once)). In the measured views only the hillside changes, from 15 parts and 1,511 triangles to 14 and 1,461; every view is at 60 FPS as before.
 
 ## Which path draws what
 
@@ -270,7 +272,7 @@ Frame order, as [RENDER_PATHS.md](RENDER_PATHS.md) prescribes: sky, Z clear, one
 
 ## What is not in it
 
-- No character, no walking, no collision with the ground (Phase 5).
+- No character and no engine collision with the ground (Phase 5). Since 2026-12-05 the camera walks on the scene's own height table (above).
 - No water (decided with the theme).
 - No point lights at run time, no translucent surfaces, no anti-aliasing, no colour-grade pass: the budget above has no room for them.
 - No second time of day at first: dusk only. A second one is a second set of baked vertex colours and can be added in E2 if the heap allows.

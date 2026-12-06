@@ -1931,4 +1931,103 @@ The second showcase's valley ([SHOWCASE2.md](SHOWCASE2.md)) as one Tiny3D model 
 - **The API costs nothing over the hand-written loop**: the overlook's 11.97 ms is the measuring game's 12.0 ms, and every view is at 60 FPS with no frame shown late. Both clocks stay under the budget's 13.3 ms.
 - **The CPU's 1.3 to 2.3 ms** is the measuring game's 1.1 to 2.7 ms: the HUD's two cached panels in place of two printed lines, the Start menu's driver, the relic.
 - **Heap**: the scene holds 271 KB (the model's file 194 KB, its 77 blocks, the module's ring, the relic and its six textures); 1,060 KB are in use while it runs, of the 1,536 KB budget.
-- **Not measured yet**: the scene-switch soak that follows the views in this build (`VALLEY_SWITCH` rows), and Bench = All of the Tiny3D build against its twin with the valley's code in it.
+- **Measured since**, in T4's sitting (the next section): the scene-switch soak that follows the views in this build, and Bench = All of the Tiny3D build against the plain build.
+- The "RSP span max" column is the longest of the last 32 frames of a view, not of its 240 measured frames (the instrument keeps a window of 32).
+
+## Phase 4 · T4: the model API's sitting, and the valley among the demo's scenes (2026-12-05)
+
+Analogue 3D, 3Dos 1.7.0, Unleashed+ overclock; debug builds; five chains run unattended with `tools\a3d_run.ps1` (17 ROMs, each restarted remotely, no reset pressed). The anchor is `main` at `10377e3` (the tree after T2 and the valley's first walk), built the same evening. Records: `docs/benchmarks/2026-12-05-p4-t4-*`.
+
+### The CPU path and the plain build
+
+`make BENCH=1 BENCH_KIND="ALL AUDIO UI"`, three ROMs: the anchor, the plain build of this tree, and this tree with Tiny3D (`T3D=1`). `tools/bench_compare.py`, 52 steps each.
+
+| Compared | Result |
+|---|---|
+| anchor → plain build | 0 regressions; 47 of 52 steps equal to the hundredth of a millisecond, the other five 0.01 to 0.03 ms apart (64 pillars 14.67 ms in both) |
+| plain build → build with Tiny3D | 0 regressions; every step within ±3.0 %: the object, light, shadow, particle, fill and audio steps +0.01 to 0.04 ms, the texture steps up to 0.13 ms faster (8 textures 4.27 → 4.14 ms), the UI steps −0.15 to +0.04 ms |
+| audio gaps, frames shown late, torn frames | 0 in all three ROMs |
+
+The plain demo build is what it was before T4: it stays the benchmark reference. The build with Tiny3D is no longer a layout twin of it, because it carries the valley scene among the game's code (about 2,400 unpinned symbols move); what it shows is the documented movement of unpinned per-frame code, not a cost of Tiny3D.
+
+### The model API's checklist (`make GAME=examples/t3d TOUR=1`)
+
+| Check | Result on the console |
+|---|---|
+| The example | 60.0 FPS and 0 frames late outside the rows that span a picture transfer or the resets (one late frame each), 0 torn; 2.4 to 3.0 ms of CPU a frame; 26,112 B of heap for the module |
+| Ten loads and frees of the lantern | `T3D_MODELS,loads=10,ok=10,...,heap_delta=0` |
+| The pane | 2 parts (1 translucent), 2 materials, 2 textures, 38 triangles; loaded in 2.7 ms; 4,752 B of heap |
+| A missing file | refused once with its log line, `loaded=0,empty=1`; drawn as nothing |
+| The scroll | the frame's bricks half a brick further at the clock's 2 s (pictures) |
+| The fog bridge | half fog colour on the CPU pillar (0.50) and on the Tiny3D lantern's base (0.48 to 0.55), read off the pictures: as in ares |
+| The point-light bridge | the pillar's side, the lantern and the floor lit by one light (picture) |
+| The falloff | four quads at 40, 60, 80, 120 units read 224, 144, 88, 40: the same values as in ares |
+| Reset Soak, twice | `delta=0` both times |
+| The RDP validator, 300 frames | no error as the scene is, with the fog, or with the point light; 34 warnings in the frame the validator joined (the combiner it had not seen set), as at T1 |
+
+![The fog bridge on the console](images/t4-fog-a3d.png)
+
+### The valley as a scene of the demo (`make T3D=1 VALLEY=1`)
+
+The build of the section above, with the level-of-detail pairing corrected (below). 60 frames settled and 240 measured per view; anti-aliasing off, dithering on, baked light, the HUD on.
+
+| View | FPS | Late | CPU ms | RSP span ms | RDP ms | Parts | Triangles |
+|---|---|---|---|---|---|---|---|
+| mouth | 60.0 | 0 | 2.28 | 9.89 | 8.35 | 50 | 3,582 |
+| gate | 60.0 | 0 | 2.22 | 9.68 | 8.06 | 49 | 4,128 |
+| lanterns | 60.0 | 0 | 1.36 | 6.50 | 6.06 | 28 | 2,761 |
+| stairs | 60.0 | 0 | 2.20 | 8.77 | 7.50 | 41 | 4,112 |
+| terrace_back | 60.0 | 0 | 1.36 | 7.22 | 6.12 | 29 | 2,994 |
+| pines | 60.0 | 0 | 1.29 | 6.38 | 5.50 | 16 | 1,800 |
+| shrine_ahead | 60.0 | 0 | 2.09 | 7.44 | 7.23 | 20 | 1,994 |
+| relic | 60.0 | 0 | 2.03 | 9.48 | 9.32 | 16 | 2,058 |
+| overlook | 60.0 | 0 | 2.22 | 11.96 | 10.86 | 48 | 3,812 |
+| ridges | 60.0 | 0 | 1.27 | 6.17 | 6.02 | 10 | 1,114 |
+| hillside | 60.0 | 0 | 1.29 | 5.34 | 4.97 | 14 | 1,461 |
+
+**The scene-switch soak.** After the views the ROM switches Legacy, Valley, Showcase, Valley, Viewer, Valley three times round through the Debug tab's Scene item, 4 s per stop, and logs the heap in use as each stop ends:
+
+| Stop | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| Legacy | 976,400 | 943,664 | 943,664 |
+| Valley (after Legacy) | 1,143,608 | 1,143,640 | 1,143,640 |
+| Showcase | 1,147,832 | 1,147,864 | 1,147,864 |
+| Valley (after Showcase) | 1,143,608 | 1,143,640 | 1,143,640 |
+| Viewer | 998,000 | 998,000 | 998,000 |
+| Valley (after Viewer) | 1,143,640 | 1,143,640 | 1,143,640 |
+
+- **No leak:** rounds 2 and 3 are equal to the byte at every stop. Round 1 differs by what comes once (32 bytes in the valley and the Showcase; the Legacy scene's first visit holds 32.7 KB more than its later ones).
+- **No hang and no texture freed early** in 18 switches (`tex_early=0` in every `SCENE` row). A switch into the valley takes 107 ms (`init_us`), into the Showcase 165 ms, into the Legacy scene 88 ms.
+- The valley holds 270,104 B of heap (271,096 B with the measuring tour's state).
+
+**The level-of-detail pairing.** The documentation audit of this wave found that the scene paired a plainer twin with the first part of its object's name whatever its material; the parts of a two-material object (a pine region's bark and foliage, a lantern row's stone and paper) share the object's name, so one material's two levels measured their distance from different centres, and in a band of distance that material was drawn twice or not at all. Fixed (every part of an object changes level by one point, `Part.level_at`) and run again in this sitting: the hillside view goes from 15 parts and 1,511 triangles to 14 and 1,461, the other ten views are unchanged, and the soak above is that build's.
+
+### The tours
+
+| ROM | Dialog Soak | Reset Soak | Menu Sweep | Peak `TOUR_HEAP` |
+|---|---|---|---|---|
+| `make TOUR=1` | `opens=60` | `delta=0` | `items=35,options=157` | 1,253,656 B (the Showcase's menu) |
+| `make TOUR=1 T3D=1` | `opens=60` | `delta=0` | `items=38,options=163` (the valley's three rows) | 1,253,680 B |
+
+Both end `TOUR,19,end`; the heap budget's figure (1,536 KB) is unchanged.
+
+### Found: a Tiny3D object's cost moves with where the module's code lands
+
+Bench = T3D (`make BENCH=1 BENCH_KIND=T3D T3D=1`) of this tree against the anchor's: every step that draws Tiny3D pillars with a matrix per frame was 15 to 43 % slower (64 pillars 1.99 → 2.46 ms of CPU, 256 pillars 4.79 → 6.83 ms: 4 to 8 µs per pillar), while the step with static matrices, the fill steps and the CPU path's pillars were unchanged. What the pillar steps add per pillar is one `model_frame_matrix()`.
+
+It is placement, not the code the stage changed. The VR4300's I-cache is 16 KB and direct-mapped; a pillar's loop runs the module's ring code (`model_frame_matrix()` and what it calls, 0.5 KB), Tiny3D's matrix builder and libdragon's `rspq_block_run()` in turn. In the anchor's link the three lay on different cache lines. In this tree's link the module had grown and shifted: 380 bytes of its ring code shared lines with `rspq_block_run()`, and another 176 bytes with Tiny3D's `t3d_mat4_from_srt_euler()`, so each pillar loaded those lines again.
+
+| Build of Bench = T3D | Overlaps in a pillar's loop | 64 pillars, CPU ms | 256 pillars |
+|---|---|---|---|
+| the anchor (T2's module) | none | 1.99 | 4.79 |
+| this tree, module `-Os` | ring code / `rspq_block_run()`; ring code / matrix builder | 2.46 | 6.83 |
+| this tree, module `-O2` (control) | ring code / `rspq_block_run()` | 2.27 | 6.11 |
+| `-Os`, Tiny3D and the module moved 2 KB (probe) | ring code / matrix builder | 2.29 | 6.03 |
+| `-O2`, moved 2 KB (probe) | none | 2.01 | 4.84 |
+| this tree, the loop's matrices taken in one call | (the ring code runs once per pass) | 1.97 | 4.63 |
+
+- **Each overlap costs 3 to 4.5 µs per pillar; with none left the anchor's figure is back.** The module's `-Os` (T4 builds `src/model/` for size) costs nothing that shows: the `-O2` control carries the same overlap and the same cost.
+- **`LAYOUT_PAD=448` twins did not show it** (2.52 and 2.35 ms): the pad moves libdragon's code and the tail together. The probe was a pad inside the tail (`. += 0x800` before Tiny3D's text in `tail.ld`, not committed).
+- **What a game does today:** a loop takes its matrices in one call, `model_frame_matrices(n)`. The benchmark's loop does so now (the last row: 0 regressions against the anchor in 48 steps, −6.4 to +1.6 %), as `model_draw_objects()` always did. `model_frame_matrix()` per object stays correct and costs between nothing and 8 µs more per call, depending on the link.
+- **What the engine owes:** the Tiny3D path's per-object code (the module's ring and draw functions, Tiny3D's matrix functions, `rspq_block_run()`) is not pinned, unlike the CPU path's. T5a, which brings the engine's own loops for many models, decides the pinning; the plan's threshold for it (a mixed scene losing more than 3 % and 0.15 ms) is met by this finding.
+- The valley draws with one matrix and is not affected (its views above are from the build with both overlaps).

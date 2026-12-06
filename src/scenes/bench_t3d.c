@@ -482,16 +482,25 @@ static void write_matrix(T3DMat4FP *m, int i, bool rotate) {
     }
 }
 
-// Objects first..last-1 of the Tiny3D pillars, in a pass begun by the caller
+// Objects first..last-1 of the Tiny3D pillars, in a pass begun by the caller.
+// The loop's matrices are taken in one call: taken one by one
+// (model_frame_matrix() per pillar), the module's ring code runs between two
+// rspq_block_run() calls, and where the linker puts the two on the same
+// I-cache lines each pillar pays for both again (4 to 8 us per pillar on the
+// console: docs/BENCHMARKS.md, "Phase 4 · T4")
 static void pillars(int first, int last, int v) {
+    T3DMat4FP *slots = NULL;
+    if (v != V_T3D_STATIC && last > first) {
+        slots = model_frame_matrices(last - first);
+        if (!slots) return;
+    }
     t3d_matrix_push_pos(1);
     for (int i = first; i < last; i++) {
         T3DMat4FP *m;
         if (v == V_T3D_STATIC) {
             m = &tb->static_mats[i];
         } else {
-            m = model_frame_matrix();
-            if (!m) break;
+            m = &slots[i - first];
             write_matrix(m, i, v != V_T3D_ST);
         }
         t3d_matrix_set(m, true);

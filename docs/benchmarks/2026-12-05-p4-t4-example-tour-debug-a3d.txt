@@ -1,0 +1,304 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+Tiny3D example
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03202,0x200,0x00200,1
+Audio: off (EngineConfig.audio): no mixer, every snd_* call is silent
+Scene loaded: Tiny3D example (3 objects)
+SCENE,switch,Tiny3D example,cleanup_us=0,release_us=89,init_us=11426,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 01:39:10]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,62,16.37,12.53,0.05,2.87,0.01,4.00
+BOOT,1,60,16.67,12.86,0.05,2.85,0.01,6.76
+BOOT,2,61,16.67,12.86,0.05,2.85,0.01,7.16
+BOOT,3,60,16.67,12.86,0.05,2.85,0.01,7.20
+BOOT,4,61,16.66,12.86,0.05,2.85,0.01,7.27
+BOOT,5,60,16.67,12.86,0.05,2.85,0.01,7.22
+BOOT,6,61,16.67,12.86,0.05,2.85,0.01,7.22
+BOOT,7,61,16.65,13.12,0.05,2.61,0.01,6.97
+BOOT,8,60,16.67,13.81,0.04,2.00,0.01,4.69
+T3D_EXAMPLE,row,t=10,fps=60.0,late=0,torn=0,cpu_ms=2.94,t3d=1,matrices=4,peak=4,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=879808
+SHOT,t3d_example,320,240
+Wrote 320x240 pixels to [screenshot-261205205935.691778900.png]
+BOOT,9,57,17.59,13.23,0.04,2.00,0.01,3.97
+T3D_MODELS,loads=10,ok=10,heap_before=879808,heap_after=879808,heap_delta=0
+T3D_PANE,parts=2,translucent=1,materials=2,textures=2,tris=38,verts=76,file=1937,load_us=2700,heap=4752,box=-48..48/0..154/-9..9
+T3D_PART,0,pane,translucent=0,box=-48..48/0..154/-9..9
+T3D_PART,1,pane,translucent=1,box=-32..32/6..141/0..0
+model_set_scroll: material 99: no such material
+T3D_SCROLL,water=0,ok=1,stone=1,none=-1,bad_index=0
+model_load: rom:/models/missing.t3dm: no such file: an empty model (draws nothing; logged once for this reason)
+T3D_MISSING,path=rom:/models/missing.t3dm,loaded=0,empty=1
+BOOT,10,61,16.62,13.40,0.04,2.01,0.01,3.85
+T3D_EXAMPLE,missing,t=12,fps=59.3,late=1,torn=0,cpu_ms=3.00,t3d=1,matrices=5,peak=5,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=879808
+T3D_SCROLL_CLOCK,red=0,green=2.0,rate=4.0/0.0
+BOOT,11,60,16.67,13.69,0.04,2.01,0.01,3.89
+BOOT,12,61,16.67,13.78,0.04,2.03,0.01,4.15
+SHOT,t3d_scroll_0,320,240
+Wrote 320x240 pixels to [screenshot-261205205939.907016200.png]
+BOOT,13,61,17.76,13.78,0.04,2.03,0.01,4.19
+BOOT,14,61,16.40,13.52,0.04,2.03,0.01,4.22
+BOOT,15,60,16.67,13.78,0.04,2.03,0.01,4.22
+BOOT,16,61,16.67,13.78,0.04,2.03,0.01,4.21
+BOOT,17,60,16.67,13.78,0.04,2.03,0.01,4.21
+SHOT,t3d_scroll_1,320,240
+Wrote 320x240 pixels to [screenshot-261205205944.956286000.png]
+BOOT,18,58,17.80,13.77,0.04,2.03,0.01,4.20
+T3D_EXAMPLE,row,t=20,fps=59.3,late=1,torn=0,cpu_ms=2.74,t3d=1,matrices=5,peak=5,passes=2,refused=0,model_heap=26112,tris=218,verts=452,draws=5,heap=884560
+BOOT,19,61,16.41,13.49,0.04,2.03,0.01,4.22
+T3D_BRIDGE,fog,near=100,far=500
+SHOT,t3d_fog,320,240
+Wrote 320x240 pixels to [screenshot-261205205950.506754700.png]
+T3D_BRIDGE,point,radius=220,intensity=1.5
+T3D_EXAMPLE,row,t=30,fps=60.0,late=0,torn=0,cpu_ms=2.68,t3d=1,matrices=4,peak=5,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=879808
+SHOT,t3d_point,320,240
+Wrote 320x240 pixels to [screenshot-261205205956.557109800.png]
+T3D_EXAMPLE,bridges,t=34,fps=59.3,late=1,torn=0,cpu_ms=2.94,t3d=1,matrices=4,peak=5,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=879808
+T3D_CALIB,size=100,d=40/60/80/120,expect=1.562/0.694/0.391/0.174
+SHOT,t3d_calib,320,240
+Wrote 320x240 pixels to [screenshot-261205210002.607637700.png]
+SOAK,start,resets=10
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1450,release_us=0,init_us=10284,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+T3D_EXAMPLE,row,t=40,fps=59.3,late=1,torn=0,cpu_ms=2.76,t3d=1,matrices=0,peak=0,passes=0,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=917520
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1882,release_us=0,init_us=10166,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1414,release_us=0,init_us=10169,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1426,release_us=0,init_us=10169,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1541,release_us=0,init_us=10164,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1495,release_us=0,init_us=10171,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1436,release_us=0,init_us=10168,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1508,release_us=0,init_us=10163,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1416,release_us=0,init_us=10171,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1500,release_us=0,init_us=10162,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1446,release_us=0,init_us=10167,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=880144,heap_after=880144,delta=0,per_reset=0
+SOAK,start,resets=10
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1413,release_us=0,init_us=10168,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1495,release_us=0,init_us=10173,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1483,release_us=0,init_us=10173,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1458,release_us=0,init_us=10166,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1468,release_us=0,init_us=10169,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1446,release_us=0,init_us=10171,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1507,release_us=0,init_us=10168,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1487,release_us=0,init_us=10166,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1415,release_us=0,init_us=10172,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+T3D_EXAMPLE,row,t=50,fps=60.2,late=0,torn=0,cpu_ms=2.97,t3d=1,matrices=4,peak=4,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=880144
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1435,release_us=0,init_us=10169,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+Scene unloaded: Tiny3D example
+MESH_HEAP,blocks=4,bytes=7424,heap=11360,unpooled=13872,pages=3,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+Scene loaded: Tiny3D example (3 objects)
+SCENE,reset,Tiny3D example,cleanup_us=1402,release_us=0,init_us=10168,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SOAK,resets=10,heap_before=880144,heap_after=880144,delta=0,per_reset=0
+T3D_VALIDATOR,plain
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+[0x0] 0000000000000000    NOP
+[0xa01261e0] e409c0680208804c    TEX_RECT         tile=2 xy=(34.00,19.00)-(39.00,26.00)
+[0xa01261e8] 000000e004000400                     st=(0.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01261f0] e40b4060020a0044    TEX_RECT         tile=2 xy=(40.00,17.00)-(45.00,24.00)
+[0xa01261f8] 000001c004000400                     st=(0.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126200] e40cc060000b8044    TEX_RECT         tile=0 xy=(46.00,17.00)-(51.00,24.00)
+[0xa0126208] 028001c004000400                     st=(20.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126210] e40fc060030e804c    TEX_RECT         tile=3 xy=(58.00,19.00)-(63.00,24.00)
+[0xa0126218] 0140018004000400                     st=(10.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126220] e41140600310004c    TEX_RECT         tile=3 xy=(64.00,19.00)-(69.00,24.00)
+[0xa0126228] 00a000e004000400                     st=(5.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126230] e412c06001118044    TEX_RECT         tile=1 xy=(70.00,17.00)-(75.00,24.00)
+[0xa0126238] 0000000004000400                     st=(0.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126240] e41440600313004c    TEX_RECT         tile=3 xy=(76.00,19.00)-(81.00,24.00)
+[0xa0126248] 00a0018004000400                     st=(5.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126250] e417405c03160048    TEX_RECT         tile=3 xy=(88.00,18.00)-(93.00,23.00)
+[0xa0126258] 0000022004000400                     st=(0.00,17.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126260] e41a40600319004c    TEX_RECT         tile=3 xy=(100.00,19.00)-(105.00,24.00)
+[0xa0126268] 0000018004000400                     st=(0.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126270] e41bc060031a804c    TEX_RECT         tile=3 xy=(106.00,19.00)-(111.00,24.00)
+[0xa0126278] 0280014004000400                     st=(20.00,10.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126280] e41d4060011c0044    TEX_RECT         tile=1 xy=(112.00,17.00)-(117.00,24.00)
+[0xa0126288] 014001c004000400                     st=(10.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126290] e41ec060031d804c    TEX_RECT         tile=3 xy=(118.00,19.00)-(123.00,24.00)
+[0xa0126298] 00a0018004000400                     st=(5.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01262a0] e4204060021f0044    TEX_RECT         tile=2 xy=(124.00,17.00)-(129.00,24.00)
+[0xa01262a8] 01e0000004000400                     st=(15.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01262b0] e421c0600320804c    TEX_RECT         tile=3 xy=(130.00,19.00)-(135.00,24.00)
+[0xa01262b8] 014000e004000400                     st=(10.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01262c0] e422c06402224058    TEX_RECT         tile=2 xy=(137.00,22.00)-(139.00,25.00)
+[0xa01262c8] 03c000c004000400                     st=(30.00,6.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01262d0] e426406000250044    TEX_RECT         tile=0 xy=(148.00,17.00)-(153.00,24.00)
+[0xa01262d8] 032001c004000400                     st=(25.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01262e0] e427c06001268044    TEX_RECT         tile=1 xy=(154.00,17.00)-(159.00,24.00)
+[0xa01262e8] 01e0000004000400                     st=(15.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01262f0] e429406001280044    TEX_RECT         tile=1 xy=(160.00,17.00)-(165.00,24.00)
+[0xa01262f8] 00a001c004000400                     st=(5.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126300] e42c4068022b004c    TEX_RECT         tile=2 xy=(172.00,19.00)-(177.00,26.00)
+[0xa0126308] 0280000004000400                     st=(20.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126310] e42dc060022c8044    TEX_RECT         tile=2 xy=(178.00,17.00)-(183.00,24.00)
+[0xa0126318] 0140000004000400                     st=(10.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126320] e42f4060022e0044    TEX_RECT         tile=2 xy=(184.00,17.00)-(189.00,24.00)
+[0xa0126328] 01e0000004000400                     st=(15.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126330] e430c060022f8044    TEX_RECT         tile=2 xy=(190.00,17.00)-(195.00,24.00)
+[0xa0126338] 01e0000004000400                     st=(15.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126340] e43240600331004c    TEX_RECT         tile=3 xy=(196.00,19.00)-(201.00,24.00)
+[0xa0126348] 01e0018004000400                     st=(15.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126350] e433c0600332804c    TEX_RECT         tile=3 xy=(202.00,19.00)-(207.00,24.00)
+[0xa0126358] 01e000e004000400                     st=(15.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126360] e439c06001388044    TEX_RECT         tile=1 xy=(226.00,17.00)-(231.00,24.00)
+[0xa0126368] 0320000004000400                     st=(25.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126370] e43b4060023a0044    TEX_RECT         tile=2 xy=(232.00,17.00)-(237.00,24.00)
+[0xa0126378] 00a001c004000400                     st=(5.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126380] e43cc060033b804c    TEX_RECT         tile=3 xy=(238.00,19.00)-(243.00,24.00)
+[0xa0126388] 01e0018004000400                     st=(15.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa0126390] e43e4060033d004c    TEX_RECT         tile=3 xy=(244.00,19.00)-(249.00,24.00)
+[0xa0126398] 01e000e004000400                     st=(15.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01263a0] e43fc060023e8044    TEX_RECT         tile=2 xy=(250.00,17.00)-(255.00,24.00)
+[0xa01263a8] 00a001c004000400                     st=(5.00,14.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01263b0] e440c06002408048    TEX_RECT         tile=2 xy=(258.00,18.00)-(259.00,24.00)
+[0xa01263b8] 03c0000004000400                     st=(30.00,0.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01263c0] e44440600343004c    TEX_RECT         tile=3 xy=(268.00,19.00)-(273.00,24.00)
+[0xa01263c8] 0000018004000400                     st=(0.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01263d0] e445c0600344804c    TEX_RECT         tile=3 xy=(274.00,19.00)-(279.00,24.00)
+[0xa01263d8] 00a0018004000400                     st=(5.00,12.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01263e0] e44740600346004c    TEX_RECT         tile=3 xy=(280.00,19.00)-(285.00,24.00)
+[0xa01263e8] 0320014004000400                     st=(25.00,10.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[0x0] 0000000000000000    NOP
+[0xa01263f0] e448c0600347804c    TEX_RECT         tile=3 xy=(286.00,19.00)-(291.00,24.00)
+[0xa01263f8] 00a000e004000400                     st=(5.00,7.00) dst=(1.00000,1.00000)
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+VI WARNING: __vblank_interrupt outside of vblank period: 226
+T3D_VALIDATOR,fog
+T3D_VALIDATOR,point
+T3D_EXAMPLE,validator,t=56,fps=60.0,late=0,torn=0,cpu_ms=2.75,t3d=1,matrices=4,peak=4,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=880144
+[debug] RDP validator stopped
+T3D_EXAMPLE,row,t=60,fps=60.0,late=0,torn=0,cpu_ms=2.51,t3d=1,matrices=4,peak=4,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=880144
+T3D_EXAMPLE,end,t=61,fps=60.0,late=0,torn=0,cpu_ms=2.43,t3d=1,matrices=4,peak=4,passes=2,refused=0,model_heap=26112,tris=182,verts=380,draws=4,heap=880144
+T3D_EXAMPLE,END

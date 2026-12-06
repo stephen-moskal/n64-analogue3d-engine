@@ -23,7 +23,7 @@
 # program. The same objects packed into a real archive are linked one by
 # one, as libdragon's are: the particle code and its RSP program only when a
 # game calls them. It also lets the engine's linker script name the members
-# as it names libdragon's (*libt3d.a:*, src/engine/hot_data.ld).
+# as it names libdragon's (*libt3d.a:*, src/engine/tail.ld).
 #
 # Tiny3D's Makefile does not see a libdragon upgrade (its RSP code is
 # assembled against libdragon's installed rsp_queue.inc, and its Makefile

@@ -213,7 +213,7 @@ GAME_T3D          ?= 0
 #     a member is linked only when the game's code reaches it, so Tiny3D
 #     switched on and not called costs nothing;
 #   - engine.ld places Tiny3D's sections last in each output section
-#     (src/engine/hot_data.ld, "Tiny3D"), so that the engine's, the game's and
+#     (src/engine/tail.ld), so that the engine's, the game's and
 #     libdragon's code and data keep the colours they have without it
 #     (tools/layout_twin.py compares the two builds).
 ifneq ($(filter-out 0 1,$(T3D) $(GAME_T3D)),)

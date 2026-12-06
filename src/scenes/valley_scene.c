@@ -185,7 +185,8 @@ static const SettingId valley_options[] = {
 
 // A part of the model as the frame sees it; the table is ordered by material
 typedef struct {
-    vec3_t   centre;                    // of its box, and of its twin's (the one distance both go by)
+    vec3_t   centre;                    // of its box: with the radius, the sphere it is culled by
+    vec3_t   level_at;                  // where its object's distance is measured: one point for all its parts
     float    radius;
     float    lod_distance;              // 0: no twin, always this one
     uint16_t part;                      // the model's part index
@@ -266,6 +267,7 @@ static void parts_build(void) {
                         dz = (box.max[2] - box.min[2]) * 0.5f;
             p->centre = (vec3_t){box.min[0] + dx, box.min[1] + dy, box.min[2] + dz};
             p->radius = sqrtf(dx * dx + dy * dy + dz * dz);
+            p->level_at = p->centre;
             p->lod_distance = 0.0f;
             p->part = (uint16_t)i;
             p->triangles = (uint16_t)model_part_triangles(&valley, i);
@@ -274,19 +276,27 @@ static void parts_build(void) {
     }
     if (part_count < valley.parts)
         debugf("valley: %d of the model's %d parts fit the table (MAX_PARTS)\n", part_count, valley.parts);
-    // Twins go by one centre (the fuller one's) and one distance
+    // An object with twins changes level as a whole: each of its parts (one
+    // per material, at both levels: the importer gives them all the object's
+    // name) goes by one point, the centre of the object's first fuller part,
+    // and one distance. Measured from each part's own centre, the materials
+    // of one pine would change at different distances, and between the two
+    // one of them would be drawn twice or not at all
     for (int i = 0; i < part_count; i++) {
         const char *name = model_part_name(&valley, parts[i].part);
         const size_t base = strlen(name) - (parts[i].lod ? strlen(LOD_SUFFIX) : 0);
+        int first = -1;
+        bool twin = false;
         for (int j = 0; j < part_count; j++) {
-            if (parts[j].lod == parts[i].lod) continue;
             const char *other = model_part_name(&valley, parts[j].part);
             const size_t obase = strlen(other) - (parts[j].lod ? strlen(LOD_SUFFIX) : 0);
             if (obase != base || strncmp(name, other, base) != 0) continue;
-            parts[i].lod_distance = (strncmp(name, "pines", 5) == 0 ? LOD_PINES : LOD_LANTERNS) * UNIT;
-            if (parts[i].lod) parts[i].centre = parts[j].centre;
-            break;
+            if (!parts[j].lod && first < 0) first = j;
+            if (parts[j].lod != parts[i].lod) twin = true;
         }
+        if (!twin || first < 0) continue;
+        parts[i].lod_distance = (strncmp(name, "pines", 5) == 0 ? LOD_PINES : LOD_LANTERNS) * UNIT;
+        parts[i].level_at = parts[first].centre;
     }
 }
 
@@ -665,8 +675,8 @@ static void valley_draw(Scene *scene) {
         const Part *p = &parts[i];
         bool far = false;
         if (p->lod_distance > 0.0f && opt_lod) {
-            const float dx = p->centre.x - cam->position.x, dy = p->centre.y - cam->position.y,
-                        dz = p->centre.z - cam->position.z;
+            const float dx = p->level_at.x - cam->position.x, dy = p->level_at.y - cam->position.y,
+                        dz = p->level_at.z - cam->position.z;
             far = dx * dx + dy * dy + dz * dz > p->lod_distance * p->lod_distance;
         }
         if (far != (p->lod != 0)) continue;                  // the other twin's turn
