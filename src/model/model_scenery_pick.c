@@ -1,12 +1,12 @@
 // The scenery's choice per frame (model_select.h, model_scenery_pick()): a
-// placed loop (MODEL_HOT_LOOP) in a file of its own, so that a game that
+// placed choosing loop (MODEL_HOT_SELECT_LOOP) in a file of its own, so that a game that
 // draws no scenery links none of it (the marked code of one file is one
 // section, linked whole or not at all). Pure: host-tested in
 // tests/host/test_model_select.c.
 
 #include "model_select.h"
 
-MODEL_HOT_LOOP void model_scenery_pick(ModelSceneryTable *t, const Camera *cam, ModelSceneryStats *stats) {
+MODEL_HOT_SELECT_LOOP void model_scenery_pick(ModelSceneryTable *t, const Camera *cam, ModelSceneryStats *stats) {
     ModelLodEye e = {.eye = cam->position, .scale = t->scale};
     const bool cull = t->cull;
     for (int o = 0; o < t->objects; o++) {

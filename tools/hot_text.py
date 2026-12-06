@@ -210,6 +210,11 @@ MODEL_COLD_OK = {
 }
 MODEL_MARKS = ("__engine_model_fixed_start", "__engine_model_fixed_end",
                "__engine_model_hot_start", "__engine_model_hot_end")
+# The choosing loops (MODEL_HOT_SELECT: culling, levels of detail), in the tail
+# before the marked part and on the fixed part's colours: a phase of their own
+# ("model_select"), which may share lines with the rest of the block because
+# it never runs in turn with it. Marks of a later tail.ld: absent in older ELFs
+MODEL_SELECT_MARKS = ("__engine_model_select_start", "__engine_model_select_end")
 # The whole block and the pinned code it reaches fit in the 16 KB cache with
 # this much to spare, or the check fails before a collision does: room for the
 # next function, so a stage finds out at its own build
@@ -243,7 +248,8 @@ def read_symbols(elf):
                 DUPLICATES.setdefault(parts[3], [funcs[parts[3]]]).append(entry)
             funcs.setdefault(parts[3], entry)
         elif len(parts) == 3 and parts[2] in ("__engine_hot_start", "__engine_hot_end", "__engine_hot_rare",
-                                              "__engine_warm_start", "__engine_warm_end") + MODEL_MARKS:
+                                              "__engine_warm_start", "__engine_warm_end") + MODEL_MARKS + \
+                MODEL_SELECT_MARKS:
             marks[parts[2]] = int(parts[0], 16)
     return funcs, marks
 
@@ -424,6 +430,7 @@ def check_model(elf, funcs, marks, errors, notes, verbose):
                           "the first; give the one in the block a name of its own")
     fixed = {n for n in funcs if funcs[n][1] and within(n, flo, fhi)}
     marked = {n for n in funcs if funcs[n][1] and within(n, hlo, hhi)}
+    select_text = check_model_select(elf, funcs, marks, fixed, marked, errors, notes, verbose)
     if not fixed:
         errors.append("model: the fixed part is empty (hot_text.ld selects libdragon's and libm's functions by "
                       "section and member name: a libdragon upgrade renamed them?)")
@@ -502,7 +509,71 @@ def check_model(elf, funcs, marks, errors, notes, verbose):
     size = (fhi - flo) + (hhi - hlo)
     return (f"model {size / 1024:.1f} KB ({(fhi - flo) / 1024:.1f} fixed" +
             (f" + {(hhi - hlo) / 1024:.1f} marked, {spare} bytes spare" if marked else ", no marked code linked") +
-            f") {'OK' if not collisions else 'COLLIDES'}")
+            f") {'OK' if not collisions else 'COLLIDES'}" + select_text)
+
+
+def check_model_select(elf, funcs, marks, fixed, marked, errors, notes, verbose):
+    """The choosing loops of the model path (MODEL_HOT_SELECT): a phase of their
+    own on the fixed part's colours. They fit in the fixed part's size, share
+    no line with each other or with the pinned code they call, and call
+    nothing of the block's other parts (a loop that draws or builds matrices is
+    not a choosing loop) and nothing unpinned that is not listed as rare.
+    Returns text for the summary ("" without the group)."""
+    if not all(m in marks for m in MODEL_SELECT_MARKS):
+        return ""
+    slo, shi = (marks[m] for m in MODEL_SELECT_MARKS)
+    flo, fhi = marks["__engine_model_fixed_start"], marks["__engine_model_fixed_end"]
+    pin_lo, pin_hi = marks["__engine_hot_start"], marks.get("__engine_warm_end", marks["__engine_hot_end"])
+    cache = N_LINES * LINE_BYTES
+    chosen = {n for n in funcs if funcs[n][1] and slo <= funcs[n][0] and funcs[n][0] + funcs[n][1] <= shi}
+    if not chosen:
+        if shi != slo:
+            errors.append("model_select: the group has no function but is not empty")
+        return ""
+    for name, places in sorted(DUPLICATES.items()):
+        if any(slo <= a < shi for a, _s in places):
+            errors.append(f"model_select: {len(places)} functions are named {name}, one of them a choosing loop: "
+                          "give it a name of its own")
+    if (slo - flo) % cache:
+        errors.append(f"model_select: the group starts at colour {slo % cache:#06x}, the fixed part at "
+                      f"{flo % cache:#06x}: tail.ld's padding did not bring it there")
+    if shi - slo > fhi - flo:
+        errors.append(f"model_select: {shi - slo} bytes of choosing loops, the fixed part they lie on is "
+                      f"{fhi - flo}: past it they would share lines with the marked part; move a loop's cold "
+                      "parts out of it")
+    members, queue, visited = set(chosen), sorted(chosen), set()
+    while queue:
+        f = queue.pop()
+        if f in visited:
+            continue
+        visited.add(f)
+        a, s = funcs[f]
+        for c in sorted(direct_callees(elf, a, s)):
+            if c not in funcs or c == f or c in members:
+                continue
+            if c in fixed or c in marked:
+                errors.append(f"model_select: {f} calls {c}, which is in the block's drawing part: a choosing "
+                              "loop draws nothing and builds no matrix (mark it MODEL_HOT_LOOP instead, or keep "
+                              "the call out of it)")
+            elif pin_lo <= funcs[c][0] and funcs[c][0] + funcs[c][1] <= pin_hi:
+                members.add(c)
+                queue.append(c)
+            elif c not in COLD_OK and c not in MODEL_COLD_OK:
+                errors.append(f"model_select: {c} is called from {f} and is neither pinned nor listed as rare "
+                              "(MODEL_COLD_OK, tools/hot_text.py)")
+    ranges = [(m, funcs[m]) for m in sorted(members)]
+    for i in range(len(ranges)):
+        li = lines_of(*ranges[i][1])
+        for j in range(i + 1, len(ranges)):
+            if not ({ranges[i][0], ranges[j][0]} & chosen):
+                continue
+            shared = collide(li, lines_of(*ranges[j][1]))
+            if shared:
+                errors.append(f"model_select: I-cache collision {ranges[i][0]} x {ranges[j][0]} ({shared} lines)")
+    if verbose:
+        for m, (a, s) in ranges:
+            print(f"  model_select {a:#010x} {s:6d}  {m} (colour {a % cache:#06x})")
+    return f"; choosing loops {(shi - slo) / 1024:.1f} KB on the fixed part's colours"
 
 
 def main():

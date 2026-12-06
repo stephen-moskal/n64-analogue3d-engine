@@ -31,7 +31,7 @@ int model_lod_pick(const ModelLodBands *b, float d2, int prev) {
     return pick(b, d2, prev);
 }
 
-MODEL_HOT int model_lod_choose(const ModelLodBands *b, const vec3_t *at, ModelLodEye *e, int prev) {
+MODEL_HOT_SELECT int model_lod_choose(const ModelLodBands *b, const vec3_t *at, ModelLodEye *e, int prev) {
     const float dx = at->x - e->eye.x, dy = at->y - e->eye.y, dz = at->z - e->eye.z;
     const float d2 = dx * dx + dy * dy + dz * dz;
     e->d2 = d2;

@@ -26,6 +26,17 @@
  *   MODEL_HOT_LOOP   a per-object or per-part loop itself; noipa keeps the
  *                    compiler from cloning or inlining it elsewhere
  *
+ *   MODEL_HOT_SELECT, MODEL_HOT_SELECT_LOOP
+ *                    the same for code that only CHOOSES what a frame draws
+ *                    (culling, levels of detail): a loop that draws nothing
+ *                    and builds no matrix. Such loops run on their own, never
+ *                    in turn with a draw, so they are linked on the cache
+ *                    colours of the block's fixed part (libdragon's block
+ *                    call, libm), which they do not run, and take none of
+ *                    the block's room. They may call each other, inline
+ *                    arithmetic and camera_sphere_visible(); the checker
+ *                    fails a call from them into the rest of the block
+ *
  * Rules for marked code: no logging and no error handling in the function
  * itself (call a cold helper, kept out of line, on the path that never
  * runs); nothing that allocates; and the block is small (its budget is in
@@ -37,10 +48,14 @@
 #if defined(N64)
   #define MODEL_HOT       __attribute__((section(".model_hot")))
   #define MODEL_HOT_LOOP  __attribute__((section(".model_hot"), noipa))
+  #define MODEL_HOT_SELECT       __attribute__((section(".model_hot_select")))
+  #define MODEL_HOT_SELECT_LOOP  __attribute__((section(".model_hot_select"), noipa))
 #else
   // Host unit tests (and Mach-O, which rejects ELF section names)
   #define MODEL_HOT
   #define MODEL_HOT_LOOP
+  #define MODEL_HOT_SELECT
+  #define MODEL_HOT_SELECT_LOOP
 #endif
 
 #endif

@@ -14,7 +14,7 @@
 // those headers include.
 //
 // The loops that run once per part or per instance every frame are
-// MODEL_HOT_LOOP (model_hot.h): placed in the module's pinned block, so they
+// MODEL_HOT_SELECT_LOOP or MODEL_HOT_LOOP (model_hot.h): placed in the module's pinned block, so they
 // keep their cache lines whatever else is linked.
 
 #include <stdbool.h>
@@ -78,7 +78,7 @@ typedef struct {
 } ModelLodEye;
 
 // model_lod_pick() for an object at `at`: its squared distance from e->eye
-// times e->scale (written unscaled to e->d2). MODEL_HOT: the choice loops call
+// times e->scale (written unscaled to e->d2). MODEL_HOT_SELECT: the choice loops call
 // it per object (four arguments: the o64 ABI passes no more in registers)
 int model_lod_choose(const ModelLodBands *b, const vec3_t *at, ModelLodEye *e, int prev);
 

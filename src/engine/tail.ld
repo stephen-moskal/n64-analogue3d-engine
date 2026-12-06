@@ -63,6 +63,16 @@
          * module is linked (model_frame_sync is what every draw runs): a
          * game with Tiny3D on that calls none of it keeps its twin's image.
          * It costs up to 16 KB of ROM and static RAM, 8 KB on average. */
+        /* First the choosing loops (MODEL_HOT_SELECT: culling, levels of
+         * detail), on the fixed part's own colours: they run on their own,
+         * never in turn with a draw, and call nothing of the fixed part, so
+         * they may lie on its lines and take none of the block's room. They
+         * must fit in the fixed part's size (tools/hot_text.py checks). Then
+         * the padding to the colour the fixed part ends on. */
+        . += DEFINED(model_frame_sync) ? ((0x4000 - ((. - __engine_model_fixed_start) & 0x3fff)) & 0x3fff) : 0;
+        __engine_model_select_start = .;
+        *(.model_hot_select)
+        __engine_model_select_end = .;
         . += DEFINED(model_frame_sync) ? ((0x4000 - ((. - __engine_model_fixed_end) & 0x3fff)) & 0x3fff) : 0;
         __engine_model_hot_start = .;
         *libt3d.a:*(.text.t3d_matrix_push .text.t3d_matrix_pop .text.t3d_matrix_set .text.t3d_matrix_push_pos .text.t3d_matrix_stack)

@@ -1,13 +1,13 @@
 // The instance tables' choice and placement per frame (model_select.h:
 // model_instances_pick(), model_instances_place()): placed loops
-// (MODEL_HOT_LOOP) in a file of their own, so that a game without instance
+// (MODEL_HOT_SELECT_LOOP the choice, MODEL_HOT_LOOP the placement) in a file of their own, so that a game without instance
 // tables links none of them (the marked code of one file is one section,
 // linked whole or not at all). Pure: host-tested in
 // tests/host/test_model_select.c.
 
 #include "model_select.h"
 
-MODEL_HOT_LOOP int model_instances_pick(ModelInstanceTable *t, const Camera *cam, ModelInstanceStats *stats) {
+MODEL_HOT_SELECT_LOOP int model_instances_pick(ModelInstanceTable *t, const Camera *cam, ModelInstanceStats *stats) {
     ModelLodEye e = {.eye = cam->position};
     const bool cull = t->cull, new_frame = t->new_frame;
     int n = 0, nt = 0, mv = 0, culled = 0;

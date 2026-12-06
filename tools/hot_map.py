@@ -71,6 +71,12 @@ def hot_map(elf, icache=False):
             if kind in "tT" and flo <= addr < fhi:
                 lines.append(f"M {addr - lo:6d} {size:5d} {name}")
         lines.append(f"M block {fhi - flo} bytes at {flo - lo}")
+        # The choosing loops, before the marked part, on the fixed part's colours
+        if all(m in marks for m in hot_text.MODEL_SELECT_MARKS):
+            slo, shi = (marks[m] for m in hot_text.MODEL_SELECT_MARKS)
+            for addr, size, kind, name in sized:
+                if kind in "tT" and slo <= addr < shi:
+                    lines.append(f"N select {addr - slo:6d} {size:5d} {name}")
         for addr, size, kind, name in sized:
             if kind in "tT" and hlo <= addr < hhi:
                 lines.append(f"N {addr - hlo:6d} {size:5d} {name}")
