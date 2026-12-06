@@ -2,10 +2,11 @@
 // built in C and drawn by Tiny3D, spinning above the engine's floor beside a
 // pillar the CPU path draws, models from Blender drawn by Tiny3D
 // (example_model.c: a lantern with a matrix of its own, a second lantern and a
-// water pane as scene objects), and a line of text. Each frame draws the
-// Tiny3D pass first (scene_draw() has drawn the sky and cleared Z before
-// on_draw), then the CPU path: the floor here, the pillar (a scene object)
-// after on_draw, then the pane's translucent water.
+// water pane as scene objects, a row of lanterns and a pane from an instance
+// table), and a line of text. Each frame draws the Tiny3D pass first
+// (scene_draw() has drawn the sky and cleared Z before on_draw), then the CPU
+// path: the floor here, the pillar (a scene object) after on_draw, then the
+// pane's translucent water, then in on_post_draw the row's.
 
 #include "example.h"
 #include "engine/engine.h"
@@ -88,6 +89,7 @@ static void example_update(Scene *scene, float dt) {
     bool menu_open = menu_driver_update(ACT_MENU, true);
     engine_options_apply(&example_engine_options);
     if (!menu_open) spin += SPIN_SPEED * dt;
+    example_models_update(spin);        // the row's turning lanterns
 }
 
 static void example_draw(Scene *scene) {
@@ -106,7 +108,7 @@ static void example_draw(Scene *scene) {
             rspq_block_run(cube_block);
             t3d_matrix_pop(1);
         }
-        example_models_draw();          // the lantern
+        example_models_draw();          // the lantern, the row's opaque parts
         model_draw_objects(scene);      // the opaque parts of the scene's model objects
         example_check_draw();           // debug builds: the self-check's drawing
         model_pass_end();
@@ -118,6 +120,7 @@ static void example_draw(Scene *scene) {
 
 static void example_post_draw(Scene *scene) {
     (void)scene;
+    example_models_draw_translucent();  // the row's water, after every opaque surface
     TextBoxConfig line = { .x = 16, .y = 24, .font_id = FONT_UI_MONO, .color = RGBA32(0xFF, 0xFF, 0xFF, 0xFF) };
     text_draw(&line, "Tiny3D cube + models, CPU pillar   Start: menu");
     menu_driver_draw();

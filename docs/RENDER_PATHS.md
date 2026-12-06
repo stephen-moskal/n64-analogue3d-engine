@@ -34,7 +34,8 @@ Each figure says where it comes from:
 | **Heap** [ares, T1] | per mesh, per texture | the module: 26,128 bytes per scene that draws with it (the matrix ring 24,576, the camera's matrices 1,536, the allocator's headers), freed when the scene ends; 992 bytes for the run (Tiny3D's matrix stack, 512, and the module's viewport struct, 464, with the allocator's headers) |
 | **Your game's CPU and RDP time with Tiny3D** | — | priced with [section 3](#3-budgeting-a-frame-on-three-clocks)'s cost table [console, T2]; the T1 sitting showed that linking Tiny3D leaves the CPU path's time alone |
 | **Shadows** | blob and projected, from the mesh | none yet: *T5b* (from a model's bounds, or a proxy `.mesh`) |
-| **Translucency, draw order** | per material, back to front by the engine | the Z-buffer; a model's translucent parts blended without Z writes, after everything opaque (`model_draw_translucent()`, T4); sorted against other translucent objects: *T5a* |
+| **Translucency, draw order** | per material, back to front by the engine | the Z-buffer; a model's translucent parts blended without Z writes, after everything opaque (`model_draw_translucent()`, T4); a scenery's translucent parts and an instance table's translucent instances back to front within it (T5a); separate draws in the game's order |
+| **Culling, levels of detail, many copies** | per object (`camera_sphere_visible()`), LOD chains of meshes, the instance table of the engine's pinned loop | a scenery (one large model culled by part, levels by object) and instance tables (models and LOD chains of models, culled, grouped by model, static matrices): [MODELS.md](MODELS.md) sections 12 to 14 (T5a) |
 | **Near plane** | triangles behind w < 1 are rejected | Tiny3D clips at the near plane, with clamped depth: the paths can differ where geometry crosses it ([section 6](#6-matching-the-look)) |
 
 Both paths share the Z-buffer and agree on it [console, T0]: a pillar drawn by each covers the same pixels (1,730 shared, 0 and 2 single in T0's test), with depth within 40 of 2^18 units at a distance of 450. Coplanar surfaces from the two paths z-fight.
@@ -45,7 +46,7 @@ Both paths share the Z-buffer and agree on it [console, T0]: a pillar drawn by e
 
 *To come with T5* (a decision guide by kind of object: a small game; props that need flat shading, specular or projected shadows; many instances; large static scenery; translucent objects; sprites and particles).
 
-Until then: the CPU path is the default and the only path for everything `src/render/` draws (meshes with specular, projected shadows, the floor, billboards, particles, the sky). Tiny3D pays off where the CPU is the limit: many objects or many triangles, lit per vertex without a highlight. Large static scenery is the clearest case: [LARGE_SCENES.md](LARGE_SCENES.md) builds one, the shrine valley, at 60 FPS with 1.3 to 2.3 ms of CPU a frame [console, E1].
+Until then: the CPU path is the default and the only path for everything `src/render/` draws (meshes with specular, projected shadows, the floor, billboards, particles, the sky). Tiny3D pays off where the CPU is the limit: many objects or many triangles, lit per vertex without a highlight. Large static scenery is the clearest case: [LARGE_SCENES.md](LARGE_SCENES.md) builds one, the shrine valley, at 60 FPS with 1.3 to 2.3 ms of CPU a frame [console, E1], drawn through the engine's scenery since T5a; many copies of a prop are an instance table ([MODELS.md](MODELS.md#13-instance-tables-many-copies-of-small-models)).
 
 ---
 
@@ -231,7 +232,7 @@ The cube is Tiny3D vertices in uncached memory (the RSP reads them at every draw
     }
 ```
 
-Each frame draws the Tiny3D pass first, then the CPU path. In the pass: the cube with this frame's matrix, the lantern with its own, and the opaque parts of the scene's model objects ([MODELS.md](MODELS.md)):
+Each frame draws the Tiny3D pass first, then the CPU path. In the pass: the cube with this frame's matrix, the lantern with its own, the opaque parts of a row of lanterns from an instance table, and the opaque parts of the scene's model objects ([MODELS.md](MODELS.md)); the row's translucent parts follow in `on_post_draw`, after every opaque surface:
 
 ```c examples/t3d/example_scene.c
 static void example_draw(Scene *scene) {
@@ -250,7 +251,7 @@ static void example_draw(Scene *scene) {
             rspq_block_run(cube_block);
             t3d_matrix_pop(1);
         }
-        example_models_draw();          // the lantern
+        example_models_draw();          // the lantern, the row's opaque parts
         model_draw_objects(scene);      // the opaque parts of the scene's model objects
         example_check_draw();           // debug builds: the self-check's drawing
         model_pass_end();
@@ -326,13 +327,15 @@ The engine records each frame into an rspq queue and submits it at the end ([ENG
 |---|---|---|
 | `T3D` | `0` | `1`: Tiny3D on for this build (make's command line), own build directory and ROM (`-t3d`) |
 | `GAME_T3D` | `0` | `1` in a game's `game.mk`: the game draws with Tiny3D, always on |
-| `T3D_KEEP` | `0` | `1` with `T3D=1`: the module's functions linked though nothing calls them (`-t3dkeep`; `T3D_KEEP_SYMBOLS` in the Makefile, checked against `model.h` in CI): a measurement build, the twin `tools/layout_twin.py` and the console compare. Not for a `GAME_T3D` game, which links what it calls |
+| `T3D_KEEP` | `0` | `1` with `T3D=1`: the module's functions linked though nothing calls them (`-t3dkeep`; `T3D_KEEP_SYMBOLS` in the Makefile, checked against the module's public headers in CI): a measurement build, the twin `tools/layout_twin.py` and the console compare. Not for a `GAME_T3D` game, which links what it calls |
 | `MODEL_FRAME_MATRICES` | `128` | matrix slots per frame (64 bytes each, `MODEL_RING_DEPTH` frames of them) |
 | `MODEL_RING_DEPTH` | `ENGINE_FB_COUNT` (3) | frames of matrix slots; at least `ENGINE_FB_COUNT` − 1 |
 | `MODEL_PASSES_PER_FRAME` | `4` | `model_pass_begin()` calls per frame |
 | `MODEL_MATRIX_STACK` | `8` | levels of Tiny3D's matrix stack (`t3d_matrix_push()`), 64 bytes each |
-| `MODEL_MAX_MATERIALS` | `64` | materials of one model (at most 254); a model with more is refused at load ([MODELS.md](MODELS.md#12-limits)) |
+| `MODEL_MAX_MATERIALS` | `64` | materials of one model (at most 254); a model with more is refused at load ([MODELS.md](MODELS.md#15-limits)) |
 | `MODEL_POINT_SIZE_PER_RADIUS` | `0.65f` | the point-light bridge's falloff, in `model_calc.h` ([MODELS.md](MODELS.md#7-the-light-bridge)) |
+| `MODEL_LOD_DEFAULT_RATIO`, `MODEL_LOD_DEFAULT_HYSTERESIS` | `8.0f`, `0.1f` | a scenery's and an instance table's levels of detail: level 1 from this many radii, the switches' hysteresis, in `model_select.h` ([MODELS.md](MODELS.md#12-scenery-one-large-model-drawn-by-part)) |
+| `MODEL_INSTANCES_DEFAULT_CAPACITY`, `MODEL_INSTANCES_DEFAULT_KINDS` | `64`, `4` | an instance table made from `MODEL_INSTANCES_DEF()` without them, in `model_instances.h` ([MODELS.md](MODELS.md#13-instance-tables-many-copies-of-small-models)) |
 
 The `MODEL_*` limits are `#ifndef` defines in `src/model/model.h`: override them with `-D` in `CFLAGS` (a game's `game.mk`) and a clean build ([CONFIG.md](CONFIG.md#how-to-change-a-limit)). The module refuses past them and logs which limit it was, once.
 
@@ -398,8 +401,8 @@ Each path has its own pipeline from Blender, and an object's path decides which 
 | **Size of one file** | 512 vertices, 341 triangles, 8 materials, 16 groups (split to 32 vertices each); best under ~3 KB of geometry | any number of objects and materials; 16-bit positions (±512 Blender units at the default scale); the importer splits into 70-vertex loads; a budget per game |
 | **Shading** | flat or smooth per material, Blinn-Phong with a highlight | per vertex, diffuse, the vertex colours (`Col`) multiplied by the light (or unlit, baked) |
 | **Textures** | one per material, clamped, any size within TMEM; repeat, scroll, detail and mip levels from C or the file (S11b) | one or two per material from Fast64's tile settings (repeat, mirror, clamp, shift); two only both non-CI, or one CI file in both slots; mip levels from the sidecar, one texture alone; within TMEM |
-| **Transparency** | translucent groups drawn back to front by the engine, decals, cut-out | cut-out, decal; translucent materials blended without Z writes by `model_draw_translucent()` after everything opaque (T4), not yet sorted against other translucent objects (T5a) |
-| **Levels of detail, shadows, colliders** | LOD chains, blob and projected shadows | none yet (T5a, T5b) |
+| **Transparency** | translucent groups drawn back to front by the engine, decals, cut-out | cut-out, decal; translucent materials blended without Z writes by `model_draw_translucent()` after everything opaque (T4), back to front within a scenery or an instance table (T5a) |
+| **Levels of detail, shadows, colliders** | LOD chains, blob and projected shadows | levels of detail as `<name>_lod1` .. `_lod3` objects in one model (a scenery) or as `<name>_lod1.t3dm` .. files (a LOD chain) (T5a); shadows and colliders none yet (T5b) |
 | **Animation** | none (sprite sheets for billboards and particles) | none until Phase 5 (skinned meshes and animations are refused) |
 
 **Which one:** the path decides ([2](#2-which-path-for-which-object)). Props that need the CPU path's highlight, projected shadows or LOD chains are `.mesh` files; scenery and many or large objects drawn by Tiny3D are `.t3dm` models. The same Blender scene may feed both (one `.blend`, two exports), at the matching scale.

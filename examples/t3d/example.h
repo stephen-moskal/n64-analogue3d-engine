@@ -21,10 +21,14 @@ Scene *example_scene_get(void);
 #define EXAMPLE_PANE_PATH    "rom:/models/pane.t3dm"
 
 // The models from Blender (example_model.c): loaded in on_init after
-// model_start(), with the scene objects that draw them; the lantern drawn in
-// the Tiny3D pass; all freed in on_cleanup
+// model_start(), with the scene objects and the instance table (a row of
+// lanterns and a pane) that draw them; the row's turning lanterns moved in
+// on_update; the lantern and the row's opaque parts drawn in the Tiny3D pass,
+// the row's translucent parts in on_post_draw; all freed in on_cleanup
 void example_models_load(Scene *scene);
+void example_models_update(float spin);
 void example_models_draw(void);
+void example_models_draw_translucent(void);
 void example_models_free(void);
 
 // Debug builds: a T3D_EXAMPLE row every 10 s; make TOUR=1 adds the model

@@ -15,7 +15,7 @@ Every figure carries its source. All console figures are from the Analogue 3D on
 | [console, valley] | the same section, "The valley as a scene of the demo, on the model API": `make T3D=1 VALLEY=1`, the scene as it is in the tree (`docs/benchmarks/2026-12-05-p4-e1-valley-demo-scene-a3d.txt`) |
 | [build] | the `MODEL` and `MODEL_MAT` rows `make T3D=1` prints for `valley_art.glb` (at commit `067c068`) |
 | [code] | read from the code: `src/scenes/valley_scene.c`, `assets/blender/valley_art.py`, `src/model/` |
-| [link, T1], [link, T4] | the linker output of those stages ([RENDER_PATHS.md](RENDER_PATHS.md) section 1, [MODELS.md](MODELS.md) section 13) |
+| [link, T1], [link, T4] | the linker output of those stages ([RENDER_PATHS.md](RENDER_PATHS.md) section 1, [MODELS.md](MODELS.md) section 16) |
 
 **Contents:** [1. Why Tiny3D for large scenery](#1-why-tiny3d-for-large-scenery) · [2. The frame on three clocks](#2-the-frame-on-three-clocks) · [3. Authoring the scenery in Blender](#3-authoring-the-scenery-in-blender) · [4. The scene, step by step](#4-the-scene-step-by-step) · [5. What the engine does not do yet](#5-what-the-engine-does-not-do-yet) · [6. Measuring a scene unattended](#6-measuring-a-scene-unattended) · [7. What the valley costs](#7-what-the-valley-costs) · [8. Limits and pitfalls](#8-limits-and-pitfalls) · [9. Before you call a view done](#9-before-you-call-a-view-done)
 
@@ -121,7 +121,7 @@ A part is the grain of culling: a view skips whole parts, never a piece of one.
 
 ### Levels of detail as twins
 
-A prop that is small far away gets a second, plainer version in the same file, named `<name>_lod1`: the valley's lanterns and pines.
+A prop that is small far away gets a second, plainer version in the same file, named `<name>_lod1` (and up to `_lod3` for more levels): the valley's lanterns and pines. Give every part of the plainer version the object's name with the suffix, whatever its materials: the engine pairs the levels by that name (section 4).
 
 ```python assets/blender/valley_art.py
     for x, y, z in LANTERNS:
@@ -129,7 +129,7 @@ A prop that is small far away gets a second, plainer version in the same file, n
         L1 = p["lanterns_%d_lod1" % band_of(y)]
 ```
 
-A pine is 64 triangles and its twin 16; a lantern 60 and 20 [code]. The scene draws one of the two by its distance (section 4). With culling on, the twins took the overlook from 14.30 to 11.08 ms of span and the mouth from 12.05 to 8.66; views that look at things close by gained little (the relic 9.26 → 9.25) [console, E1 art2]. Both levels are in the file and in the heap: the model's 6,846 triangles count both [build]. The engine has no levels of detail for models yet (T5a); the CPU path's LOD chains ([LOD.md](LOD.md)) are for meshes.
+A pine is 64 triangles and its twin 16; a lantern 60 and 20 [code]. The scene draws one of the two by its distance (section 4). With culling on, the twins took the overlook from 14.30 to 11.08 ms of span and the mouth from 12.05 to 8.66; views that look at things close by gained little (the relic 9.26 → 9.25) [console, E1 art2]. Both levels are in the file and in the heap: the model's 6,846 triangles count both [build]. The engine's scenery switches the twins (section 4); separate models as the levels of a small prop are a LOD chain of an instance table ([MODELS.md](MODELS.md#14-lod-chains)).
 
 ### Light baked into vertex colours
 
@@ -255,7 +255,7 @@ Writing the scene's limits there (no 2-cycle or translucent materials, the file 
 
 ## 4. The scene, step by step
 
-The valley's code for its model is a table of parts and one loop: about sixty lines of `src/scenes/valley_scene.c`.
+**What the engine does for you** (since T5a): the scenery, `model/model_scenery.h` ([MODELS.md](MODELS.md#12-scenery-one-large-model-drawn-by-part)), culls a large model part by part and switches its levels of detail, object by object, with hysteresis, and draws what is left in one call. The valley's code for its model is a load, a build with its switching distances, one draw a frame and a free: about a dozen lines of `src/scenes/valley_scene.c`. What the scenery does inside, the table and loop a game wrote by hand before T5a, is under "What happens inside" below.
 
 ### Switch Tiny3D on
 
@@ -264,105 +264,59 @@ A game that draws with Tiny3D sets `GAME_T3D := 1` in its `game.mk` and includes
 ### Load in `on_init`
 
 ```c src/scenes/valley_scene.c
-    // The valley, by Tiny3D: a failed load leaves an empty model, which draws nothing
+    // The valley, by Tiny3D: a failed load leaves an empty model, and its
+    // scenery empty, which draw nothing. The model is in world units: the
+    // scenery's placement is the default, the identity
     valley = MODEL_EMPTY;
-    valley_matrix = NULL;
-    part_count = 0;
+    scenery = MODEL_SCENERY_EMPTY;
     if (model_start()) {
         model_load(&valley, MODEL_PATH);
-        valley_matrix = model_matrix_alloc();       // the identity
-        parts_build();
+        model_scenery_build(&scenery, &valley, &MODEL_SCENERY_DEF(
+            .rules = valley_lod_rules, .rule_count = ARRAY_LEN(valley_lod_rules),
+            .hysteresis = VALLEY_LOD_HYSTERESIS));
     }
 ```
 
 - `model_start()` starts Tiny3D (once per run) and the scene's matrix ring; it must run outside a recorded frame, and `on_init` is outside one.
 - `model_load()` loads the file and every texture its materials name, and records one block per part and per material. A missing file leaves an empty model that draws nothing, with a log line ([MODELS.md](MODELS.md#3-loading-and-freeing)). Keep a heap margin of the file's size: Tiny3D's own loader asserts when it cannot allocate.
-- The model is in world units with its origin at Blender's, so it is drawn with the identity, a matrix of its own that never changes (`model_matrix_alloc()` returns the identity). Its part boxes are then world boxes. A model drawn with another matrix takes its parts' world boxes from `model_box_transform()`.
+- `model_scenery_build()` makes the table the frame works from (next heading). The model is in world units with its origin at Blender's, so the scenery's placement is the default, the identity: a matrix of the scenery's own that never changes, and the part boxes are world boxes. A scenery placed elsewhere takes `.position`, `.rotation`, `.scale` in its `MODEL_SCENERY_DEF(...)`.
 
-### Build the part table once
+### The scenery: culling and levels of detail, built once
 
-The frame needs, per part: a sphere to cull with, its triangle count for the HUD, and whether it is a plainer twin and of what. The valley builds that table once, after the load:
-
-```c src/scenes/valley_scene.c
-// A part of the model as the frame sees it; the table is ordered by material
-typedef struct {
-    vec3_t   centre;                    // of its box: with the radius, the sphere it is culled by
-    vec3_t   level_at;                  // where its object's distance is measured: one point for all its parts
-    float    radius;
-    float    lod_distance;              // 0: no twin, always this one
-    uint16_t part;                      // the model's part index
-    uint16_t triangles;
-    uint8_t  lod;                       // 1: the plainer twin
-} Part;
-```
+The switching distances are the game's: the valley's by object name, in Blender units from the camera (a pine region switches to its plainer twin at 26, a row of lanterns at 14):
 
 ```c src/scenes/valley_scene.c
-// The frame's table from the loaded model: every part with its sphere, in
-// material order (model_draw_part_list() then sets each material once), and
-// "<name>" paired with "<name>_lod1"
-static void parts_build(void) {
-    part_count = 0;
-    for (int m = -1; m < valley.materials; m++) {
-        for (int i = 0; i < valley.parts && part_count < MAX_PARTS; i++) {
-            if (model_part_material(&valley, i) != m) continue;
-            ModelBox box;
-            model_part_bounds(&valley, i, &box);
-            Part *p = &parts[part_count++];
-            const float dx = (box.max[0] - box.min[0]) * 0.5f, dy = (box.max[1] - box.min[1]) * 0.5f,
-                        dz = (box.max[2] - box.min[2]) * 0.5f;
-            p->centre = (vec3_t){box.min[0] + dx, box.min[1] + dy, box.min[2] + dz};
-            p->radius = sqrtf(dx * dx + dy * dy + dz * dz);
-            p->level_at = p->centre;
-            p->lod_distance = 0.0f;
-            p->part = (uint16_t)i;
-            p->triangles = (uint16_t)model_part_triangles(&valley, i);
-            p->lod = ends_with(model_part_name(&valley, i), LOD_SUFFIX);
-        }
-    }
-    if (part_count < valley.parts)
-        debugf("valley: %d of the model's %d parts fit the table (MAX_PARTS)\n", part_count, valley.parts);
-    // An object with twins changes level as a whole: each of its parts (one
-    // per material, at both levels: the importer gives them all the object's
-    // name) goes by one point, the centre of the object's first fuller part,
-    // and one distance. Measured from each part's own centre, the materials
-    // of one pine would change at different distances, and between the two
-    // one of them would be drawn twice or not at all
-    for (int i = 0; i < part_count; i++) {
-        const char *name = model_part_name(&valley, parts[i].part);
-        const size_t base = strlen(name) - (parts[i].lod ? strlen(LOD_SUFFIX) : 0);
-        int first = -1;
-        bool twin = false;
-        for (int j = 0; j < part_count; j++) {
-            const char *other = model_part_name(&valley, parts[j].part);
-            const size_t obase = strlen(other) - (parts[j].lod ? strlen(LOD_SUFFIX) : 0);
-            if (obase != base || strncmp(name, other, base) != 0) continue;
-            if (!parts[j].lod && first < 0) first = j;
-            if (parts[j].lod != parts[i].lod) twin = true;
-        }
-        if (!twin || first < 0) continue;
-        parts[i].lod_distance = (strncmp(name, "pines", 5) == 0 ? LOD_PINES : LOD_LANTERNS) * UNIT;
-        parts[i].level_at = parts[first].centre;
-    }
-}
+// Where a plainer twin takes over, in Blender units from the camera, by the
+// object's name: a pine region's, a row of lanterns'
+static const ModelLodRule valley_lod_rules[] = {
+    {.prefix = "pines",    .distance = {26.0f * UNIT}},
+    {.prefix = "lanterns", .distance = {14.0f * UNIT}},
+};
 ```
 
-- **Ordered by material** (the outer loop runs from −1, parts without a material, to the last material): a list built in this order changes material as seldom as possible, and `model_draw_part_list()` runs a material's block only when the material changes, so each texture is uploaded once per frame.
-- **A sphere per part**: the box's centre and half its diagonal, for `camera_sphere_visible()`. Each part is culled by its own sphere, at either level.
-- **An object changes level as a whole.** The parts of a two-material object share its name (section 3): a pine region is a bark part and a foliage part, and its plainer twin two more, all named after the object. The second loop gives every part of one object, at both levels, the same point to measure the distance from (`level_at`, the centre of the object's first fuller part) and the same distance. Measured from each part's own centre, the two materials of one object would switch at different distances, and between the two a material would be drawn at both levels or at neither. The switching distances are the game's: the valley's are defines in Blender units.
+An object no rule names switches at eight times its radius (`MODEL_SCENERY_DEF(.lod_ratio = ...)`, the CPU path's default: [LOD.md](LOD.md#the-metric)); the valley has no such object with a twin. What `model_scenery_build()` makes of the model, once:
+
+- **A sphere per part**: the box's centre and half its diagonal, for `camera_sphere_visible()`. Each part is culled by its own sphere, at whichever level.
+- **Ordered by material** (parts without one first, translucent parts after the opaque ones): a list built in this order changes material as seldom as possible, and `model_draw_part_list()` runs a material's block only when the material changes, so each texture is uploaded once per frame.
+- **An object changes level as a whole.** The parts of a two-material object share its name (section 3): a pine region is a bark part and a foliage part, and its plainer twin two more, all named after the object. Every part of one object, at both levels, goes by one point, the centre of the box around its full level's parts, and one set of distances. Measured from each part's own centre, the two materials of one object would switch at different distances, and between the two a material would be drawn at both levels or at neither (the valley's defect before T4's sitting: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4").
+- **Hysteresis**: an object goes to its plainer level past the switching distance plus 10 % and back below it less 10 % (`.hysteresis`, 0 to 0.5), so a walker standing at the switching distance does not see a pine region flip every frame:
 
 ```c src/scenes/valley_scene.c
-// Where a plainer twin takes over, in Blender units from the camera
-#define LOD_PINES    26.0f
-#define LOD_LANTERNS 14.0f
-#define LOD_SUFFIX   "_lod1"
+// The switches' hysteresis: a walker at a switching distance does not see a
+// pine region change level every frame. The views measured by the boot tour
+// are camera cuts, which forget the levels (model_scenery_reset_levels()), so
+// their rows are those of hysteresis 0
+#ifndef VALLEY_LOD_HYSTERESIS
+#define VALLEY_LOD_HYSTERESIS MODEL_LOD_DEFAULT_HYSTERESIS
+#endif
 ```
 
-- **The table is the scene's** (`MAX_PARTS`, 96): a model with more parts is logged and the rest never drawn. Size it to your model.
+- **The table is sized to the model** and lives on the heap (the valley's: 3,008 bytes for 68 parts and 9 objects with levels; or in memory of the game's, `MODEL_SCENERY_DEF(.memory = ...)`). A debug build logs what it found: `SCENERY,parts=68,opaque=68,translucent=0,objects=9,ruled=9,unpaired=0,skipped=0,suspect=0,bytes=3008` for the valley [ares, T5a]: `ruled` objects took a rule's distances; `unpaired` parts are named as a coarser level of an object without its full level (drawn always), `skipped` ones follow a missing level (never drawn); `suspect` parts have `_lod` and a digit in their name but are no level (a Blender duplicate's `pines_0l_lod1.001`, `foo_lod1x`, `tree_lod4`): each is an object of its own, drawn always beside its full level. Anything but 0 there is a naming mistake ([MODELS.md](MODELS.md#17-troubleshooting)).
 
 ### Per frame: choose, cull, draw in one call
 
 ```c src/scenes/valley_scene.c
-// The Tiny3D pass: the parts this frame shows, in the table's (material) order
+// The Tiny3D pass: the parts this frame shows, chosen and drawn by the scenery
 static void valley_draw(Scene *scene) {
     (void)scene;
     const Camera *cam = scene_view_camera();
@@ -371,34 +325,72 @@ static void valley_draw(Scene *scene) {
         .dither = opt_dither ? MODEL_DITHER_SQUARE : MODEL_DITHER_NONE,
         .antialias = opt_aa ? MODEL_AA_STANDARD : MODEL_AA_NONE);
     if (!model_pass_begin_ex(cam, opt_lit ? scene_view_light() : NULL, &opts)) return;
-    int n = 0, triangles = 0;
-    for (int i = 0; i < part_count; i++) {
-        const Part *p = &parts[i];
-        bool far = false;
-        if (p->lod_distance > 0.0f && opt_lod) {
-            const float dx = p->level_at.x - cam->position.x, dy = p->level_at.y - cam->position.y,
-                        dz = p->level_at.z - cam->position.z;
-            far = dx * dx + dy * dy + dz * dz > p->lod_distance * p->lod_distance;
-        }
-        if (far != (p->lod != 0)) continue;                  // the other twin's turn
-        if (VALLEY_CULL && !camera_sphere_visible(cam, &p->centre, p->radius)) continue;
-        draw_list[n++] = p->part;
-        triangles += p->triangles;
-    }
-    model_draw_part_list(&valley, draw_list, n, valley_matrix);
+    scenery.lod = opt_lod;              // Settings > LOD
+    scenery.cull = VALLEY_CULL;
+    model_scenery_draw(&scenery, cam);
     model_pass_end();
-    drawn_parts = n;
-    drawn_triangles = triangles;
+    drawn_parts = scenery.stats.opaque + scenery.stats.translucent;
+    drawn_triangles = (int)scenery.stats.triangles;
 }
 ```
 
 1. **One pass**, at the start of `on_draw`, with the frame's camera, `scene_view_camera()`. Each further pass in a frame costs 0.35 to 0.56 ms of CPU, most of it the CPU path's textures uploaded again after it [console, T2].
-2. **The level of detail** by the squared distance from the camera to the object's point (`level_at`): no square root, and a part with no twin (`lod_distance` 0) is always the full one. The engine's LOD selection for meshes adds hysteresis, so that a camera at the switching distance does not flip levels every frame ([LOD.md](LOD.md#selection)); the valley's choice has none.
-3. **Culling** with the engine camera's frustum test, `camera_sphere_visible()`. `VALLEY_CULL` is a measuring switch (`-DVALLEY_CULL=0` draws every part: what the views cost uncut).
-4. **One `model_draw_part_list()`** with every part left, in the table's order, and one matrix. Against one draw per part it saves each part's matrix push and mode push and pop ([MODELS.md](MODELS.md#11-parts-bounds-and-statistics)). The engine's API costs nothing over the hand-written loop it replaced: the overlook 11.97 ms of span against 12.0 [console, valley].
+2. **The options** are the scenery's fields, read by its next choice: `lod` (the game's Settings → LOD: off, every object at its full level), `cull` (`VALLEY_CULL` is a measuring switch, `-DVALLEY_CULL=0` draws every part: what the views cost uncut), and `bias` (distances times it: above 1 the plainer levels come nearer, a performance setting).
+3. **`model_scenery_draw()`** chooses each object's level by its squared distance (no square root), from the level it had (the hysteresis), skips the parts `camera_sphere_visible()` leaves out, and draws the rest in the table's order with one `model_draw_part_list()` and the scenery's matrix. Against one draw per part it saves each part's matrix push and mode push and pop ([MODELS.md](MODELS.md#11-parts-bounds-and-statistics)). The model API cost nothing over the hand-written loop it replaced: the overlook 11.97 ms of span against 12.0 [console, valley]; the scenery's own cost is to be measured on the console.
+4. **The figures** for the HUD and the `VALLEY` rows: `scenery.stats` (parts listed, triangles handed to Tiny3D, parts culled, objects at each level).
 5. **`model_pass_end()`**, which tells the CPU path's TMEM owner that Tiny3D changed TMEM.
 
-A scene with translucent parts lists them last, or draws them with `model_draw_translucent()` after every opaque surface: a translucent material turns Z writes off until the list's call ends ([MODELS.md](MODELS.md#8-translucent-parts)). The valley has none.
+**A camera cut** (a jump to another view, the valley's measured views) calls `model_scenery_reset_levels()`, so the new view's levels do not depend on the view before:
+
+```c src/scenes/valley_scene.c
+    model_scenery_reset_levels(&scenery);       // a cut: the view does not inherit the last one's levels
+```
+
+**Against the valley's hand-written loop.** The scenery measures an object from another point than the loop it replaced: the centre of the box around all its level-0 parts, where the loop took the centre of the object's first full part in material order. In the valley the two lie 19 to 40 units apart, straight up and down (the pines 25 to 40, of a switch at 1,664: at most 2.4 %; the lanterns 19, of 896: 2.1 %) [ares, T5a, a measuring build's `SCENERY_POINT` rows], so a camera within about 2.4 % of a switching distance can see the other level than the loop chose. The rule (the number of switch points the distance is above, with hysteresis 0) is the loop's, and in the eleven measured views the scenery hands Tiny3D the same parts and triangles as T4's console record above (section 7), 50/3,582 to 14/1,461, with the valley's hysteresis of 0.1 too, the views being cuts [ares, T5a]. Identical views, not an identical choice everywhere.
+
+**Translucent parts** go into a list of their own, back to front by their spheres' centres: draw them with `model_scenery_draw_translucent()` in a pass after every opaque surface ([MODELS.md](MODELS.md#8-translucent-parts)). The valley has none.
+
+### What happens inside
+
+What the scenery does each frame, the loop a game wrote by hand before T5a (`src/model/model_scenery_pick.c`, a file of its own because it is a placed loop, `MODEL_HOT_LOOP`: a game without a scenery links none of it): the objects' levels first, then every part at its object's level that is in view.
+
+```c src/model/model_scenery_pick.c
+    for (int o = 0; o < t->objects; o++) {
+        ModelSceneryObject *ob = &t->object[o];
+        const int level = model_lod_choose(&ob->bands, &ob->at, &e, ob->level);
+        ob->level = (uint8_t)level;
+        stats->objects_at[level]++;
+    }
+```
+
+```c src/model/model_scenery_pick.c
+    for (int i = 0; i < t->parts; i++) {
+        const ModelSceneryPart *p = &t->part[i];
+        // A part of an object with levels is drawn at its object's level only;
+        // a part drawn always has level 0 (NONE: never, a level after a gap)
+        const int want = p->object == MODEL_SCENERY_ALWAYS ? 0 : t->object[p->object].level;
+        if (p->level != want) continue;
+        if (cull && !camera_sphere_visible(cam, &p->centre, p->radius)) {
+            stats->culled++;
+            continue;
+        }
+```
+
+The table it reads (`src/model/model_select.h`), 24 bytes a part:
+
+```c src/model/model_select.h
+typedef struct {
+    vec3_t   centre;                    // its sphere, from its box: what it is culled by
+    float    radius;
+    uint16_t part;                      // the model's part index
+    uint16_t triangles;
+    uint16_t object;                    // its object with levels, or MODEL_SCENERY_ALWAYS
+    uint8_t  level;                     // its level in that object (MODEL_LOD_NONE: never drawn)
+    uint8_t  translucent;
+} ModelSceneryPart;
+```
+
+The objects with levels each hold their point (`at`), their switch points squared with the hysteresis (`ModelLodBands`) and this frame's level. Culling by hand without levels of detail, for a game with a rule of its own: [MODELS.md](MODELS.md#11-parts-bounds-and-statistics).
 
 ### The pass's options
 
@@ -462,28 +454,27 @@ The relic costs the CPU about 0.9 ms in the views that show it ([SHOWCASE2.md](S
 ### Free in `on_cleanup`
 
 ```c src/scenes/valley_scene.c
-    // The model, its matrix and the module's ring go back once the RDP is
-    // past the frames that draw them (the module defers each)
+    // The scenery (its table at once, its matrix later), then the model and
+    // the module's ring: what frames still queued read goes back once the RDP
+    // is past them (the module defers each)
+    model_scenery_free(&scenery);
     model_free(&valley);
-    model_matrix_free(valley_matrix);
-    valley_matrix = NULL;
     model_release();
-    part_count = 0;
     mesh_cleanup(&relic);
     mesh_textures_free(&relic_tex);
 ```
 
-Frames still queued draw the model after the scene has ended: `model_free()`, `model_matrix_free()` and `model_release()` hand their memory to `engine_call_after_rdp()`, which frees it once the RDP is past them. Section 6's scene-switch soak is the test that the heap comes back.
+Frames still queued draw the model after the scene has ended: `model_scenery_free()` (for its matrix), `model_free()` and `model_release()` hand their memory to `engine_call_after_rdp()`, which frees it once the RDP is past them. The scenery goes first: it points at its model. Section 6's scene-switch soak is the test that the heap comes back.
 
 ## 5. What the engine does not do yet
 
 | A large scene needs | The engine today | How the valley does it |
 |---|---|---|
-| Culling and levels of detail for models | not yet: T5a ([ROADMAP_v2.md](ROADMAP_v2.md) §8) | the scene's part table and loop (section 4) |
-| Instance tables for models (many copies of one prop) | not yet: T5a; `model_draw_objects()` draws a scene's model objects, all or none, without culling ([MODELS.md](MODELS.md#10-scene-objects)) | every prop is geometry in the one model |
+| Culling and levels of detail for models | the scenery, `model_scenery.h` (T5a, [MODELS.md](MODELS.md#12-scenery-one-large-model-drawn-by-part)): culled by part, levels by object with hysteresis | the scenery (section 4) |
+| Instance tables for models (many copies of one prop) | `model_instances.h` (T5a, [MODELS.md](MODELS.md#13-instance-tables-many-copies-of-small-models)): culled, levels by LOD chains, grouped by model, static instances with matrices of their own | every prop is geometry in the one model |
 | Walking on the scenery, colliding with it | no terrain collision; colliders from models are T5b, a character with collision Phase 5 | a height table generated with the model (below) |
 | Shadows from models | not yet: T5b | shade baked into the vertex colours |
-| Sorting translucent models against each other | not yet: T5a | none in the valley |
+| Sorting translucent models against each other | within one scenery or one instance table, back to front (T5a); between separate draws the game's | none in the valley |
 | Skinned and animated models | Phase 5 | none |
 
 **Walking on a height table.** The same script that makes the model writes `src/scenes/valley_ground.inc`: the height a walker stands at on a grid of one Blender unit, from the function that shapes the terrain, with the stairs as ramps; the round things in the way (trunks, lanterns, posts, the pedestal, rocks) as circles; and the walls too thin for the grid (the stairs' cheeks) as boxes.
@@ -648,11 +639,12 @@ The table is the run before the level-of-detail choice went by one point per obj
 | ... of it the model's file | 194,068 bytes | [build], `VALLEY_META,file=` |
 | ... the matrix ring and camera matrices | 26,112 bytes (`MODEL_RING_DEPTH` × (`MODEL_FRAME_MATRICES` + 2 × `MODEL_PASSES_PER_FRAME`) × 64 at the defaults) | [code] (`model_stats()`'s `heap_bytes`); the same on the console in T1 |
 | ... the rest: part table, blocks, textures, the relic | 50,916 bytes, not split further: not measured | the three rows above, subtracted |
+| Since T5a: the scenery's table on the heap | 3,008 bytes (68 parts, 9 objects with levels), and its 64-byte matrix in place of the scene's own: the scene takes 274,112 bytes at init in ares, where the T4 build took 3,016 fewer; the static `Part` table the scene had (about 4 KB of static RAM) is gone | `SCENERY,bytes=`, `VALLEY_META,heap_scene=` [ares, T5a] |
 | Heap in use while the valley runs | 1,060,104 bytes, of the demo's 1,536 KB budget | `VALLEY_META,heap=` [console, valley] |
 | The module's code and data | 8.9 KB of code (`-Os`) and 0.2 KB of data | [link, T4] |
 | Tiny3D's RSP programs and data, the module and Tiny3D linked | +32 KB of static RAM, +16 KB of ROM in the demo's release build | [link, T1] |
-| The demo's static RAM with Tiny3D, the module, the valley's code and its height table | 964 of the 1,024 KB budget, against 868 KB for the demo without Tiny3D | `tools/rom_budget.py` in CI (the release build with `T3D=1 T3D_KEEP=1`), at `ea624ff` and again at `067c068` |
-| The demo's ROM with them, the valley's model and textures included | 896 KB, against 672 KB without Tiny3D | the same |
+| The demo's static RAM with Tiny3D, the module, the valley's code and its height table | 964 of the 1,024 KB budget, against 868 KB for the demo without Tiny3D; unchanged by T5a (the module's scenery, instance tables and chains, 11.6 KB of code, against the valley's static table and the sections' pads) | `tools/rom_budget.py` in CI (the release build with `T3D=1 T3D_KEEP=1`), at `ea624ff` and again at `067c068` |
+| The demo's ROM with them, the valley's model and textures included | 896 KB, against 672 KB without Tiny3D; 912 KB since T5a (the lantern model for Bench = T3D's instance steps, and the module's code) | the same |
 | The walking table | 20,370 bytes of heights, 486 of circles, 32 of boxes (read-only data) | [code] |
 
 **Rules of thumb, each from a measurement:**
@@ -675,14 +667,14 @@ The table is the run before the level-of-detail choice went by one point per obj
 - **Nothing is freed while the RDP may still read it.** `model_free()`, `model_matrix_free()` and `model_release()` defer through `engine_call_after_rdp()`; free your own blocks and vertices the same way. While a frame records at most `ENGINE_AFTER_RDP_PER_FRAME` (32) such calls are kept: free in cleanup code ([CONFIG.md](CONFIG.md#engine-core-srcengine)).
 - **The TMEM owner is reset after the pass** (`model_pass_end()` calls `tmem_invalidate()`): every CPU-path texture after the pass is uploaded again, about 100 µs of CPU each with what it evicts (measured in Phase 3 S6: [TEXTURES.md](TEXTURES.md#tmem-residency)). Keep the CPU-path layer's textures few, as the valley's one relic does.
 - **Fog is the scene's.** A fogged pass fogs every material by the scene's `FogConfig`; set its range for the scene's size, and draw a material that reads its vertex alpha in a pass with `.fog = false` ([MODELS.md](MODELS.md#6-the-fog-bridge)).
-- **Translucent parts** blend without Z writes, after every opaque surface, unsorted against other translucent objects (T5a); in a part list they come last ([MODELS.md](MODELS.md#8-translucent-parts)). A screen of blended fill costs the RDP 2.39 ms against 1.80 [console, T2].
+- **Translucent parts** blend without Z writes, after every opaque surface; a scenery orders its own back to front (`model_scenery_draw_translucent()`), separate draws are ordered by the game; in a part list they come last ([MODELS.md](MODELS.md#8-translucent-parts)). A screen of blended fill costs the RDP 2.39 ms against 1.80 [console, T2].
 - **The RDP validator** checks the pass's commands (`make GAME=examples/t3d TOUR=1` runs it over a Tiny3D scene with fog and a point light); time a scene with it off (D18).
 - **Static RAM headroom.** The budget is 1,024 KB; the demo with Tiny3D and the valley uses 964 (section 7). A large table in a scene's code, like the valley's 20 KB height table, counts there.
 - **Positions** are 16-bit: ±32,767 engine units from the model's origin (section 3). **Texture coordinates** within ±1,024 texels (section 3).
 - **Point lights on Tiny3D** are clamped to ±8,191 units from the camera per view axis and a size of 4,096 units; the sun's colour × intensity to 1 per channel ([MODELS.md](MODELS.md#7-the-light-bridge)). In a large scene, bake distant lights.
 - **The near plane:** Tiny3D clips there with clamped depth, the CPU path rejects a triangle behind it; keep where the two paths meet away from the near plane ([RENDER_PATHS.md](RENDER_PATHS.md#6-matching-the-look)).
 - **From Tiny3D's importer** ([TINY3D_FINDINGS.md](TINY3D_FINDINGS.md)): it finds textures by name across the whole assets folder (I5: the checker refuses two files of one name); it orders objects by name with an unstable sort (I10: look parts up by name, never by a fixed index); its header totals are 16-bit and wrap for very large models, which the runtime does not read (I12). Tiny3D's loader asserts on a file it cannot allocate (R6), and Tiny3D's asserts stay in release builds (R5).
-- **The parts of a multi-material object share a name** (section 3): `model_part_find()` returns the first; tell them apart by `model_part_material()`, and let all the parts of an object change level by one point and one distance (section 4).
+- **The parts of a multi-material object share a name** (section 3): `model_part_find()` returns the first; tell them apart by `model_part_material()`, and name every part of an object (at every level) after it: the scenery switches them together, by one point and one set of distances (section 4).
 - **`model_part_name()` points into the file**: do not keep the string past `model_free()`.
 - **Depth precision** at the valley's planes (32 and 9,000) is not measured.
 
@@ -692,7 +684,7 @@ The table is the run before the level-of-detail choice went by one point per obj
 - [ ] CPU work and RSP span under 13.3 ms at the 99th percentile, the rule of RENDER_PATHS.md section 3, not only on average. The valley's rows give averages and maxima; a measurement window of the span (`rsp_span_window_attach()`, `rsp_span_window_get()`'s `p99_us`, `engine/rsp_span.h`, debug builds) gives its percentile.
 - [ ] The worst place found by walking, not only the planned views (`VALLEY_FREE`-style rows).
 - [ ] `model_stats()`: `refused` and `unended` 0; `passes_last` 1 (or the few you planned).
-- [ ] No part left out of the scene's table (the valley logs `MAX_PARTS`); both levels of a twin switch at one distance, and each part is culled by a sphere that holds it.
+- [ ] The `SCENERY` row: every part in the table, the objects with levels you meant (`objects=`, `ruled=`), no `unpaired` or `skipped` part you did not mean; each part is culled by a sphere that holds it.
 - [ ] No hairline gaps with anti-aliasing off; no part popping in at the level-of-detail distance more than you accept.
 - [ ] The RDP validator on for a few frames: no error. Then timed with it off.
 - [ ] Reset Soak 0 bytes, and a scene-switch soak whose heap repeats from its second round on.
@@ -704,7 +696,7 @@ The table is the run before the level-of-detail choice went by one point per obj
 
 | File | Purpose |
 |---|---|
-| [src/scenes/valley_scene.c](../src/scenes/valley_scene.c) | the worked example: the part table, the per-frame loop, the relic, the walking camera, the measured tour |
+| [src/scenes/valley_scene.c](../src/scenes/valley_scene.c) | the worked example: the scenery with its switching distances, the per-frame draw, the relic, the walking camera, the measured tour |
 | [src/scenes/valley_ground.inc](../src/scenes/valley_ground.inc) | the walking table, generated with the model |
 | [assets/blender/valley_art.py](../assets/blender/valley_art.py) | the valley in Blender: parts by kind and region, twins, baked light, textures, the walking table |
 | [assets/models/budget.json](../assets/models/budget.json) | the demo's model budget |

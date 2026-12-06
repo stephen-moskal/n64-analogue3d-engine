@@ -11,7 +11,7 @@ importer reads set:
     t3d_cutout            a CI4 texture with transparent texels, alpha-compared
     t3d_translucent       blended, the primitive colour's alpha (0.5): drawn without
                           Z writes by model_draw_translucent(), after every opaque
-                          surface; not sorted against other translucent objects (T5a)
+                          surface; sorted back to front only within one scenery or instance table
 
 and a note object. Fast64 must be installed and enabled (docs/BLENDER_SETUP.md).
 
@@ -222,7 +222,7 @@ def make_material(kind, name, obj, image=None):
         # Where it must be drawn: the module draws it without Z writes, but only
         # model_draw_translucent() after everything opaque shows what is behind it
         mat["t3d_note"] = ("translucent: draw with model_draw_translucent() after every opaque surface "
-                           "(no Z writes); not sorted against other translucent objects until T5a")
+                           "(no Z writes); sorted back to front only within one scenery or instance table")
     f3d = mat.f3d_mat
     rdp = f3d.rdp_settings
     rdp.g_mdsft_cycletype = "G_CYC_1CYCLE"          # 2-cycle halves the RDP's fill rate

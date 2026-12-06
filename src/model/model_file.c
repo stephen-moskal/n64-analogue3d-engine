@@ -26,35 +26,6 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define NO_MATERIAL 0xFF        // a part without a material (ModelPart.mat)
-_Static_assert(MODEL_MAX_MATERIALS < NO_MATERIAL, "a material index is a byte below NO_MATERIAL");
-
-typedef struct {
-    rspq_block_t *block;        // the material's whole state (and Z writes off for a translucent one)
-    T3DMaterial  *mat;          // in the file
-    int16_t       rate[2];      // scroll along S, T: MATERIAL_FX_RATE units (0: still)
-    uint16_t      period[2];    // Texture 0's repeat along S, T in 1/32 texels (model_scroll_period)
-    bool          translucent;
-    bool          unshaded;     // its triangles carry no shade (the importer: a combiner without SHADE)
-} ModelMat;
-
-typedef struct {
-    rspq_block_t *block;        // the part's vertex loads and triangles; also its object's userBlock,
-                                // which t3d_model_free() frees
-    T3DObject    *obj;          // in the file: name, box, triangle count
-    uint16_t      vertices;     // what its loads transform
-    uint8_t       mat;          // index into ModelData.mat, NO_MATERIAL: none
-    bool          translucent;
-} ModelPart;
-
-struct ModelData {
-    T3DModel  *t3d;
-    ModelPart *part;            // part_count entries, after mat[] in the same allocation
-    uint16_t   part_count, mat_count;
-    bool       vertex_fx;       // a material sets a vertex effect of its own (Fast64's texture generation)
-    ModelMat   mat[];
-};
-
 // Why a load or a scroll was refused: named in debug builds' log only (a
 // release build keeps no string of it)
 enum {
@@ -335,6 +306,20 @@ MODEL_HOT_LOOP static void draw_parts(const Model *m, const T3DMat4FP *matrix, i
     model_pass_state.triangles += tris;
     model_pass_state.vertices += verts;
     model_pass_state.draws++;
+}
+
+// What draw_parts() does after a material's block, for a batch's materials
+// that need more (model_internal.h). Here, beside draw_parts(), so that both
+// call this file's one copy of model_scroll_offset() (a second file calling
+// it would link a second marked copy of the same name)
+__attribute__((noinline)) bool batch_material_extra(const ModelMat *mm) {
+    if (mm->unshaded && model_pass_state.fog)
+        t3d_state_set_drawflags((enum T3DDrawFlags)(mm->mat->renderFlags | T3D_FLAG_SHADED));
+    if (!mm->rate[0] && !mm->rate[1]) return false;
+    const uint64_t now = material_fx_time();
+    t3d_state_set_vertex_fx(T3D_VERTEX_FX_UV_OFFSET, (int16_t)model_scroll_offset(mm->rate[0], now, mm->period[0]),
+                            (int16_t)model_scroll_offset(mm->rate[1], now, mm->period[1]));
+    return true;
 }
 
 MODEL_HOT void model_draw(const Model *m, const T3DMat4FP *matrix) {

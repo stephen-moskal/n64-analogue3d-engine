@@ -49,11 +49,13 @@ bash tools/check_rdp_sync.sh                  # no SYNC_FULL inside a frame with
 python3 tools/linkcheck.py                    # every relative link in the docs resolves
 python3 tools/doc_snippets.py docs/GETTING_STARTED.md docs/MENU_SYSTEM.md docs/RENDER_PATHS.md docs/ASSET_PIPELINE.md docs/MODELS.md docs/LARGE_SCENES.md docs/LIGHTING.md README.md   # their quotes are the examples' code
 # The Makefile's T3D_KEEP_SYMBOLS (the roots of the T3D_KEEP twin) are the
-# functions src/model/model.h declares, and the module headers it includes
-# for a game (MODEL_API_HEADERS): a function added there and not here
-# would leave the twin without it
-MODEL_API_HEADERS="src/model/model.h src/model/model_light.h"
+# functions the module's public headers declare (MODEL_API_HEADERS: model.h,
+# the headers it includes for a game, and the headers a game includes beside
+# it; a new public header of the module is added here): a function added
+# there and not to the Makefile's list would leave the twin without it
+MODEL_API_HEADERS="src/model/model.h src/model/model_light.h src/model/model_scenery.h src/model/model_instances.h"
 keep="$(sed -n 's/^T3D_KEEP_SYMBOLS := //p' Makefile | tr ' ' '\n' | grep . | sort)"
+# shellcheck disable=SC2086
 declared="$(grep -hoE '^[A-Za-z_][A-Za-z0-9_ *]*[ *]model_[a-z0-9_]+\(' $MODEL_API_HEADERS | grep -oE 'model_[a-z0-9_]+' | sort -u)"
 if [ -z "$keep" ] || [ "$keep" != "$declared" ]; then
     echo "T3D_KEEP_SYMBOLS: $(echo $keep)"

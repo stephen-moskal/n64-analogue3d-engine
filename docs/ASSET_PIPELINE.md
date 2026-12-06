@@ -96,7 +96,7 @@ A material must be Fast64's (an F3D material: Material properties → Create F3D
 |---|---|---|---|
 | opaque | Opaque, Opaque (No AA), Background | `t3d_opaque_textured` (a CI4 texture × the lit vertex colour), `t3d_opaque_vcol` (the lit vertex colour) | writes colour and Z |
 | cutout | Cutout | `t3d_cutout` (texels whose alpha is below the blend colour's alpha are not drawn) | alpha compare against Blend Color's alpha (the template's 0.5, 127) |
-| translucent | Transparent, Transparent (No AA) | `t3d_translucent` (the primitive colour's alpha, 0.5) | blends with what is behind it, Z read without Z write, drawn by `model_draw_translucent()` or a scene object flagged `SCENE_OBJ_TRANSLUCENT`, after every opaque surface ([MODELS.md](MODELS.md#8-translucent-parts)); not sorted against other translucent objects until T5a. The checker warns for each such material (where to draw it) |
+| translucent | Transparent, Transparent (No AA) | `t3d_translucent` (the primitive colour's alpha, 0.5) | blends with what is behind it, Z read without Z write, drawn by `model_draw_translucent()` or a scene object flagged `SCENE_OBJ_TRANSLUCENT`, after every opaque surface ([MODELS.md](MODELS.md#8-translucent-parts)); sorted back to front within one scenery or one instance table (T5a), not against other translucent objects. The checker warns for each such material (where to draw it) |
 | decal | Opaque Decal, Transparent Decal (and No AA) | — | drawn only where it lies on a surface drawn before it |
 
 and these settings:
@@ -288,7 +288,7 @@ A game's files include `model/model.h` only: no Tiny3D header is needed to hold 
 
 - **No skinned meshes, armatures, shape keys or animations** (Phase 5): the export and the checker refuse them.
 - **Fog comes from the pass** (T4): the scene's fog fogs every material of a fogged pass, unshaded ones included (their triangles are sent shaded then); Fast64's fog switch is not read ([MODELS.md](MODELS.md#6-the-fog-bridge)).
-- **Translucent materials** draw without Z writes through `model_draw_translucent()` (T4), after every opaque surface; they are not sorted back to front against other models or the CPU path's translucent objects until T5a. The checker warns for each (where to draw it); a budget of `translucent_materials: 0` refuses them.
+- **Translucent materials** draw without Z writes through `model_draw_translucent()` (T4), after every opaque surface; a scenery or an instance table orders its own back to front (T5a); against other models or the CPU path's translucent objects the order is the game's. The checker warns for each (where to draw it); a budget of `translucent_materials: 0` refuses them.
 - **No shadows or colliders** from a model (T5b).
 - **A model and the pass's state:** since T4 `model_draw()` restores the pass's RDP mode with its combiner, Tiny3D's draw flags and its vertex effect after the model, but not the prim, env and blend colours its materials set (libdragon's mode stack does not hold them; [MODELS.md](MODELS.md#4-drawing)); a model drawn with Tiny3D's own `t3d_model_draw()` still leaves all of its last material's state set.
 - **Texture references** (Fast64's "Use Texture Reference", a texture chosen at run time) are refused: the engine has no callback for them yet.

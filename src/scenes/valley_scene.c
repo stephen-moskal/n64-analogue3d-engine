@@ -10,14 +10,14 @@
 // Blender object and material, and a region is small enough that a view
 // leaves whole regions out. Pines and lanterns come a second time, plainer,
 // as "<name>_lod1". model_load() records a block per part and per material.
-// Once, after the load, parts_build() makes the frame's table: every part
-// with its bounding sphere, in material order, each twin paired with its
-// fuller part by name. Per frame, on the CPU (valley_draw): a part with a
-// plainer twin is drawn as the one its distance asks for, a part outside the
-// view is skipped (camera_sphere_visible()), and what is left goes to
-// model_draw_part_list() in one call, material by material, so that a
-// texture is loaded once (docs/MODELS.md). The scenery carries its light in
-// its vertex colours (a dusk baked in Blender), so the pass is unlit (a NULL
+// The engine's scenery (model/model_scenery.h, docs/MODELS.md section 12)
+// does the rest: built once after the load, it gives every part its sphere,
+// puts the parts in material order and pairs each twin with its object; per
+// frame it chooses each object's level by its distance (the valley's
+// switching distances by name below), skips the parts outside the view, and
+// draws what is left with one model_draw_part_list(), material by material,
+// so that a texture is loaded once. The scenery carries its light in its
+// vertex colours (a dusk baked in Blender), so the pass is unlit (a NULL
 // light) unless Environ > Valley Light says otherwise, and never takes point
 // lights or fog; one pass a frame.
 //
@@ -55,6 +55,7 @@
 #include "game_menu.h"
 #include "game_settings.h"
 #include "../model/model.h"
+#include "../model/model_scenery.h"
 #include "../render/atmosphere.h"
 #include "../render/mesh_load.h"
 #include "../render/mesh_textures.h"
@@ -77,15 +78,24 @@
 #define RELIC_PATH   "rom:/meshes/relic_cube.mesh"
 #define UNIT         64.0f              // engine units per Blender unit (MODEL_SCALE)
 
-// Where a plainer twin takes over, in Blender units from the camera
-#define LOD_PINES    26.0f
-#define LOD_LANTERNS 14.0f
-#define LOD_SUFFIX   "_lod1"
+// Where a plainer twin takes over, in Blender units from the camera, by the
+// object's name: a pine region's, a row of lanterns'
+static const ModelLodRule valley_lod_rules[] = {
+    {.prefix = "pines",    .distance = {26.0f * UNIT}},
+    {.prefix = "lanterns", .distance = {14.0f * UNIT}},
+};
 
 // Measuring builds may switch the culling off (-DVALLEY_CULL=0): what the
 // views cost uncut (docs/BENCHMARKS.md, "Phase 4 · E1")
 #ifndef VALLEY_CULL
 #define VALLEY_CULL 1
+#endif
+// The switches' hysteresis: a walker at a switching distance does not see a
+// pine region change level every frame. The views measured by the boot tour
+// are camera cuts, which forget the levels (model_scenery_reset_levels()), so
+// their rows are those of hysteresis 0
+#ifndef VALLEY_LOD_HYSTERESIS
+#define VALLEY_LOD_HYSTERESIS MODEL_LOD_DEFAULT_HYSTERESIS
 #endif
 
 #define RELIC_SCALE  34.0f
@@ -110,8 +120,6 @@ static const float walk_start[3] = {0.0f, -6.0f, 0.0f};     // the valley's mout
 
 #define HUD_REFRESH        10           // frames between HUD updates (~6 Hz)
 #define HUD_RENDER_BUDGET  2            // text lines re-rendered per frame at most
-
-#define MAX_PARTS 96
 
 // The views in Blender's coordinates (x right, y up the valley, z up): where
 // the camera stands and what it looks at
@@ -183,26 +191,12 @@ static const SettingId valley_options[] = {
 // State
 // ------------------------------------------------------------------------
 
-// A part of the model as the frame sees it; the table is ordered by material
-typedef struct {
-    vec3_t   centre;                    // of its box: with the radius, the sphere it is culled by
-    vec3_t   level_at;                  // where its object's distance is measured: one point for all its parts
-    float    radius;
-    float    lod_distance;              // 0: no twin, always this one
-    uint16_t part;                      // the model's part index
-    uint16_t triangles;
-    uint8_t  lod;                       // 1: the plainer twin
-} Part;
-
 typedef enum { MODE_WALK, MODE_FLY, MODE_ROUND, MODE_TOUR } Mode;
 
 #include "valley_ground.inc"            // ground_height[][], ground_obstacle[], ground_box[]
 
 static Model        valley;
-static T3DMat4FP   *valley_matrix;      // the identity: the model's units are the world's
-static Part         parts[MAX_PARTS];
-static int          part_count;
-static uint16_t     draw_list[MAX_PARTS];
+static ModelScenery scenery;            // the valley drawn by part: culled, levels of detail
 static int          drawn_parts, drawn_triangles;   // the last frame's
 
 static Mesh         relic;
@@ -236,68 +230,12 @@ static vec3_t to_engine(const float p[3]) {
 
 static void show_view(Scene *scene, int i) {
     camera_set_fixed(&scene->camera, to_engine(views[i].pos), to_engine(views[i].at));
+    model_scenery_reset_levels(&scenery);       // a cut: the view does not inherit the last one's levels
     view = i;
     view_frames = 0;
     view_time = 0.0f;
     measuring = false;
     hud_changed = true;
-}
-
-// ------------------------------------------------------------------------
-// The model's parts
-// ------------------------------------------------------------------------
-
-static bool ends_with(const char *s, const char *suffix) {
-    const size_t n = strlen(s), m = strlen(suffix);
-    return n >= m && strcmp(s + n - m, suffix) == 0;
-}
-
-// The frame's table from the loaded model: every part with its sphere, in
-// material order (model_draw_part_list() then sets each material once), and
-// "<name>" paired with "<name>_lod1"
-static void parts_build(void) {
-    part_count = 0;
-    for (int m = -1; m < valley.materials; m++) {
-        for (int i = 0; i < valley.parts && part_count < MAX_PARTS; i++) {
-            if (model_part_material(&valley, i) != m) continue;
-            ModelBox box;
-            model_part_bounds(&valley, i, &box);
-            Part *p = &parts[part_count++];
-            const float dx = (box.max[0] - box.min[0]) * 0.5f, dy = (box.max[1] - box.min[1]) * 0.5f,
-                        dz = (box.max[2] - box.min[2]) * 0.5f;
-            p->centre = (vec3_t){box.min[0] + dx, box.min[1] + dy, box.min[2] + dz};
-            p->radius = sqrtf(dx * dx + dy * dy + dz * dz);
-            p->level_at = p->centre;
-            p->lod_distance = 0.0f;
-            p->part = (uint16_t)i;
-            p->triangles = (uint16_t)model_part_triangles(&valley, i);
-            p->lod = ends_with(model_part_name(&valley, i), LOD_SUFFIX);
-        }
-    }
-    if (part_count < valley.parts)
-        debugf("valley: %d of the model's %d parts fit the table (MAX_PARTS)\n", part_count, valley.parts);
-    // An object with twins changes level as a whole: each of its parts (one
-    // per material, at both levels: the importer gives them all the object's
-    // name) goes by one point, the centre of the object's first fuller part,
-    // and one distance. Measured from each part's own centre, the materials
-    // of one pine would change at different distances, and between the two
-    // one of them would be drawn twice or not at all
-    for (int i = 0; i < part_count; i++) {
-        const char *name = model_part_name(&valley, parts[i].part);
-        const size_t base = strlen(name) - (parts[i].lod ? strlen(LOD_SUFFIX) : 0);
-        int first = -1;
-        bool twin = false;
-        for (int j = 0; j < part_count; j++) {
-            const char *other = model_part_name(&valley, parts[j].part);
-            const size_t obase = strlen(other) - (parts[j].lod ? strlen(LOD_SUFFIX) : 0);
-            if (obase != base || strncmp(name, other, base) != 0) continue;
-            if (!parts[j].lod && first < 0) first = j;
-            if (parts[j].lod != parts[i].lod) twin = true;
-        }
-        if (!twin || first < 0) continue;
-        parts[i].lod_distance = (strncmp(name, "pines", 5) == 0 ? LOD_PINES : LOD_LANTERNS) * UNIT;
-        parts[i].level_at = parts[first].centre;
-    }
 }
 
 // ------------------------------------------------------------------------
@@ -483,7 +421,7 @@ static void hud_update(void) {
         hud_panel_set(&hud_top, hl_title, st->hud_title, line);
         if (mode == MODE_WALK || mode == MODE_FLY)
             snprintf(line, sizeof(line), "%s  %d/%d parts  %d tris", mode == MODE_WALK ? "Walk" : "Fly",
-                     drawn_parts, part_count, drawn_triangles);
+                     drawn_parts, valley.parts, drawn_triangles);
         else
             snprintf(line, sizeof(line), "View %d/%d %s  %d tris", view + 1, VIEW_COUNT, views[view].name,
                      drawn_triangles);
@@ -536,14 +474,16 @@ static void valley_init(Scene *scene) {
     scene->camera.far_plane  = 9000.0f; // the far ridge is 8,000 units from the mouth
     scene->camera.dirty = true;
 
-    // The valley, by Tiny3D: a failed load leaves an empty model, which draws nothing
+    // The valley, by Tiny3D: a failed load leaves an empty model, and its
+    // scenery empty, which draw nothing. The model is in world units: the
+    // scenery's placement is the default, the identity
     valley = MODEL_EMPTY;
-    valley_matrix = NULL;
-    part_count = 0;
+    scenery = MODEL_SCENERY_EMPTY;
     if (model_start()) {
         model_load(&valley, MODEL_PATH);
-        valley_matrix = model_matrix_alloc();       // the identity
-        parts_build();
+        model_scenery_build(&scenery, &valley, &MODEL_SCENERY_DEF(
+            .rules = valley_lod_rules, .rule_count = ARRAY_LEN(valley_lod_rules),
+            .hysteresis = VALLEY_LOD_HYSTERESIS));
     }
     // The relic, by the CPU path
     mesh_textures_init(&relic_tex, NULL);
@@ -661,7 +601,7 @@ static void valley_update(Scene *scene, float dt) {
     }
 }
 
-// The Tiny3D pass: the parts this frame shows, in the table's (material) order
+// The Tiny3D pass: the parts this frame shows, chosen and drawn by the scenery
 static void valley_draw(Scene *scene) {
     (void)scene;
     const Camera *cam = scene_view_camera();
@@ -670,24 +610,12 @@ static void valley_draw(Scene *scene) {
         .dither = opt_dither ? MODEL_DITHER_SQUARE : MODEL_DITHER_NONE,
         .antialias = opt_aa ? MODEL_AA_STANDARD : MODEL_AA_NONE);
     if (!model_pass_begin_ex(cam, opt_lit ? scene_view_light() : NULL, &opts)) return;
-    int n = 0, triangles = 0;
-    for (int i = 0; i < part_count; i++) {
-        const Part *p = &parts[i];
-        bool far = false;
-        if (p->lod_distance > 0.0f && opt_lod) {
-            const float dx = p->level_at.x - cam->position.x, dy = p->level_at.y - cam->position.y,
-                        dz = p->level_at.z - cam->position.z;
-            far = dx * dx + dy * dy + dz * dz > p->lod_distance * p->lod_distance;
-        }
-        if (far != (p->lod != 0)) continue;                  // the other twin's turn
-        if (VALLEY_CULL && !camera_sphere_visible(cam, &p->centre, p->radius)) continue;
-        draw_list[n++] = p->part;
-        triangles += p->triangles;
-    }
-    model_draw_part_list(&valley, draw_list, n, valley_matrix);
+    scenery.lod = opt_lod;              // Settings > LOD
+    scenery.cull = VALLEY_CULL;
+    model_scenery_draw(&scenery, cam);
     model_pass_end();
-    drawn_parts = n;
-    drawn_triangles = triangles;
+    drawn_parts = scenery.stats.opaque + scenery.stats.translucent;
+    drawn_triangles = (int)scenery.stats.triangles;
 }
 
 static void valley_post_draw(Scene *scene) {
@@ -710,13 +638,12 @@ static void valley_cleanup(Scene *scene) {
     if (mode == MODE_TOUR) debugf("VALLEY,ABORTED,%d\n", view);
     menu_driver_end();                  // an open menu closes as Cancel
     hud_free();
-    // The model, its matrix and the module's ring go back once the RDP is
-    // past the frames that draw them (the module defers each)
+    // The scenery (its table at once, its matrix later), then the model and
+    // the module's ring: what frames still queued read goes back once the RDP
+    // is past them (the module defers each)
+    model_scenery_free(&scenery);
     model_free(&valley);
-    model_matrix_free(valley_matrix);
-    valley_matrix = NULL;
     model_release();
-    part_count = 0;
     mesh_cleanup(&relic);
     mesh_textures_free(&relic_tex);
     relic_object = -1;

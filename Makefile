@@ -245,12 +245,12 @@ CFLAGS += -DENGINE_T3D=$(T3D_ON)
 ifeq ($(VALLEY)$(T3D_ON),10)
 $(error VALLEY=1 boots into the valley, which is drawn with Tiny3D: add T3D=1)
 endif
-# T3D_KEEP=1 (with T3D=1): the module's public functions (src/model/model.h)
-# are roots of the link, so what they reach of Tiny3D is linked as in a game
-# that calls them. A measurement build: the layout check needs a twin that
-# contains Tiny3D, and the demo does not call it. A function added to
-# model.h goes here too
-T3D_KEEP_SYMBOLS := model_start model_release model_pass_begin model_pass_begin_ex model_pass_end model_frame_matrix model_frame_matrices model_matrix_srt model_matrix_st model_matrix_alloc model_matrix_free model_load model_free model_draw model_draw_translucent model_draw_srt model_draw_part model_draw_part_list model_part_find model_part_name model_part_bounds model_part_translucent model_part_material model_part_triangles model_material_find model_set_scroll model_object_draw model_draw_objects model_stats model_light_set model_light_reset
+# T3D_KEEP=1 (with T3D=1): the module's public functions (src/model/model.h,
+# model_light.h, model_scenery.h, model_instances.h) are roots of the link, so what they
+# reach of Tiny3D is linked as in a game that calls them. A measurement
+# build: the layout check needs a twin that contains Tiny3D, and the demo does
+# not call it. A function added to those headers goes here too (CI checks)
+T3D_KEEP_SYMBOLS := model_start model_release model_pass_begin model_pass_begin_ex model_pass_end model_frame_matrix model_frame_matrices model_matrix_srt model_matrix_st model_matrix_alloc model_matrix_free model_load model_free model_draw model_draw_translucent model_draw_srt model_draw_part model_draw_part_list model_part_find model_part_name model_part_bounds model_part_translucent model_part_material model_part_triangles model_material_find model_set_scroll model_object_draw model_draw_objects model_stats model_scenery_build model_scenery_bytes model_scenery_free model_scenery_select model_scenery_draw model_scenery_draw_translucent model_scenery_reset_levels model_lod_chain_load model_lod_chain_add model_lod_chain_set_ratio model_lod_chain_free model_instances_init model_instances_bytes model_instances_add_model model_instances_add_chain model_instances_add model_instances_set model_instances_show model_instances_remove model_instances_select model_instances_draw model_instances_draw_translucent model_instances_reset_levels model_instances_free model_light_set model_light_reset
 ifeq ($(T3D_KEEP),1)
 ifeq ($(GAME_T3D),1)
 $(error GAME=$(GAME) calls the Tiny3D module (GAME_T3D := 1): it links what it calls, T3D_KEEP is for a game that does not)

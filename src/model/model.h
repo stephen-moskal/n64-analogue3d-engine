@@ -12,7 +12,10 @@
 //   - models: rom:/models/<name>.t3dm files from Blender (docs/ASSET_PIPELINE.md),
 //     loaded and freed safely, drawn whole, by part, opaque and translucent
 //     apart, with bounds, scrolling textures and statistics;
-//   - scene objects that draw a model.
+//   - scene objects that draw a model;
+//   - in headers of their own (T5a): a large model drawn by part, culled, with
+//     levels of detail (model_scenery.h), and instance tables of models and
+//     LOD chains of models (model_instances.h).
 //
 // A scene that draws a model (examples/t3d/example_model.c is the whole of one;
 // a large model culled part by part, the shrine valley: docs/LARGE_SCENES.md):
@@ -291,14 +294,15 @@ void model_free(Model *m);
 // pass; outside one it draws nothing (logged once). An empty m or a NULL
 // matrix draws nothing and is not counted; a draw is counted in model_stats().
 // Each call costs a matrix push and pop, a mode push and pop and the draw
-// flags (its CPU cost on the console: docs/MODELS.md, section 13).
+// flags (its CPU cost on the console: docs/MODELS.md, section 16).
 void model_draw(const Model *m, const T3DMat4FP *matrix);
 
 // Draws m's translucent parts: blended, Z read without Z write, so what is
 // drawn behind them later still shows. In a pass, after the frame's opaque
 // geometry (the CPU path's too), nearest last: ordering translucent models
 // against each other and against the CPU path's translucent objects is the
-// game's (T5a). Otherwise as model_draw()
+// game's (a scenery or an instance table orders its own: model_scenery.h,
+// model_instances.h). Otherwise as model_draw()
 void model_draw_translucent(const Model *m, const T3DMat4FP *matrix);
 
 // The per-frame variant: a slot of this frame's ring, built from scale,
@@ -383,15 +387,15 @@ bool model_set_scroll(Model *m, int material, float s_per_second, float t_per_se
 // How it is drawn:
 //   - model_draw_objects(scene) in the scene's own pass (on_draw) draws the
 //     opaque parts of every visible model object (SceneObject.visible: no
-//     frustum test, culling is T5a's) at once, one ring slot each: the way
-//     for many objects;
+//     frustum test: an instance table culls, model_instances.h) at once, one
+//     ring slot each: the way for a few objects;
 //   - the engine then calls each object's on_draw (after on_draw, among the
 //     CPU path's objects; one flagged SCENE_OBJ_TRANSLUCENT after every opaque
 //     object, back to front): it draws what the batch did not, in a pass of
 //     its own: the translucent parts of a batched object, the whole model of
 //     an object no batch drew. A pass costs what RENDER_PATHS.md section 3
 //     says and counts against MODEL_PASSES_PER_FRAME: flag the objects with
-//     translucent parts and keep them few (instance tables: T5a). That pass
+//     translucent parts and keep them few (many copies: model_instances.h). That pass
 //     takes the options of the frame's last pass begun before it, and is
 //     unlit when that pass was (light NULL), so the translucent parts of an
 //     unlit, unfogged or dithered scene look like its pass; in a frame that

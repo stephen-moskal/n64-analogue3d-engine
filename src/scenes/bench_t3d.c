@@ -30,6 +30,15 @@
 //     pillars and 4 flat layers with the frame's Z clear filled by the RDP
 //     instead of rdpq_clear_z(), whose RSP path waits for the RDP at the
 //     frame's start (rdpq_fence())
+//   128 the instance table (Phase 4 T5a, model/model_instances.h): 64 and 256
+//     lanterns (rom:/models/lantern.t3dm, the Tiny3D example's) static, moving
+//     (each turned every frame, its matrix built in update code), with levels
+//     of detail (a chain of two loads of the lantern: what the table's choice
+//     costs, not what a plainer model saves), and of four kinds (the lantern
+//     loaded four times) interleaved in the table, drawn ordered by kind and
+//     in table order (a draw per instance). BENCH_T3D_INST rows. Not in the
+//     default 127, whose 48 steps fill a run (BENCH_MAX_STEPS): build it alone,
+//     BENCH_T3D_GROUPS=128 (10 steps), its params apart from the others'
 // BENCH_T3D_LONG=<param> builds a ROM that runs that one step alone with
 // 1,800 measured frames (30 s): the ceiling's confirmation.
 // The frame order is the module's: the kind's draw hook runs first in the
@@ -46,6 +55,7 @@
 #include "bench_kind.h"
 #include "game_sounds.h"
 #include "../model/model.h"
+#include "../model/model_instances.h"
 #include "../engine/engine.h"
 #include "../engine/rsp_span.h"
 #include "../render/tmem.h"
@@ -108,6 +118,13 @@ void __wrap___rdpq_clear_z(const uint16_t *z) {
 #define FILL_CUT_PATH   "rom:/tree.sprite"      // 32x32 CI4 with transparent texels
 #define FILL_Z_FAR      0.9f            // the first layer's depth; each later one nearer
 #define FILL_Z_STEP     0.1f
+// The demo's assets/models/lantern.glb, lantern_stone.png and .mksprite are
+// byte copies of the Tiny3D example's (examples/t3d/assets/, made by its
+// assets/blender/lantern.py): regenerating one means copying it to the other
+#define INST_MODEL_PATH "rom:/models/lantern.t3dm"
+#define INST_KINDS      4               // the mixed steps' kinds: the lantern loaded four times
+#define INST_LOD_RATIO  16.0f           // the chain's level 1 from 16 radii: both levels on the grid
+#define INST_TURN       0.02f           // the moving steps: radians per frame
 
 _Static_assert(MODEL_FRAME_MATRICES >= MAX_OBJECTS, "Bench = T3D: MODEL_FRAME_MATRICES (the Makefile sets 256)");
 _Static_assert(MODEL_PASSES_PER_FRAME >= 16, "Bench = T3D: MODEL_PASSES_PER_FRAME (the Makefile sets 16)");
@@ -136,6 +153,11 @@ enum {
     V_CPU_NOSAMPLER,    // V_CPU with the sampler off: the A/B's CPU-path side
     V_FILL_FIRST = 20,  // fill classes: count = full-screen layers
     V_FILL_ZRDP = 27,   // the flat class with the Z clear filled by the RDP
+    V_INST_STATIC = 30, // the instance table: count lanterns, static
+    V_INST_MOVING,      // ... each turned every frame
+    V_INST_LOD,         // ... static, a chain of two levels
+    V_INST_ORDERED,     // ... static, four kinds interleaved, drawn by kind
+    V_INST_UNORDERED,   // ... the same in table order: a draw per instance
 };
 enum { F_FLAT, F_TEX, F_TEX_FOG, F_AA, F_TWO_CYCLE, F_CUTOUT, F_BLEND, F_CLASSES };
 
@@ -179,10 +201,18 @@ typedef struct {
     const surface_t *drawn_fb;          // the framebuffer the kind drew into last
     // A long step (BENCH_T3D_LONG): the presented frames, read every LONG_SEGMENT frames
     int            long_presents, long_late, long_torn;
+    // The instance table's group (128): loaded at its first step, kept to the teardown
+    Model          inst_model[INST_KINDS];
+    ModelLodChain  inst_chain;          // inst_model[0], inst_model[1]: the same geometry at two levels
+    ModelInstances inst;
+    bool           inst_loaded;
+    float          inst_angle;
 } T3dBench;
 
 static T3dBench *tb;
 static bool      header_printed;
+
+static bool group_on(int bit) { return (BENCH_T3D_GROUPS & bit) != 0; }
 
 // ---- Geometry -----------------------------------------------------------------
 
@@ -277,6 +307,8 @@ static bool kind_start(void) {
 #if BENCH_T3D_LONG
         debugf("BENCH_T3D_LONG_HDR,param,frames,presents,late,torn,starved\n");
 #endif
+        if (group_on(128))
+            debugf("BENCH_T3D_INST_HDR,param,visible,moving,culled,batches,dropped,lod0,lod1,triangles\n");
     }
     tb = malloc(sizeof(*tb));
     if (!tb) return false;
@@ -313,14 +345,16 @@ static void t3d_teardown(void) {
     if (tb->static_mats) engine_call_after_rdp(free_uncached_cb, tb->static_mats);
     if (tb->fill_tex) engine_call_after_rdp(free_sprite_cb, tb->fill_tex);
     if (tb->fill_cut) engine_call_after_rdp(free_sprite_cb, tb->fill_cut);
+    // The table before the models it draws (the chain holds none of its own)
+    model_instances_free(&tb->inst);
+    model_lod_chain_free(&tb->inst_chain);
+    for (int k = 0; k < INST_KINDS; k++) model_free(&tb->inst_model[k]);
     model_release();
     free(tb);
     tb = NULL;
 }
 
 // ---- Steps --------------------------------------------------------------------
-
-static bool group_on(int bit) { return (BENCH_T3D_GROUPS & bit) != 0; }
 
 static void t3d_build_steps(void) {
     if (BENCH_T3D_LONG) {
@@ -357,6 +391,12 @@ static void t3d_build_steps(void) {
         bench_add_step(BENCH_T3D, V_T3D_ZRDP * 1000 + 128);
         bench_add_step(BENCH_T3D, V_FILL_ZRDP * 1000 + 4);
     }
+    if (group_on(128)) {
+        static const int counts[] = {64, 256};
+        for (int v = V_INST_STATIC; v <= V_INST_UNORDERED; v++) {
+            for (unsigned i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) bench_add_step(BENCH_T3D, v * 1000 + counts[i]);
+        }
+    }
 }
 
 static bool is_t3d_pillars(int v) {
@@ -390,6 +430,56 @@ static void write_static(int n) {
     for (int i = 0; i < n; i++) {
         const float r[3] = {0.0f, pillar_rot(i), 0.0f};
         t3d_mat4fp_from_srt_euler(&tb->static_mats[i], s, r, tb->pos[i]);
+    }
+}
+
+static bool is_instances(int v) { return v >= V_INST_STATIC && v <= V_INST_UNORDERED; }
+
+// The instance steps' models, at their first step: the lantern four times
+// (four kinds of one shape), the chain of its first two loads
+static bool inst_load(void) {
+    if (!tb->inst_loaded) {
+        tb->inst_loaded = true;
+        for (int k = 0; k < INST_KINDS; k++) model_load(&tb->inst_model[k], INST_MODEL_PATH);
+        model_lod_chain_add(&tb->inst_chain, &tb->inst_model[0]);
+        model_lod_chain_add(&tb->inst_chain, &tb->inst_model[1]);
+        model_lod_chain_set_ratio(&tb->inst_chain, 1, INST_LOD_RATIO);
+    }
+    return tb->inst_model[INST_KINDS - 1].data != NULL;
+}
+
+// A table of n lanterns on the benchmark's grid: one kind, or INST_KINDS
+// interleaved (instance i of kind i % INST_KINDS), static but in the moving steps
+static void inst_setup(int v, int n) {
+    if (!inst_load()) {
+        debugf("BENCH_T3D_FAIL,%s did not load: the instance steps draw nothing\n", INST_MODEL_PATH);
+        model_instances_free(&tb->inst);
+        return;
+    }
+    const bool mixed = v == V_INST_ORDERED || v == V_INST_UNORDERED;
+    model_instances_init(&tb->inst, &MODEL_INSTANCES_DEF(.capacity = n, .kinds = INST_KINDS));
+    int kind[INST_KINDS];
+    for (int k = 0; k < (mixed ? INST_KINDS : 1); k++) {
+        kind[k] = v == V_INST_LOD ? model_instances_add_chain(&tb->inst, &tb->inst_chain)
+                                  : model_instances_add_model(&tb->inst, &tb->inst_model[k]);
+    }
+    for (int i = 0; i < n; i++) {
+        model_instances_add(&tb->inst, &MODEL_INSTANCE(
+            .kind = (uint8_t)kind[mixed ? i % INST_KINDS : 0],
+            .position = {tb->pos[i][0], tb->pos[i][1], tb->pos[i][2]},
+            .flags = v == V_INST_MOVING ? 0 : MODEL_INSTANCE_STATIC));
+    }
+    tb->inst.order = v != V_INST_UNORDERED;
+    tb->inst_angle = 0.0f;
+}
+
+// The moving steps: every lantern turned, its matrix built here (update code)
+static void inst_turn(void) {
+    tb->inst_angle += INST_TURN;
+    const vec3_t one = {1.0f, 1.0f, 1.0f};
+    for (int i = 0; i < tb->count; i++) {
+        const vec3_t pos = {tb->pos[i][0], tb->pos[i][1], tb->pos[i][2]};
+        model_instances_set(&tb->inst, i, &pos, &(vec3_t){0.0f, tb->inst_angle + pillar_rot(i), 0.0f}, &one);
     }
 }
 
@@ -431,6 +521,11 @@ static void t3d_setup_step(Scene *scene, int param) {
         tb->passes = v == V_MIX_1 ? 1 : v == V_MIX_4 ? 4 : 16;
     } else if (v == V_WALL) {
         tb->t3d_tris = 2u * (uint32_t)n * (uint32_t)n;
+        tb->passes = 1;
+    } else if (is_instances(v)) {
+        layout(n);
+        inst_setup(v, n);
+        tb->t3d_tris = (uint32_t)n * tb->inst_model[0].triangles;
         tb->passes = 1;
     }
     // The music (two steps: 0 audio gaps is part of the phase's rule), audible so that it decodes
@@ -629,6 +724,13 @@ static void draw_fill(void) {
     for (int l = 0; l < tb->count; l++) fill_layer(fmt, FILL_Z_FAR - FILL_Z_STEP * l, l);
 }
 
+// The instance table in one pass: culled, levels chosen, ordered (or not), drawn
+static void draw_instances(const Camera *cam, const LightConfig *L) {
+    if (!model_pass_begin(cam, L)) return;
+    model_instances_draw(&tb->inst, cam);
+    model_pass_end();
+}
+
 static void t3d_draw(Scene *scene) {
     (void)scene;
     if (!tb) return;
@@ -641,6 +743,7 @@ static void t3d_draw(Scene *scene) {
     else if (v == V_WALL) draw_wall(cam, L);
     else if (v >= V_MIX_1 && v <= V_MIX_16) draw_mixed(cam, L);
     else if (is_fill(v)) draw_fill();
+    else if (is_instances(v)) draw_instances(cam, L);
     if (tb->measuring) {
         tb->pass_ticks += (uint32_t)TICKS_DISTANCE(t0, TICKS_READ());
         tb->pass_frames++;
@@ -674,6 +777,7 @@ static void t3d_update(Scene *scene, int step_frame) {
     (void)scene;
     if (!tb) return;
     fb_dump(step_frame);
+    if (tb->variant == V_INST_MOVING) inst_turn();
     tb->measuring = step_frame >= BENCH_WARMUP_FRAMES;
     if (step_frame == BENCH_WARMUP_FRAMES) tb->starved_base = snd_stats()->starved;
     // The last loop iteration's CPU work and RDP busy share (the frames the
@@ -792,6 +896,13 @@ static void t3d_finish_step(int step, int param) {
     debugf("BENCH_T3D_LONG,%d,%d,%d,%d,%d,%d\n", param, tb->frames, tb->long_presents, tb->long_late,
            tb->long_torn, starved);
 #endif
+    if (is_instances(tb->variant)) {
+        // The table's figures of the step's last frame
+        const ModelInstanceStats *s = &tb->inst.stats;
+        debugf("BENCH_T3D_INST,%d,%u,%u,%u,%u,%u,%u,%u,%lu\n", param, s->visible, s->moving, s->culled, s->batches,
+               s->dropped, s->at_level[0], s->at_level[1], (unsigned long)s->triangles);
+        (void)s;
+    }
 }
 
 static const char *t3d_describe(int param, int *value) {
@@ -806,6 +917,9 @@ static const char *t3d_describe(int param, int *value) {
         [V_CPU_MUSIC] = "%d CPU pillars, music", [V_T3D_MUSIC] = "%d Tiny3D, music",
         [V_T3D_NOSPAN] = "%d Tiny3D, no span marks", [V_T3D_NOSAMPLER] = "%d Tiny3D, no sampler",
         [V_T3D_ZRDP] = "%d Tiny3D, Z clear by the RDP", [V_CPU_NOSAMPLER] = "%d CPU pillars, no sampler",
+        [V_INST_STATIC] = "%d instances, static", [V_INST_MOVING] = "%d instances, turning",
+        [V_INST_LOD] = "%d instances, 2 levels", [V_INST_ORDERED] = "%d of 4 kinds, ordered",
+        [V_INST_UNORDERED] = "%d of 4 kinds, table order",
     };
     const int v = param / 1000;
     *value = param % 1000;

@@ -31,7 +31,10 @@ ENGINE_SRCS := \
 	$(SRC)/engine/rsp_span_track.c \
 	$(SRC)/input/action.c \
 	$(SRC)/input/pad.c \
+	$(SRC)/model/model_instances_pick.c \
 	$(SRC)/model/model_ring.c \
+	$(SRC)/model/model_scenery_pick.c \
+	$(SRC)/model/model_select.c \
 	$(SRC)/physics/physics.c \
 	$(SRC)/render/anim_sprite.c \
 	$(SRC)/render/atmosphere_preset.c \

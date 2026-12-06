@@ -2,13 +2,13 @@
 
 A **model** is a file made in Blender and built into `rom:/models/<name>.t3dm` by the asset pipeline ([ASSET_PIPELINE.md](ASSET_PIPELINE.md)), drawn by Tiny3D, the engine's optional second render path ([RENDER_PATHS.md](RENDER_PATHS.md)). The engine's module `src/model/` (`model/model.h`) loads it safely, draws it inside a Tiny3D pass with the scene's camera, sun, point lights and fog, draws its translucent parts apart, scrolls its textures, and lets a scene object carry it. A game needs no Tiny3D header for any of it.
 
-**Status (Phase 4 T4):** the model API, the pass options and the light and fog bridges, the scene-object helper, the statistics, models in the mesh viewer; verified in ares, reviewed, and on the Analogue 3D on 2026-12-05 (the example's checklist, the bridges' pictures, the valley as a scene of the demo: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"). A game can cull a model's parts itself today (`model_draw_part_list()`, [section 11](#11-parts-bounds-and-statistics)); the engine's culling, levels of detail and instance tables for models come with T5a; shadows and colliders from models with T5b; skinned and animated models with Phase 5.
+**Status (Phase 4 T5a):** the model API, the pass options and the light and fog bridges, the scene-object helper, the statistics, models in the mesh viewer (T4: verified on the Analogue 3D on 2026-12-05, [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"); and since T5a the engine's culling, levels of detail and instance tables for models: **scenery**, one large model drawn by part ([section 12](#12-scenery-one-large-model-drawn-by-part)), **instance tables**, many copies of small models ([section 13](#13-instance-tables-many-copies-of-small-models)), and **LOD chains** of models ([section 14](#14-lod-chains)), built and verified in ares, the console's figures to come. Shadows and colliders from models come with T5b; skinned and animated models with Phase 5.
 
 **A large scene** drawn from one model of many parts, culled and with levels of detail chosen per frame, the shrine valley as the worked example: [LARGE_SCENES.md](LARGE_SCENES.md). How the module works inside, for a maintainer: [TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside).
 
-**Contents:** [1. The API at a glance](#1-the-api-at-a-glance) · [2. A whole example](#2-a-whole-example) · [3. Loading and freeing](#3-loading-and-freeing) · [4. Drawing](#4-drawing) · [5. The pass and its options](#5-the-pass-and-its-options) · [6. The fog bridge](#6-the-fog-bridge) · [7. The light bridge](#7-the-light-bridge) · [8. Translucent parts](#8-translucent-parts) · [9. Scrolling textures](#9-scrolling-textures) · [10. Scene objects](#10-scene-objects) · [11. Parts, bounds and statistics](#11-parts-bounds-and-statistics) · [12. Limits](#12-limits) · [13. Costs](#13-costs) · [14. Troubleshooting](#14-troubleshooting)
+**Contents:** [1. The API at a glance](#1-the-api-at-a-glance) · [2. A whole example](#2-a-whole-example) · [3. Loading and freeing](#3-loading-and-freeing) · [4. Drawing](#4-drawing) · [5. The pass and its options](#5-the-pass-and-its-options) · [6. The fog bridge](#6-the-fog-bridge) · [7. The light bridge](#7-the-light-bridge) · [8. Translucent parts](#8-translucent-parts) · [9. Scrolling textures](#9-scrolling-textures) · [10. Scene objects](#10-scene-objects) · [11. Parts, bounds and statistics](#11-parts-bounds-and-statistics) · [12. Scenery](#12-scenery-one-large-model-drawn-by-part) · [13. Instance tables](#13-instance-tables-many-copies-of-small-models) · [14. LOD chains](#14-lod-chains) · [15. Limits](#15-limits) · [16. Costs](#16-costs) · [17. Troubleshooting](#17-troubleshooting)
 
-Figures carry their source: **[ares, T4]** was measured in the emulator in this stage (its CPU timings are indicative only, its RDP costs nothing), **[console, T4]** on the Analogue 3D in this stage's sitting ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"), **[console, T2]** on the Analogue 3D in stage T2 ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)), **[link, T4]** read from this stage's linker output.
+Figures carry their source: **[ares, T4]** / **[ares, T5a]** were measured in the emulator in those stages (CPU timings indicative only, the RDP costs nothing), **[console, T4]** on the Analogue 3D in T4's sitting ([BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"), **[console, T2]** on the Analogue 3D in stage T2 ([RENDER_PATHS.md](RENDER_PATHS.md#3-budgeting-a-frame-on-three-clocks)), **[link, T4]** / **[link, T5a]** read from those stages' linker output.
 
 ---
 
@@ -38,12 +38,15 @@ Everything is in `model/model.h` (which includes `model/model_calc.h`, the modul
 | `MODEL_OBJECT(&model)` in `SCENE_OBJECT(...)`, `int model_draw_objects(scene)` | `on_init`; in the pass | A scene object that draws a model; the pass draws them all |
 | `void model_stats(ModelStats *out)` | anywhere | The module's heap, matrices, passes, refusals, triangles and vertices submitted; this frame's and the frame before's |
 | `void model_release(void)` | `on_cleanup`, last | The scene's ring back to the heap |
+| `model_scenery_build()`, `model_scenery_draw()`, `_draw_translucent()`, `_free()` (`model/model_scenery.h`) | `on_init`; in the pass; `on_cleanup` | One large model drawn by part: culled per part, levels of detail per object, one part list a frame ([section 12](#12-scenery-one-large-model-drawn-by-part)) |
+| `model_instances_init()`, `_add_model()` / `_add_chain()`, `_add()`, `_set()`, `_draw()`, `_draw_translucent()`, `_free()` (`model/model_instances.h`) | `on_init`; update code; in the pass; `on_cleanup` | Many copies of small models: culled, levels chosen, grouped by model, matrices in one ring call ([section 13](#13-instance-tables-many-copies-of-small-models)) |
+| `model_lod_chain_load()`, `_add()`, `_set_ratio()`, `_free()` (`model/model_instances.h`) | `on_init`; `on_cleanup` | Up to four models as the levels of one object, from `<name>.t3dm`, `<name>_lod1.t3dm` ... ([section 14](#14-lod-chains)) |
 
 A `Model` is held by value: `data` (the module's, `NULL` when empty), `bounds` (`ModelBox`: the model's box in engine units around its origin), `parts`, `translucent_parts`, `materials`, `textures`, `triangles`, `vertices`, `file_bytes`. A zeroed `Model`, or one whose load failed, is empty: drawing and freeing it do nothing. **Start from `MODEL_EMPTY` or static storage:** `model_load()` frees what the `Model` holds first, so a local or `malloc`'d `Model` left uninitialised hands it a garbage pointer, freed later in a deferred call where the crash no longer points at the cause (`Model m = MODEL_EMPTY;`, `*p = MODEL_EMPTY;`). **Do not copy a loaded `Model`:** both copies point at one `ModelData`, and freeing both frees it twice; pass a pointer.
 
 ## 2. A whole example
 
-`examples/t3d/example_model.c` is everything the Tiny3D example writes for its two models: a lantern drawn with a matrix of its own and again as a scene object, and a water pane whose water is translucent and scrolls. Build it with `libdragon make GAME=examples/t3d` → `t3d-debug.z64`.
+`examples/t3d/example_model.c` is everything the Tiny3D example writes for its two models: a lantern drawn with a matrix of its own and again as a scene object, a water pane whose water is translucent and scrolls, and a row of lanterns and a pane behind them from one instance table ([section 13](#13-instance-tables-many-copies-of-small-models)). Build it with `libdragon make GAME=examples/t3d` → `t3d-debug.z64`.
 
 Loading, in the scene's `on_init` after `model_start()`. A missing file leaves its model empty and logs why; the game goes on:
 
@@ -73,11 +76,11 @@ A static prop gets a matrix of its own, written once (the cheapest object to dra
 Drawing, in the scene's pass at the start of `on_draw` (`examples/t3d/example_scene.c`):
 
 ```c examples/t3d/example_scene.c
-        example_models_draw();          // the lantern
+        example_models_draw();          // the lantern, the row's opaque parts
         model_draw_objects(scene);      // the opaque parts of the scene's model objects
 ```
 
-where `example_models_draw()` is one call:
+where `example_models_draw()` draws the lantern with one call (and the row with another, section 13):
 
 ```c examples/t3d/example_model.c
     // In the pass; its RDP mode and draw flags are the pass's again after it, so
@@ -95,7 +98,7 @@ And freeing, in `on_cleanup`, before `model_release()`:
     lantern_matrix = NULL;
 ```
 
-The example's debug build checks the API unattended with `make GAME=examples/t3d TOUR=1` (`example_check.c`): ten loads and frees of the lantern (`T3D_MODELS,...,heap_delta=0`), the pane's parts, boxes and scrolls (`T3D_PANE`, `T3D_PART`, `T3D_SCROLL`), a missing file (`T3D_MISSING`), a scroll at two clock times, the fog and point-light bridges, the point-light falloff (`T3D_CALIB`), two Reset Soaks, the RDP validator (as the scene is, with the fog, with the point light: `T3D_VALIDATOR` rows), `T3D_EXAMPLE,END`.
+The example's debug build checks the API unattended with `make GAME=examples/t3d TOUR=1` (`example_check.c`): ten loads and frees of the lantern (`T3D_MODELS,...,heap_delta=0`), the pane's parts, boxes and scrolls (`T3D_PANE`, `T3D_PART`, `T3D_SCROLL`), a missing file (`T3D_MISSING`), a scroll at two clock times, the fog and point-light bridges, the point-light falloff (`T3D_CALIB`), LOD chains, a full instance table of three kinds drawn ordered and in table order, and a scenery, then a table of more moving lanterns than the frame's ring holds (`T3D_SHORT,...,ok=1`: the ones past its slots left out, the rest in one batch), all freed to the byte (`T3D_CHAIN`, `T3D_TABLE`, `T3D_TABLE_DRAW`, `T3D_TABLE_FREE,heap_delta=0`), two Reset Soaks, the RDP validator (as the scene is, with the fog, with the point light: `T3D_VALIDATOR` rows), `T3D_EXAMPLE,END`.
 
 ## 3. Loading and freeing
 
@@ -200,9 +203,9 @@ The tail beyond *r* lights what the CPU path leaves dark (11 % at *r*), and poin
 A part is translucent when its material blends (Fast64's Transparent render modes; the build's `MODEL_MAT` row says `class=translucent`). The model's `translucent_parts` counts them.
 
 - `model_draw()` draws only the opaque parts; **`model_draw_translucent(&m, matrix)`** draws the translucent ones, blended, with **Z read and no Z write**: what is drawn behind them later still shows. Draw them after every opaque surface of the frame, the CPU path's included: in a pass after the CPU path's opaque objects, or as a scene object flagged `SCENE_OBJ_TRANSLUCENT` (section 10), which the engine draws after every opaque object, back to front among the scene's translucent objects.
-- **Order among translucent objects** is the game's until T5a sorts them: draw the farthest first.
+- **Order among translucent objects:** a scenery orders its translucent parts and an instance table its translucent instances back to front by their spheres' centres (sections 12 and 13); between separate draws (two models, a model and the CPU path's translucent objects) the order is the game's: draw the farthest first.
 - **The design:** each material is recorded into a block of its own at load, and a translucent material's block ends with Z writes off (`rdpq_mode_zbuf(true, false)`); Tiny3D's importer leaves Z update to the frame's mode ([TINY3D_FINDINGS.md](TINY3D_FINDINGS.md), R3). The draw's mode pop turns Z writes back on. Each part is a block of its own too, so any subset of parts can be drawn, in any pass.
-- **Rejected:** one block per model with a filter at draw time (Tiny3D's `filterCb` works only for draws sent every frame, 25 µs per object without a block [console, T0]); patching each material's render mode in the loaded file (an opaque material after a translucent one would not turn Z writes back on, the importer's mode mask has no Z-update bit); sorting by part inside the module (T5a's).
+- **Rejected:** one block per model with a filter at draw time (Tiny3D's `filterCb` works only for draws sent every frame, 25 µs per object without a block [console, T0]); patching each material's render mode in the loaded file (an opaque material after a translucent one would not turn Z writes back on, the importer's mode mask has no Z-update bit); sorting by part inside `model_draw()` (the scenery and the instance tables sort their own lists, T5a).
 - The example's pane: a stone frame (opaque) and a pane of water (translucent, two triangles, culling off) as a scene object; in ares the second lantern and the floor show through the water [ares, T4].
 
 ## 9. Scrolling textures
@@ -219,17 +222,19 @@ A part is translucent when its material blends (Fast64's Transparent render mode
 
 A `SceneObject` draws a model when its `on_draw` is `model_object_draw` and its `data` the `Model` (static storage): `MODEL_OBJECT(&model)` inside `SCENE_OBJECT(...)` sets both. Its `position`, `rotation` and `scale` place it, in the engine's rotation order. `SceneObject` stays 80 bytes.
 
-- **In the scene's pass**, `model_draw_objects(scene)` draws the opaque parts of every visible model object (`SceneObject.visible` set, a loaded model with opaque parts; there is no frustum test, culling is T5a's), with one ring slot each taken in one call (scale and position alone when the object is not turned). Outside a pass it draws nothing and returns 0 (logged once).
+- **In the scene's pass**, `model_draw_objects(scene)` draws the opaque parts of every visible model object (`SceneObject.visible` set, a loaded model with opaque parts; there is no frustum test: for many copies of a model, culled, with levels of detail, use an instance table, [section 13](#13-instance-tables-many-copies-of-small-models)), with one ring slot each taken in one call (scale and position alone when the object is not turned). Outside a pass it draws nothing and returns 0 (logged once).
 - **All or nothing:** when fewer slots are left of the frame's `MODEL_FRAME_MATRICES` (128) than there are visible model objects with opaque parts (the slots the frame's other draws took count), `model_draw_objects()` draws none of them and returns 0 (debug builds log the limit once). The engine's call of each object then tries a pass of its own per object, a pass and a slot each, so few if any are drawn. Keep `MODEL_FRAME_MATRICES` above the frame's moving objects plus its model objects (`model_stats()`: `matrices_peak`).
 - **Then the engine calls each object's `on_draw`** (after `on_draw`, among the CPU path's objects): it draws what the batch did not, in a pass of its own: an object's translucent parts, or the whole model of an object the batch did not draw (a scene that never calls `model_draw_objects()`, or an object added after it; debug builds hint once). Flag an object with translucent parts `SCENE_OBJ_TRANSLUCENT`: the engine calls it after every opaque object, back to front with the scene's other translucent objects. Each such pass costs a pass and counts against `MODEL_PASSES_PER_FRAME`: keep these objects few, or draw them in one pass of your own after the CPU path (`on_post_draw`, before the HUD; a scene with a colour grade then draws the grade itself, `grade_set_deferred()`).
 - **That pass looks like the scene's:** it takes the options of the frame's last pass begun before it (`model_pass_begin_ex()`'s `ModelPassOpts`: fog, point lights, dithering, anti-aliasing, cull) and is unlit when that pass was (its light `NULL`), so the translucent parts of objects in an unlit, unfogged or dithered scene come out unlit, unfogged or dithered like their opaque parts. In a frame that has begun no pass it uses the defaults and the scene's light (`scene_view_light()`, which the engine hands each object's `on_draw`). A scene with two passes of different options gets the options of the later one: begin the pass whose look the objects should share last, or draw the objects' translucent parts yourself (`model_draw_translucent()` in a pass of your own).
 - **The ring** is not freed for the game at scene end: call `model_release()` in `on_cleanup`. A call from the engine's scene code would need an engine-to-module dependency the optional module must not have (it would link the module into every Tiny3D build; RENDER_PATHS.md section 8); a scene that forgets it leaves its 26 KB to the next scene, which reuses them.
-- **Not yet:** shadows of model objects (T5b), culling (T5a), colliders from a model's box (T5b; `model_box_transform()` gives the world box today).
+- **Not yet:** shadows of model objects (T5b), colliders from a model's box (T5b; `model_box_transform()` gives the world box today). Scene objects are not culled: an instance table is ([section 13](#13-instance-tables-many-copies-of-small-models)).
 
 ## 11. Parts, bounds and statistics
 
 - **Parts** are Tiny3D's objects: one per Blender object and material, in the file's order (the importer orders them by name and puts translucent ones after opaque ones). `model_part_name()` is the Blender object's name, shared by its parts of each material (a string inside the loaded file: do not keep it past `model_free()`); `model_part_find()` returns the first part of a name. `model_part_material()` is a part's material index (0 to `materials` − 1, −1 without one), `model_part_triangles()` its triangle count, `model_part_translucent()` whether its material blends. Out of range they answer "", −1, 0 and false; `model_part_find()` and `model_material_find()` take a name that is not `NULL`. These read the loaded file and draw nothing: call them anywhere, and look names up once (in `on_init`), since each lookup compares the name with every part's or material's. `model_draw_part()` draws one (with its material, opaque or translucent), a draw of its own. The `MODEL` row of the build counts parts as `objects=`; its `parts=` is the importer's 70-vertex loads ([ASSET_PIPELINE.md](ASSET_PIPELINE.md#2-quick-start)).
-- **A list of parts in one call:** `model_draw_part_list(&m, parts, count, matrix)` draws the parts listed (`uint16_t` indices, in the list's order) with one matrix: what a game's culling and levels of detail leave of a large model. A part's material block runs only when it differs from the part drawn before it, so **list the parts material by material**: a texture is then uploaded once however many parts show it. Against one `model_draw_part()` per part it saves each part's matrix push, mode push and pop, and every repeated material. Opaque and translucent parts alike: list translucent ones last, or leave them to `model_draw_translucent()` after every opaque surface: a translucent material turns Z writes off until the call ends, so an opaque part listed after one is drawn without Z writes. A part without a material draws with the material before it in the list (or the pass's mode). Indices out of range are skipped; `parts` `NULL` or `count` below 1 draws nothing. A whole scene built on it, with the costs measured on the console: [LARGE_SCENES.md](LARGE_SCENES.md).
+- **A list of parts in one call:** `model_draw_part_list(&m, parts, count, matrix)` draws the parts listed (`uint16_t` indices, in the list's order) with one matrix: what a game's culling and levels of detail leave of a large model. A part's material block runs only when it differs from the part drawn before it, so **list the parts material by material**: a texture is then uploaded once however many parts show it. Against one `model_draw_part()` per part it saves each part's matrix push, mode push and pop, and every repeated material. Opaque and translucent parts alike: list translucent ones last, or leave them to `model_draw_translucent()` after every opaque surface: a translucent material turns Z writes off until the call ends, so an opaque part listed after one is drawn without Z writes. A part without a material draws with the material before it in the list (or the pass's mode). Indices out of range are skipped; `parts` `NULL` or `count` below 1 draws nothing. **The scenery ([section 12](#12-scenery-one-large-model-drawn-by-part)) builds such a list every frame for you**, with levels of detail; a whole scene built on it, with the costs measured on the console: [LARGE_SCENES.md](LARGE_SCENES.md).
+
+Culling by hand, what the scenery does without its levels of detail (a game with a reason of its own to pick parts, a game that draws parts by a rule of its own):
 
 ```c
 // A large static model at the origin, its matrix the identity (model_matrix_alloc()):
@@ -264,7 +269,7 @@ static void valley_draw(void) {                    // in the pass
 }
 ```
 
-A model drawn with another matrix takes its parts' world boxes from `model_box_transform()`. The engine's own culling of models (a BVH over the parts) is T5a's.
+A model drawn with another matrix takes its parts' world boxes from `model_box_transform()`.
 
 - **Bounds:** `Model.bounds` and `model_part_bounds()` are `ModelBox`es in engine units around the model's origin, from the file. `model_calc.h` turns them into what culling needs: `model_box_center()`, `model_box_radius2()` (the bounding sphere's squared radius) and `model_box_transform(&box, matrix.m)` (the world box after an affine matrix: exact for scale and translation, the smallest box around the turned one otherwise). The pane: the model −48..48 / 0..154 / −9..9, its water part −32..32 / 6..141 / 0..0 [ares, T4].
 - **`model_stats()`** adds to T1's state (heap, matrices, passes, refusals) what `model_draw*()` submitted: `triangles`, `vertices` (transformed) and `draws` in the current frame so far, and `triangles_last`, `vertices_last`, `draws_last` for the frame before; `matrices_last` and `passes_last` are the frame before's slots and passes. Read the `_last` fields in update code: there the frame's draw has not run yet, and the current frame's counts hold only what the update itself took (usually 0). Geometry a game draws with Tiny3D's own calls is not counted. `refused` counts every refusal since boot: `model_frame_matrix*()` returning `NULL`, `model_pass_begin*()` returning false, a draw outside a pass, a start or a load while a frame records, the ring's heap (not `model_load()`'s reasons about the file, which are logged only); `unended` the passes the game left open. `model_stats()` may be called anywhere, before `model_start()` too (`running` false, `heap_bytes` 0). The example: 182 triangles, 380 vertices, 4 draws a frame [ares, T4].
@@ -282,10 +287,145 @@ A model drawn with another matrix takes its parts' world boxes from `model_box_t
 | `model_scroll_period()`, `model_scroll_offset()`, `MODEL_SCROLL_PERIOD_MAX`, `MODEL_SCROLL_RATE_SHIFT`, `MODEL_SCROLL_SHIFT` | the scroll's arithmetic: a side's repeat in 1/32 texel (0 when it cannot scroll), the offset at a clock time, the largest repeat (1,024 texels) and the units' shifts (section 9) |
 | `ModelFileCheck`, `model_file_check()` | a `.t3dm`'s first bytes against Tiny3D's magic and version: what `model_load()` checks before Tiny3D's loader, which asserts |
 
-The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the module's ([TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#frames)).
+The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the module's ([TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#frames)). So is the selection arithmetic of sections 12 to 14, `model_select.h` (host-tested in `tests/host/test_model_select.c`), which `model_scenery.h` and `model_instances.h` include for their constants and `ModelLodRule`.
 - **The mesh viewer** lists `rom:/models/*.t3dm` after the meshes in builds with Tiny3D on and shows a model's counts, load time, heap and box ([VIEWER.md](VIEWER.md)).
 
-## 12. Limits
+## 12. Scenery: one large model drawn by part
+
+`model/model_scenery.h`. For a model of many parts that the camera moves through: a valley, a town, a cave. Built once after the load, a **scenery** gives every part a culling sphere, puts the parts in material order and pairs the levels of detail; every frame it chooses each object's level, skips the parts outside the view and draws the rest with one `model_draw_part_list()`. It is what [LARGE_SCENES.md](LARGE_SCENES.md) section 4 used to have a game write by hand, and the demo's valley draws through it.
+
+**Authoring.** A part is one Blender object in one material; every part of an object carries the object's name ([section 11](#11-parts-bounds-and-statistics)). An object's plainer versions are objects of their own named `<name>_lod1`, `<name>_lod2`, `<name>_lod3` in the same file. **An object changes level as a whole:** all its parts, at every level and in every material, go by one point, the centre of the box around its level-0 parts, and one set of distances, so its materials never show at two levels at once (the defect the valley had before T4's sitting: [BENCHMARKS.md](BENCHMARKS.md), "Phase 4 · T4"). A level after a missing one (a `_lod2` without a `_lod1`) is never drawn; a `_lod1` without its full object is drawn always, as a name of its own; the build's `SCENERY` row counts both. A level's suffix ends the name: `_lod` and one digit from 1 to 3, nothing after it. A name with `_lod` and a digit that is not such a suffix (Blender's duplicate `pines_0l_lod1.001`, `foo_lod1x`, `tree_lod4`) is no level but an object of its own, drawn always beside its full level; the `SCENERY` row counts such names as `suspect=` (rename them in Blender: [section 17](#17-troubleshooting)).
+
+**The valley's** (`src/scenes/valley_scene.c`): its switching distances by name, then the build in `on_init`:
+
+```c src/scenes/valley_scene.c
+static const ModelLodRule valley_lod_rules[] = {
+    {.prefix = "pines",    .distance = {26.0f * UNIT}},
+    {.prefix = "lanterns", .distance = {14.0f * UNIT}},
+};
+```
+
+```c src/scenes/valley_scene.c
+        model_load(&valley, MODEL_PATH);
+        model_scenery_build(&scenery, &valley, &MODEL_SCENERY_DEF(
+            .rules = valley_lod_rules, .rule_count = ARRAY_LEN(valley_lod_rules),
+            .hysteresis = VALLEY_LOD_HYSTERESIS));
+```
+
+and in the pass, its options from the game's menu, one call, the figures for the HUD:
+
+```c src/scenes/valley_scene.c
+    scenery.lod = opt_lod;              // Settings > LOD
+    scenery.cull = VALLEY_CULL;
+    model_scenery_draw(&scenery, cam);
+    model_pass_end();
+    drawn_parts = scenery.stats.opaque + scenery.stats.translucent;
+    drawn_triangles = (int)scenery.stats.triangles;
+```
+
+`model_scenery_free(&scenery)` in `on_cleanup`, before `model_free()` of its model. The scenery reads its model's parts once: build it again after loading another file into that `Model`.
+
+| Call | Where | What it does |
+|---|---|---|
+| `bool model_scenery_build(ModelScenery *s, const Model *m, const ModelSceneryDef *def)` | update code, after `model_load()` | The table: per part a sphere in the world (the box's centre and half its diagonal), the order (opaque parts by material, none first, then the translucent ones), the objects with levels and their distances; a matrix of its own for the placement. `def` `NULL`: the defaults. False, `s` empty: an empty model, a placement out of Tiny3D's range, no memory (each logged once) |
+| `int model_scenery_draw(ModelScenery *s, const Camera *cam)` | in a pass | Selects for `cam` when this frame has not, then the opaque parts in one `model_draw_part_list()`; returns the parts drawn. Outside a pass it chooses and draws nothing and returns 0 (`model_draw()`'s refusal, logged once) |
+| `int model_scenery_draw_translucent(ModelScenery *s, const Camera *cam)` | in a pass after every opaque surface | The translucent parts, farthest first (by their spheres' centres), blended without Z writes; outside a pass as above |
+| `void model_scenery_select(ModelScenery *s, const Camera *cam)` | any code of the frame | The choice alone, to read `s->stats` before drawing; a second call in the frame with the same camera does nothing |
+| `void model_scenery_reset_levels(ModelScenery *s)` | after a camera cut | The next choice has no hysteresis, so a jump to another view does not keep the old view's levels |
+| `void model_scenery_free(ModelScenery *s)` | `on_cleanup` | The table at once, the matrix after the frames that read it |
+| `uint32_t model_scenery_bytes(const Model *m)` | anywhere | The table's size, for `ModelSceneryDef.memory` |
+
+| `ModelSceneryDef` field (`MODEL_SCENERY_DEF(...)`) | Default | What it sets |
+|---|---|---|
+| `.position`, `.rotation`, `.scale` | 0, 0, 1: as authored | the model's place in the world (the engine's rotation order); each part's sphere is taken from its box under it |
+| `.rules`, `.rule_count` | none | `ModelLodRule {prefix, distance[3]}`: an object whose name starts with `prefix` switches to level 1, 2, 3 at those engine units from the camera (a 0: twice the level before); the first match wins; a rule with `distance[0]` 0 is skipped, so is one whose `prefix` is `NULL`; the prefix `""` matches every name (a catch-all: put it last) |
+| `.lod_ratio` | `MODEL_LOD_DEFAULT_RATIO` (8) | an object no rule names: level 1 from this many times the radius of its level-0 box, each further level at twice the distance before |
+| `.hysteresis` | `MODEL_LOD_DEFAULT_HYSTERESIS` (0.1) | a switch at distance d goes coarser past d (1 + h) and back below d (1 − h); 0 to 0.5 |
+| `.memory`, `.memory_bytes` | `NULL`: the heap | the table in memory of the caller's, 16-byte aligned, at least `model_scenery_bytes()` |
+
+**Options at run time** (fields of the `ModelScenery`, read by the next selection): `lod` (false: every object at its full level, a game's LOD option), `cull` (false: no frustum test, to measure what culling saves), `bias` (distances are multiplied by it: above 1 the coarser levels come nearer). **Figures** (`s->stats`, the last selection's): `opaque` and `translucent` parts listed, `triangles` handed to Tiny3D (before it drops back faces), `culled` parts, `objects_at[4]` objects at each level.
+
+**The choice, per frame** (`model_scenery_pick()`, a placed loop, [section 16](#16-costs)): each object with levels by its squared distance times `bias`², from the level it had (the hysteresis); then every part at its object's level tested with `camera_sphere_visible()`; the survivors listed in the table's order, the translucent ones ordered back to front. A linear test of every part: the valley's 68 spheres; no hierarchy (whether one pays is not measured).
+
+**Hysteresis and the valley's views.** With hysteresis 0 an object's level is the number of switch points its distance is above, the valley's own rule before T5a; its point is not the same: the scenery measures from the centre of the box around the object's level-0 parts, the valley's loop measured from its first full part's centre. In the valley the two points lie 19 to 40 units apart (at most 2.4 % of a switching distance) [ares, T5a]. The eleven measured views hand Tiny3D the parts and triangles of T4's console record, 50/3,582 to 14/1,461, and so do they with the valley's hysteresis of 0.1, because each view is a camera cut that resets the levels [ares, T5a]; a camera within those 2.4 % of a switch may see the other level than the old loop chose ([LARGE_SCENES.md](LARGE_SCENES.md#per-frame-choose-cull-draw-in-one-call)). Walking at a switching distance, an object keeps its level within ±10 % of it.
+
+## 13. Instance tables: many copies of small models
+
+`model/model_instances.h`. A table of instances, each a model or a LOD chain (its **kind**) with a position, a rotation and a scale, drawn in one call inside a pass: every instance culled by its bounding sphere, given its level by its distance (with hysteresis), and the survivors **grouped by kind and level**, so that one draw per group runs each material's block once for all its copies (Tiny3D's `t3d_matrix_set()` per copy and part, no push and pop). The moving instances' matrices come from the frame's ring in **one** `model_frame_matrices(n)` call ([RENDER_PATHS.md](RENDER_PATHS.md#per-frame-matrices-the-ring)). An instance flagged `MODEL_INSTANCE_STATIC` never moves: its matrix is written once into uncached memory of the table's own and takes no ring slot.
+
+The example's row of lanterns and a pane, in `on_init` after the models are loaded:
+
+```c examples/t3d/example_model.c
+    model_instances_init(&row, &MODEL_INSTANCES_DEF(.capacity = ROW_LANTERNS + 1, .kinds = 2));
+    const int lamp = model_instances_add_model(&row, &lantern);
+    const int glass = model_instances_add_model(&row, &pane);
+    const vec3_t small = {ROW_SCALE, ROW_SCALE, ROW_SCALE};
+    for (int i = 0; i < ROW_LANTERNS; i++) {
+        row_lantern[i] = model_instances_add(&row, &MODEL_INSTANCE(
+            .kind = lamp, .position = {ROW_X0 + ROW_STEP * i, FLOOR_Y, ROW_Z}, .scale = small,
+            .flags = (i & 1) ? 0 : MODEL_INSTANCE_STATIC));
+    }
+```
+
+The turning ones get new matrices in update code; the draw then only copies 64 bytes per moving instance into the ring:
+
+```c examples/t3d/example_model.c
+    for (int i = 1; i < ROW_LANTERNS; i += 2) {
+        model_instances_set(&row, row_lantern[i], &(vec3_t){ROW_X0 + ROW_STEP * i, FLOOR_Y, ROW_Z},
+                            &(vec3_t){0.0f, spin * ROW_TURN + (float)i, 0.0f},
+                            &(vec3_t){ROW_SCALE, ROW_SCALE, ROW_SCALE});
+    }
+```
+
+In the pass, the opaque parts; after every opaque surface (`on_post_draw`), the translucent ones in a pass of their own, only when some are in view:
+
+```c examples/t3d/example_model.c
+    model_instances_draw(&row, scene_view_camera());
+```
+
+```c examples/t3d/example_model.c
+    if (row.stats.translucent && model_pass_begin(scene_view_camera(), scene_view_light())) {
+        model_instances_draw_translucent(&row, scene_view_camera());
+        model_pass_end();
+    }
+```
+
+and `model_instances_free(&row)` in `on_cleanup`, before `model_free()` of its models.
+
+| Call | Where | What it does |
+|---|---|---|
+| `bool model_instances_init(ModelInstances *t, const ModelInstancesDef *def)` | any code | An empty table of `def->capacity` instances and `def->kinds` kinds (`NULL`: 64 and 4); false, `t` empty, when the heap is out or a size is out of range (logged once) |
+| `int model_instances_add_model(t, const Model *m)` / `model_instances_add_chain(t, const ModelLodChain *c)` | any code | A kind; its index, −1 when the table has its kinds. The chain's ratios are copied, its levels pointed at |
+| `int model_instances_add(t, const ModelInstanceDef *def)` | any code | An instance (`MODEL_INSTANCE(.kind, .position, .rotation, .scale, .flags)`): its index, kept until removed; −1 when the table is full or the kind unknown (logged once). Its matrix and sphere are built here |
+| `bool model_instances_set(t, index, &pos, &rot, &scale)` | any code (update code, every frame for the ones that move) | Moves an instance: its matrix (sines and cosines only when it is turned) and sphere built now. A static instance may move too: it then draws from the ring for `MODEL_RING_DEPTH` frames, until no queued frame reads its old matrix, which is then rewritten |
+| `model_instances_show(t, index, shown)`, `model_instances_remove(t, index)` | any code | Hide or show one; free its slot (a later add may take it and its index) |
+| `int model_instances_draw(ModelInstances *t, const Camera *cam)` | in a pass | Selects when the frame has not (or the table changed since), takes the ring's slots in one call (as many as the frame has left: below), draws the opaque parts group by group; returns the instances drawn. Outside a pass it chooses and draws nothing and returns 0 (logged once) |
+| `int model_instances_draw_translucent(t, cam)` | in a pass after every opaque surface | The translucent parts of the instances in view, farthest first, one draw each; outside a pass as above |
+| `model_instances_select(t, cam)`, `model_instances_reset_levels(t)`, `model_instances_free(t)`, `model_instances_bytes(def)` | as the scenery's | The choice alone (for figures before drawing); forget the levels after a camera cut; free (the block at once, the static matrices after the frames that read them); the table's size for `def->memory` |
+
+**Options at run time** (fields of the `ModelInstances`): `lod`, `cull`, `bias` as the scenery's; `order` (false: every instance its own draw, in table order: what ordering saves, a measuring mode). **Figures** (`t->stats`, the last frame's): `visible` (drawn), `moving` (from the ring), `culled`, `batches` (opaque draws: one per group), `dropped` (moving instances left out because the frame's ring had too few slots), `translucent`, `at_level[4]`, `triangles`.
+
+**A change between the choice and the draw.** A choice is kept for the frame and camera it was made for, until the table changes: an add, a set, a show or hide, a remove, a kind added or `model_instances_reset_levels()` clears it, and the next draw chooses again (in the same frame without counting a moved static instance's ring frames down a second time). The placement also reads only what a choice can have given: a slot freed, taken again, hidden or out of range since, or a level the kind does not have, is left out, never indexed (host-tested: `test_changed_between` in `tests/host/test_model_select.c`).
+
+**What an instance costs where.** In update code, `model_instances_set()` builds its matrix: `mat4_from_srt()` (a scale and a translation without sines when it is not turned) and Tiny3D's conversion to fixed point. Per frame, in the draw: the sphere test, the level, a group count, a 64-byte copy into the ring (moving) or nothing (static), and one matrix set and block run per part. Heap: about 116 bytes per instance and 96 per kind in one block, and once an instance is static 64 bytes of uncached memory per instance of the capacity [code]. The CPU figures per instance are measured by Bench = T3D's group 128 ([section 16](#16-costs)).
+
+**Limits.** At most `MODEL_INSTANCE_KINDS_MAX` (32) kinds per table and 65,535 instances. An instance's matrix elements, its position among them, must stay within ±32,767 (Tiny3D's fixed point): an add or set out of range leaves the instance undrawn until a set in range (logged once). Rotations turn the bounding sphere's centre with the model (exact); its radius takes the largest axis scale. All of a frame's moving instances take their ring slots in one `model_frame_matrices()` call. When fewer are left of `MODEL_FRAME_MATRICES` (the frame's other draws count), the table takes what is left: the moving instances past those slots, in table order, are left out in one pass before the placement, so the rest keep their groups and each group's materials are still set once; the static ones are drawn as always. `stats.dropped` counts the ones left out, and the table logs it once (`model_instances_draw: N moving instances in view and M slots left in the frame's ring ...`); the table's own draw is never refused. Having taken every slot left, it leaves none for the model draws after it in that frame: a scene object's matrix, `model_draw_srt()`, another table's moving instances find the ring full and are refused (the module's `refused` count, the ring's log line once). Which instances are left out depends on the table's order, not on distance, and what draws after it loses out too: keep `MODEL_FRAME_MATRICES` above a frame's moving objects. The example's tour checks it with 144 moving lanterns (`T3D_SHORT,...,refused_own=0,refused_later=60,ok=1`: its water pane, drawn after the table, refused in each of the check's 60 frames).
+
+## 14. LOD chains
+
+A **LOD chain** (`ModelLodChain`, `model/model_instances.h`) is up to four models as the levels of one object, level 0 the full one, for an instance table's kind. `model_lod_chain_load(&c, "rom:/models/tree")` loads `tree.t3dm` and then `tree_lod1.t3dm` to `tree_lod3.t3dm` while they exist: a missing coarser level ends the chain without a log line, as the CPU path's `mesh_lod_chain_load()` does ([LOD.md](LOD.md#chains-from-files)); a missing level 0 leaves the chain empty (`model_load()`'s log line) and returns 0. `model_lod_chain_add(&c, &model)` appends a model of the caller's instead. The example's check builds one by hand:
+
+```c examples/t3d/example_check.c
+    model_lod_chain_add(&chain_hand, chain_file.level[0]);
+    model_lod_chain_add(&chain_hand, &probe);
+    const bool ratio_ok = model_lod_chain_set_ratio(&chain_hand, 1, TABLE_LOD);
+```
+
+- **Switching** is by size, as for the CPU path's meshes ([LOD.md](LOD.md#the-metric)): level k is drawn from `ratio[k]` times the instance's radius (level 0's bounding sphere times the instance's largest axis scale), 8, 16, 32 by default; `model_lod_chain_set_ratio()` sets one (a ratio not above the level before's is raised to twice it). The table copies the ratios when the chain is added; its hysteresis is the table's (`ModelInstancesDef.hysteresis`).
+- **Every level is measured from level 0's sphere**, so the measure does not change with the level drawn, and level 0's sphere culls every level.
+- **Free** with `model_lod_chain_free()` after the tables that draw it: it frees the levels it loaded, never the caller's. Hold a chain in static storage or start from `MODEL_LOD_CHAIN_EMPTY`; do not copy one that loaded models.
+
+## 15. Limits
 
 | Limit | Value | Where |
 |---|---|---|
@@ -297,25 +437,37 @@ The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the m
 | A scrolled texture's repeat | up to 1,024 texels; coordinates within ±(1,024 − one repeat), a repeat being size × 2^shift (× 2 mirrored) | `model_calc.h` |
 | Passes, matrices | `MODEL_PASSES_PER_FRAME`, `MODEL_FRAME_MATRICES`, `MODEL_RING_DEPTH`; `model_draw_objects()` draws all of the scene's model objects or none: their count within the frame's free slots | `model.h` ([RENDER_PATHS.md](RENDER_PATHS.md#limits-and-options)) |
 | Model file | Tiny3D's version 4 (`MODEL_T3DM_VERSION`), uncompressed, no skeleton or animation | `model_t3d.h` |
+| Levels of detail | `MODEL_LOD_MAX_LEVELS`, 4 (names `_lod1` to `_lod3`; a chain of four models) | `model_select.h` (fixed) |
+| Default switching ratio, hysteresis | `MODEL_LOD_DEFAULT_RATIO` 8 (radii), `MODEL_LOD_DEFAULT_HYSTERESIS` 0.1 (at most 0.5) | `model_select.h` (`#ifndef`) |
+| Kinds per instance table | `MODEL_INSTANCE_KINDS_MAX`, 32 (the order's groups: kinds × 4 levels in a byte) | `model_select.h` (fixed) |
+| Instances per table | 65,535; a table made from `MODEL_INSTANCES_DEF()` without them: `MODEL_INSTANCES_DEFAULT_CAPACITY` 64, `MODEL_INSTANCES_DEFAULT_KINDS` 4 | `model_instances.h` (`#ifndef`) |
+| An instance's or a scenery's placement | every element of its matrix, the position among them, within ±32,767 (Tiny3D's 16.16 fixed point; past it the float-to-integer conversion would trap): refused and logged once | `model_instances.c`, `model_scenery.c` |
+| Parts per scenery | the model's (no fixed table: sized to it, on the heap or in `ModelSceneryDef.memory`) | `model_scenery.c` |
 
-**Not in this stage:** instance tables, levels of detail and the engine's culling for models (T5a; a game culls parts itself with `model_draw_part_list()`, section 11); the sun's excess brightness carried through Tiny3D's exposure (section 7); shadows and colliders from models (T5b); skinned and animated models (Phase 5); **a texture cache shared by the two paths**: a sprite used by a CPU-path mesh and a Tiny3D model is loaded twice today (the engine's texture slots and Tiny3D's own cache, keyed by the path's hash). Sharing it would take a resolver hook in Tiny3D's `set_texture()` (Tiny3D has none at the pin: its `dynTextureCb` serves only Fast64's texture references) or loading the sprites into the module's own cache before recording and handing them to Tiny3D through the material's `texture` pointer, which `t3d_model_free()` would then free through Tiny3D's cache: a change to the ownership of both, for T5a or later.
+**Not in this stage:** a hierarchy over the parts (the scenery tests each part's sphere: 68 in the valley; whether a tree pays is not measured); the sun's excess brightness carried through Tiny3D's exposure (section 7); shadows and colliders from models (T5b); skinned and animated models (Phase 5); **a texture cache shared by the two paths**: a sprite used by a CPU-path mesh and a Tiny3D model is loaded twice today (the engine's texture slots and Tiny3D's own cache, keyed by the path's hash). Sharing it would take a resolver hook in Tiny3D's `set_texture()` (Tiny3D has none at the pin: its `dynTextureCb` serves only Fast64's texture references) or loading the sprites into the module's own cache before recording and handing them to Tiny3D through the material's `texture` pointer, which `t3d_model_free()` would then free through Tiny3D's cache: a change to the ownership of both, for a later stage.
 
-## 13. Costs
+## 16. Costs
 
 | Item | Cost | Source |
 |---|---|---|
 | The module's code and data | 8.9 KB of code (−Os) and 0.2 KB of data in the release build of the demo with every module function linked; T1's module was 3.3 KB. At −O2 it would be 12 KB: the module is compiled for size (cold code: a few calls per pass and model) | [link, T4] |
+| Scenery, instance tables, LOD chains | +11.6 KB of code and 80 bytes of data in that build; its static RAM stays 964.0 KB of the 1,024 KB budget (the valley's own part table, 4 KB of `.bss`, went to the heap, and the sections' alignment pads shrank); the Tiny3D example, which uses all three, 620.0 → 628.0 KB. A game links only what it calls (the module is an archive) | [link, T5a] (`tools/rom_budget.py` in CI) |
 | A build without Tiny3D | nothing: the module is not compiled; the viewer's model code is under `#if ENGINE_T3D` | [link, T4] |
 | Loading a model | its file, its blocks, its part table and its textures (section 3); 3.3 ms for the pane with its textures resident, 7.8 ms with both loaded [ares, T4] | |
 | `model_draw()` of one model | two matrix commands, the mode push and pop, one block run per part and per material change, the draw flags; about 116 µs for the viewer's pane with a rotation matrix [ares, T4, indicative]; not measured apart on the console: the valley's whole frame (10 to 50 parts in one `model_draw_part_list()`, with the culling, the HUD and the relic) takes 1.3 to 2.3 ms of CPU [console, T4] (a static Tiny3D object with T1's raw blocks: 4.4 µs [console, T2]) | |
-| A per-frame matrix | **`model_frame_matrices(n)` once for a loop of `n` objects** costs nothing that shows beside the matrix's own arithmetic (64 pillars 1.97 ms of CPU against 1.99 ms at T2). `model_frame_matrix()` called once per object costs the same where the linker keeps the module's ring code off the I-cache lines of libdragon's `rspq_block_run()` and of Tiny3D's matrix builder, and 3 to 8 µs more per call where it does not (64 pillars 2.27 to 2.46 ms in the build this was found in): the module's code is not pinned, so that figure moves with every link. Take a loop's matrices in one call, as `model_draw_objects()` does; T5a decides whether the module's per-object code is pinned | [console, T4] |
+| A per-frame matrix | **`model_frame_matrices(n)` once for a loop of `n` objects** costs nothing that shows beside the matrix's own arithmetic (64 pillars 1.97 ms of CPU against 1.99 ms at T2). `model_frame_matrix()` called once per object costs the same where the linker keeps the module's ring code off the I-cache lines of libdragon's `rspq_block_run()` and of Tiny3D's matrix builder, and 3 to 8 µs more per call where it does not (64 pillars 2.27 to 2.46 ms in the build this was found in): the module's code is not pinned, so that figure moves with every link. Take a loop's matrices in one call, as `model_draw_objects()` and the instance tables do; since T5a the module's per-object code is marked for a placed block (`model_hot.h`, the row below) | [console, T4] |
 | A scrolled material | two state commands per run of its parts | design |
 | Fog in a pass | one blender pass in the RDP mode; the fill's cost class "textured with fog", 1.81 ms per screen against 1.80 [console, T2] | |
 | Point lights | each lengthens the RSP's time per vertex (section 5) | [console, T2] |
 | A light per object | `model_light_set()` and one `model_light_reset()`: 11 to 14 µs per object [ares, L1, indicative]; the probe sample beside it about 85 µs per mover [ares, L1]: both **to be measured on the console** (the example's `PROBE` rows) | |
 | A translucent part | a blended fill: 2.39 ms per screen against 1.80 [console, T2]; through a scene object, a pass | |
+| The per-object code of sections 12 to 14 | placed in the module's block (`MODEL_HOT` / `MODEL_HOT_LOOP`, `model_hot.h`), 2,552 bytes at −Os in the debug build with all of it linked: `model_draw_batch` 616, `model_instances_pick` 576, `model_instances_place` 472, `model_scenery_pick` 472, `instances_draw_runs` 220, `model_lod_choose` 196. Each loop is in a file of its own, so a game links what it calls: the demo with Tiny3D (a scenery, no instance table) 668 bytes, the Tiny3D example (instance tables; its tour build adds a scenery) 2,080, Bench = T3D and the demo with every module function linked 2,552. `tools/hot_text.py` prints the room left behind the block (`model ... bytes spare`, debug builds): 4,076 bytes in the demo with Tiny3D, 1,688 in the example, 1,516 in Bench = T3D and 1,216 with every module function linked. The translucent path (its sort and its draw per instance) is not placed: few objects, each a blended fill | [link, T5a] |
+| A scenery's choice per frame | per object with levels a squared distance and its switch; per part a level compare and `camera_sphere_visible()`; to be measured on the console (the valley's whole frame, with the hand-written loop, was 1.3 to 2.3 ms of CPU [console, T4]) | |
+| An instance table per frame | per instance a sphere test, a level, a 64-byte copy into the ring when it moves; per group one draw (the materials once); to be measured on the console by Bench = T3D's group 128 (`make BENCH=1 BENCH_KIND=T3D T3D=1 BENCH_T3D_GROUPS=128`: 64 and 256 lanterns static, turning, with two levels, of four kinds ordered and in table order) | |
+| Ordering by kind | four kinds of 64 lanterns interleaved: 4 draws a frame ordered against 64 in table order (`stats.batches`); each draw runs every material's block, so in table order a texture is uploaded once per instance | [ares, T5a] |
+| Heap | a scenery: 26 bytes per part, 68 per part named as a level 1 (the bound on its objects with levels), 4 per translucent part, and a 64-byte matrix (the valley: 3,008 + 64 bytes; while it builds, 36 bytes per part more). An instance table: about 116 bytes per instance and 96 per kind, and 64 bytes of uncached memory per instance of the capacity once one is static | [code], [ares, T5a] |
 
-## 14. Troubleshooting
+## 17. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
@@ -331,6 +483,15 @@ The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the m
 | Every model scene object vanishes in a busy frame | `model_draw_objects()` takes their slots together and draws none when the frame has too few left (section 10): raise `MODEL_FRAME_MATRICES` |
 | A block of your own drawn after a model shows the model's colours | the prim, env and blend colours are not restored after a model (section 4): set the ones your combiner reads in the block |
 | An object's translucent parts look lit or fogged in an unlit or unfogged scene | its own pass takes the options of the frame's last pass begun before it (section 10): with two passes of different options, begin the one the objects should match last |
+| A scenery object's materials change level at different distances, or one shows twice | its parts are not named as one object: every part of an object, at every level, carries the object's name, the plainer ones with `_lod1` .. `_lod3` (section 12); the `SCENERY` row counts objects with levels |
+| A scenery's coarser level never shows | no `_lod1` (a `_lod2` after a gap is skipped: `SCENERY,...,skipped=`), or `lod` false, or the object's rule has no distance (`distance[0]` 0: the rule is skipped, the default ratio applies) |
+| A level flips back and forth at one distance | hysteresis 0 (`ModelSceneryDef.hysteresis`, `ModelInstancesDef.hysteresis`): the default 0.1 holds a level within ±10 % of its switch |
+| After a jump to another view the levels are the old view's | the choice keeps each level within the hysteresis: `model_scenery_reset_levels()` / `model_instances_reset_levels()` after a camera cut |
+| Some moving instances vanish in a busy frame (`stats.dropped`) | the frame's ring had fewer free slots than the table's moving instances: the ones past them in table order are left out (logged once, section 13): raise `MODEL_FRAME_MATRICES`, or make the ones that never move static |
+| A scenery object's plainer level is drawn beside its full one, always | its name is not `<name>_lod1` .. `_lod3` exactly: Blender added `.001` to a duplicate (`pines_0l_lod1.001`), or a character follows the digit (`foo_lod1x`), or the level is past 3 (`tree_lod4`). Such a part is an object of its own, drawn at every distance; `SCENERY,...,suspect=` counts them. Rename the object in Blender (`pines_0l_lod1`) and export again |
+| A rule names no object | its prefix is not the start of the object's name (rules compare the start, case and all), its `distance[0]` is 0, or its `prefix` is `NULL` (skipped); an earlier rule matched first (the first match wins; `""` matches every name) |
+| An instance does not draw | `model_instances_add()` returned −1 (full, or a kind not added: logged once); it is hidden; its matrix is out of range (logged once); its kind's model failed to load (`stats` count nothing for it) |
+| A static instance moved with `model_instances_set()` uses a ring slot | for `MODEL_RING_DEPTH` frames, until no queued frame reads its old matrix: by design |
 | `model_set_scroll` returns false | the log says why: no texture, a vertex effect, a clamped or non-power-of-two side |
 | An object turned by the same angles faces another way than on the CPU path | Tiny3D's `t3d_mat4fp_from_srt_euler()` turns in another order: use `model_matrix_srt()` |
 | More than 4 passes refused (`refused` in `model_stats()`) | scene objects with translucent parts each take a pass: fewer of them, or one pass of your own for them |
@@ -345,6 +506,10 @@ The ring's arithmetic, `model_ring.h`, is not included by `model.h`: it is the m
 | [src/model/model_file.c](../src/model/model_file.c) | models: load, free, draw, parts, scroll; the matrix builders |
 | [src/model/model_object.c](../src/model/model_object.c) | scene objects that draw a model |
 | [src/model/model_calc.h](../src/model/model_calc.h) | the pure arithmetic: options, boxes, the falloff, the scroll, the file header (host-tested, `tests/host/test_model_calc.c`) |
+| [src/model/model_scenery.h](../src/model/model_scenery.h), [model_scenery.c](../src/model/model_scenery.c) | scenery: one large model drawn by part (section 12) |
+| [src/model/model_instances.h](../src/model/model_instances.h), [model_instances.c](../src/model/model_instances.c) | instance tables and LOD chains (sections 13 and 14) |
+| [src/model/model_select.h](../src/model/model_select.h), [model_select.c](../src/model/model_select.c) | the selection arithmetic of both: names and levels, switches with hysteresis, the scenery's table, the instances' slots and the plan of their order (pure, host-tested, `tests/host/test_model_select.c`) |
+| [src/model/model_scenery_pick.c](../src/model/model_scenery_pick.c), [model_instances_pick.c](../src/model/model_instances_pick.c), [model_batch.c](../src/model/model_batch.c) | the placed per-object loops, each file linked only by a game that uses it: the scenery's choice; the instances' choice and placement (pure, host-tested); the batch draw of many copies |
 | [src/model/model_ring.c](../src/model/model_ring.c) | the ring's arithmetic (host-tested) |
 | [src/model/model_t3d.h](../src/model/model_t3d.h), [src/model/model_internal.h](../src/model/model_internal.h) | the one header that includes Tiny3D's; what the module's files share ([TINY3D_INTEGRATION.md](TINY3D_INTEGRATION.md#how-the-module-works-inside)) |
 | [src/scenes/valley_scene.c](../src/scenes/valley_scene.c) | a large model culled part by part, levels of detail, one part list a frame ([LARGE_SCENES.md](LARGE_SCENES.md)) |
