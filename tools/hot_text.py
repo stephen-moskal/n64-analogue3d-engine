@@ -204,6 +204,9 @@ MODEL_COLD_OK = {
     "__kernel_rem_pio2f", "fabsf",
     # the benchmark's immediate-mode pillars (Bench = T3D, one variant)
     "pillar_emit",
+    # a batch's material that scrolls, or is unshaded in a fogged pass: once
+    # per material change of a batch (model_draw_batch), not per copy
+    "batch_material_extra",
 }
 MODEL_MARKS = ("__engine_model_fixed_start", "__engine_model_fixed_end",
                "__engine_model_hot_start", "__engine_model_hot_end")
