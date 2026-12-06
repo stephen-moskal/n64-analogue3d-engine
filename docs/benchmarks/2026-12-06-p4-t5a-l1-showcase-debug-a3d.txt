@@ -1,0 +1,113 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03302,0x200,0x00200,1
+Sound bank: id 11: rom:/audio/bench/demo_opus.wav64 not in the ROM, silent
+Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing
+Audio initialized: 22050 Hz, 12 channels (8 SFX voices); fastest music 22050 Hz, SFX 22050 Hz
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_bottom,ok,32,32,32,32,13
+SHOW_LOAD,relic_cube,0,ok,tris=44,heap=3608,tex_heap=4464,block=2288,colours=0x0520-0x0e10,past_max=0
+SHOW_LOAD,pedestal,0,ok,tris=66,heap=4344,tex_heap=0,block=3024,colours=0x0520-0x10f0,past_max=0
+SHOW_LOAD,pedestal,1,ok,tris=32,heap=3880,tex_heap=0,block=1568,colours=0x0520-0x0b40,past_max=0
+SHOW_LOAD,column,0,ok,tris=36,heap=3944,tex_heap=0,block=2624,colours=0x0520-0x0f60,past_max=0
+SHOW_LOAD,column,1,ok,tris=32,heap=2888,tex_heap=0,block=2464,colours=0x0520-0x0ec0,past_max=0
+SHOW_LOAD,column,2,ok,tris=13,heap=3784,tex_heap=0,block=736,colours=0x0520-0x0800,past_max=0
+SHOW_LOAD,arch,0,ok,tris=56,heap=5384,tex_heap=0,block=4064,colours=0x0520-0x1500,past_max=992
+SHOW_LOAD,torch,0,ok,tris=26,heap=0,tex_heap=0,block=1216,colours=0x0800-0x0cc0,past_max=0
+SHOW_LOAD,torch,1,ok,tris=16,heap=3272,tex_heap=0,block=832,colours=0x0520-0x0860,past_max=0
+SHOW_LOAD,barrel,0,ok,tris=60,heap=2152,tex_heap=0,block=2128,colours=0x0520-0x0d70,past_max=0
+SHOW_LOAD,barrel,1,ok,tris=32,heap=3448,tex_heap=0,block=1376,colours=0x0520-0x0a80,past_max=0
+SHOW_LOAD,barrel,2,ok,tris=16,heap=0,tex_heap=0,block=960,colours=0x0a80-0x0e40,past_max=0
+Loaded texture slot 14: rom:/crate.sprite (32x32 FMT_RGBA16)
+SHOW_TEX,crate,ok,32,32,32,32,14
+SHOW_LOAD,crate,0,ok,tris=12,heap=3656,tex_heap=2248,block=1200,colours=0x0520-0x09d0,past_max=0
+SHOW_LOAD,boulder,0,ok,tris=60,heap=2520,tex_heap=0,block=1504,colours=0x0520-0x0b00,past_max=0
+SHOW_LOAD,boulder,1,ok,tris=30,heap=0,tex_heap=0,block=848,colours=0x0b00-0x0e50,past_max=0
+SHOW_LOAD,boulder,2,ok,tris=14,heap=3672,tex_heap=0,block=496,colours=0x0520-0x0710,past_max=0
+SHOW_LOAD,pine,0,ok,tris=26,heap=0,tex_heap=0,block=1264,colours=0x0710-0x0c00,past_max=0
+SHOW_LOAD,pine,1,ok,tris=14,heap=0,tex_heap=0,block=784,colours=0x0c00-0x0f10,past_max=0
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+Loaded texture slot 0: rom:/flame16.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/flame16.anim: slot 0, 64x32, whole in TMEM
+SHOW_META,build=debug,date=Dec  6 2026 03:35:44,views=10,settle=60,measure=240,boot=1
+SHOW_HDR,index,name,frames,fps,cpu_avg_ms,cpu_max_ms,tris,mesh_draws,point_lights,particles,heap_kb
+SHOW_DETAIL_HDR,index,name,time,tint,flat,additive,mesh_tris,floor_tris,shadow_tris,particle_tris,culled_draws,l0,l1,l2,update_us,draw_us,objects_us,floor_us,shadows_us,sky_us,particle_us,hud_us,late,rdp_busy_ms
+SHOW_SETTLE,start,0.4 s after reset,measuring from 15 s
+SHOW_HEAP,init,enter=789008,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+Scene loaded: Showcase (0 objects)
+SCENE,switch,Showcase,cleanup_us=0,release_us=70,init_us=181770,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 03:35:26]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,61,16.72,2.80,0.33,12.93,0.10,4.79
+BOOT,1,60,16.67,2.60,0.37,13.09,0.09,8.13
+BOOT,2,61,16.65,2.48,0.38,13.16,0.09,8.65
+BOOT,3,60,16.67,2.52,0.39,13.15,0.09,8.72
+BOOT,4,61,16.66,2.52,0.38,13.15,0.09,8.74
+BOOT,5,61,16.67,2.50,0.38,13.17,0.09,8.72
+BOOT,6,61,16.66,2.57,0.38,13.10,0.09,8.72
+BOOT,7,61,16.60,4.56,0.33,11.16,0.08,7.93
+BOOT,8,61,16.67,6.44,0.27,9.18,0.07,5.22
+BOOT,9,61,16.67,6.45,0.26,9.16,0.07,4.63
+BOOT,10,61,16.67,6.48,0.27,9.14,0.07,4.54
+BOOT,11,60,16.67,6.43,0.27,9.18,0.07,4.53
+BOOT,12,60,16.67,6.41,0.27,9.20,0.07,4.53
+BOOT,13,61,16.67,6.50,0.26,9.12,0.07,4.53
+SHOW_SETTLE,done
+BOOT,14,60,16.67,6.37,0.33,9.17,0.07,4.52
+BOOT,15,61,16.68,6.34,0.36,9.19,0.07,4.53
+BOOT,16,60,16.67,6.35,0.37,9.16,0.07,4.54
+BOOT,17,61,16.66,6.36,0.36,9.14,0.07,4.53
+BOOT,18,60,16.67,6.34,0.37,9.17,0.07,4.53
+SHOW,0,hero,240,60.0,10.00,12.70,528,22.0,1,15.5,1056
+SHOW_DETAIL,0,hero,Day,0,0,0,275,200,22,31,0.0,5.0,7.0,6.0,369,9171,6246,1792,315,262,282,202,0,4.53
+SHOT,hero,320,240
+Wrote 320x240 pixels to [screenshot-261206020721.429823400.png]
+BOOT,19,56,17.86,6.09,1.57,9.46,0.07,4.53
+SHOW,1,hero_flat,240,60.0,10.48,13.19,527,22.0,1,14.9,1056
+SHOW_DETAIL,1,hero_flat,Day,0,1,0,275,200,22,30,0.0,5.0,7.0,6.0,370,9642,6719,1805,315,261,268,202,0,4.52
+SHOT,hero_flat,320,240
+Wrote 320x240 pixels to [screenshot-261206020726.512274900.png]
+SHOW,2,relic,240,60.0,8.12,11.16,391,22.0,1,15.1,1056
+SHOW_DETAIL,2,relic,Day,0,0,0,207,132,22,30,6.6,10.0,4.2,3.8,359,7394,4998,1267,317,276,282,189,0,5.29
+SHOT,relic,320,240
+Wrote 320x240 pixels to [screenshot-261206020731.598897600.png]
+SHOW,3,courtyard,240,60.0,9.56,12.35,515,22.0,1,15.0,1056
+SHOW_DETAIL,3,courtyard,Day,0,0,0,264,200,22,30,0.0,1.0,11.0,6.0,363,8705,5817,1853,316,180,277,197,0,4.14
+SHOT,courtyard,320,240
+Wrote 320x240 pixels to [screenshot-261206020736.679118100.png]
+SHOW,4,lod_tint,240,60.0,9.30,12.08,500,22.0,1,15.1,1056
+SHOW_DETAIL,4,lod_tint,Day,1,0,0,248,200,22,30,0.0,0.0,11.0,7.0,364,8440,5480,1855,315,251,274,198,0,3.31
+SHOT,lod_tint,320,240
+Wrote 320x240 pixels to [screenshot-261206020741.766053400.png]
+SHOW,5,gate_sunset,240,60.0,10.96,13.68,542,22.0,3,26.8,1056
+SHOW_DETAIL,5,gate_sunset,Sunset,0,0,0,267,200,22,53,0.0,3.0,10.0,5.0,453,10072,6485,2000,328,303,667,209,0,6.98
+SHOT,gate_sunset,320,240
+Wrote 320x240 pixels to [screenshot-261206020746.846781600.png]
+SHOW,6,torches_dusk,240,60.0,10.19,13.03,478,22.0,4,37.8,1056
+SHOW_DETAIL,6,torches_dusk,Dusk,0,0,0,228,166,9,75,5.0,5.0,10.0,3.0,490,9219,5815,1783,235,285,816,207,0,6.14
+SHOT,torches_dusk,320,240
+Wrote 320x240 pixels to [screenshot-261206020751.929976600.png]
+SHOW,7,relic_night,240,60.0,10.07,13.02,461,22.0,4,38.2,1056
+SHOW_DETAIL,7,relic_night,Night,0,0,0,212,151,22,76,6.3,9.0,4.0,5.0,485,9294,5908,1662,333,279,827,205,0,6.77
+SHOT,relic_night,320,240
+Wrote 320x240 pixels to [screenshot-261206020757.014307400.png]
+SHOW,8,night_wide,240,60.0,11.13,13.78,557,22.0,4,36.9,1056
+SHOW_DETAIL,8,night_wide,Night,0,0,0,262,200,22,73,0.0,1.0,11.0,6.0,486,10116,6500,2114,322,78,820,204,0,6.06
+SHOT,night_wide,320,240
+Wrote 320x240 pixels to [screenshot-261206020802.100228000.png]
+SHOW,9,relic_additive,240,60.0,10.06,12.90,457,22.0,4,36.8,1056
+SHOW_DETAIL,9,relic_additive,Night,0,0,1,210,151,22,73,6.3,8.0,5.0,5.0,481,9236,5841,1665,332,280,834,203,0,6.69
+SHOT,relic_additive,320,240
+Wrote 320x240 pixels to [screenshot-261206020807.184053000.png]
+SHOW,END,10

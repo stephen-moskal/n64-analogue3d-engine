@@ -412,11 +412,11 @@ What it gives, at the example's three places (its tour stops the movers at each,
 
 | Place | Probes on | Probes off (one plain dusk light) |
 |---|---|---|
-| The lamp's pool | ![The figure and the orb lit warm by the lamp behind them](images/l1-court-lamp-probes-ares.png) | ![The same two lit blue-grey and dull red](images/l1-court-lamp-plain-ares.png) |
-| The roofed corner | ![The figure and the orb dim and blue in the dark alcove](images/l1-court-corner-probes-ares.png) | ![The same two as bright as anywhere else, standing out of the dark alcove](images/l1-court-corner-plain-ares.png) |
-| The open court in the low sun | ![The figure and the orb lit from the sun's side, warm, with a blue ambient](images/l1-court-open-probes-ares.png) | ![The same two lit by the plain light](images/l1-court-open-plain-ares.png) |
+| The lamp's pool | ![The figure and the orb lit warm by the lamp behind them](images/l1-court-lamp-probes-a3d.png) | ![The same two lit blue-grey and dull red](images/l1-court-lamp-plain-a3d.png) |
+| The roofed corner | ![The figure and the orb dim and blue in the dark alcove](images/l1-court-corner-probes-a3d.png) | ![The same two as bright as anywhere else, standing out of the dark alcove](images/l1-court-corner-plain-a3d.png) |
+| The open court in the low sun | ![The figure and the orb lit from the sun's side, warm, with a blue ambient](images/l1-court-open-probes-a3d.png) | ![The same two lit by the plain light](images/l1-court-open-plain-a3d.png) |
 
-*The example's tour in ares (`make GAME=examples/lighting TOUR=1`; `LIGHTING_PLACE` rows give each sample) [ares, L1]. The figure's light, as `light_probe_describe()` writes it: at the lamp `amb 82 67 71 key 216 141 101` from above and behind, in the corner `amb 36 39 56 key 30 36 56` (what little light there is comes from the alcove's open side and from above), in the open `amb 44 47 67 key 174 130 124` from the sun's side; off, everywhere `amb 77 84 122 key 153 102 71`.*
+*The example's tour on the console (`make GAME=examples/lighting TOUR=1`; `LIGHTING_PLACE` rows give each sample; the same values as in ares) [console, L1]. The figure's light, as `light_probe_describe()` writes it: at the lamp `amb 82 67 71 key 216 141 101` from above and behind, in the corner `amb 36 39 56 key 30 36 56` (what little light there is comes from the alcove's open side and from above), in the open `amb 44 47 67 key 174 130 124` from the sun's side; off, everywhere `amb 77 84 122 key 153 102 71`.*
 
 ### Tiny3D: a light per object
 
@@ -438,9 +438,9 @@ The CPU path lights everything of a frame with the frame's copy of `scene->light
 - **The probes on screen**: `light_probe_view_draw(&set, scene_view_camera(), stride)` in `on_post_draw`, before the HUD: each probe a small square, its left half the ambient, its right half the ambient plus the key, and a dot of the key's colour toward where the key comes from; every `stride`-th probe per axis. Three fill rectangles per probe: a tuning view (the example's B button), not one to measure with. **It holds memory until the next scene switch**: each frame queue keeps its largest frame ([ENGINE.md](ENGINE.md)), so the view's commands stay in every queue it grew (114 bytes of heap per probe drawn in ares, all queues together: 49,184 bytes for the example's 432) until `engine_frame_queue_release()` at the next scene switch. `LIGHT_PROBE_VIEW_SIZE` (4 pixels) and the dot's reach are `#ifndef` defines in its header.
 - **What it costs**: the example's tour (`make GAME=examples/lighting TOUR=1`) writes `PROBE` rows for 1, 8 and 32 walking figures, each lit three ways: `mode=pass` (no light of their own), `plain` (one constant light through `model_light_set()`) and `probes` (each its own sample): `cpu_ms`, `span_ms`, `sample_us` and `draw_us` per frame and per figure.
 
-![The lighting example in ares: the courtyard at dusk with the probes drawn as small squares over it, warm near the lamp, dark blue in the roofed corner](images/l1-probes-ares.png)
+![The lighting example on the console: the courtyard at dusk with the probes drawn as small squares over it, warm near the lamp, dark blue in the roofed corner](images/l1-probes-a3d.png)
 
-*The example's probes drawn over the courtyard (its B button) [ares, L1].*
+*The example's probes drawn over the courtyard (its B button) [console, L1].*
 
 ### Memory and cost
 
@@ -453,13 +453,13 @@ The CPU path lights everything of a frame with the frame's copy of `scene->light
 
 | What | Cost |
 |---|---|
-| A sample, grid, with its smoothing | eight probes read and blended, two square roots and two divisions, no allocation: **to be measured on the console** (`PROBE` rows, `sample_per_figure_us`). In ares 77–86 µs per figure with 8 and 32 figures over three runs (114–137 µs for a single one, its code cold) [ares, L1, indicative: ares's CPU timing is not the console's] |
+| A sample, grid, with its smoothing | eight probes read and blended, two square roots and two divisions, no allocation: **44 µs per mover on the console** (`PROBE` rows: `sample_per_figure_us` 50 to 52 µs with 8 and 32 figures, against 6 to 7 µs for the same loop without sampling; 78 µs for a single figure, its code cold) [console, L1]. In ares 77–86 µs per figure with 8 and 32 figures over three runs (114–137 µs for a single one, its code cold) [ares, L1, indicative: ares's CPU timing is not the console's] |
 | A sample, points | every point's distance, then every point within the reach blended (one division each): grows with the count and with the reach |
-| `model_light_set()` and the reset | two or three Tiny3D commands and a matrix-vector product: **to be measured on the console** (`draw_per_figure_us` of `plain` against `pass`). In ares 11–14 µs per figure (a figure drawn with its own light 22.6–28.1 µs, without 11.9–14.4) [ares, L1, indicative] |
+| `model_light_set()` and the reset | two or three Tiny3D commands and a matrix-vector product: **7 to 8 µs per object on the console** (`draw_per_figure_us` 18.3 to 19.5 µs with a light of its own against 11.3 to 11.4 µs without, 8 and 32 figures) [console, L1]. In ares 11–14 µs per figure (a figure drawn with its own light 22.6–28.1 µs, without 11.9–14.4) [ares, L1, indicative] |
 | The CPU path's light from a sample | one sample a frame; the frame's lighting is as before |
-| The probe view (`light_probe_view_draw()`, 432 probes) | about 10 ms of CPU a frame in ares, and 49,184 bytes of heap held in the frame queues until the next scene switch (114 bytes per probe) [ares, L1]: a tuning view |
+| The probe view (`light_probe_view_draw()`, 432 probes) | about 10 ms of CPU a frame in ares, and 49,184 bytes of heap held in the frame queues until the next scene switch (114 bytes per probe; the same on the console) [ares and console, L1]: a tuning view |
 
-Against the frame (13.3 ms of CPU at 60 FPS by the engine's 80 % rule, 26.7 ms at 30 FPS): in ares the example's 32 figures each sampled and lit took 6.65–6.98 ms of CPU against 3.96–4.08 ms drawn without a light of their own, 2.48–2.73 ms of it the samples; the same 32 figures (6,784 triangles beside the courtyard's 2,338) kept the RSP busy for 26.5 ms a frame whatever their light (37 FPS in ares) [ares, L1]: a crowd that size is a matter of the triangles, not of the probes. If the console confirms the sample's cost, sample every other frame (the smoothing hides it) or keep a far mover's last sample.
+Against the frame (13.3 ms of CPU at 60 FPS by the engine's 80 % rule, 26.7 ms at 30 FPS), on the console: 8 figures each sampled and lit cost 0.50 ms of CPU more than the same figures drawn with the pass's light (2.68 against 2.18 ms), 32 figures 1.79 ms more (4.65 against 2.86 ms): 4 % and 13 % of the 60 FPS budget, half that of the 30 FPS one. The 32 figures themselves (6,784 triangles beside the courtyard's 2,338) hold the frame at 54 FPS by their RSP span of 18.4 ms, whatever their light [console, L1]. In ares the example's 32 figures each sampled and lit took 6.65–6.98 ms of CPU against 3.96–4.08 ms drawn without a light of their own, 2.48–2.73 ms of it the samples; the same 32 figures (6,784 triangles beside the courtyard's 2,338) kept the RSP busy for 26.5 ms a frame whatever their light (37 FPS in ares) [ares, L1]: a crowd that size is a matter of the triangles, not of the probes. Where 44 µs a mover is too much, sample every other frame (the smoothing hides it) or keep a far mover's last sample.
 
 ### Limits
 
@@ -909,6 +909,6 @@ Measured on the Analogue 3D (3Dos 1.7.0, Unleashed+ overclock), debug ROMs, CPU 
 | Colour grade, scene fade | 1.62 and 1.68 ms of RDP per frame they are drawn; a few µs of CPU | "Phase 3 · S9" |
 | Four animated point lights | 25.4 µs a frame | [BENCHMARKS.md](BENCHMARKS.md#phase-3--s10-mesh-lod-and-animated-point-lights-2026-12-02-debug-build-analogue-3d-3dos-170-unleashed), "Phase 3 · S10" |
 | Baked light | nothing per frame (the colours are the model's) | [Baking light](#baking-light) |
-| A light-probe sample, a Tiny3D object lit by it | to be measured on the console: `PROBE` rows of the lighting example's tour | [Light probes, Memory and cost](#memory-and-cost) |
+| A light-probe sample, a Tiny3D object lit by it | 44 µs per sampled mover, 7 to 8 µs per object lit [console, L1] | [Light probes, Memory and cost](#memory-and-cost) |
 
 The engine is CPU-bound in most scenes, so the RDP time of the grade and the shadows usually fits beside the CPU work; the floor (about 2 ms) and projected shadows of many-sided casters are the parts of this page that show in a frame's CPU budget.

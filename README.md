@@ -42,7 +42,7 @@ Scenery can carry its light in its vertex colours: `tools/blender_bake_light.py`
 
 | | |
 |---|---|
-| ![The lighting example in ares: a pale figure and a red orb beside a lamp post at dusk, lit warm pink and red by the probes in the lamp's pool](docs/images/l1-court-lamp-probes-ares.png) | ![The same place with the probes off: the figure blue-grey and the orb dull red, lit by one plain dusk light](docs/images/l1-court-lamp-plain-ares.png) |
+| ![The lighting example on the console: a pale figure and a red orb beside a lamp post at dusk, lit warm pink and red by the probes in the lamp's pool](docs/images/l1-court-lamp-probes-a3d.png) | ![The same place with the probes off: the figure blue-grey and the orb dull red, lit by one plain dusk light](docs/images/l1-court-lamp-plain-a3d.png) |
 | **Light probes on**: in the lamp's pool the figure (Tiny3D, its own sample) and the orb (CPU path, the frame's light from its sample) take the lamp's warm light | **Probes off**: the same two lit by one plain dusk light, as they would be anywhere in the courtyard |
 
 *Pictures from ares (`make GAME=examples/lighting TOUR=1`), to be replaced by the console's.*

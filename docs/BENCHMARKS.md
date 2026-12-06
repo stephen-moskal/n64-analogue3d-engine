@@ -2097,3 +2097,91 @@ Bench = T3D's mixed steps draw 32 Tiny3D pillars and 32 CPU-path boxes in 1, 4 a
 | Static RAM, the demo with Tiny3D | 964.0 KB | 972.0 KB (the tail's padding to the block's colour: up to 16 KB, 8 KB here) |
 | The block in Bench = T3D | none | 7.5 KB: 3.7 fixed + 3.8 marked, 3.0 KB of the cache left behind it before the pinned mode code it calls |
 | The block in the demo with Tiny3D | none | 6.3 KB: 3.7 fixed + 2.6 marked |
+
+## Phase 4 · T5a and L1: scenery, instance tables, light probes; the block with room (2026-12-06)
+
+Analogue 3D, 3Dos 1.7.0, Unleashed+ overclock; debug builds; one unattended chain of thirteen ROMs. The anchor is `main` at `82ff429` (the model block as first measured, the section above), built the same night. The tree under test is `wave/10` at `2d749b4`: T5a (scenery and instance tables), L1 (baked light and light probes), and the block's changes since its first sitting (Tiny3D's Euler builder and the fmath sines out of it, Tiny3D's light setters in it, the choosing loops on the fixed part's colours). Records: `docs/benchmarks/2026-12-06-p4-t5a-l1-*`.
+
+### The CPU path
+
+| Compared | Result |
+|---|---|
+| anchor → this tree, `BENCH_KIND="ALL AUDIO UI"`, 52 steps | 0 regressions. The UI steps are 1.1 to 3.2 % slower (7.32 → 7.53 ms at the most), the fill and particle steps +0.02 to 0.03 ms, the pillar, light, shadow, texture and audio steps within 0.9 % |
+| this tree's plain build → its build with Tiny3D | 0 regressions; the UI steps 1.8 to 2.6 % faster, every other step within 1.5 % |
+| the Showcase tour, ten views | 60.0 FPS in every view of both; CPU within 0.05 ms (8.12 to 11.13 ms) |
+| audio gaps, frames shown late | 0 in the three benchmark ROMs |
+
+The UI steps are the text-heavy ones: in the first sitting of the block they were 1 to 2 % faster than their anchor, here 1 to 3 % slower, and 2 % faster again with Tiny3D linked. That is the engine's unpinned text code moving with the link by ±3 % of these steps (0.1 to 0.2 ms), the band HARDWARE.md names for cold per-frame code. The fixed part shrank by 576 bytes in this tree, so every unpinned function moved again.
+
+### Bench = T3D with the module's matrix builders
+
+The pillar steps build their matrices with `model_matrix_srt()` / `model_matrix_st()` in this tree (Tiny3D's `t3d_mat4fp_from_srt_euler()` in the anchor), so the two columns are not one series: the difference is the builder.
+
+| Sun-lit turning pillars, CPU ms | 32 | 64 | 128 | 256 |
+|---|---|---|---|---|
+| the anchor (Tiny3D's builder, one call for the loop's matrices) | 1.73 | 2.13 | 3.04 | 4.75 |
+| this tree (the module's builder) | 1.63 | 1.93 | 2.63 | 3.93 |
+| this tree, one `model_frame_matrix()` per pillar (`BENCH_T3D_PERCALL=1`) | 1.66 | 1.98 | 2.74 | 4.15 |
+
+- **The module's builder is 3 µs per object cheaper than Tiny3D's** (256 pillars −0.82 ms): it converts the engine's matrix in place, without a copy.
+- **A matrix taken per object still costs under 1 µs more than one call for the loop** (256 pillars +0.22 ms), as in the first sitting.
+- The unlit step (17064) goes 1.97 → 1.79 ms; pillars that do not turn (2064: 1.63 → 1.65 ms), static matrices (1.46 ms) and the CPU path's 64 pillars in this ROM (14.74 ms) are unchanged. The mixed steps stay where the first sitting put them (8.11, 10.04 and 13.81 ms for 1, 4 and 16 passes).
+
+### Instance tables (`make BENCH=1 BENCH_KIND=T3D T3D=1 BENCH_T3D_GROUPS=128`)
+
+Lanterns of 72 triangles in a grid; the camera sees 64 of 64 and 207 of 256 (49 culled).
+
+| Step | In view | Batches | FPS | CPU ms | RDP ms |
+|---|---|---|---|---|---|
+| 64 static | 64 | 1 | 60.0 | 1.99 | 5.53 |
+| 256 static | 207 | 1 | 30.7 | 3.73 | 14.14 |
+| 64 turning | 64 | 1 | 60.0 | 3.06 | 5.65 |
+| 256 turning | 207 | 1 | 30.7 | 8.27 | 14.67 |
+| 64 with two levels | 64 (45 + 19) | 2 | 60.0 | 1.98 | 5.52 |
+| 256 with two levels | 207 (92 + 115) | 2 | 30.5 | 3.75 | 14.27 |
+| 64 of four kinds, grouped | 64 | 4 | 60.0 | 2.00 | 5.60 |
+| 256 of four kinds, grouped | 207 | 4 | 30.3 | 3.76 | 14.18 |
+| 64 of four kinds, table order | 64 | 64 | 52.9 | 3.28 | 6.43 |
+| 256 of four kinds, table order | 207 | 207 | 17.0 | 7.12 | 16.77 |
+
+- **A static instance in view costs about 12 µs of CPU** ((3.73 − 1.99) ms for 143 more in view, with the culled ones' tests): its sphere test, its level, and per part one matrix command and one block call.
+- **One that turns costs 17 to 22 µs more** (64: +1.07 ms; 207: +4.54 ms): the matrix built from its scale, angles and position, and its ring slot.
+- **Levels and kinds are free when grouped**: two levels or four kinds cost what one does (±0.03 ms).
+- **Table order is the expensive way**: one draw per instance runs every material's block again, so 64 instances cost 1.28 ms of CPU and 0.83 ms of RDP time more than grouped, and miss 60 FPS; 207 run at 17 FPS against 30.
+- **256 lanterns are 14,900 triangles**: at 30 FPS, held by the RSP and the RDP (14.1 ms busy), not by the table's 3.7 ms of CPU. That is a scene for the 30 FPS lock (26.7 ms by the 80 % rule); 64 of them (4,600 triangles) fit 60 FPS with 5.5 ms of RDP time.
+
+### The valley through the scenery, and the examples
+
+- **The valley** (`make T3D=1 VALLEY=1`): `SCENERY,parts=68,opaque=68,translucent=0,objects=9,ruled=9,unpaired=0,skipped=0,suspect=0,bytes=3008`; its eleven views hand Tiny3D the parts and triangles of T4's record, at 60.0 FPS with 0 late; CPU 1.28 to 2.30 ms (1.27 to 2.30 ms with the scene's own loop in the anchor's sitting), RSP span 5.33 to 11.98 ms, RDP 4.97 to 10.87 ms. Eighteen scene switches, the heap repeating from round 2 (1,146,672 bytes in the valley: 3,048 more than before, the scenery's table).
+- **The Tiny3D example's tour**: ten loads and frees `heap_delta=0`; the chain check `T3D_CHAIN,file=1,missing=0,hand=2,ratio_ok=1`; a full table of 48 instances refuses the 49th with its log line; grouped 3 batches against 33 in table order; the forced shortfall (`T3D_SHORT`: 144 moving instances, 122 slots left: 22 dropped, the groups kept, `ok=1`); `T3D_TABLE_FREE heap_delta=0`; both Reset Soaks `delta=0`; the validator 0 errors; 60.0 FPS and 2.75 ms of CPU at its end.
+- **The demo's tour**: the Dialog Soak `opens=60`, Reset Soak `delta=0`, the Menu Sweep `items=35,options=157`, the heap's peak 1,253,680 bytes.
+
+### Light probes (`make GAME=examples/lighting TOUR=1`)
+
+![The lighting example on the console: the figure and the orb warm in the lamp's pool](images/l1-court-lamp-probes-a3d.png)
+
+| Figures | Mode | FPS | CPU ms | RSP span ms | Sample per figure µs | Draw per figure µs |
+|---|---|---|---|---|---|---|
+| 1 | the pass's light | 60.0 | 2.06 | 7.28 | 8.0 | 23.1 |
+| 1 | probes | 60.0 | 2.19 | 7.29 | 77.7 | 42.2 |
+| 8 | the pass's light | 60.0 | 2.18 | 9.78 | 6.0 | 11.4 |
+| 8 | one plain light set per figure | 60.0 | 2.25 | 9.82 | 6.1 | 19.5 |
+| 8 | probes | 60.0 | 2.68 | 9.82 | 51.6 | 19.5 |
+| 32 | the pass's light | 54.0 | 2.86 | 18.36 | 7.0 | 11.3 |
+| 32 | one plain light set per figure | 53.2 | 3.06 | 18.57 | 6.9 | 18.3 |
+| 32 | probes | 53.2 | 4.65 | 18.55 | 50.5 | 18.5 |
+
+- **A probe sample costs 44 µs per mover** (50 to 52 µs against the same loop's 6 to 7 µs without sampling), with its smoothing; ares had said 85.
+- **A light per object costs 7 to 8 µs** (`model_light_set()` and the reset: 18.3 to 19.5 against 11.3 to 11.4 µs per figure drawn).
+- **Against the frame**: 8 probe-lit movers 0.50 ms of CPU (4 % of the 60 FPS budget), 32 movers 1.79 ms (13 %; 7 % of the 30 FPS budget). The 32 figures themselves are 6,784 triangles and hold the frame at 54 FPS by their RSP span, with or without probes.
+- The samples the HUD shows are those of the ares run (at the lamp `amb 82 67 71 key 216 141 101`, in the corner `amb 36 39 56 key 30 36 56`); the pictures show the figure warm at the lamp and dim and blue in the corner, and one flat dusk light with probes off.
+- 13 loads and frees `heap_delta=0`; a missing set falls back; Reset Soak `delta=8` then `delta=0` (the first soak's allocator settling, as in ares); the validator 0 errors; the probe view 113.9 bytes of frame queue per probe.
+
+### What the tree costs
+
+| Build | Static RAM | The model block |
+|---|---|---|
+| The plain demo | 868.0 KB | 3.1 KB fixed, nothing marked |
+| The demo with the whole module linked (the keep twin) | 980.0 KB | 9.1 KB: 3.1 fixed + 6.0 marked, 1,308 bytes of room; choosing loops 1.2 KB on the fixed part's colours |
+| `examples/t3d` | 644.0 KB | 8.5 KB, 1,912 bytes of room |
+| `examples/lighting` | 636.0 KB | 7.2 KB, 3,304 bytes of room |
