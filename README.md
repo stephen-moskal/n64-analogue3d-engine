@@ -4,7 +4,7 @@ A Nintendo 64 homebrew game engine built with [libdragon](https://github.com/Dra
 
 **Verified on real hardware.** Every stage of the [roadmap](docs/ROADMAP_v2.md) is measured on an Analogue 3D (through a SummerCart64) before it is committed ([BENCHMARKS.md](docs/BENCHMARKS.md)); the ares emulator is the development loop. Developed on Windows 11 and macOS.
 
-![The shrine valley from its gate at dusk, the scene the game boots into: stone lanterns either side of a dirt path that leads to stairs and a red gate, pines and green hillsides, the HUD showing 60 FPS](docs/images/valley-scene-gate.png)
+![The shrine valley from its gate at dusk, the scene the game boots into: stone lanterns either side of a dirt path that leads to stairs and a red gate, pines and green hillsides, the HUD showing 60 FPS](docs/images/e2-gate-a3d.png)
 
 The **shrine valley**, the scene the game boots into: a valley of 7,300 triangles made in Blender, drawn by Tiny3D on the RSP with the relic turning under the shrine's roof on the CPU path, at 60 FPS on the console (from the gate: 4,128 triangles, 2.3 ms of CPU). The demo builds with Tiny3D by default; `libdragon make T3D=0` builds it without, booting into the Showcase courtyard below.
 

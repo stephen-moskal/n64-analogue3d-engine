@@ -1,0 +1,797 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03202,0x200,0x00200,1
+Sound bank: id 11: rom:/audio/bench/demo_opus.wav64 not in the ROM, silent
+Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing
+Audio initialized: 22050 Hz, 12 channels (8 SFX voices); fastest music 22050 Hz, SFX 22050 Hz
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_pine,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_bark,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_paper,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_grass,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_roof,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_wood,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_dirt,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_stone,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_ridge,words=33,frozen=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1144408,heap_scene=355272,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms,parts,triangles,flames,shadows,fireflies,uploads,sky_us,shadow_us,flame_us,particle_us
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=0,release_us=70,init_us=156271,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 17:46:43]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,55,18.56,14.05,0.29,3.32,0.11,7.94
+BOOT,1,52,19.23,14.43,0.33,3.56,0.11,14.08
+BOOT,2,53,18.87,13.93,0.36,3.66,0.11,15.19
+BOOT,3,53,19.18,14.17,0.36,3.73,0.11,15.41
+BOOT,4,53,19.18,14.31,0.36,3.65,0.11,15.45
+BOOT,5,53,19.18,14.22,0.36,3.68,0.11,15.46
+BOOT,6,52,19.24,14.27,0.36,3.69,0.11,15.46
+BOOT,7,57,17.80,13.59,0.30,3.06,0.09,14.22
+BOOT,8,61,16.67,13.12,0.24,2.52,0.07,9.81
+BOOT,9,60,16.67,13.15,0.24,2.50,0.07,8.79
+BOOT,10,61,16.67,13.17,0.24,2.48,0.07,8.64
+BOOT,11,61,16.67,13.14,0.24,2.50,0.07,8.62
+BOOT,12,60,16.67,13.18,0.24,2.47,0.07,8.62
+BOOT,13,60,16.67,13.14,0.24,2.50,0.07,8.62
+BOOT,14,60,16.67,13.14,0.24,2.50,0.07,8.62
+BOOT,15,61,16.66,13.13,0.25,2.50,0.07,8.62
+BOOT,16,61,16.66,13.15,0.24,2.48,0.07,8.62
+BOOT,17,60,16.67,13.15,0.24,2.48,0.07,8.61
+BOOT,18,61,16.67,13.14,0.24,2.49,0.07,8.62
+VALLEY,0,mouth,60.0,0,3.20,6.10,10.38,10.54,8.61,51,3582,0,4,13,4,263,185,13,530
+SHOT,mouth,320,240
+Wrote 320x240 pixels to [screenshot-261206130542.152267700.png]
+BOOT,19,56,17.86,13.04,1.46,2.58,0.07,8.61
+VALLEY,1,gate,60.0,0,3.80,6.65,10.40,10.42,8.38,50,4128,4,8,15,5,264,310,590,590
+SHOT,gate,320,240
+Wrote 320x240 pixels to [screenshot-261206130547.218481700.png]
+VALLEY,2,lanterns,60.0,0,2.52,5.44,6.98,7.02,6.48,28,2761,2,2,23,2,262,131,403,491
+SHOT,lanterns,320,240
+Wrote 320x240 pixels to [screenshot-261206130552.268680700.png]
+VALLEY,3,stairs,60.0,0,3.21,5.98,9.23,9.25,7.79,42,4112,0,4,31,4,268,192,15,657
+SHOT,stairs,320,240
+Wrote 320x240 pixels to [screenshot-261206130557.318628400.png]
+VALLEY,4,terrace_back,60.0,0,2.89,5.99,7.84,8.01,6.50,29,2994,4,4,13,2,244,193,584,555
+SHOT,terrace_back,320,240
+Wrote 320x240 pixels to [screenshot-261206130602.369278800.png]
+VALLEY,5,pines,60.0,0,1.89,4.78,6.72,6.90,5.74,16,1800,0,0,27,1,278,35,16,368
+SHOT,pines,320,240
+Wrote 320x240 pixels to [screenshot-261206130607.418867300.png]
+VALLEY,6,shrine_ahead,60.0,0,3.28,6.25,7.99,8.36,7.53,21,1994,4,4,14,5,274,192,585,257
+SHOT,shrine_ahead,320,240
+Wrote 320x240 pixels to [screenshot-261206130612.469594700.png]
+VALLEY,7,relic,60.0,0,2.87,5.87,9.86,10.77,9.57,17,2058,0,1,14,4,265,384,16,260
+SHOT,relic,320,240
+Wrote 320x240 pixels to [screenshot-261206130617.519774000.png]
+VALLEY,8,overlook,60.0,0,2.58,5.71,12.26,12.47,11.10,49,3812,0,0,0,3,233,28,13,53
+SHOT,overlook,320,240
+Wrote 320x240 pixels to [screenshot-261206130622.585634500.png]
+VALLEY,9,ridges,60.0,0,1.59,4.47,6.47,6.74,6.25,11,1114,0,1,0,0,270,75,14,50
+SHOT,ridges,320,240
+Wrote 320x240 pixels to [screenshot-261206130627.636812900.png]
+VALLEY,10,hillside,60.0,0,1.84,4.70,5.66,5.71,5.22,14,1461,0,0,19,1,280,33,15,326
+SHOT,hillside,320,240
+Wrote 320x240 pixels to [screenshot-261206130632.686322700.png]
+VALLEY,11,eaves,60.0,0,3.46,6.40,8.91,8.94,8.18,20,2015,3,3,11,5,297,465,493,254
+SHOT,eaves,320,240
+Wrote 320x240 pixels to [screenshot-261206130637.736289200.png]
+VALLEY,12,fireflies,60.0,0,3.70,6.63,9.96,10.12,8.07,47,4087,4,4,14,5,257,193,594,534
+SHOT,fireflies,320,240
+Wrote 320x240 pixels to [screenshot-261206130642.786876600.png]
+VALLEY_WALK_HDR,step,x,y,eye_z
+VALLEY_WALK,25,0.000,-4.125,1.700
+VALLEY_WALK,50,0.000,-2.250,1.700
+VALLEY_WALK,75,0.000,-0.375,1.700
+VALLEY_WALK,100,0.000,1.500,1.700
+VALLEY_WALK,125,0.000,3.375,1.700
+VALLEY_WALK,150,0.000,5.250,1.700
+VALLEY_WALK,175,0.000,7.125,1.700
+VALLEY_WALK,200,0.000,9.000,1.700
+VALLEY_WALK,225,0.021,10.874,1.700
+VALLEY_WALK,250,0.623,12.633,1.700
+VALLEY_WALK,275,2.975,16.469,1.700
+VALLEY_WALK,300,5.357,20.282,1.684
+VALLEY_WALK,325,7.709,24.118,1.654
+VALLEY_WALK,350,10.062,27.955,1.676
+VALLEY_WALK,375,12.414,31.791,1.711
+VALLEY_WALK,400,14.766,33.019,1.755
+VALLEY_WALK,425,14.766,33.019,1.756
+VALLEY_WALK,450,14.766,33.019,1.756
+VALLEY_WALK,475,12.074,32.805,1.709
+VALLEY_WALK,500,7.588,32.449,1.732
+VALLEY_WALK,525,3.102,32.093,1.719
+VALLEY_WALK,550,2.944,31.737,1.772
+VALLEY_WALK,575,2.944,31.381,1.797
+VALLEY_WALK,600,2.944,31.025,1.787
+VALLEY_WALK,625,2.944,30.669,1.777
+VALLEY_WALK,650,2.944,30.313,1.767
+VALLEY_WALK,675,2.944,29.957,1.757
+VALLEY_WALK,700,2.944,29.601,1.747
+VALLEY_WALK,725,2.944,29.245,1.737
+VALLEY_WALK,750,2.944,28.889,1.727
+VALLEY_WALK,775,2.944,28.746,1.721
+VALLEY_WALK,800,2.944,28.746,1.721
+VALLEY_WALK,825,2.944,32.346,1.802
+VALLEY_WALK,850,2.944,32.886,1.837
+VALLEY_WALK,875,2.944,32.886,1.837
+VALLEY_WALK,900,2.944,32.886,1.837
+VALLEY_WALK,925,2.944,32.886,1.837
+VALLEY_WALK,950,2.944,32.886,1.837
+VALLEY_WALK,975,2.944,32.886,1.837
+VALLEY_WALK,1000,2.944,32.886,1.837
+VALLEY_WALK,1025,2.944,32.886,1.837
+VALLEY_WALK,1050,2.944,32.886,1.837
+VALLEY_WALK,1075,2.944,32.886,1.837
+VALLEY_WALK,1100,2.944,32.886,1.837
+VALLEY_WALK,1125,2.944,32.886,1.837
+VALLEY_WALK,1150,2.944,32.886,1.837
+VALLEY_WALK,1175,2.944,32.886,1.837
+VALLEY_WALK,1200,2.944,32.886,1.837
+VALLEY_WALK,1225,6.544,32.886,1.741
+VALLEY_WALK,1250,10.164,32.961,1.730
+VALLEY_WALK,1275,10.767,32.961,1.721
+VALLEY_WALK,1300,12.073,33.020,1.776
+VALLEY_WALK,1325,13.561,33.020,1.762
+VALLEY_WALK,1350,15.049,33.020,1.761
+VALLEY_WALK,1375,16.537,33.020,1.752
+VALLEY_WALK,1400,18.025,33.020,1.762
+VALLEY_WALK,1425,19.513,33.020,1.777
+VALLEY_WALK,1450,21.001,33.020,1.789
+VALLEY_WALK,1475,22.489,33.020,1.808
+VALLEY_WALK,1500,23.977,33.020,1.808
+VALLEY_WALK,1525,25.465,33.020,2.629
+VALLEY_WALK,1550,26.952,33.020,3.617
+VALLEY_WALK,1575,28.440,33.020,4.601
+VALLEY_WALK,1600,30.054,33.020,5.667
+VALLEY_WALK,1625,30.054,33.020,5.840
+VALLEY_WALK,1650,30.054,33.020,5.841
+VALLEY_WALK,1675,30.054,33.020,5.841
+VALLEY_WALK,1700,30.232,33.020,5.922
+VALLEY_WALK,1725,30.462,33.020,6.202
+VALLEY_WALK,1750,30.054,33.020,5.872
+VALLEY_WALK,1775,30.054,33.020,5.841
+VALLEY_WALK,1800,27.925,33.020,4.661
+VALLEY_WALK,1825,25.676,33.020,3.157
+VALLEY_WALK,1850,23.570,33.020,1.878
+VALLEY_WALK,1875,21.243,33.020,1.802
+VALLEY_WALK,1900,19.157,33.020,1.778
+VALLEY_WALK,1925,17.450,33.020,1.762
+VALLEY_WALK,1950,15.783,33.020,1.749
+VALLEY_WALK,1975,14.163,33.020,1.761
+VALLEY_WALK,2000,14.123,33.020,1.762
+VALLEY_WALK,2025,13.605,33.020,1.762
+VALLEY_WALK,2050,13.036,33.020,1.762
+VALLEY_WALK,2075,13.453,33.020,1.762
+VALLEY_WALK,2100,14.108,33.020,1.762
+VALLEY_WALK,2125,12.035,33.239,2.421
+VALLEY_WALK,2150,9.996,32.796,1.768
+VALLEY_WALK,2175,7.391,32.982,1.731
+VALLEY_WALK,2200,6.613,32.982,1.738
+VALLEY_WALK,2225,6.022,32.982,1.740
+VALLEY_WALK,2250,2.965,32.982,1.747
+VALLEY_WALK,2275,2.965,32.982,1.786
+VALLEY_WALK,2300,2.965,32.982,1.788
+VALLEY_WALK,2325,2.965,32.982,1.788
+VALLEY_WALK,2350,2.965,32.982,1.788
+VALLEY_WALK,2375,2.965,32.982,1.788
+VALLEY_WALK,2400,2.965,33.008,1.810
+VALLEY_WALK,2425,2.965,33.008,1.811
+VALLEY_WALK,2450,2.965,33.008,1.811
+VALLEY_WALK,2475,2.965,33.008,1.811
+VALLEY_WALK,2500,2.965,33.008,1.811
+VALLEY_WALK,2525,2.965,33.008,1.811
+VALLEY_WALK,2550,2.965,33.008,1.811
+VALLEY_WALK,2575,2.965,32.943,1.803
+VALLEY_WALK,2600,2.965,32.943,1.787
+VALLEY_WALK,2625,2.965,32.943,1.787
+VALLEY_WALK,2650,2.965,32.943,1.787
+VALLEY_WALK,2675,4.391,32.943,1.721
+VALLEY_WALK,2700,6.804,32.943,1.736
+VALLEY_WALK,2725,7.519,32.943,1.732
+VALLEY_WALK,2750,9.172,33.029,1.814
+VALLEY_WALK,2775,13.052,32.053,1.709
+VALLEY_WALK,2800,16.978,29.878,1.685
+VALLEY_WALK,2825,19.643,27.466,1.706
+VALLEY_WALK,2850,21.049,25.732,1.729
+VALLEY_WALK,2875,21.830,23.836,1.741
+VALLEY_WALK,2900,21.278,22.080,1.733
+VALLEY_WALK,2925,21.916,20.290,1.731
+VALLEY_WALK,2950,24.971,16.826,2.041
+VALLEY_WALK,2975,28.078,11.305,4.153
+VALLEY_WALK,3000,29.831,5.743,5.361
+VALLEY_WALK,3025,32.499,2.145,7.653
+VALLEY_WALK,3050,33.857,-2.124,9.031
+VALLEY_WALK,3075,35.637,-4.311,10.379
+VALLEY_WALK,3100,37.887,-5.712,12.287
+VALLEY_WALK,3125,40.142,-6.494,13.404
+VALLEY_WALK,3150,42.233,-6.383,14.253
+VALLEY_WALK,3175,44.268,-5.894,15.084
+VALLEY_WALK,3200,43.438,-12.186,14.936
+VALLEY_WALK,3225,41.037,-15.000,14.482
+VALLEY_WALK,3250,40.859,-15.000,14.121
+VALLEY_WALK,3275,42.777,-15.000,14.885
+VALLEY_WALK,3300,44.224,-15.000,15.551
+VALLEY_WALK,3325,44.889,-15.000,15.790
+VALLEY_WALK,3350,46.563,-15.000,16.413
+VALLEY_WALK,3375,47.000,-12.612,16.288
+VALLEY_WALK,3400,47.000,-9.087,16.293
+VALLEY_WALK,3425,47.000,-6.681,16.314
+VALLEY_WALK,3450,47.000,-6.028,16.322
+VALLEY_WALK,3475,47.000,-4.650,16.342
+VALLEY_WALK,3500,46.817,-2.023,16.292
+VALLEY_WALK,3525,47.000,0.466,16.400
+VALLEY_WALK,3550,47.000,1.873,16.403
+VALLEY_WALK,3575,47.000,3.887,16.388
+VALLEY_WALK,3600,47.000,6.648,16.388
+VALLEY_WALK,3625,47.000,7.697,16.388
+VALLEY_WALK,3650,47.000,8.058,16.388
+VALLEY_WALK,3675,47.000,7.811,16.388
+VALLEY_WALK,3700,47.000,7.672,16.388
+VALLEY_WALK,3725,47.000,8.446,16.388
+VALLEY_WALK,3750,46.999,10.509,16.355
+VALLEY_WALK,3775,46.628,12.562,16.179
+VALLEY_WALK,3800,46.206,14.609,15.947
+VALLEY_WALK,3825,46.316,16.697,15.936
+VALLEY_WALK,3850,47.000,16.725,16.204
+VALLEY_WALK,3875,47.000,15.910,16.216
+VALLEY_WALK,3900,47.000,15.770,16.216
+VALLEY_WALK,3925,47.000,16.563,16.216
+VALLEY_WALK,3950,47.000,18.278,16.231
+VALLEY_WALK,3975,46.898,22.293,16.214
+VALLEY_WALK,4000,47.000,26.515,16.281
+VALLEY_WALK,4025,47.000,28.420,16.255
+VALLEY_WALK,4050,47.000,25.832,16.278
+VALLEY_WALK,4075,47.000,20.894,16.273
+VALLEY_WALK,4100,47.000,19.805,16.248
+VALLEY_WALK,4125,47.000,18.093,16.237
+VALLEY_WALK,4150,46.865,16.226,16.176
+VALLEY_WALK,4175,46.615,14.368,16.097
+VALLEY_WALK,END,4195,46.367,12.889,16.033
+SHOT,walk_end,320,240
+Wrote 320x240 pixels to [screenshot-261206130654.520226600.png]
+VALLEY,END,13
+VALLEY_SWITCH,0,Valley,heap=1212072
+[debug] scene switch requested: Legacy
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+DEMO_LOD,boulder,0,ok,tris=60,heap=3384
+DEMO_LOD,boulder,1,ok,tris=30,heap=0
+DEMO_LOD,boulder,2,ok,tris=14,heap=3672
+DEMO_LOD,sphere,1,ok,tris=36,heap=0
+DEMO_LOD,sphere,2,ok,tris=16,heap=0
+Texture slot 8: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 8: rom:/gem_spin.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/gem_spin.anim: slot 8, 128x64, a frame at a time
+Texture slot 9: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 9: rom:/sparkle.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/sparkle.anim: slot 9, 128x64, a frame at a time
+Loaded texture slot 10: rom:/fx_water.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_water,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/fx_ripple.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ripple,ok,32,32,32,32,11
+Texture slot 12: FMT_CI4 with 4 mip levels, 736 bytes of TMEM
+Loaded texture slot 12: rom:/fx_ground.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ground,ok,32,32,32,32,12
+Scene loaded: Legacy (17 objects)
+SCENE,switch,Legacy,cleanup_us=1913,release_us=838,init_us=88363,tex_freed=8,tex_queued=0,tex_done=8,tex_early=0
+VALLEY_SWITCH,1,Legacy,heap=976480
+[debug] scene switch requested: Valley
+Scene unloaded: Legacy
+MESH_HEAP,blocks=13,bytes=17168,heap=27664,unpooled=40896,pages=8,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177272,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=2045,release_us=805,init_us=137981,tex_freed=21,tex_queued=0,tex_done=21,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.16,8.60,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.41,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=15
+VALLEY_SWITCH,2,Valley,heap=1236048
+[debug] scene switch requested: Showcase
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_bottom,ok,32,32,32,32,13
+SHOW_LOAD,relic_cube,0,ok,tris=44,heap=3608,tex_heap=4464,block=2288,colours=0x0520-0x0e10,past_max=0
+SHOW_LOAD,pedestal,0,ok,tris=66,heap=4344,tex_heap=0,block=3024,colours=0x0520-0x10f0,past_max=0
+SHOW_LOAD,pedestal,1,ok,tris=32,heap=3880,tex_heap=0,block=1568,colours=0x0520-0x0b40,past_max=0
+SHOW_LOAD,column,0,ok,tris=36,heap=3944,tex_heap=0,block=2624,colours=0x0520-0x0f60,past_max=0
+SHOW_LOAD,column,1,ok,tris=32,heap=2888,tex_heap=0,block=2464,colours=0x0520-0x0ec0,past_max=0
+SHOW_LOAD,column,2,ok,tris=13,heap=3784,tex_heap=0,block=736,colours=0x0520-0x0800,past_max=0
+SHOW_LOAD,arch,0,ok,tris=56,heap=5384,tex_heap=0,block=4064,colours=0x0520-0x1500,past_max=992
+SHOW_LOAD,torch,0,ok,tris=26,heap=0,tex_heap=0,block=1216,colours=0x0800-0x0cc0,past_max=0
+SHOW_LOAD,torch,1,ok,tris=16,heap=3272,tex_heap=0,block=832,colours=0x0520-0x0860,past_max=0
+SHOW_LOAD,barrel,0,ok,tris=60,heap=2152,tex_heap=0,block=2128,colours=0x0520-0x0d70,past_max=0
+SHOW_LOAD,barrel,1,ok,tris=32,heap=3448,tex_heap=0,block=1376,colours=0x0520-0x0a80,past_max=0
+SHOW_LOAD,barrel,2,ok,tris=16,heap=0,tex_heap=0,block=960,colours=0x0a80-0x0e40,past_max=0
+Loaded texture slot 14: rom:/crate.sprite (32x32 FMT_RGBA16)
+SHOW_TEX,crate,ok,32,32,32,32,14
+SHOW_LOAD,crate,0,ok,tris=12,heap=3656,tex_heap=2248,block=1200,colours=0x0520-0x09d0,past_max=0
+SHOW_LOAD,boulder,0,ok,tris=60,heap=2520,tex_heap=0,block=1504,colours=0x0520-0x0b00,past_max=0
+SHOW_LOAD,boulder,1,ok,tris=30,heap=0,tex_heap=0,block=848,colours=0x0b00-0x0e50,past_max=0
+SHOW_LOAD,boulder,2,ok,tris=14,heap=3672,tex_heap=0,block=496,colours=0x0520-0x0710,past_max=0
+SHOW_LOAD,pine,0,ok,tris=26,heap=0,tex_heap=0,block=1264,colours=0x0710-0x0c00,past_max=0
+SHOW_LOAD,pine,1,ok,tris=14,heap=0,tex_heap=0,block=784,colours=0x0c00-0x0f10,past_max=0
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+Loaded texture slot 0: rom:/flame16.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/flame16.anim: slot 0, 64x32, whole in TMEM
+SHOW_HEAP,init,enter=822992,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+Scene loaded: Showcase (0 objects)
+SCENE,switch,Showcase,cleanup_us=1920,release_us=845,init_us=165512,tex_freed=29,tex_queued=0,tex_done=29,tex_early=0
+VALLEY_SWITCH,3,Showcase,heap=1147912
+[debug] scene switch requested: Valley
+SHOW_HEAP,cleanup,before=1147912,after=986520,enter=822992
+Scene unloaded: Showcase
+MESH_HEAP,blocks=18,bytes=29376,heap=46432,unpooled=58864,pages=13,big=3,past_hi=2032,past_max=992,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177272,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=5215,release_us=79,init_us=137997,tex_freed=37,tex_queued=0,tex_done=37,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.21,8.62,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.41,8.69,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_SWITCH,4,Valley,heap=1236048
+[debug] scene switch requested: Viewer
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+VIEWER_LIST,29,0,rom:/meshes
+VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading
+VIEWER_MODEL_LIST,2,0,rom:/models
+VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,file_bytes,min_x,max_x,min_y,max_y,min_z,max_z
+VIEWER,0,builtin:pillar,builtin,50,32,10,0,-1,-1,0,10,0,1,0,2336,0x0520,0x0e40,0,0,0,-0.0000,0.0000,-0.0000,1.4142,0,F
+Scene loaded: Viewer (0 objects)
+SCENE,switch,Viewer,cleanup_us=2025,release_us=900,init_us=28612,tex_freed=45,tex_queued=0,tex_done=45,tex_early=0
+VALLEY_SWITCH,5,Viewer,heap=998112
+[debug] scene switch requested: Valley
+VIEWER_DRAW,0,builtin:pillar,279,244,material
+Scene unloaded: Viewer
+MESH_HEAP,blocks=5,bytes=8688,heap=13936,unpooled=16448,pages=4,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177336,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3021,release_us=322,init_us=137919,tex_freed=51,tex_queued=0,tex_done=51,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.11,8.55,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.41,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_SWITCH,6,Valley,heap=1236112
+[debug] scene switch requested: Legacy
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+DEMO_LOD,boulder,0,ok,tris=60,heap=3384
+DEMO_LOD,boulder,1,ok,tris=30,heap=0
+DEMO_LOD,boulder,2,ok,tris=14,heap=3672
+DEMO_LOD,sphere,1,ok,tris=36,heap=0
+DEMO_LOD,sphere,2,ok,tris=16,heap=0
+Texture slot 8: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 8: rom:/gem_spin.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/gem_spin.anim: slot 8, 128x64, a frame at a time
+Texture slot 9: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 9: rom:/sparkle.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/sparkle.anim: slot 9, 128x64, a frame at a time
+Loaded texture slot 10: rom:/fx_water.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_water,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/fx_ripple.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ripple,ok,32,32,32,32,11
+Texture slot 12: FMT_CI4 with 4 mip levels, 736 bytes of TMEM
+Loaded texture slot 12: rom:/fx_ground.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ground,ok,32,32,32,32,12
+Scene loaded: Legacy (17 objects)
+SCENE,switch,Legacy,cleanup_us=1876,release_us=874,init_us=88217,tex_freed=59,tex_queued=0,tex_done=59,tex_early=0
+VALLEY_SWITCH,7,Legacy,heap=943776
+[debug] scene switch requested: Valley
+Scene unloaded: Legacy
+MESH_HEAP,blocks=13,bytes=17168,heap=27664,unpooled=40896,pages=8,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177336,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=2004,release_us=798,init_us=138184,tex_freed=72,tex_queued=0,tex_done=72,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.13,8.57,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.41,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_SWITCH,8,Valley,heap=1236112
+[debug] scene switch requested: Showcase
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_bottom,ok,32,32,32,32,13
+SHOW_LOAD,relic_cube,0,ok,tris=44,heap=3608,tex_heap=4464,block=2288,colours=0x0520-0x0e10,past_max=0
+SHOW_LOAD,pedestal,0,ok,tris=66,heap=4344,tex_heap=0,block=3024,colours=0x0520-0x10f0,past_max=0
+SHOW_LOAD,pedestal,1,ok,tris=32,heap=3880,tex_heap=0,block=1568,colours=0x0520-0x0b40,past_max=0
+SHOW_LOAD,column,0,ok,tris=36,heap=3944,tex_heap=0,block=2624,colours=0x0520-0x0f60,past_max=0
+SHOW_LOAD,column,1,ok,tris=32,heap=2888,tex_heap=0,block=2464,colours=0x0520-0x0ec0,past_max=0
+SHOW_LOAD,column,2,ok,tris=13,heap=3784,tex_heap=0,block=736,colours=0x0520-0x0800,past_max=0
+SHOW_LOAD,arch,0,ok,tris=56,heap=5384,tex_heap=0,block=4064,colours=0x0520-0x1500,past_max=992
+SHOW_LOAD,torch,0,ok,tris=26,heap=0,tex_heap=0,block=1216,colours=0x0800-0x0cc0,past_max=0
+SHOW_LOAD,torch,1,ok,tris=16,heap=3272,tex_heap=0,block=832,colours=0x0520-0x0860,past_max=0
+SHOW_LOAD,barrel,0,ok,tris=60,heap=2152,tex_heap=0,block=2128,colours=0x0520-0x0d70,past_max=0
+SHOW_LOAD,barrel,1,ok,tris=32,heap=3448,tex_heap=0,block=1376,colours=0x0520-0x0a80,past_max=0
+SHOW_LOAD,barrel,2,ok,tris=16,heap=0,tex_heap=0,block=960,colours=0x0a80-0x0e40,past_max=0
+Loaded texture slot 14: rom:/crate.sprite (32x32 FMT_RGBA16)
+SHOW_TEX,crate,ok,32,32,32,32,14
+SHOW_LOAD,crate,0,ok,tris=12,heap=3656,tex_heap=2248,block=1200,colours=0x0520-0x09d0,past_max=0
+SHOW_LOAD,boulder,0,ok,tris=60,heap=2520,tex_heap=0,block=1504,colours=0x0520-0x0b00,past_max=0
+SHOW_LOAD,boulder,1,ok,tris=30,heap=0,tex_heap=0,block=848,colours=0x0b00-0x0e50,past_max=0
+SHOW_LOAD,boulder,2,ok,tris=14,heap=3672,tex_heap=0,block=496,colours=0x0520-0x0710,past_max=0
+SHOW_LOAD,pine,0,ok,tris=26,heap=0,tex_heap=0,block=1264,colours=0x0710-0x0c00,past_max=0
+SHOW_LOAD,pine,1,ok,tris=14,heap=0,tex_heap=0,block=784,colours=0x0c00-0x0f10,past_max=0
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+Loaded texture slot 0: rom:/flame16.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/flame16.anim: slot 0, 64x32, whole in TMEM
+SHOW_HEAP,init,enter=823056,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+Scene loaded: Showcase (0 objects)
+SCENE,switch,Showcase,cleanup_us=1918,release_us=851,init_us=165442,tex_freed=80,tex_queued=0,tex_done=80,tex_early=0
+VALLEY_SWITCH,9,Showcase,heap=1147976
+[debug] scene switch requested: Valley
+SHOW_HEAP,cleanup,before=1147976,after=986584,enter=823056
+Scene unloaded: Showcase
+MESH_HEAP,blocks=18,bytes=29376,heap=46432,unpooled=58864,pages=13,big=3,past_hi=2032,past_max=992,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177336,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3721,release_us=77,init_us=138346,tex_freed=88,tex_queued=0,tex_done=88,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.19,8.60,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.41,8.68,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=11
+VALLEY_SWITCH,10,Valley,heap=1236112
+[debug] scene switch requested: Viewer
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+VIEWER_LIST,29,0,rom:/meshes
+VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading
+VIEWER_MODEL_LIST,2,0,rom:/models
+VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,file_bytes,min_x,max_x,min_y,max_y,min_z,max_z
+VIEWER,0,builtin:pillar,builtin,50,32,10,0,-1,-1,0,10,0,1,0,2336,0x0520,0x0e40,0,0,0,-0.0000,0.0000,-0.0000,1.4142,0,F
+Scene loaded: Viewer (0 objects)
+SCENE,switch,Viewer,cleanup_us=1934,release_us=841,init_us=28664,tex_freed=96,tex_queued=0,tex_done=96,tex_early=0
+VALLEY_SWITCH,11,Viewer,heap=998112
+[debug] scene switch requested: Valley
+VIEWER_DRAW,0,builtin:pillar,279,244,material
+Scene unloaded: Viewer
+MESH_HEAP,blocks=5,bytes=8688,heap=13936,unpooled=16448,pages=4,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177336,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3071,release_us=330,init_us=138240,tex_freed=102,tex_queued=0,tex_done=102,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.14,8.58,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.40,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=15
+VALLEY_SWITCH,12,Valley,heap=1236112
+[debug] scene switch requested: Legacy
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+DEMO_LOD,boulder,0,ok,tris=60,heap=3384
+DEMO_LOD,boulder,1,ok,tris=30,heap=0
+DEMO_LOD,boulder,2,ok,tris=14,heap=3672
+DEMO_LOD,sphere,1,ok,tris=36,heap=0
+DEMO_LOD,sphere,2,ok,tris=16,heap=0
+Texture slot 8: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 8: rom:/gem_spin.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/gem_spin.anim: slot 8, 128x64, a frame at a time
+Texture slot 9: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 9: rom:/sparkle.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/sparkle.anim: slot 9, 128x64, a frame at a time
+Loaded texture slot 10: rom:/fx_water.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_water,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/fx_ripple.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ripple,ok,32,32,32,32,11
+Texture slot 12: FMT_CI4 with 4 mip levels, 736 bytes of TMEM
+Loaded texture slot 12: rom:/fx_ground.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ground,ok,32,32,32,32,12
+Scene loaded: Legacy (17 objects)
+SCENE,switch,Legacy,cleanup_us=1933,release_us=849,init_us=88255,tex_freed=110,tex_queued=0,tex_done=110,tex_early=0
+VALLEY_SWITCH,13,Legacy,heap=943776
+[debug] scene switch requested: Valley
+Scene unloaded: Legacy
+MESH_HEAP,blocks=13,bytes=17168,heap=27664,unpooled=40896,pages=8,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177336,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=1991,release_us=799,init_us=137968,tex_freed=123,tex_queued=0,tex_done=123,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.13,8.57,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.38,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=12
+VALLEY_SWITCH,14,Valley,heap=1236112
+[debug] scene switch requested: Showcase
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_bottom,ok,32,32,32,32,13
+SHOW_LOAD,relic_cube,0,ok,tris=44,heap=3608,tex_heap=4464,block=2288,colours=0x0520-0x0e10,past_max=0
+SHOW_LOAD,pedestal,0,ok,tris=66,heap=4344,tex_heap=0,block=3024,colours=0x0520-0x10f0,past_max=0
+SHOW_LOAD,pedestal,1,ok,tris=32,heap=3880,tex_heap=0,block=1568,colours=0x0520-0x0b40,past_max=0
+SHOW_LOAD,column,0,ok,tris=36,heap=3944,tex_heap=0,block=2624,colours=0x0520-0x0f60,past_max=0
+SHOW_LOAD,column,1,ok,tris=32,heap=2888,tex_heap=0,block=2464,colours=0x0520-0x0ec0,past_max=0
+SHOW_LOAD,column,2,ok,tris=13,heap=3784,tex_heap=0,block=736,colours=0x0520-0x0800,past_max=0
+SHOW_LOAD,arch,0,ok,tris=56,heap=5384,tex_heap=0,block=4064,colours=0x0520-0x1500,past_max=992
+SHOW_LOAD,torch,0,ok,tris=26,heap=0,tex_heap=0,block=1216,colours=0x0800-0x0cc0,past_max=0
+SHOW_LOAD,torch,1,ok,tris=16,heap=3272,tex_heap=0,block=832,colours=0x0520-0x0860,past_max=0
+SHOW_LOAD,barrel,0,ok,tris=60,heap=2152,tex_heap=0,block=2128,colours=0x0520-0x0d70,past_max=0
+SHOW_LOAD,barrel,1,ok,tris=32,heap=3448,tex_heap=0,block=1376,colours=0x0520-0x0a80,past_max=0
+SHOW_LOAD,barrel,2,ok,tris=16,heap=0,tex_heap=0,block=960,colours=0x0a80-0x0e40,past_max=0
+Loaded texture slot 14: rom:/crate.sprite (32x32 FMT_RGBA16)
+SHOW_TEX,crate,ok,32,32,32,32,14
+SHOW_LOAD,crate,0,ok,tris=12,heap=3656,tex_heap=2248,block=1200,colours=0x0520-0x09d0,past_max=0
+SHOW_LOAD,boulder,0,ok,tris=60,heap=2520,tex_heap=0,block=1504,colours=0x0520-0x0b00,past_max=0
+SHOW_LOAD,boulder,1,ok,tris=30,heap=0,tex_heap=0,block=848,colours=0x0b00-0x0e50,past_max=0
+SHOW_LOAD,boulder,2,ok,tris=14,heap=3672,tex_heap=0,block=496,colours=0x0520-0x0710,past_max=0
+SHOW_LOAD,pine,0,ok,tris=26,heap=0,tex_heap=0,block=1264,colours=0x0710-0x0c00,past_max=0
+SHOW_LOAD,pine,1,ok,tris=14,heap=0,tex_heap=0,block=784,colours=0x0c00-0x0f10,past_max=0
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+Loaded texture slot 0: rom:/flame16.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/flame16.anim: slot 0, 64x32, whole in TMEM
+SHOW_HEAP,init,enter=823056,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+Scene loaded: Showcase (0 objects)
+SCENE,switch,Showcase,cleanup_us=1899,release_us=851,init_us=165809,tex_freed=131,tex_queued=0,tex_done=131,tex_early=0
+VALLEY_SWITCH,15,Showcase,heap=1147976
+[debug] scene switch requested: Valley
+SHOW_HEAP,cleanup,before=1147976,after=986584,enter=823056
+Scene unloaded: Showcase
+MESH_HEAP,blocks=18,bytes=29376,heap=46432,unpooled=58864,pages=13,big=3,past_hi=2032,past_max=992,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177336,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=5322,release_us=77,init_us=138585,tex_freed=139,tex_queued=1,tex_done=139,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.22,8.62,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.40,8.68,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_SWITCH,16,Valley,heap=1236112
+[debug] scene switch requested: Viewer
+Scene unloaded: Valley
+MESH_HEAP,blocks=2,bytes=2544,heap=7456,unpooled=7456,pages=2,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+VIEWER_LIST,29,0,rom:/meshes
+VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading
+VIEWER_MODEL_LIST,2,0,rom:/models
+VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,file_bytes,min_x,max_x,min_y,max_y,min_z,max_z
+VIEWER,0,builtin:pillar,builtin,50,32,10,0,-1,-1,0,10,0,1,0,2336,0x0520,0x0e40,0,0,0,-0.0000,0.0000,-0.0000,1.4142,0,F
+Scene loaded: Viewer (0 objects)
+SCENE,switch,Viewer,cleanup_us=1877,release_us=849,init_us=28666,tex_freed=147,tex_queued=1,tex_done=147,tex_early=0
+VALLEY_SWITCH,17,Viewer,heap=998112
+[debug] scene switch requested: Valley
+VIEWER_DRAW,0,builtin:pillar,278,243,material
+Scene unloaded: Viewer
+MESH_HEAP,blocks=5,bytes=8688,heap=13936,unpooled=16448,pages=4,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1177336,heap_scene=354280,fx=0x1f,fx_names=fog,pano,flames,flies,shadows,fog=1,pano=1,shadows=2,heap_fx=6696,heap_pano=41328
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3093,release_us=320,init_us=137971,tex_freed=153,tex_queued=1,tex_done=153,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.14,8.58,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.39,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_SWITCH,18,Valley,heap=1236112
+VALLEY_SWITCH,END,18
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.40,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.40,8.67,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=11

@@ -263,6 +263,16 @@ Every view is at 60 FPS with no frame shown late; the heaviest, the overlook, ta
 
 ## The last art pass (E2, 2026-12-06)
 
+![The valley from its gate on the console after the last art pass: flames in the lanterns, their shadows along the ground, the far ridges in fog](images/e2-gate-a3d.png)
+
+![A lantern pair on the console: the flame behind the paper, the lantern's projected shadow, fireflies as points of light](images/e2-lanterns-a3d.png)
+
+![The relic under the roof's underside on the console, its shadow on the plinth](images/e2-relic-a3d.png)
+
+![The overlook on the console: the valley's own panorama over the rim, the gate in fog](images/e2-overlook-a3d.png)
+
+![Valley Light = Sun with Sun Dir = Sunset on the console: the scenery lit by the pass, the shadows turned with the sun](images/e2-sun-sunset-a3d.png)
+
 Since its art pass the engine gained fog and light bridges, scenery tables, baked light with rays, every material class, terrain, and shadows of models; the valley used almost none of it. Stage E2 puts them into the picture, each through the engine's API, each measured and each with a switch, within the owner's limits: 60 FPS, no animation of models or characters (Phase 5), no water. The code is the scene's (`src/scenes/valley_scene.c`) and its effects module (`src/scenes/valley_fx.c/h`, with its arithmetic in `valley_calc.h`, host-tested by `tests/host/test_valley.c`); the engine is unchanged.
 
 ### What was added, and with what

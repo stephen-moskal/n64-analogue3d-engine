@@ -2361,3 +2361,61 @@ So a grounded blob for a model costs 76 µs with its caster, and a drawn shadow 
 **What it costs to link:** about 5.3 KB of code in a game that uses all of it (the keep twin 980 → 988 of 1,024 KB of static RAM); nothing in a game that does not. Left for the layout stage: a projected shadow in a slope (the projection plane as an argument of the pinned function); today it lies on the level under the caster, so slopes take blobs.
 
 Pictures: the example's shadows on the console are `docs/images/t5b-shadow-blob-a3d.png` and `t5b-gate-a3d.png`. Records: `docs/benchmarks/2026-12-06-p4-t5b-{anchor,default}-{all,audio,ui}-bootbench-debug-a3d.csv`, `...-t5b-valley-debug-a3d.txt`, `...-t5b-t3dex-tour-debug-a3d.txt`, `...-t5b-anchor-t3dex-tour-debug-a3d.txt`.
+
+## Phase 4 · E2: the shrine valley's last art pass (2026-12-06, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+What the stage put into the valley, each behind a switch of the measuring build (`make VALLEY=1 VALLEY_FX=<mask>`; [SHOWCASE2.md](SHOWCASE2.md), "The last art pass"): fog in each time of day's colour, the valley's own panorama, flames in the lanterns from one animated sheet, up to 32 fireflies, shadows (the lanterns and the gate's posts projected along the sun from proxies or as round blobs, the relic's on its plinth), the roof's underside as a near form, and a re-bake of its vertex colours with the engine's tool as a commit of its own. Game code and assets, and one engine addition: round blobs in the cold ground-shadow code (`ShadowGroundConfig.sides`). Four sittings on one day, 24 ROMs in unattended chains: the stage as handed in with each effect switched, then one sitting after each of its three fix rounds (the review's, the owner's tour of the console ROM, the second review's with the console's own finding).
+
+![The valley from its gate on the console after the pass](images/e2-gate-a3d.png)
+
+**Every view at 60 FPS with no frame late, the tightest inside the limit.** The thirteen views of the final tree (the first eleven are the earlier tour's, unchanged in name, camera and triangles), everything on, baked light, Shadows = Projected:
+
+| View | CPU ms | RSP span ms (max) | RDP ms | Triangles | Before E2: CPU / span |
+|---|---|---|---|---|---|
+| mouth | 3.70 | 10.47 (10.63) | 8.62 | 3,582 | 2.31 / 9.89 |
+| gate | 4.87 | 10.65 (10.69) | 8.56 | 4,128 | 2.27 / 9.70 |
+| lanterns | 2.98 | 7.03 (7.25) | 6.44 | 2,761 | 1.38 / 6.50 |
+| stairs | 3.84 | 9.37 (10.15) | 7.79 | 4,112 | 2.24 / 8.77 |
+| terrace_back | 3.76 | 8.04 (8.07) | 6.51 | 2,994 | 1.38 / 7.23 |
+| pines | 2.10 | 6.71 (6.76) | 5.74 | 1,800 | 1.30 / 6.38 |
+| shrine_ahead | 3.89 | 8.86 (9.15) | 8.30 | 2,306 | 2.15 / 7.46 |
+| relic | 3.06 | 10.97 (11.89) | 10.68 | 2,370 | 2.06 / 9.41 |
+| overlook | 2.67 | 12.27 (12.48) | 11.11 | 3,812 | 2.28 / 11.97 |
+| ridges | 1.71 | 6.69 (6.75) | 6.40 | 1,426 | 1.29 / 6.17 |
+| hillside | 2.06 | 5.67 (5.92) | 5.22 | 1,461 | 1.29 / 5.31 |
+| eaves (new) | 4.10 | 10.26 (10.30) | 9.39 | 2,327 | — |
+| fireflies (new) | 4.77 | 10.21 (10.38) | 8.36 | 4,087 | — |
+
+The limit is 13.3 ms of span (the 80 % rule of a 60 FPS frame); the overlook, the tightest view, has 1.0 ms left, and a 30 FPS frame's 26.7 ms would hold the scene twice. The CPU has 8.4 ms to spare in its dearest view.
+
+**What each addition costs** (the first sitting: everything on against a ROM without the one thing; `VALLEY_FX=0` itself equals the valley before E2 within 0.02 ms in every view):
+
+| Addition | CPU | RSP span and RDP | Where |
+|---|---|---|---|
+| Fog (the Tiny3D pass and the CPU path's layers) | +0.03 to +0.10 ms | nothing measurable | every view |
+| The panorama | `sky_us` 183 → 232–297 µs | +0.22 to +0.28 ms | every view (the overlook 12.00 → 12.26 ms) |
+| The roof's underside (the near form, +312 triangles within 20 units) | none | +0.8 to +1.2 ms (relic 9.86 → 10.95, eaves 8.91 → 10.14, shrine_ahead 7.99 → 8.76) | the three views near the shrine |
+| Flames (one animated sheet, an upload a frame) | about 148 µs a flame (590 µs for four) | within the CPU layers' +0.0 to +0.4 ms | lanterns within 16 units |
+| Fireflies (at most 32, one sheet) | 250–630 µs for 11–29 alive | the same | near the path |
+| Shadows as blobs (the handed-in form: eight squares) | 39 µs a blob (310 µs for eight) | the same | lanterns and posts within 24 units |
+| Shadows projected (the final form) | the gate's eight casters 1.31 ms: +1.0 ms over eight blobs; the relic's 383–524 µs | +0.35 ms at the gate (10.38 → 10.73 ms when it came in) | where the ground is level, the nearest eight |
+
+**Valley Light = Sun** (the pass lights the scenery from Lighting → Sun Dir), measured at the gate's view: baked 4.87 ms of CPU and 10.66 ms of span; Sun with Front 4.90 / 10.81, Top 4.57 / 10.59, Sunset 4.89 / 10.79: 60 FPS in each, +0.15 ms of span for the lit pass.
+
+![Valley Light = Sun, Sun Dir = Sunset, on the console](images/e2-sun-sunset-a3d.png)
+
+**Found in the sittings and by the owner, and fixed:**
+- *The owner's tour of the console ROM:* Valley Light = Sun showed almost no change (the stage had pinned the pass's sun to the bake's direction); there was no way to turn the sun; the lanterns' blob shadows read as boxes. The second round gave the valley the Sun Dir row, projected the lanterns and posts along the sun and made blobs octagons.
+- *The next sitting's pictures:* Valley Light = Sun was then nearly black: a lit pass multiplies the baked vertex colours by the light, and it was given the dusk's own dim light. Now an ambient of 0.55 and a sun of 0.65 in the time of day's colour half-way to white: about the bake's brightness, with shading that turns.
+- *The first review:* Fog and Panorama greyed and stuck after a visit to the Legacy scene; 8 KB of static RAM taken by a pad overrun; the mesh phase's stack margin at 0 bytes. *The second review:* a projected caster was culled by a blob-sized sphere at its foot, so a shadow in view popped as the camera turned.
+- *The first sitting:* a Reset Scene held two copies of the scene, 1,569,192 bytes at its peak (the budget is 1,572,864): the reset now waits for the RDP as a switch does, and peaked at 1,191,992 bytes in the next sitting. Fireflies near the camera were stars 25–35 pixels across: now soft points, none drawn within 3 units of the eye.
+
+**The tours and the soaks** (final tree): `VALLEY_WALK,END,4195,46.367,12.889,16.033` (the walk unchanged); the light check `VALLEY_LIGHT,END,ok=1`; the rows the valley offers enabled at each of its eleven starts (`VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1`); `VALLEY_SWITCH,END,18,rows=ok` with the heap repeating (the valley 1,251,296 bytes; 1,168,896 before E2). The demo's tour: `DIALOG_SOAK,END,opens=60`, `SWEEP,END,items=38,options=163`, the valley's Reset Soak `heap_before=1264024,heap_after=1264024,delta=0`, `TOUR,21,end`. **The heap budget's figure, the peak of the `TOUR_HEAP` rows, is now the valley's stop: 1,264,024 bytes of 1,536 KB** (it was the Showcase's menu, 1,253,808).
+
+**The rest of the demo:** Bench = All, Audio and UI of the default build (52 steps) against the wave's earlier builds, 0 regressions in each step of the stage: −2.9 to +0.4 % with its first link (the UI steps −2.2 to −1.0 %), −2.8 to +2.2 % with its last. Those are the cold text and menu code landing at other addresses (the pinned layout is identical), the effect "Phase 4 · V1" describes. The Tiny3D example's tour passes its checks with the round blob measured: 95 µs against the square's 46 µs on given ground (the pinned floor blob 41 µs); its Reset Soaks end 8 bytes up and 8 down again, net 0 (seen in T5b's sitting, absent in one sitting between: timing, not looked into further).
+
+**Memory:** ROM 976 KB; static RAM 988 of 1,024 KB (the keep twin 1,004 KB): the stage's code took the 16 KB step of the pad before the model block, of which about 4 KB of room is left before the next.
+
+**The re-bake** is its own commit; the console pictures before and after are in the sitting's folder, and the owner toured the re-baked ROM. It covers the terrain, pines, lanterns, rocks and the roof; the masonry keeps the script's light.
+
+Records: `docs/benchmarks/2026-12-06-p4-e2-valley-debug-a3d.txt` (the final tree), `...-e2-valley-{before,fx0,nofog,nopano,noroof,nocpu,handed-in}-debug-a3d.txt` (the first sitting), `...-e2-tour-debug-a3d.txt`, `...-e2-{anchor,default}-{all,audio,ui}-bootbench-debug-a3d.csv`, `...-e2-t3dex-tour-debug-a3d.txt`.
