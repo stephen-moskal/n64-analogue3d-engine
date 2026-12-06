@@ -271,7 +271,7 @@ And everything the frames still queued may read goes back to the heap after them
     model_release();
 ```
 
-Build and run it: `libdragon make GAME=examples/t3d` → `t3d-debug.z64` (`BUILD=release` → `t3d.z64`). The debug build logs a `T3D_EXAMPLE,row,...` row every 10 seconds (frame rate, frames shown late, the module's matrices, passes, heap, and what the models submitted); `libdragon make GAME=examples/t3d TOUR=1` → `t3d-debug-tour.z64` checks itself unattended: a picture of the screen to the PC (SC64), the model API's checks ([MODELS.md](MODELS.md#2-a-whole-example)), two Reset Soaks (`SOAK,...,delta=`), 300 frames with the RDP validator on, and `T3D_EXAMPLE,END`. In ares (T4): 60 FPS, 0 frames late, the second soak `delta=0`, no validator error; on the console: to be run.
+Build and run it: `libdragon make GAME=examples/t3d` → `t3d-debug.z64` (`BUILD=release` → `t3d.z64`). The debug build logs a `T3D_EXAMPLE,row,...` row every 10 seconds (frame rate, frames shown late, the module's matrices, passes, heap, and what the models submitted); `libdragon make GAME=examples/t3d TOUR=1` → `t3d-debug-tour.z64` checks itself unattended: a picture of the screen to the PC (SC64), the model API's checks ([MODELS.md](MODELS.md#2-a-whole-example)), two Reset Soaks (`SOAK,...,delta=`), 300 frames with the RDP validator on (a third of them with the fog, a third with a point light), and `T3D_EXAMPLE,END`. In ares (T4): 60 FPS, 0 frames late, the second soak `delta=0`, no validator error; on the console: to be run.
 
 ### The module's API (`src/model/model.h`)
 

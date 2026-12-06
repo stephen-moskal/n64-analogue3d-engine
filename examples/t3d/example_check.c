@@ -19,8 +19,9 @@
 //   - two Reset Soaks (debug/testbed.h: ten scene resets each, a SOAK row
 //     with the heap's difference: what comes once, the allocator settling,
 //     shows only in the first), 300 frames with the RDP validator on (its findings
-//     are libdragon's lines in the log), 300 frames without it, and
-//     T3D_EXAMPLE,END.
+//     are libdragon's lines in the log): 100 as the scene is, 100 with the
+//     fog, 100 with the point light (T3D_VALIDATOR rows say which began);
+//     300 frames without it, and T3D_EXAMPLE,END.
 
 #include "example.h"
 #include "debug/engine_debug.h"
@@ -162,6 +163,23 @@ static void bridges_off(void) {
     example_scene_get()->lighting.point_light_count = 0;
 }
 
+static void fog_on(void) {
+    atmosphere_set_fog_color(FOG_COLOR);
+    atmosphere_set_fog_near(FOG_NEAR);
+    atmosphere_set_fog_far(FOG_FAR);
+    atmosphere_set_fog_enabled(true);
+    bg_saved = example_scene_get()->bg_color;
+    example_scene_get()->bg_color = FOG_COLOR;
+}
+
+// Between the pillar and the lantern, in front of both
+static void point_on(void) {
+    LightConfig *L = &example_scene_get()->lighting;
+    L->point_lights[0] = POINT_LIGHT(.position = {-35.0f, FLOOR_Y + 70.0f, 70.0f},
+                                     .color = {1.0f, 0.55f, 0.25f}, .radius = 220.0f, .intensity = 1.5f);
+    L->point_light_count = 1;
+}
+
 static void tour_frame(void) {
     step_frames++;
     switch (step) {
@@ -236,25 +254,14 @@ static void tour_frame(void) {
         model_free(&probe);
         material_fx_time_pause(false);
         example_scene_get()->bg_color = bg_saved;
-        atmosphere_set_fog_color(FOG_COLOR);
-        atmosphere_set_fog_near(FOG_NEAR);
-        atmosphere_set_fog_far(FOG_FAR);
-        atmosphere_set_fog_enabled(true);
-        bg_saved = example_scene_get()->bg_color;
-        example_scene_get()->bg_color = FOG_COLOR;
+        fog_on();
         debugf("T3D_BRIDGE,fog,near=%.0f,far=%.0f\n", (double)FOG_NEAR, (double)FOG_FAR);
         break;
     case STEP_FOG:
         if (step_frames == BRIDGE_FRAMES / 2) remote_screenshot("t3d_fog");
         if (step_frames < BRIDGE_FRAMES) return;
         bridges_off();
-        {
-            // Between the pillar and the lantern, in front of both
-            LightConfig *L = &example_scene_get()->lighting;
-            L->point_lights[0] = POINT_LIGHT(.position = {-35.0f, FLOOR_Y + 70.0f, 70.0f},
-                                             .color = {1.0f, 0.55f, 0.25f}, .radius = 220.0f, .intensity = 1.5f);
-            L->point_light_count = 1;
-        }
+        point_on();
         debugf("T3D_BRIDGE,point,radius=220,intensity=1.5\n");
         break;
     case STEP_POINT:
@@ -285,9 +292,20 @@ static void tour_frame(void) {
     case STEP_SOAK2:                    // then the validator
         if (step_frames < 2 || testbed_busy()) return;
         debug_menu_set_item(DBG_ITEM_RDP_CHECK, 1);      // started at the next frame boundary
+        debugf("T3D_VALIDATOR,plain\n");
         break;
-    case STEP_VALIDATOR:
+    case STEP_VALIDATOR:                // a third as the scene is, a third fogged, a third with the light
+        if (step_frames == STEP_FRAMES / 3) {
+            fog_on();
+            debugf("T3D_VALIDATOR,fog\n");
+        }
+        if (step_frames == 2 * STEP_FRAMES / 3) {
+            bridges_off();
+            point_on();
+            debugf("T3D_VALIDATOR,point\n");
+        }
         if (step_frames < STEP_FRAMES) return;
+        bridges_off();
         debug_menu_set_item(DBG_ITEM_RDP_CHECK, 0);
         row("validator");
         break;

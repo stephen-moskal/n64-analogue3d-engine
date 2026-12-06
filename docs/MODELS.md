@@ -92,7 +92,7 @@ And freeing, in `on_cleanup`, before `model_release()`:
     lantern_matrix = NULL;
 ```
 
-The example's debug build checks the API unattended with `make GAME=examples/t3d TOUR=1` (`example_check.c`): ten loads and frees of the lantern (`T3D_MODELS,...,heap_delta=0`), the pane's parts, boxes and scrolls (`T3D_PANE`, `T3D_PART`, `T3D_SCROLL`), a missing file (`T3D_MISSING`), a scroll at two clock times, the fog and point-light bridges, the point-light falloff (`T3D_CALIB`), two Reset Soaks, the RDP validator, `T3D_EXAMPLE,END`.
+The example's debug build checks the API unattended with `make GAME=examples/t3d TOUR=1` (`example_check.c`): ten loads and frees of the lantern (`T3D_MODELS,...,heap_delta=0`), the pane's parts, boxes and scrolls (`T3D_PANE`, `T3D_PART`, `T3D_SCROLL`), a missing file (`T3D_MISSING`), a scroll at two clock times, the fog and point-light bridges, the point-light falloff (`T3D_CALIB`), two Reset Soaks, the RDP validator (as the scene is, with the fog, with the point light: `T3D_VALIDATOR` rows), `T3D_EXAMPLE,END`.
 
 ## 3. Loading and freeing
 
