@@ -67,6 +67,12 @@ Shadows can be **blended**: a shadow pass that darkens the ground it falls on in
 
 *Hard (the default), blended, and blended with the lantern's pieces projected one by one.*
 
+A long projected shadow now stays whole **beside and under the camera** (`shadow_draw_projected_auto()`: the fast projection drops a triangle with a corner behind the eye, the new call clips it), and a blended shadow can **fade in by distance** instead of appearing at its range (`SHADOW_BLEND_FADED()`, `shadow_pass_fade()`); both are opt-in ([LIGHTING.md](docs/LIGHTING.md), "Long shadows beside the camera", "Fade by distance"). In a `make VALLEY_SHADOW=<n>` build D-Left steps the two fixes:
+
+![The ground beside the valley's gate post at sunset, on the console, three times: the post's long shadow missing, then drawn whole and black, then whole and see-through](docs/images/sh2-post-shadow-a3d.png)
+
+*The gate post's shadow beside the camera: dropped, clipped (hard), clipped and blended.*
+
 ### Materials: smooth shading, glass, decals, moving and mipmapped textures
 
 | | |

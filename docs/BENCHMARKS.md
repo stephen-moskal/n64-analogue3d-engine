@@ -2542,3 +2542,72 @@ Two defects were seen in that sitting, in every style and so in the default buil
 - **A long projected shadow near the camera disappears part by part** (the gate's posts): `shadow_draw_projected()` drops every triangle with a vertex behind the eye's plane (w < 1) or outside the guard band, it does not clip, and the post's proxy is one box 5.35 units tall, so each of its shadow's triangles spans the shadow's whole length. The CPU path's meshes drop such triangles too (`tris_rejected_near`); it shows on shadows because they lie on the ground under the eye.
 
 Records: `docs/benchmarks/2026-12-06-sh1-valley-{anchor,nooption,s1,s4,s5}-debug-a3d.txt` (the exit's ROM, the final tree without the option, and the styles; `s2` and `s3` are the first sitting's, `-round0-`), `...-sh1-t3dex-tour-{anchor,oldname,}-debug-a3d.txt`.
+
+## SH2: shadows near and far (2026-12-07, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The two defects of SH1's hands-on sitting (above), answered with two opt-in pieces of cold code ([LIGHTING.md](LIGHTING.md), "Long shadows beside the camera", "Fade by distance"): a clipped projection for the shadows that reach beside or under the camera, and a fade by distance for blended passes. `shadow.c` and the layout files are untouched, the hot map is identical, and a build that does not ask for them is its base's byte for byte (default debug, `T3D=0`, release, `VALLEY=1`, `examples/minimal`: equal loaded sections with one `SOURCE_DATE_EPOCH`; the default debug build's loaded image compared again by the orchestrator, 979,144 bytes equal). The two ROM files of such a pair still differ: a debug ROM carries its symbol table with the build folder's path. Compare ELF sections, not ROMs, across checkouts.
+
+Three chains, 14 ROM runs, every one to its end marker (`VALLEY_SWITCH,END,18,rows=ok`, `T3D_EXAMPLE,END`), no RDP hang in any clipped state. Anchors are ROMs of `main` (SH1, 6ed0b5d) built the same hour with the same options.
+
+**The valley, thirteen views, both fixes on** (`make VALLEY=1 VALLEY_SHADOW=4` and `=0`; SH1's ROM → SH2's, the tree after fix round 1; the final tree, one small round later, is within 14 µs of it in every row of the stacked ROM):
+
+| View | CPU ms, stacked | shadow pass µs, stacked | CPU ms, hard | shadow pass µs, hard |
+|---|---|---|---|---|
+| mouth | 3.90 → 3.93 | 781 → 840 | 3.71 → 3.72 | 608 → 642 |
+| gate | 5.29 → 5.27 | 1,675 → 1,686 | 4.84 → 4.84 | 1,229 → 1,272 |
+| lanterns | 3.23 → 3.20 | 850 → 862 | 2.94 → 2.98 | 571 → 631 |
+| stairs | 4.61 → 4.59 | 1,492 → 1,488 | 3.84 → 3.81 | 709 → 720 |
+| terrace_back | 4.13 → 3.99 | 1,407 → 1,295 | 3.71 → 3.65 | 956 → 942 |
+| pines | 2.32 → 2.23 | 422 → 334 | 2.08 → 2.06 | 181 → 165 |
+| shrine_ahead | 4.55 → 4.46 | 1,335 → 1,276 | 3.90 → 3.88 | 683 → 698 |
+| relic | 3.25 → 3.27 | 680 → 699 | 3.05 → 3.08 | 483 → 516 |
+| overlook | 2.73 → 2.72 | 101 → 121 | 2.70 → 2.67 | 72 → 79 |
+| ridges | 1.80 → 1.80 | 220 → 228 | 1.70 → 1.72 | 132 → 156 |
+| hillside | 2.27 → 2.18 | 418 → 330 | 2.02 → 1.99 | 179 → 163 |
+| eaves | 4.59 → 4.60 | 1,453 → 1,483 | 4.11 → 4.14 | 980 → 1,029 |
+| fireflies | 5.04 → 5.07 | 1,412 → 1,456 | 4.78 → 4.83 | 1,149 → 1,245 |
+
+Every view at 60.0 FPS with 0 frames shown late in all four ROMs; the RSP span within 0.07 ms and the RDP's time within 0.01 ms of the anchor in every view (the overlook 12.28 → 12.27 ms of span). The views where the pass got cheaper are those whose nearest casters lie outside the view: the test sends them to the clipped path (7 to 24 calls, nothing cut), which there costs less than the pinned call does in this link (not explained; SHOWCASE2.md).
+
+**The first round** (the smoke chain, the code before fix round 1) cost the stacked style up to +590 µs of shadow pass a view (gate 1,674 → 2,265, fireflies 1,413 → 1,950): it asked the test for each of a lantern's three pieces and worked out every caster's fade between the projections. Fix round 1 decides once per caster before the pass and keeps the answers of casters that stand still while the view-projection, the sun and the style hold. Only the console showed the cost as a figure worth a round: in ares it was the same proportion.
+
+**The light check's states at the gate, Sunset** (the `VALLEY_SHADOW=4` ROMs; shadow pass µs, SH1 → SH2):
+
+| State | SH1 | SH2 | |
+|---|---|---|---|
+| `sunset_hard` | 1,231 | 1,277 | the clip's decision, 12 µs, and the calls through it |
+| `sunset_blended` | 1,252 | 1,353 | + two faded casters |
+| `sunset_soft` | 1,429 | 1,532 | |
+| `sunset_stack` | 1,835 | 1,845 | |
+| `sunset_depth` | 1,848 | 1,845 | |
+| `sun_top` | 1,345 | 1,561 | the sun overhead puts a near lantern's shadow under the camera: 2 calls clipped, 3 triangles cut |
+| `post_clip_off` | | 817 | beside the gate post, hard: the post's shadow missing |
+| `post_clip_on` | | 1,126 | whole: 2 calls through the clipped path, 6 triangles cut; the RDP 6.6 → 7.0 ms |
+| `post_stack`, `post_depth` | | 1,588 | whole and blended, 4 calls clipped, 6 cut; no seam in the pictures at four times |
+| `row_fade_off` | | 1,402 | down the lantern row |
+| `row_fade_on` | | 1,458 | two shadows faded (`fade_us` 24) |
+
+The clip's decision (`clip_us`) is 12 to 13 µs a frame with eight projected casters at rest and 22 to 26 where the relic, which turns, is asked every frame; the fade (`fade_us`) 21 to 39 µs for 2 to 4 faded casters. The RDP validator's states (`validator_blended`, `validator_depth`, `validator_post`) end `ok=1`.
+
+**The example's tour** (`make GAME=examples/t3d TOUR=1`; net µs per call; the final tree):
+
+| Row | SH1 | SH2 | |
+|---|---|---|---|
+| `projected_plane` (pinned) | 264.2 | 254.1 | |
+| `blend_blob` / `blend_projected` | 40.2 / 264.0 | 41.5 / 252.0 | |
+| `pass_switch` | 15.1 | 18.6 | once or twice a frame; the start of a pass now also marks its full strength |
+| `auto_projected` | | 272.5 | the test prepared and asked per call: +18 µs |
+| `clip_projected` | | 350.2 | the clipped path with nothing to cut: 1.38 times the pinned call |
+| `fade_blob` / `fade_projected` | | 49.3 / 265.0 | +8 and +13 µs over the blended rows, a colour command every call |
+| the clip stop, pinned call | | 170.6 | 7 triangles drawn, the shadow cut off |
+| the clip stop, `auto_crossing` | | 488.6 | 15 drawn, 7 of them cut: whole |
+
+SH1's other rows are within −7 to +4 % of the anchor's (the hard rows 1 to 6 % cheaper in this link, the blended blobs 3 to 4 % dearer); `T3D_FADE_NULL,...,ok=1`.
+
+**Memory.** The release demo built with `VALLEY_SHADOW` stays at 1,004 of 1,024 KB of static RAM, with 160 bytes of code before its next 16 KB step and 184 bytes of `.bss` before its next 8 KB step (during fix round 1 it had taken the 16 KB step, 1,020 KB, and was brought back: the valley's telemetry is debug-only). The valley's scene heap is 704 bytes larger in an option build. The Tiny3D example stays at 700 KB. A game links 6.4 KB of code and 1.3 KB of static RAM for the clip, 1.9 KB of code for the fade, and nothing for either if it calls neither.
+
+**Not built:** blobs are not clipped (a blob with a corner behind the eye is dropped whole); the change between a blob and a projection as a caster becomes one of the valley's eight nearest still shows as a change of shape; a longer range for the faded styles (32 units) was measured in ares and rejected (the mouth 4 → 8 shadows, the overlook +1.6 ms of CPU and +0.37 ms of span).
+
+**In the default build:** nothing yet. The valley's default stays Hard without the clip; the clip, the fade and the owner's choice of style go into the default build with Phase 5's layout stage, which measures every benchmark kind.
+
+Records: `docs/benchmarks/2026-12-07-sh2-valley-{s4,s0}-anchor-debug-a3d.txt` (SH1's tree), `...-valley-{s4,s0}-round1-...` (the measured sitting), `...-valley-s4-debug-a3d.txt` (the final tree), `...-valley-s4-round0-...` (the first round), `...-sh2-t3dex-tour-{anchor,}-debug-a3d.txt`.

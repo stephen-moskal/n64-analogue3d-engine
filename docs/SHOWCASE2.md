@@ -486,6 +486,21 @@ The owner's walk through every style (SH1's last sitting) found two defects of e
 - The RDP validator on at the gate with Blend and Depth and at the gate post with both fixes (`validator_blended`, `validator_depth`, `validator_post`): findings only in its first frame, the start-up SH1 recorded (it starts in the middle of a frame), none after.
 - **The change between a blob and a projection** (the eight nearest fitting casters project, `choose_projected()`) is a change of shape the fade does not hide: a caster becomes the eighth-nearest and its octagon turns into a long shadow at the same strength. Not judged in motion (the ares runs here have no controller and the tour's views are cuts). A cross-fade would need both shadows of a caster drawn near the switch with complementary strengths, which in a blended pass darkens their overlap (the foot) twice; choosing the projected casters by a distance instead of a count would let the switch happen at a fixed radius where a short band of its own could fade the projection in over the blob. Neither is built: a question for the owner at the TV.
 
+**On the console** (2026-12-07, Analogue 3D, 3Dos 1.7.0 Unleashed+; `make VALLEY=1 VALLEY_SHADOW=4` and `=0`, each against the ROM of SH1's tree built the same hour; [BENCHMARKS.md](BENCHMARKS.md), "SH2: shadows near and far"):
+
+- Every view at 60 FPS with no frame shown late, in the stacked and in the hard style; the RSP span and the RDP's time within 0.07 ms of SH1's ROM in every view (the overlook 12.27 of 13.3 ms).
+- **The shadow pass with both fixes against SH1's ROM:** stacked −112 to +59 µs a view (gate 1,675 → 1,686, fireflies 1,412 → 1,456, mouth 781 → 840, pines 422 → 334), hard −16 to +96 µs (gate 1,229 → 1,272, fireflies 1,149 → 1,245). The first round's code had cost up to +590 µs a view (gate 2,265): it asked the test for each of a lantern's three pieces.
+- **Beside the gate post at Sunset** the post's shadow is missing with the clip off and whole with it on, in the hard, the stacked and the depth style, with no line or pixel darkened twice along the cuts (the picture below; enlarged four times, nothing): the pass 817 → 1,126 µs for two projections through the clipped path and six cut triangles, the RDP +0.4 ms for the shadow that is now drawn.
+- **Down the lantern row** the second pair's shadows are lighter with the fade on: the pass 1,402 → 1,458 µs. In a still picture the difference is small; whether shadows now grow in instead of appearing is judged walking.
+- **Where it goes:** the clip's decision 12 to 13 µs a frame with eight projected casters (22 to 26 where the relic is asked every frame), the fade 21 to 39 µs for 2 to 4 faded casters. At the gate at Sunset the styles cost, SH1 → SH2: hard 1,231 → 1,277 µs, blended 1,252 → 1,353, soft 1,429 → 1,532, stacked 1,835 → 1,845, depth 1,848 → 1,845.
+- The scene's heap is 704 bytes larger in an option build (369,024 → 369,728 at the switch soak, which ends `VALLEY_SWITCH,END,18,rows=ok`).
+
+![The ground beside the valley's gate post at sunset, on the console, three times: the post's long shadow missing, then drawn whole and black, then whole and see-through](images/sh2-post-shadow-a3d.png)
+
+*The gate post's shadow beside the camera: dropped by the pinned projection (clip off), whole through the clipped one (hard), and in the stacked style.*
+
+**Still open, for the owner at the TV:** the change between a blob and a projection as a caster becomes one of the eight nearest (above), and which style becomes the default with the layout stage.
+
 ## Which path draws what
 
 | Drawn by | What | Why |
