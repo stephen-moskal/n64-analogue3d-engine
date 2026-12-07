@@ -1,0 +1,127 @@
+REMOTE,sc64,reset_type=1,mode=irq
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03302,0x200,0x00200,1
+Sound bank: id 11: rom:/audio/bench/demo_opus.wav64 not in the ROM, silent
+Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing
+Audio initialized: 22050 Hz, 12 channels (8 SFX voices); fastest music 22050 Hz, SFX 22050 Hz
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+BENCH_SETTLE,start,0.2 s after reset,measuring from 15 s
+BENCH_META,build=debug,date=Dec  6 2026 21:24:31,rdram=8388608,benchmark=layout,steps=12,warmup=60,measure=240,heap_pad=0,layout_pad=0,vi_filter=bilinear,gamma=off,hold_release=0
+BENCH_HDR,kind,step,param,frames,fps,avg_ms,p99_ms,low1_fps,cpu_avg_ms,cpu_max_ms,rdp_busy_ms,rdp_busy_pct,tris,tex_uploads,heap_kb
+BENCH_PRESENT_HDR,kind,step,param,presents,vb1,vb2,vb3,vb4plus,late,avg_vblanks,torn,torn_worst_halfline,lag_avg_vblanks,lag_min,lag_max
+BENCH_PROF_HDR,kind,step,param,update_us,draw_us,objects_us,mesh_cull_us,mesh_light_us,mesh_tris_us,audio_us,menu_us,hud_us,dialog_us,input_us,wait_input_us,particle_us,rsp_wait_us,audio_wait_us
+BENCH_RSPSTATE_HDR,kind,step,param,polls,rsp_running,rdp_busy,rdp_behind,starved
+BENCH_RSPSPAN_HDR,kind,step,param,frames,lost,span_avg_us,span_p99_us,span_max_us,lag_avg_us,busy_permille,samples,in_idle,in_audio,in_alone,in_with_rdp,out_idle,out_audio,out_alone,out_with_rdp,rdp_full,syncfull_pending,rdp_busy
+BENCH_INPUT_HDR,kind,step,param,sync,pacing,fresh_pct,read_us,wait_us,wait_max_us,timeouts,auto_skips
+Scene loaded: Benchmark (0 objects)
+SCENE,switch,Benchmark,cleanup_us=0,release_us=71,init_us=32945,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  6 2026 21:24:05]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,61,16.63,5.50,0.04,10.39,0.09,4.45
+BOOT,1,60,16.67,5.38,0.04,10.35,0.09,7.54
+BOOT,2,60,16.67,5.38,0.04,10.35,0.09,7.99
+BOOT,3,61,16.66,5.38,0.04,10.35,0.09,8.06
+BOOT,4,61,16.67,5.38,0.04,10.35,0.09,8.07
+BOOT,5,61,16.67,5.38,0.04,10.35,0.09,8.07
+BOOT,6,60,16.67,5.38,0.04,10.34,0.09,8.06
+BOOT,7,61,16.61,6.44,0.04,9.27,0.08,7.71
+BOOT,8,60,16.67,8.63,0.03,7.21,0.07,5.11
+BOOT,9,61,16.67,8.63,0.03,7.21,0.07,4.37
+BOOT,10,61,16.67,8.63,0.03,7.20,0.07,4.26
+BOOT,11,61,16.67,8.63,0.03,7.20,0.07,4.24
+BOOT,12,60,16.67,8.63,0.03,7.20,0.07,4.24
+BOOT,13,61,16.67,8.63,0.03,7.21,0.07,4.24
+BENCH_SETTLE,done
+BOOT,14,60,16.67,8.49,0.08,7.30,0.07,4.25
+BOOT,15,61,16.67,8.35,0.11,7.40,0.07,4.34
+BOOT,16,60,16.67,8.34,0.11,7.40,0.07,4.35
+BOOT,17,61,16.67,8.33,0.11,7.41,0.07,4.36
+BOOT,18,60,16.67,8.29,0.11,7.45,0.07,4.39
+BENCH_LAYOUT,draw_frame=0x807ffd80,pillar_vtx=0x801a4740,pillar_vtx_bytes=1600,pillar_idx=0x801a4d80,pillar_idx_bytes=192,pillar_mesh=0x800e78a0,pillar_draw=0x801a4520
+BENCH_LAYOUT,rspq=0xa01a918c,rdp_buf0=0xa016e1e0,rdp_buf1=0xa017e200,zbuf=0xa07ca800,fb0=0xa0121100,fb1=0xa0146940,fb2=0xa00fb8c0
+BENCH_LAYOUT,variant=1,vtx=0x801aa000,idx=0x801aa640,mesh=0x800efeb0,reversed=0
+BENCH_LAYOUT,variant=2,vtx=0x801aa800,idx=0x801aae40,mesh=0x800f0254,reversed=0
+BENCH_LAYOUT,variant=3,vtx=0x801ab000,idx=0x801ab640,mesh=0x800f05f8,reversed=0
+BENCH_LAYOUT,variant=4,vtx=0x801ab800,idx=0x801abe40,mesh=0x800f099c,reversed=0
+BENCH_LAYOUT,variant=5,vtx=0x801ac000,idx=0x801ac640,mesh=0x800f0d40,reversed=1
+BENCH,layout,0,32,239,60.0,16.67,16.76,59.6,8.03,10.18,4.43,26.6,506,0.0,949
+BENCH_PRESENT,layout,0,32,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,layout,0,32,113,7454,6911,123,1538,4600,67,0,476,0,66,319,7,0,0
+BENCH_RSPSTATE,layout,0,32,239,0,0,0,0
+BENCH_RSPSPAN,layout,0,32,239,0,6927,7023,7028,38,417,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,0,32,auto,throughput,100.0,406,320,373,0,0
+BOOT,19,59,16.95,8.10,0.42,7.62,0.07,4.43
+BENCH,layout,1,1032,239,60.0,16.67,16.77,59.6,8.40,10.58,4.45,26.7,506,0.0,949
+BENCH_PRESENT,layout,1,1032,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,layout,1,1032,114,7868,7310,172,1562,4797,64,0,488,0,66,321,7,0,0
+BENCH_RSPSTATE,layout,1,1032,239,0,0,0,0
+BENCH_RSPSPAN,layout,1,1032,239,0,6947,7046,7061,37,418,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,1,1032,auto,throughput,100.0,406,320,374,0,0
+BENCH,layout,2,2032,239,60.0,16.67,16.77,59.6,8.00,10.18,4.45,26.7,506,0.0,949
+BENCH_PRESENT,layout,2,2032,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,layout,2,2032,114,7469,6912,123,1538,4601,64,0,489,0,66,322,7,0,0
+BENCH_RSPSTATE,layout,2,2032,239,0,0,0,0
+BENCH_RSPSPAN,layout,2,2032,239,0,6948,7047,7062,38,418,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,2,2032,auto,throughput,100.0,405,321,377,0,0
+BENCH,layout,3,3032,239,60.0,16.67,16.76,59.6,8.09,10.29,4.45,26.7,506,0.0,949
+BENCH_PRESENT,layout,3,3032,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,layout,3,3032,113,7544,6987,133,1545,4653,66,0,489,0,66,320,7,0,0
+BENCH_RSPSTATE,layout,3,3032,239,0,0,0,0
+BENCH_RSPSPAN,layout,3,3032,239,0,6948,7046,7065,37,418,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,3,3032,auto,throughput,100.0,406,321,378,0,0
+BENCH,layout,4,4032,239,60.0,16.67,16.75,59.7,8.44,10.63,4.45,26.7,506,0.0,949
+BENCH_PRESENT,layout,4,4032,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,layout,4,4032,113,7901,7344,123,1555,4952,66,0,490,0,66,321,7,0,0
+BENCH_RSPSTATE,layout,4,4032,239,0,0,0,0
+BENCH_RSPSPAN,layout,4,4032,239,0,6946,7046,7062,37,418,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,4,4032,auto,throughput,100.0,405,321,376,0,0
+BENCH,layout,5,5032,239,60.0,16.67,16.75,59.7,8.38,10.57,4.45,26.7,506,0.0,949
+BENCH_PRESENT,layout,5,5032,239,239,0,0,0,0,1.000,0,0,2.000,2,2
+BENCH_PROF,layout,5,5032,113,7849,7292,173,1562,4788,66,0,488,0,66,321,7,0,0
+BENCH_RSPSTATE,layout,5,5032,239,0,0,0,0
+BENCH_RSPSPAN,layout,5,5032,239,0,6948,7045,7057,37,418,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,5,5032,auto,throughput,100.0,405,320,375,0,0
+BENCH,layout,6,64,239,60.0,16.67,17.11,58.4,14.80,17.10,8.63,51.8,1011,0.0,1077
+BENCH_PRESENT,layout,6,64,239,239,0,0,0,0,1.000,0,0,2.979,2,3
+BENCH_PROF,layout,6,64,116,14217,13654,239,3044,9105,68,0,480,0,58,3,7,0,0
+BENCH_RSPSTATE,layout,6,64,239,239,0,0,0
+BENCH_RSPSPAN,layout,6,64,239,0,13722,13869,13914,29,824,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,6,64,auto,throughput,2.1,438,3,4,0,234
+BENCH,layout,7,1064,239,60.0,16.67,18.09,55.1,15.71,18.18,8.66,52.0,1011,0.0,1077
+BENCH_PRESENT,layout,7,1064,239,239,0,0,0,0,1.000,0,0,2.933,2,3
+BENCH_PROF,layout,7,1064,116,15133,14550,343,3099,9548,72,0,498,0,59,4,7,0,0
+BENCH_RSPSTATE,layout,7,1064,239,239,8,0,0
+BENCH_RSPSPAN,layout,7,1064,239,0,13752,13889,13940,28,826,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,7,1064,auto,throughput,6.7,424,4,15,0,223
+BENCH,layout,8,2064,239,60.0,16.67,17.08,58.5,14.81,17.07,8.65,51.9,1011,0.0,1077
+BENCH_PRESENT,layout,8,2064,239,239,0,0,0,0,1.000,0,0,2.979,2,3
+BENCH_PROF,layout,8,2064,116,14228,13654,238,3043,9105,70,0,492,0,58,3,7,0,0
+BENCH_RSPSTATE,layout,8,2064,239,239,0,0,0
+BENCH_RSPSPAN,layout,8,2064,239,0,13745,13886,13932,28,825,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,8,2064,auto,throughput,2.1,436,3,4,0,234
+BENCH,layout,9,3064,239,60.0,16.67,17.29,57.8,15.01,17.30,8.66,52.0,1011,0.0,1077
+BENCH_PRESENT,layout,9,3064,239,239,0,0,0,0,1.000,0,0,2.967,2,3
+BENCH_PROF,layout,9,3064,116,14384,13802,256,3058,9205,69,0,500,0,57,3,7,0,0
+BENCH_RSPSTATE,layout,9,3064,239,239,0,0,0
+BENCH_RSPSPAN,layout,9,3064,239,0,13748,13893,13947,28,825,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,9,3064,auto,throughput,3.3,435,3,4,0,231
+BENCH,layout,10,4064,239,60.0,16.67,18.22,54.8,15.83,18.22,8.68,52.1,1011,0.0,1077
+BENCH_PRESENT,layout,10,4064,239,239,0,0,0,0,1.000,0,0,2.933,2,3
+BENCH_PROF,layout,10,4064,116,15206,14618,238,3083,9882,74,0,506,0,60,4,7,0,0
+BENCH_RSPSTATE,layout,10,4064,239,239,9,0,0
+BENCH_RSPSPAN,layout,10,4064,239,0,13766,13919,13940,28,827,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,10,4064,auto,throughput,6.7,424,3,12,0,223
+BENCH,layout,11,5064,239,60.0,16.67,18.05,55.3,15.69,18.11,8.67,52.0,1011,0.0,1077
+BENCH_PRESENT,layout,11,5064,239,239,0,0,0,0,1.000,0,0,2.937,2,3
+BENCH_PROF,layout,11,5064,116,15105,14519,342,3097,9536,73,0,502,0,60,4,7,0,0
+BENCH_RSPSTATE,layout,11,5064,239,239,8,0,0
+BENCH_RSPSPAN,layout,11,5064,239,0,13756,13900,13951,28,826,0,0,0,0,0,0,0,0,0,0,0,0
+BENCH_INPUT,layout,11,5064,auto,throughput,6.3,425,4,15,0,224
+BENCH,END,12,60.1

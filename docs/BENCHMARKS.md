@@ -2414,8 +2414,65 @@ The limit is 13.3 ms of span (the 80 % rule of a 60 FPS frame); the overlook, th
 
 **The rest of the demo:** Bench = All, Audio and UI of the default build (52 steps) against the wave's earlier builds, 0 regressions in each step of the stage: −2.9 to +0.4 % with its first link (the UI steps −2.2 to −1.0 %), −2.8 to +2.2 % with its last. Those are the cold text and menu code landing at other addresses (the pinned layout is identical), the effect "Phase 4 · V1" describes. The Tiny3D example's tour passes its checks with the round blob measured: 95 µs against the square's 46 µs on given ground (the pinned floor blob 41 µs); its Reset Soaks end 8 bytes up and 8 down again, net 0 (seen in T5b's sitting, absent in one sitting between: timing, not looked into further).
 
-**Memory:** ROM 976 KB; static RAM 988 of 1,024 KB (the keep twin 1,004 KB): the stage's code took the 16 KB step of the pad before the model block, of which about 4 KB of room is left before the next.
+**Memory:** ROM 976 KB; static RAM 988 of 1,024 KB (the keep twin 1,004 KB): the stage's code took the 16 KB step of the pad before the model block, of which 2,232 bytes of room are left in the release build before the next (measured from the final ELF; "about 4 KB" was the figure before the third fix round). The next step takes the release demo to 1,004 KB and the keep twin to 1,020 KB.
 
 **The re-bake** is its own commit; the console pictures before and after are in the sitting's folder, and the owner toured the re-baked ROM. It covers the terrain, pines, lanterns, rocks and the roof; the masonry keeps the script's light.
 
 Records: `docs/benchmarks/2026-12-06-p4-e2-valley-debug-a3d.txt` (the final tree), `...-e2-valley-{before,fx0,nofog,nopano,noroof,nocpu,handed-in}-debug-a3d.txt` (the first sitting), `...-e2-tour-debug-a3d.txt`, `...-e2-{anchor,default}-{all,audio,ui}-bootbench-debug-a3d.csv`, `...-e2-t3dex-tour-debug-a3d.txt`.
+
+## Phase 4 · E3 exit (2026-12-06, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+The exit tree (`main` after E2 and the documentation's last pass) measured in one sitting of 22 ROMs in three unattended chains, about two and a half hours, no reset pressed: every benchmark kind three ways (the Phase 4 start build, whose ROMs are the Phase 3 exit's, run again; the exit tree's `T3D=0` build, the like-for-like comparison; the exit tree's default build, with Tiny3D and the valley), the boot-only kinds, the Showcase tour, Phase 4's own meters (Bench = T3D, Formats, Terrain; the valley; the demo's tour; the four example games' tours), and in ares the golden RDP capture and a boot with 4 MB. Files `2026-12-06-p4-exit-*`.
+
+**Against the start build, like for like** (the exit tree's `T3D=0` build; 243 steps in 15 kinds, and the three boot-only kinds): **0 regressions.**
+
+| Kind | Steps | CPU against the start build | Notes |
+|---|---|---|---|
+| All | 28 | +0.6 to +5.2 % | a constant +0.04 to +0.06 ms in every step (the empty scene 0.97 → 1.01 ms): put down to the RSP clock debug builds carry since T2 (accepted then at ≤ 0.05 ms a frame), not isolated in this sitting; 64 pillars 14.60 → 14.69 ms |
+| Mesh, Shade, LOD, Overload, Latency, Audio | 90 | 0.0 to +1.7 % | the pinned paths |
+| UI | 16 | −2.9 to +1.0 % | |
+| Sky, Anim, Assets, Alpha | 52 | +0.2 to +5.9 % | the same constant on small steps (sky 1.19 → 1.26 ms) |
+| TMEM, Material | 34 | +0.9 to +4.9 % | texture-heavy steps +3 to +5 % (TMEM 4.84 → 5.06 ms, one material step 9.31 → 9.77 ms): under the gate; X1's format support in the bind path is the likely source, not confirmed |
+| Sprites | 23 | −15.4 to +3.6 % | billboards 3 to 15 % faster (64 static billboards 6.30 → 5.33 ms, 64 animated 7.88 → 7.31 ms) |
+| Layout, RSP, Display (boot-only) | | +0.1 to +1.0 % | |
+
+The Showcase's tour: 8.09–11.13 ms in the start build, 8.10–11.11 in the `T3D=0` build, 8.09–11.13 in the default build: equal.
+
+**The default build against the `T3D=0` build of the same tree, and the exit's one finding.** Everything pinned is within 0.6 % (Mesh, Shade and LOD within 0.4 %; Overload, Latency, Audio and the boot-only kinds within 0.6 %). **Cold code paths are slower in the default build:**
+
+| Path | Default against `T3D=0`, same sitting |
+|---|---|
+| Billboards (Bench = Sprites; measured twice, 9 and 8 of 23 steps over the gate) | +9 to +16 %: 64 animated billboards 7.28 → 8.44 ms, 64 static 5.34 → 6.10 ms; the other sprite steps +0.6 to +2.5 % |
+| Billboards in Bench = Formats (IA4, I4) | +8.2 % (3.41 → 3.69 ms); the other 27 steps under the gate |
+| Terrain queries (µs per call) | a height 2.88 → 3.41, a sample 4.05 → 6.80, a sphere test 19.3 → 22.6, a walker's step 77.5 → 85.3; rays equal; a ray through the collision world 36.9 → 31.1 (faster) |
+| The Start menu and UI (Bench = UI) | +0.5 to +4.6 % |
+| Bench = All's texture and fill steps | up to +3.0 % |
+
+*The billboards' cause, from the two ELFs' symbol colours:* in the default link `billboard_draw_at` (1,164 bytes) lies on I-cache colours 0x0400–0x088B, the lines of `mat4_mul`, `camera_sphere_visible`, `lighting_calculate` and `texture_bind`, which `mesh_draw` calls for every billboard; each billboard evicts them and is evicted in turn, 12 to 18 µs a billboard. In the `T3D=0` link it lies on 0x24C0–0x294B, the tail of `mesh_draw` that a quad does not run. Neither position is chosen: it is cold per-object code at the linker's mercy, the item RENDER_PATHS.md section 8 lists for the layout stage. The terrain's and the menu's differences are of the same kind (cold code that the valley and the module move), not analysed function by function.
+
+**Not fixed in Phase 4, by the owner's decision of 2026-12-06:** the phase closes with this documented, and **the layout stage opens Phase 5, before the animation spike**, with the billboard path first. Until then: the default build's billboards cost 9 to 16 % more than the `T3D=0` build's (a flame in the valley about 148 µs where 85–108 µs is documented for an animated billboard), and a per-call cost of unpinned code is compared only between builds with the same Tiny3D switch. *This was missed in V1's sitting, which ran All, Audio and UI but not Sprites: a sitting that changes what is linked runs every kind.*
+
+**Phase 4's own meters** (the default build):
+- **Bench = T3D** (48 steps): 0 regressions against the record of Wave 10 (−4.9 to +0.1 %).
+- **The valley** (`make VALLEY=1`): thirteen views at 60 FPS with no frame late, the overlook 12.27 ms of RSP span (max 12.48) against 13.3, the gate 4.86 ms of CPU; the light check and the 18-switch soak pass (`VALLEY_LIGHT,END,ok=1`, `VALLEY_SWITCH,END,18,rows=ok`). The figures of "Phase 4 · E2" within 0.02 ms.
+- **The demo's tour:** `DIALOG_SOAK,END,opens=60`, `SWEEP,END,items=38,options=163`, both Reset Soaks 0 bytes, `TOUR,21,end`; the heap budget's figure, the peak of the `TOUR_HEAP` rows, 1,263,984 bytes of 1,572,864 (1,536 KB).
+- **The examples' tours:** `T3D_EXAMPLE,END`, `LIGHTING,END` (a probe sample 45.9 µs per figure), `MATERIALS,END,shots=41,measured=24` (a screen of a class 1.47 / 1.86 / 2.44 / 2.60 / 3.19 ms of RDP time, as in Wave 10), `TERRAIN,END,checks=14,failed=0`. The Tiny3D and lighting examples' Reset Soaks end 8 bytes apart between runs with 0 per reset (not looked into).
+- **Bench = Formats and Terrain, `T3D=0`:** equal to their records of Wave 10 (−0.3 to 0.0 %; the terrain's figures to the digit).
+
+**In ares:** the golden RDP capture of the exit tree, 24 of 24 steps identical (`docs/benchmarks/2026-12-03-p3-d45-mesh-rdplog-ares.csv`). **A boot with 4 MB** (`tools\ares_run.ps1 -Setting "Nintendo64/ExpansionPak=false"`, the ROM reports `rdram=4194304`): the valley's measuring ROM runs its thirteen views, the light check and the switch soak to `VALLEY_SWITCH,END,18,rows=ok`, and the demo's tour runs to `TOUR,21,end` with both soaks at 0 bytes.
+
+**The phase's acceptance metrics (ROADMAP_v2 §8.4):**
+
+| Metric | Result |
+|---|---|
+| A/B in one ROM: 64 pillars on Tiny3D for at most 25 % of the CPU path's CPU time | 13 % (1.98 against 14.73 ms; T2) |
+| The ceiling per path, and which clock limits it | 64 pillars on the CPU path (the CPU), 96 on Tiny3D (the RDP); T2 |
+| Three clocks under 80 % of the frame, 0 late, 0 torn, 0 audio gaps | the valley's thirteen views: CPU at most 4.87 ms, the RSP span (which contains the RDP's time) at most 12.27 ms of 13.3 |
+| The environment's tour at 60.0 FPS; 2,000–3,000 drawn triangles | 60.0 FPS in every view; 1,426 to 4,128 triangles a view |
+| The heap inside its budget; a boot with 4 MB | 1,263,984 bytes of 1,572,864; boots and tours with 4 MB in ares |
+| Optionality: `examples/minimal` without Tiny3D; a Tiny3D build's CPU path within ±1 % of its twin | the minimal game is byte for byte the same with `T3D=1` (CI); a game that links the module without calling it: ±0.2 % (T1). **The demo's default build, which calls it: pinned paths within 0.4 %, cold paths as above: not met for billboards** |
+| Input lag for Latency = Low and Lowest | not measured in the valley (Bench = Latency's figures are the CPU path's: unchanged against the start build) |
+
+**What the phase costs in memory** (release builds, CI): the demo 976 KB of ROM and 988 KB of static RAM of 1,024 (704 and 868 KB with `T3D=0`; 640 and 852 KB at the phase's start), with 2,232 bytes of code room before the next 16 KB step; the minimal game 400 and 596 KB.
+
+Records: `docs/benchmarks/2026-12-06-p4-exit-{start,plain,default}-<kind>-bootbench-debug-a3d.csv` (15 kinds and the three boot-only kinds each), `...-exit-{start,plain,default}-showcase-debug-a3d.txt`, `...-exit-default-t3d-...csv`, `...-exit-{plain,default}-{formats,terrain}-...csv`, `...-exit-{plain,default}-{sprites,material}-rerun-...csv` (the second measurement of the billboard finding), `...-exit-{valley,tour,t3dex-tour,lighting-tour,materials-tour,terrain-tour}-debug-a3d.txt`, `...-exit-4mb-{valley,tour}-ares.txt`. **The Phase 5 start reference is the `default` set** (the build that ships), with the `plain` set beside it for like-for-like comparisons.

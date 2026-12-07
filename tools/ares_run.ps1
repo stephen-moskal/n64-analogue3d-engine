@@ -36,7 +36,8 @@ param(
     [string]$OutDir = "build\ares",
     [string]$Name = "",
     [string]$Shots = "",
-    [int]$LockWaitMinutes = 45
+    [int]$LockWaitMinutes = 45,
+    [string[]]$Setting = @()      # more ares settings for this run, "Key=Value" each (e.g. Nintendo64/ExpansionPak=false: a 4 MB console)
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -110,7 +111,7 @@ try {
     if (-not $held) { throw "another ares run held the lock for $LockWaitMinutes minutes" }
 
     $ares = Find-Ares
-    $p = Start-Process -FilePath $ares -ArgumentList "--setting Input/Defocus=Block `"$Rom`"" -WorkingDirectory (Split-Path $ares) `
+    $p = Start-Process -FilePath $ares -ArgumentList ("--setting Input/Defocus=Block " + (($Setting | ForEach-Object { "--setting $_ " }) -join "") + "`"$Rom`"") -WorkingDirectory (Split-Path $ares) `
                        -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $why = "after $Seconds s"
