@@ -2534,6 +2534,11 @@ Blended costs what hard does. **The file's name mattered:** as `shadow_blend.c` 
 
 **Memory.** A build without the option: unchanged (the release demo 988 KB of static RAM, the valley's heap as at the exit). With it: the valley holds 5,536 bytes more (the styles' three piece meshes; 1,256,832 against 1,251,296 at the switch soak's stops), and a release demo takes the next 16 KB step of static RAM, 1,004 of 1,024 KB. The Tiny3D example, which links the blend code, went from 684 to 700 KB.
 
-**Not decided:** the valley's default style. It stays Hard; a blended default would put the blend code into the demo's default build (the 16 KB step, and a sitting of every benchmark kind for the cold code it moves), which belongs with Phase 5's layout stage.
+**The owner at the TV (2026-12-07, the hands-on ROM, every style while walking):** the valley's default stays Hard for now. Stack looks best. Blend and Once show the lantern's overlapping pieces, and they flicker while the camera moves, Once most; Depth is still being judged. A blended default would put the blend code into the demo's default build (the 16 KB step, and a sitting of every benchmark kind for the cold code it moves), which belongs with Phase 5's layout stage.
+
+Two defects were seen in that sitting, in every style and so in the default build too; both go to a follow-up stage (SH2):
+
+- **Shadows appear abruptly**, about two lanterns away: a caster farther than the valley's `SHADOW_RANGE` (24 units) casts nothing and one inside it casts at full strength. A hard shadow cannot fade; a blended one can, by its strength.
+- **A long projected shadow near the camera disappears part by part** (the gate's posts): `shadow_draw_projected()` drops every triangle with a vertex behind the eye's plane (w < 1) or outside the guard band, it does not clip, and the post's proxy is one box 5.35 units tall, so each of its shadow's triangles spans the shadow's whole length. The CPU path's meshes drop such triangles too (`tris_rejected_near`); it shows on shadows because they lie on the ground under the eye.
 
 Records: `docs/benchmarks/2026-12-06-sh1-valley-{anchor,nooption,s1,s4,s5}-debug-a3d.txt` (the exit's ROM, the final tree without the option, and the styles; `s2` and `s3` are the first sitting's, `-round0-`), `...-sh1-t3dex-tour-{anchor,oldname,}-debug-a3d.txt`.
