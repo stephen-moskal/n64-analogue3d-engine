@@ -1,6 +1,6 @@
 // The Tiny3D example game (docs/RENDER_PATHS.md, "Switching Tiny3D on"):
-// the engine without audio, a Start menu with three options (frame rate, the
-// camera's view, the shadows' mode), and one scene that draws with both
+// the engine without audio, a Start menu with four options (frame rate, the
+// camera's view, the shadows' mode and style), and one scene that draws with both
 // render paths (example_scene.c). Its game.mk switches Tiny3D
 // on: `make GAME=examples/t3d` builds t3d-debug.z64.
 
@@ -20,6 +20,8 @@ static const char *const view_names[] = {"Overview", "Shadows", "Gate"};
 static const int         view_values[] = {VIEW_OVERVIEW, VIEW_SHADOWS, VIEW_GATE};
 static const char *const shadow_names[] = {"Blob", "Projected", "Off"};
 static const int         shadow_values[] = {SHADOW_BLOB, SHADOW_PROJECTED, SHADOW_OFF};
+static const char *const style_names[] = {"Hard", "Blended", "Once", "Soft"};
+static const int         style_values[] = {SHADOW_STYLE_HARD, SHADOW_STYLE_BLEND, SHADOW_STYLE_ONCE, SHADOW_STYLE_SOFT};
 
 enum { TAB_OPTIONS };
 static const char *const tabs[] = {"Options"};
@@ -36,8 +38,14 @@ static const SettingDef options[OPT_COUNT] = {
     [OPT_SHADOWS]    = { .tab = TAB_OPTIONS, .label = "Shadows",
                          .choices = shadow_names, .count = ARRAY_LEN(shadow_names), .default_choice = 0,
                          .type = SETTING_TYPE_INT, .values = shadow_values, .value_count = ARRAY_LEN(shadow_values) },
+    // How the shadow pass draws (example_world.c): the opaque grey, or blended
+    // (render/shadow_ground.h, "Blended shadows")
+    [OPT_SHADOW_STYLE] = { .tab = TAB_OPTIONS, .label = "Shadow Style",
+                         .choices = style_names, .count = ARRAY_LEN(style_names), .default_choice = 0,
+                         .type = SETTING_TYPE_INT, .values = style_values, .value_count = ARRAY_LEN(style_values) },
 };
 _Static_assert(ARRAY_LEN(view_names) == VIEW_COUNT, "one View choice per view");
+_Static_assert(ARRAY_LEN(style_names) == SHADOW_STYLE_COUNT, "one Shadow Style choice per style");
 static const SettingsTable settings = {
     .options = options, .count = OPT_COUNT, .tabs = tabs, .tab_count = ARRAY_LEN(tabs), .controls = NULL,
 };

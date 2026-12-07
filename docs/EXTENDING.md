@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D on or off](#switch-tiny3d-on-or-off) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [shadow of a model](#give-a-model-a-shadow) · [collider from a model](#give-a-model-a-collider) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [terrain](#add-terrain-to-a-scene) · [something that walks on it](#make-something-walk-on-it) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D on or off](#switch-tiny3d-on-or-off) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [shadow of a model](#give-a-model-a-shadow) · [blended shadows](#blend-a-scenes-shadows) · [collider from a model](#give-a-model-a-collider) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [terrain](#add-terrain-to-a-scene) · [something that walks on it](#make-something-walk-on-it) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -472,6 +472,43 @@ Gotchas:
 - **Shadows are drawn after the ground and before the CPU path's objects**, depth-tested: a model drawn in the Tiny3D pass before them hides the part of its shadow behind it. Drawn before the ground, the ground covers them.
 - **The decal depth mode** (`floor_shadow_decal()`) suits the floor only: ground shadows want the default offset mode.
 - **Instance tables and sceneries** have no shadow call: loop over your own placements with `model_shadow_caster()`.
+
+---
+
+## Blend a scene's shadows
+
+**Files:** the scene that draws its shadows; no engine file, no asset. Background: [LIGHTING.md](LIGHTING.md#blended-shadows) (the calls, `ShadowBlend`, overlapping pieces, soft blobs, the costs, what needs pinned code); the whole of it: `examples/t3d/example_world.c` (its Start menu's Shadow Style) and the valley's styles (`make VALLEY=1 VALLEY_SHADOW=<n>`, `src/scenes/valley_fx.c`, [SHOWCASE2.md](SHOWCASE2.md#blended-shadows-sh1-2026-12-06)).
+
+1. **Build the blend** in static storage with `SHADOW_BLEND(...)`, the defaults and the fields you change; the example keeps one per style:
+
+    ```c examples/t3d/example_world.c
+    static const ShadowBlend style_blend[SHADOW_STYLE_COUNT] = {
+        [SHADOW_STYLE_BLEND] = SHADOW_BLEND(),
+        [SHADOW_STYLE_ONCE]  = SHADOW_BLEND(.once = true),
+        [SHADOW_STYLE_SOFT]  = SHADOW_BLEND(.once = true, .soft = true),
+    };
+    ```
+
+    `.once` for projected proxies of several pieces seen from above (each pixel darkened once per plane; it does nothing in low views: [Overlaps](LIGHTING.md#overlaps)), `.soft` for soft blobs in `SHADOW_BLOB` mode, `.strength_lo` / `_hi` for how dark Shadow Dark's range is.
+2. **Scene objects on the ground** (`shadow_ground_casters()`, `shadow_ground_draw_scene()`): put the blend into the ground config; `NULL` is the hard grey again:
+
+    ```c examples/t3d/example_world.c
+    void example_shadow_style(int style) {
+        ground.blend = example_shadow_blend(style);
+    }
+    ```
+
+    The call leaves the pass blended, so the shadows drawn after it in the same pass (the example's lantern) are blended too; `shadow_pass_hard(cam, light)` goes back to the grey.
+3. **Casters of your own** (a proxy with a matrix of yours, a list of blobs): in your pass, `shadow_begin(cam, light)`, then `shadow_pass_blend(light, &blend)` before the ones to blend, `shadow_pass_soft(light, &blend)` before `shadow_draw_blob_soft()` calls, `shadow_pass_hard(cam, light)` before hard ones, `shadow_end()`: LIGHTING.md's `my_shadows()`. Group the casters by style: each switch is a mode change.
+4. **The engine's pinned caster loops** (`scene_shadow_casters()`, `instance_shadow_casters()`) take no blend: call them yourself, `shadow_begin(cam, light); shadow_pass_blend(light, &blend); scene_shadow_casters(scene, cam, light); shadow_end();`, in place of `scene_draw_shadows()`. **Not tried in SH1.** In your `hot_game.py`, list every function of yours between `on_draw` and the loop in the `"shadow"` chain (`CHAINS = {"shadow": [["my_draw", "my_shadows"]]}`): `tools/hot_data.py` adds the engine wrapper's frame (`scene_draw_shadows`, 56 bytes in the debug build) on top, so its model of the loop's stack is then that much deeper than the real one, never shallower.
+5. **Check it:** the ground's texture through the shadows, in ares and with the RDP validator on (Debug tab; a blended or soft pass must be clean past the validator's first frame); `shadows_us` on the Profile page against the hard pass.
+
+Gotchas:
+
+- **Build every `ShadowBlend` with `SHADOW_BLEND()`.** It names the blended loop the scene-level calls run (`.casters`); a blend filled field by field has none, and its casters are drawn hard (debug builds log it once). A game that never builds a blend links none of the blend code.
+- **Crossing shadows of two casters still darken twice**, and so do the overlapping pieces of one proxy where `.once` fails (low views): [Overlaps](LIGHTING.md#overlaps) has the remedies and what they cost.
+- **Shadows are not fogged**: a blended shadow deep in fog darkens the fog's colour; keep shadows within the fog's near distance.
+- **Only `shadow_draw_blob_soft()` draws in `shadow_pass_soft()`'s mode**: the other draw functions' triangles carry no shade, which the RDP validator reports.
 
 ---
 

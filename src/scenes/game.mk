@@ -69,6 +69,23 @@ endif
 ifneq ($(VALLEY_FX),)
 CFLAGS += -DVALLEY_FX=$(VALLEY_FX)
 endif
+# The blended-shadow exploration in the valley (src/scenes/valley_fx.h; Phase 4
+# SH1): make VALLEY=1 VALLEY_SHADOW=<n> builds the valley's style choice and
+# starts in style n (0 hard; 1 blended; 2 blended once per pixel; 3 the same
+# with soft blobs; 4 the lanterns stacked by piece; 5 the pieces by depth bias),
+# debug or release, D-Right stepping through them. Unset: none of it is linked,
+# the valley is as before SH1. The build options stamp records it. A value
+# that is not one style stops the build here, with Tiny3D or without (a T3D=0
+# build has no valley: the option changes nothing there); the list follows
+# VALLEY_SHADOW_STYLES, which valley_fx.c checks with Tiny3D on. Without
+# VALLEY=1 the ROM keeps the variant's usual name (engine-debug.z64 ...): copy
+# and name it by hand; its log says which in a VALLEY_SHADOW_META row
+ifneq ($(VALLEY_SHADOW),)
+ifneq ($(words $(VALLEY_SHADOW))$(filter-out 0 1 2 3 4 5,$(VALLEY_SHADOW)),1)
+$(error VALLEY_SHADOW=$(VALLEY_SHADOW): one style of src/scenes/valley_fx.h, 0 to 5)
+endif
+CFLAGS += -DVALLEY_SHADOW=$(VALLEY_SHADOW)
+endif
 
 # audioconv64 names its output after the input file: convert into a scratch
 # directory, then rename

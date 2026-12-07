@@ -4,8 +4,10 @@
 // The arithmetic of shadows on ground other than the floor plane (Phase 4
 // T5b; shadow_ground.h, docs/LIGHTING.md "Shadows on other ground"): the
 // blob's size and its fade with height, as shadow_draw_blob() has them, and
-// its corners in the plane of a ground point and normal. No rendering calls:
-// header-only (static inline), host-tested in tests/host/test_shadow_ground.c.
+// its corners in the plane of a ground point and normal; since SH1 the
+// strength of a blended shadow and the shape of a soft blob. No rendering
+// calls: header-only (static inline), host-tested in
+// tests/host/test_shadow_ground.c.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -164,6 +166,56 @@ static inline bool shadow_ground_polygon(const ShadowGround *g, float cx, float 
         }
     }
     return true;
+}
+
+// The point of the ground's plane over (x, z), moved `lift` along its unit
+// normal: a soft blob's centre. False (out unchanged) where
+// shadow_ground_unit_normal() is false or the point is not finite
+static inline bool shadow_ground_point(const ShadowGround *g, float x, float z, float lift, vec3_t *out) {
+    vec3_t n;
+    float y;
+    if (!shadow_ground_finite(x) || !shadow_ground_finite(z) || !shadow_ground_finite(lift)) return false;
+    if (!shadow_ground_plane_y(g, x, z, &y) || !shadow_ground_unit_normal(g, &n)) return false;
+    const vec3_t p = {x + lift * n.x, y + lift * n.y, z + lift * n.z};
+    if (!shadow_ground_finite(p.x) || !shadow_ground_finite(p.y) || !shadow_ground_finite(p.z)) return false;
+    *out = p;
+    return true;
+}
+
+// --- Blended shadows (Phase 4 SH1; shadow_ground.h, "Blended shadows") ---
+
+// How strongly a blended shadow darkens what lies under it, as the alpha
+// (0..255) of the pass's colour: lo + (hi - lo) x darkness, ShadowConfig's
+// darkness clamped to 0..1 (a value that is not finite reads as 0, as the
+// frame's copy of the lighting reads it), lo and hi to 0..1. The blender
+// draws colour x alpha + framebuffer x (1 - alpha): with a black colour the
+// ground keeps 1 - alpha of its brightness
+static inline uint8_t shadow_blend_alpha(float darkness, float lo, float hi) {
+    float d = shadow_ground_finite(darkness) ? darkness : 0.0f;
+    d = d < 0.0f ? 0.0f : d > 1.0f ? 1.0f : d;
+    lo = shadow_ground_finite(lo) ? (lo < 0.0f ? 0.0f : lo > 1.0f ? 1.0f : lo) : 0.0f;
+    hi = shadow_ground_finite(hi) ? (hi < 0.0f ? 0.0f : hi > 1.0f ? 1.0f : hi) : 0.0f;
+    const float a = (lo + (hi - lo) * d) * 255.0f + 0.5f;
+    return (uint8_t)(a < 0.0f ? 0.0f : a > 255.0f ? 255.0f : a);
+}
+
+// A soft blob's core (ShadowBlend.soft_core): the part of its radius drawn at
+// full strength, fading to nothing at the rim. 0 is a cone (full strength at
+// the centre only); at most SHADOW_SOFT_CORE_MAX, a value that is not finite
+// or below 0 reads as 0
+#ifndef SHADOW_SOFT_CORE_MAX
+#define SHADOW_SOFT_CORE_MAX 0.9f
+#endif
+static inline float shadow_soft_core(float core) {
+    if (!shadow_ground_finite(core) || !(core > 0.0f)) return 0.0f;
+    return core > SHADOW_SOFT_CORE_MAX ? SHADOW_SOFT_CORE_MAX : core;
+}
+
+// The triangles a soft blob of `sides` corners (shadow_ground_sides()) draws:
+// a cone is a fan from its centre, one a side; with a core, the core's polygon
+// (sides - 2) and the ring from it to the rim (two a side)
+static inline int shadow_soft_triangles(int sides, float core) {
+    return shadow_soft_core(core) > 0.0f ? sides - 2 + 2 * sides : sides;
 }
 
 #endif

@@ -93,6 +93,9 @@
 #include "../ui/ui_layer.h"
 #include "../ui/ui_style.h"
 #include "../debug/engine_debug.h"
+#if VALLEY_SHADOW_CHOICE
+#include "../debug/debug_menu.h"
+#endif
 #include "../debug/frametime.h"
 #include "../debug/profiler.h"
 #include "../debug/remote.h"
@@ -203,6 +206,9 @@ enum {
     VACT_RUN, VACT_MODE, VACT_VIEWS,
     VACT_PICTURE,
     VACT_MENU,
+#if VALLEY_SHADOW_CHOICE
+    VACT_SHADOW_STYLE,                  // the shadows' style (valley_fx.h): no Start menu row has room
+#endif
     VACT_END
 };
 #define VALLEY_ACTION_COUNT (VACT_END - ACTION_GAME_FIRST)
@@ -219,6 +225,9 @@ static const ActionBinding valley_bindings[] = {
     BIND(VACT_VIEWS,   BTN_B),
     BIND(VACT_PICTURE, BTN_D_LEFT),                 // debug ROMs on a SummerCart64: a picture to the PC
     BIND(VACT_MENU,    BTN_START),                  // the Start menu (game_menu.h)
+#if VALLEY_SHADOW_CHOICE
+    BIND(VACT_SHADOW_STYLE, BTN_D_RIGHT),
+#endif
 };
 static const char *const valley_action_names[VALLEY_ACTION_COUNT] = {
     [VACT_MOVE - ACTION_GAME_FIRST]    = "Move",
@@ -231,6 +240,9 @@ static const char *const valley_action_names[VALLEY_ACTION_COUNT] = {
     [VACT_VIEWS - ACTION_GAME_FIRST]   = "Views",
     [VACT_PICTURE - ACTION_GAME_FIRST] = "Picture",
     [VACT_MENU - ACTION_GAME_FIRST]    = "Menu",
+#if VALLEY_SHADOW_CHOICE
+    [VACT_SHADOW_STYLE - ACTION_GAME_FIRST] = "Shadow Style",
+#endif
 };
 static ActionContext valley_ctx;
 
@@ -672,9 +684,20 @@ static __attribute__((noinline)) void hud_update(void) {
     const bool bot_due = hud_panel_due(&hud_bot) || hud_changed;
     char line[UI_SLOT_TEXT];
     if (top_due) {
+#if VALLEY_SHADOW_CHOICE
+        // The light: the bake's (which cannot turn) or the sun from Sun Dir.
+        // A shadow style other than hard (D-Right, valley_fx.h) takes the
+        // scene's name's place: the line holds 39 characters
+        const int style = valley_fx_shadow_style();
+        snprintf(line, sizeof(line), "%s%s - %s, %s%s",
+                 style != VALLEY_SHADOW_HARD ? valley_fx_shadow_style_name(style) : "Shrine Valley",
+                 style != VALLEY_SHADOW_HARD ? " shadows" : "", atmosphere_presets[time_preset()].name,
+                 opt_lit ? "sun " : "baked light", opt_lit ? settings_choice_name(SETTING_SUN_DIR) : "");
+#else
         // The light: the bake's (which cannot turn) or the sun from Sun Dir
         snprintf(line, sizeof(line), "Shrine Valley - %s, %s%s", atmosphere_presets[time_preset()].name,
                  opt_lit ? "sun " : "baked light", opt_lit ? settings_choice_name(SETTING_SUN_DIR) : "");
+#endif
         hud_panel_set(&hud_top, hl_title, st->hud_title, line);
         if (mode == MODE_WALK || mode == MODE_FLY)
             snprintf(line, sizeof(line), "%s  %d/%d parts  %d tris", mode == MODE_WALK ? "Walk" : "Fly",
@@ -812,6 +835,12 @@ static void valley_init(Scene *scene) {
            VALLEY_FX, valley_fx_names(VALLEY_FX, fx, sizeof(fx)), atmosphere_get_fog_enabled(), skybox_active(),
            scene->lighting.shadow.mode, heap_sky - heap_fx, heap_used() - heap_sky);
     (void)fx;
+#if VALLEY_SHADOW_CHOICE
+    // A build with the shadows' style (make VALLEY_SHADOW=<n>, valley_fx.h):
+    // the style it boots in and the style now (a Reset Scene keeps it)
+    debugf("VALLEY_SHADOW_META,build=%d,style=%s\n", VALLEY_SHADOW,
+           valley_fx_shadow_style_name(valley_fx_shadow_style()));
+#endif
     elapsed = 0.0f;
     free_log = 0.0f;
     hud_changed = true;
@@ -866,12 +895,35 @@ static void view_row(const char *tag, int index, const char *name) {
 // sun and the Sun Dir row as the menu shows it, and a VALLEY_LIGHT_VIEW row in
 // the VALLEY rows' columns; then a picture, after the window. ok when Baked
 // gives the pass no light and greys Sun Dir, and Sun gives it Sun Dir's
+#if VALLEY_SHADOW_CHOICE
+// direction with the row enabled. Then, in a build with the shadows' style
+// (make VALLEY_SHADOW=<n>, valley_fx.h), the gate at Sunset in each style
+// (the long shadows of its posts: what the owner judges blended shadows by),
+// and in a debug build two of them again with the RDP validator on (its
+// findings are libdragon's lines in the log; their rows' timing is the
+// validator's, and on the console it tears the picture, D18: no picture is
+// judged there). The last state puts back what the check started from; then
+// one Reset Scene (the menu dumped again at its init)
+static const struct { const char *name; int lit; int sun_dir; int style; bool validate; } light_states[] = {
+    {"baked", 0, -1, -1, false}, {"sun", 1, -1, -1, false}, {"sun_top", 1, 2, -1, false},
+    {"sun_sunset", 1, 3, -1, false},
+    {"sunset_hard", 1, 3, VALLEY_SHADOW_HARD, false}, {"sunset_blended", 1, 3, VALLEY_SHADOW_BLEND, false},
+    {"sunset_once", 1, 3, VALLEY_SHADOW_ONCE, false}, {"sunset_soft", 1, 3, VALLEY_SHADOW_SOFT, false},
+    {"sunset_stack", 1, 3, VALLEY_SHADOW_STACK, false}, {"sunset_depth", 1, 3, VALLEY_SHADOW_DEPTH, false},
+#if ENGINE_DEBUG
+    {"validator_blended", 1, 3, VALLEY_SHADOW_BLEND, true}, {"validator_depth", 1, 3, VALLEY_SHADOW_DEPTH, true},
+#endif
+    {"restored", -1, -1, -1, false},    // -1: the value the check started from
+};
+static int light_style_was;
+#else
 // direction with the row enabled. The last state puts back what the check
 // started from; then one Reset Scene (the menu dumped again at its init)
 static const struct { const char *name; int lit; int sun_dir; } light_states[] = {
     {"baked", 0, -1}, {"sun", 1, -1}, {"sun_top", 1, 2}, {"sun_sunset", 1, 3},
     {"restored", -1, -1},               // -1: the value the check started from
 };
+#endif
 
 static const char *light_state_name(void) {
     return light_step >= 0 && light_step < (int)ARRAY_LEN(light_states) ? light_states[light_step].name : "";
@@ -895,9 +947,17 @@ static void light_check(Scene *scene) {
     }
     const bool lit = light_states[light_step].lit < 0 ? light_lit_was : light_states[light_step].lit != 0;
     if (light_frames++ == 0) {          // the state, as a player would set it, at the gate's view
+#if VALLEY_SHADOW_CHOICE
+        if (light_step == 0) light_style_was = valley_fx_shadow_style();   // what "restored" puts back
+#endif
         settings_set_bool(SETTING_VALLEY_LIGHT, lit);
         settings_set_choice(SETTING_SUN_DIR, light_states[light_step].sun_dir >= 0 ? light_states[light_step].sun_dir
                                                                                      : light_dir_was);
+#if VALLEY_SHADOW_CHOICE
+        valley_fx_set_shadow_style(light_states[light_step].style >= 0 ? light_states[light_step].style
+                                                                      : light_style_was);
+        if (light_states[light_step].validate) debug_menu_set_item(DBG_ITEM_RDP_CHECK, 1);   // from the next frame
+#endif
         show_view(scene, 1);
         return;
     }
@@ -926,6 +986,21 @@ static void light_check(Scene *scene) {
             sun[c] = light_byte(got->sun_color[c] * got->sun_intensity);
         }
     const ValleyFxStats *fs = valley_fx_stats();
+#if VALLEY_SHADOW_CHOICE
+    debugf("VALLEY_LIGHT,%s,valley_light=%s,sun_dir=%s:%s,pass_light=%d,pass_dir=%.3f/%.3f/%.3f,amb=%d/%d/%d,"
+           "sun=%d/%d/%d,shadow_sun=%.3f/%.3f/%.3f,fitting=%d,shadows=%d,projected=%d,shadow_style=%s,"
+           "shadow_us=%.0f,ok=%d\n",
+           light_states[light_step].name, lit ? "Sun" : "Baked", settings_choice_name(SETTING_SUN_DIR),
+           row_on ? "on" : "grey", got != NULL, got ? (double)got->direction[0] : 0.0,
+           got ? (double)got->direction[1] : 0.0, got ? (double)got->direction[2] : 0.0, amb[0], amb[1], amb[2],
+           sun[0], sun[1], sun[2], (double)fs->sun[0], (double)fs->sun[1], (double)fs->sun[2], fs->fitting,
+           fs->shadows, fs->projected, valley_fx_shadow_style_name(valley_fx_shadow_style()),
+           (double)fs->shadow_us, ok);
+    view_row("VALLEY_LIGHT_VIEW", light_step, light_states[light_step].name);
+    (void)want; (void)amb; (void)sun; (void)fs;    // debugf is compiled out in release
+    if (light_states[light_step].validate) debug_menu_set_item(DBG_ITEM_RDP_CHECK, 0);
+    else remote_screenshot(light_states[light_step].name);
+#else
     debugf("VALLEY_LIGHT,%s,valley_light=%s,sun_dir=%s:%s,pass_light=%d,pass_dir=%.3f/%.3f/%.3f,amb=%d/%d/%d,"
            "sun=%d/%d/%d,shadow_sun=%.3f/%.3f/%.3f,fitting=%d,shadows=%d,projected=%d,ok=%d\n",
            light_states[light_step].name, lit ? "Sun" : "Baked", settings_choice_name(SETTING_SUN_DIR),
@@ -936,6 +1011,7 @@ static void light_check(Scene *scene) {
     view_row("VALLEY_LIGHT_VIEW", light_step, light_states[light_step].name);
     (void)want; (void)amb; (void)sun; (void)fs;    // debugf is compiled out in release
     remote_screenshot(light_states[light_step].name);
+#endif
     light_step++;
     light_frames = 0;
     measuring = false;
@@ -1016,6 +1092,13 @@ static void valley_update(Scene *scene, float dt) {
     }
     if (menu_open) return;              // the menu has the controller
     if (action_pressed(0, VACT_PICTURE)) remote_screenshot("valley");
+#if VALLEY_SHADOW_CHOICE
+    if (action_pressed(0, VACT_SHADOW_STYLE)) {         // the next shadow style, from the next frame
+        valley_fx_set_shadow_style((valley_fx_shadow_style() + 1) % VALLEY_SHADOW_STYLES);
+        debugf("VALLEY_SHADOW_STYLE,%s\n", valley_fx_shadow_style_name(valley_fx_shadow_style()));
+        hud_changed = true;
+    }
+#endif
     if (mode == MODE_ROUND) {           // each view for a few seconds, until the controller is touched
         view_time += dt;
         if (controller_touched()) {

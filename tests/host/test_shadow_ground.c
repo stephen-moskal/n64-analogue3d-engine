@@ -194,6 +194,86 @@ static void test_round_blob(void) {
     CHECK(q[0].x == keep.x && q[0].y == keep.y && q[0].z == keep.z);
 }
 
+// Blended shadows (SH1): the strength for ShadowConfig.darkness, a soft
+// blob's core and its triangle count, its centre on the ground
+static void test_blend_strength(void) {
+    // The engine's defaults: 0.25 at darkness 0, 0.85 at 1, a straight line
+    // between; the demo's Shadow Dark choices 0.3, 0.6, 0.9 leave 57, 39 and
+    // 21 % of the ground's brightness
+    CHECK(shadow_blend_alpha(0.0f, 0.25f, 0.85f) == 64);      // 63.75 rounded
+    CHECK(shadow_blend_alpha(1.0f, 0.25f, 0.85f) == 217);     // 216.75
+    CHECK(shadow_blend_alpha(0.3f, 0.25f, 0.85f) == 110);     // 0.43
+    CHECK(shadow_blend_alpha(0.6f, 0.25f, 0.85f) == 156);     // 0.61
+    CHECK(shadow_blend_alpha(0.9f, 0.25f, 0.85f) == 201);     // 0.79
+    // darkness outside 0..1 clamped, NaN read as 0 (the frame's copy reads it so)
+    CHECK(shadow_blend_alpha(-3.0f, 0.25f, 0.85f) == 64);
+    CHECK(shadow_blend_alpha(7.0f, 0.25f, 0.85f) == 217);
+    CHECK(shadow_blend_alpha(nan_f(), 0.25f, 0.85f) == 64);
+    // lo and hi clamped to 0..1; hi below lo makes darker settings lighter, as asked
+    CHECK(shadow_blend_alpha(1.0f, 0.0f, 2.0f) == 255);
+    CHECK(shadow_blend_alpha(0.0f, -1.0f, 1.0f) == 0);
+    CHECK(shadow_blend_alpha(1.0f, 0.8f, 0.2f) == 51);
+    CHECK(shadow_blend_alpha(0.5f, nan_f(), 1.0f) == 128);    // a NaN bound reads as 0
+}
+
+static void test_soft_blob(void) {
+    // The core: 0 a cone, clamped to SHADOW_SOFT_CORE_MAX, nothing odd from bad input
+    CHECK(shadow_soft_core(0.0f) == 0.0f);
+    CHECK(shadow_soft_core(-0.5f) == 0.0f);
+    CHECK(shadow_soft_core(nan_f()) == 0.0f);
+    CHECK(shadow_soft_core(0.5f) == 0.5f);
+    CHECK(shadow_soft_core(3.0f) == SHADOW_SOFT_CORE_MAX);
+    // Triangles: a cone one a side, a core sides - 2 and a ring of two a side
+    CHECK(shadow_soft_triangles(8, 0.0f) == 8);
+    CHECK(shadow_soft_triangles(8, 0.5f) == 22);
+    CHECK(shadow_soft_triangles(4, 0.0f) == 4);
+    CHECK(shadow_soft_triangles(4, 0.5f) == 10);
+    CHECK(shadow_soft_triangles(8, nan_f()) == 8);
+
+    // The centre: on level ground lifted straight up
+    const ShadowGround flat = {.point = {5.0f, 10.0f, -3.0f}, .normal = {0.0f, 3.0f, 0.0f}};
+    vec3_t c = {0};
+    CHECK(shadow_ground_point(&flat, 100.0f, 50.0f, 2.0f, &c));
+    CHECK_NEAR(c.x, 100.0, 1e-5);
+    CHECK_NEAR(c.y, 12.0, 1e-5);
+    CHECK_NEAR(c.z, 50.0, 1e-5);
+    // On a ramp (rising 0.5 along -x): back along the normal by the lift it
+    // lies on the plane, under the point asked for
+    const float ny = 1.0f / sqrtf(1.25f), nx = 0.5f / sqrtf(1.25f);
+    const ShadowGround ramp = {.point = {0.0f, 0.0f, 0.0f}, .normal = {nx, ny, 0.0f}};
+    CHECK(shadow_ground_point(&ramp, 30.0f, -10.0f, 2.0f, &c));
+    CHECK_NEAR(c.x - 2.0f * nx, 30.0, 1e-4);
+    CHECK_NEAR(c.y - 2.0f * ny, -15.0, 1e-4);
+    CHECK_NEAR(c.z, -10.0, 1e-5);
+    // ... and it is the centre of the polygon drawn around it
+    vec3_t q[SHADOW_GROUND_MAX_SIDES];
+    CHECK(shadow_ground_polygon(&ramp, 30.0f, -10.0f, 12.0f, 8, 2.0f, q));
+    vec3_t mean = {0};
+    for (int k = 0; k < 8; k++) {
+        mean.x += q[k].x / 8.0f;
+        mean.y += q[k].y / 8.0f;
+        mean.z += q[k].z / 8.0f;
+    }
+    CHECK_NEAR(mean.x, c.x, 1e-3);
+    CHECK_NEAR(mean.y, c.y, 1e-3);
+    CHECK_NEAR(mean.z, c.z, 1e-3);
+    // A core polygon at half the radius has the same corners' directions
+    vec3_t in[SHADOW_GROUND_MAX_SIDES];
+    CHECK(shadow_ground_polygon(&ramp, 30.0f, -10.0f, 6.0f, 8, 2.0f, in));
+    for (int k = 0; k < 8; k++) {
+        CHECK_NEAR(in[k].x - c.x, 0.5f * (q[k].x - c.x), 1e-3);
+        CHECK_NEAR(in[k].z - c.z, 0.5f * (q[k].z - c.z), 1e-3);
+    }
+    // Refused: too steep, not finite; the output untouched
+    const vec3_t keep = {1.0f, 2.0f, 3.0f};
+    c = keep;
+    const ShadowGround wall = {.point = {0, 0, 0}, .normal = {1.0f, 0.1f, 0.0f}};
+    CHECK(!shadow_ground_point(&wall, 0, 0, 1.0f, &c));
+    CHECK(!shadow_ground_point(&flat, nan_f(), 0, 1.0f, &c));
+    CHECK(!shadow_ground_point(&flat, 0, 0, nan_f(), &c));
+    CHECK(c.x == keep.x && c.y == keep.y && c.z == keep.z);
+}
+
 void run_shadow_ground_tests(void) {
     RUN_TEST(test_blob_size);
     RUN_TEST(test_height_scale);
@@ -201,4 +281,6 @@ void run_shadow_ground_tests(void) {
     RUN_TEST(test_ramp_matches_field);
     RUN_TEST(test_refused);
     RUN_TEST(test_round_blob);
+    RUN_TEST(test_blend_strength);
+    RUN_TEST(test_soft_blob);
 }

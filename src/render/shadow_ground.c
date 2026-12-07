@@ -4,9 +4,11 @@
 // join it, and a game that never calls these links none of it. The blob's
 // arithmetic is shadow_ground_calc.h's (pure, host-tested); the projection of a
 // mesh stays shadow.c's pinned shadow_draw_projected(), given a plane at
-// another height.
+// another height. The blended pass (Phase 4 SH1) is shadow_ground_blend.c's; the
+// scene-level loop here reaches its form only through ShadowBlend.casters.
 
 #include "shadow_ground.h"
+#include "shadow_ground_int.h"
 #include "../scene/scene.h"
 #include "../collision/walker.h"
 #include "../debug/stats.h"
@@ -27,42 +29,7 @@ bool shadow_ground_world(const void *world, uint16_t mask, float x, float z, flo
     return true;
 }
 
-// One corner on screen as shadow_draw_blob() projects it; false behind the
-// camera, outside the guard band, or not finite (rdpq_triangle() converts the
-// coordinates to fixed point, which traps on NaN and overflow)
-static bool project(const Camera *cam, const vec3_t *p, float half_depth, float out[3]) {
-    vec4_t clip;
-    mat4_mul_vec3(&clip, &cam->vp, p);
-    if (!shadow_ground_finite(clip.w) || clip.w < 1.0f) return false;
-    const float inv_w = 1.0f / clip.w;
-    const float x = (clip.x * inv_w * 0.5f + 0.5f) * (float)ENGINE_SCREEN_W;
-    const float y = (1.0f - (clip.y * inv_w * 0.5f + 0.5f)) * (float)ENGINE_SCREEN_H;
-    float depth = clip.z * inv_w * 0.5f + half_depth;
-    if (!shadow_ground_finite(x) || !shadow_ground_finite(y) || !shadow_ground_finite(depth)) return false;
-    if (x < ENGINE_GUARD_X_MIN || x > ENGINE_GUARD_X_MAX || y < ENGINE_GUARD_Y_MIN || y > ENGINE_GUARD_Y_MAX)
-        return false;
-    if (depth < 0.0f) depth = 0.0f;
-    if (depth > 1.0f) depth = 1.0f;
-    out[0] = x;
-    out[1] = y;
-    out[2] = depth;
-    return true;
-}
-
-// A config filled field by field instead of with SHADOW_GROUND_CONFIG() leaves
-// .sides at whatever was there (-ftrivial-auto-var-init's pattern is 0xFE):
-// debug builds say so once; the value is clamped either way
-static int blob_sides(const ShadowGroundConfig *c) {
-#ifndef NDEBUG
-    static bool told;
-    if (c->sides > SHADOW_GROUND_MAX_SIDES && !told) {
-        told = true;
-        debugf("shadow_ground: ShadowGroundConfig.sides = %u, above SHADOW_GROUND_MAX_SIDES (%d): clamped; build the "
-               "config with SHADOW_GROUND_CONFIG() (logged once)\n", (unsigned)c->sides, SHADOW_GROUND_MAX_SIDES);
-    }
-#endif
-    return shadow_ground_sides(c->sides);
-}
+#include "shadow_ground_proj.inc"
 
 // A round blob's corners, projected in place (project() reads a corner before
 // it writes its screen position over it), then a fan from the first. Out of
@@ -165,10 +132,20 @@ int shadow_draw_grounded(const Camera *cam, const LightConfig *light, const Shad
     return SHADOW_CAST_BLOB | SHADOW_CAST_ON_FLOOR;
 }
 
+// --- The scene-level casters' loop (shadow_ground_int.h) ---
+
+ShadowGroundedFn shadow_ground_loop_blob;
+
 // scene_shadow_casters()'s choice of casters and their sizes, cold: one
-// ground query per caster comes on top of the shadow itself
-void shadow_ground_casters(const Scene *scene, const Camera *cam, const LightConfig *light,
-                           const ShadowGroundConfig *cfg) {
+// ground query per caster comes on top of the shadow itself. Drawn by
+// shadow_draw_grounded(), or by shadow_ground_loop_blob (the blended form's
+// soft blobs, shadow_ground_blend.c). The one loop of both scene-level forms, so
+// that only one loop's frame (its matrix) lies over the projection's stack
+// whichever runs (examples/t3d/hot_game.py names it: noclone keeps the name)
+__attribute__((noinline, noclone)) void shadow_ground_casters_loop(const Scene *scene, const Camera *cam,
+                                                                   const LightConfig *light,
+                                                                   const ShadowGroundConfig *cfg) {
+    const ShadowGroundedFn blob = shadow_ground_loop_blob;
     for (int i = 0; i < scene->object_count; i++) {
         const SceneObject *obj = &scene->objects[i];
         if (!obj->visible || !(obj->flags & SCENE_OBJ_CASTS_SHADOW) || !obj->mesh) continue;
@@ -181,8 +158,52 @@ void shadow_ground_casters(const Scene *scene, const Camera *cam, const LightCon
             .position = obj->position,
             .bound_radius = obj->mesh->bound_radius * (sx > sz ? sx : sz),
         };
-        shadow_draw_grounded(cam, light, &caster, cfg);
+        if (blob) blob(cam, light, &caster, cfg);
+        else      shadow_draw_grounded(cam, light, &caster, cfg);
     }
+}
+
+// A blend that cannot be used: .blend points nowhere (a config filled field
+// by field holds the toolchain's 0xFEFEFEFE there), or the blend's .casters is
+// no function of the program (between libdragon's __text_start and
+// __text_end, libdragon/n64.ld): SHADOW_BLEND() fills it, a blend filled field
+// by field holds NULL, the 0xFE pattern or whatever the stack had there. Its
+// casters are drawn by the hard loop, as if the config had no blend (never no
+// shadows), and debug builds say so once
+extern char __text_start[], __text_end[];
+static __attribute__((noinline)) void casters_without_blend(const Scene *scene, const Camera *cam,
+                                                            const LightConfig *light, const ShadowGroundConfig *cfg) {
+#ifndef NDEBUG
+    static bool told;
+    if (!told) {
+        told = true;
+        const bool readable = shadow_blend_readable(cfg->blend);
+        debugf("shadow_ground: ShadowGroundConfig.blend %p %s: build the config with SHADOW_GROUND_CONFIG() and the "
+               "blend with SHADOW_BLEND(); its casters drawn hard (logged once)\n", (const void *)cfg->blend,
+               readable ? "has no loop of the program in .casters" : "is no readable ShadowBlend");
+    }
+#endif
+    shadow_ground_casters_loop(scene, cam, light, cfg);
+}
+
+void shadow_ground_casters(const Scene *scene, const Camera *cam, const LightConfig *light,
+                           const ShadowGroundConfig *cfg) {
+    // Blended by the config: the blend's loop, named by SHADOW_BLEND(), so a
+    // game that never builds a blend links none of it. Every call here is the
+    // function's last: no frame of its own over the loop's (hot_game.py)
+    if (cfg && cfg->blend) {
+        const ShadowBlend *b = cfg->blend;
+        if (shadow_blend_readable(b)) {
+            const uintptr_t f = (uintptr_t)b->casters;
+            if (f >= (uintptr_t)__text_start && f < (uintptr_t)__text_end && !(f & 3)) {
+                b->casters(scene, cam, light, cfg);
+                return;
+            }
+        }
+        casters_without_blend(scene, cam, light, cfg);
+        return;
+    }
+    shadow_ground_casters_loop(scene, cam, light, cfg);
 }
 
 void shadow_ground_draw_scene(const Scene *scene, const ShadowGroundConfig *cfg) {

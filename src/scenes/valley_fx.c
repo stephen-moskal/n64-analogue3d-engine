@@ -128,9 +128,45 @@ static int8_t fly_emitter[VALLEY_FLY_EMITTERS];
 // shadow phase's pinned data: tools/hot_data.py)
 static const ShadowGroundConfig shadow_cfg = SHADOW_GROUND_CONFIG(.lift = SHADOW_LIFT, .sides = SHADOW_BLOB_SIDES);
 
+#if VALLEY_SHADOW_CHOICE
+// The shadows' styles (valley_fx.h; render/shadow_ground.h, "Blended
+// shadows"), only in a build given make VALLEY_SHADOW=<n>: the engine's
+// strengths for Shadow Dark, black; the soft blobs' core half their radius
+// (the soft pass's blend, shadow_pass_soft())
+_Static_assert(VALLEY_SHADOW >= VALLEY_SHADOW_HARD && VALLEY_SHADOW < VALLEY_SHADOW_STYLES,
+               "make VALLEY_SHADOW=<n>: n is a style of valley_fx.h, 0 to VALLEY_SHADOW_STYLES - 1");
+static const ShadowBlend shadow_blend[VALLEY_SHADOW_STYLES] = {
+    [VALLEY_SHADOW_BLEND] = SHADOW_BLEND(),
+    [VALLEY_SHADOW_ONCE]  = SHADOW_BLEND(.once = true),
+    [VALLEY_SHADOW_SOFT]  = SHADOW_BLEND(.once = true, .soft = true),
+    [VALLEY_SHADOW_STACK] = SHADOW_BLEND(.once = true, .soft = true),
+    [VALLEY_SHADOW_DEPTH] = SHADOW_BLEND(.once = true, .soft = true),
+};
+static uint8_t shadow_style = VALLEY_SHADOW;
+static const char *const style_names[] = {"Hard", "Blend", "Once", "Soft", "Stack", "Depth"};
+_Static_assert(sizeof(style_names) / sizeof(style_names[0]) == VALLEY_SHADOW_STYLES,
+               "a name for every style of valley_fx.h");
+// The stacked style: how far each of a lantern's pieces lies above the plane
+// of the piece drawn after it (engine units). In the valley's low views the
+// depths two triangles of one plane compute for a pixel differ by more than
+// the Z-buffer keeps (the once style changes nothing there, ares, SH1); with
+// 1.5 units between the planes every junction darkened once in the gate's and
+// the lanterns' views (ares). Raising the roof 3 units moves its part of the
+// shadow by that parallax: a pixel or two near the eye
+#define SHADOW_PIECE_STEP    1.5f
+// The style by depth: the pieces on one plane, each drawn this much nearer
+// in depth (the 0..1 range; the light copy's ShadowConfig.depth_bias) than
+// the piece drawn after it: about 52 of the RDP's 18-bit depth steps
+#define SHADOW_PIECE_DEPTH   2.0e-4f
+#define LANTERN_PIECES       3              // the shaft, the lamp, the roof (build_proxies())
+#endif
+
 typedef struct {
     ShadowCaster caster;                        // its mesh the proxy, its model FxRun.proj_world
     ShadowGround ground;                        // found once at init: nothing moves
+#if VALLEY_SHADOW_CHOICE
+    float        proj_y, proj_lift;             // the plane it projects onto and the lift over it
+#endif
     float        height;                        // the proxy's top above its foot
     bool         level;                         // the ground under it is level enough to project onto
     bool         fits;                          // ... and along its shadow, for the frame's sun
@@ -138,6 +174,11 @@ typedef struct {
 } StaticShadow;
 
 typedef enum { RELIC_NONE, RELIC_BLOB, RELIC_PROJECTED } RelicShadow;
+
+#if VALLEY_SHADOW_CHOICE
+typedef void (*BlobFn)(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
+                       const ShadowGround *ground, const ShadowGroundConfig *cfg);
+#endif
 
 // What a visit needs, in one heap block (valley_fx_init / _cleanup): the
 // CPU reads all of it while it records a frame, the RDP none of it, so it is
@@ -152,9 +193,23 @@ typedef struct {
     Mesh         proxy_lantern, proxy_post;     // what the lanterns and the gate's posts project
     mat4_t       proj_world;                    // a proxy at its caster's foot: moved per caster
                                                 //   (the projection reads it during its call only)
+#if VALLEY_SHADOW_CHOICE
+    StaticShadow relic;                         // the relic's, after the statics: its caster filled per
+                                                //   frame (the projection reads it), its ground the pedestal
+#else
     ShadowGround pedestal;
     ShadowCaster relic;                         // filled per frame: the projection reads it
+#endif
     mat4_t       relic_world;                   // ... and the matrix it points at
+#if VALLEY_SHADOW_CHOICE
+    BlobFn       blob;                          // the frame's blob: shadow_draw_blob_ground(), or soft
+    const ShadowGroundConfig *blob_cfg;         // ... and its config
+    int          sweep;                         // 0 every shadow; the soft styles: 1 the projections, 2 the blobs
+    Mesh         proxy_piece[LANTERN_PIECES];   // the stacked styles: the lantern's proxy piece by piece
+    StaticShadow piece;                         // ... the lantern being drawn, its mesh the piece's
+    int          pieces_left;                   // ... and the pieces still to draw (roof first)
+    float        depth_bias;                    // the frame's ShadowConfig.depth_bias (the depth style moves it)
+#endif
     Camera       fly_view;                      // the frame's camera, its near plane at FLY_NEAR
     LightConfig  shadow_light;                  // the frame's light, the sun raised to SHADOW_MIN_ELEVATION
     float        shadow_sun[3];                 // that sun, for the frame's sun (valley_fx_set_sun)
@@ -280,6 +335,20 @@ static void build_proxies(void) {
     proxy_begin(&run->proxy_post);
     proxy_box(&run->proxy_post, VALLEY_GATE_POST_HALF, 0.0f, VALLEY_GATE_POST_TOP, true);
     proxy_end(&run->proxy_post);
+#if VALLEY_SHADOW_CHOICE
+    // The stacked style's: the same three pieces as meshes of their own, each
+    // convex (its sunlit faces cover its shadow once), so each projects alone
+    Mesh *p = run->proxy_piece;
+    proxy_begin(&p[0]);
+    proxy_box(&p[0], VALLEY_LANTERN_SHAFT_HALF, 0.0f, VALLEY_LANTERN_SHAFT_TOP, false);
+    proxy_end(&p[0]);
+    proxy_begin(&p[1]);
+    proxy_box(&p[1], VALLEY_LANTERN_LAMP_HALF, VALLEY_LANTERN_SHAFT_TOP, VALLEY_LANTERN_LAMP_TOP, false);
+    proxy_end(&p[1]);
+    proxy_begin(&p[2]);
+    proxy_roof(&p[2], VALLEY_LANTERN_ROOF_HALF, VALLEY_LANTERN_LAMP_TOP, VALLEY_LANTERN_TOP);
+    proxy_end(&p[2]);
+#endif
 }
 
 static void add_static(const float at[3], float bound, const Mesh *proxy, float height, const HeightField *hf) {
@@ -287,6 +356,10 @@ static void add_static(const float at[3], float bound, const Mesh *proxy, float 
     StaticShadow *s = &run->statics[run->static_count++];
     s->caster = (ShadowCaster){.mesh = proxy, .model = &run->proj_world, .position = p, .bound_radius = bound};
     s->ground = ground_at(hf, p.x, p.z, p.y);
+#if VALLEY_SHADOW_CHOICE
+    s->proj_y = s->ground.point.y;              // the level plane at its foot, lifted as high as the
+    s->proj_lift = SHADOW_PROJ_LIFT;            //   ground along its shadow may rise
+#endif
     s->height = height * UNIT;
     const vec3_t n = s->ground.normal;
     const float len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
@@ -373,9 +446,19 @@ void valley_fx_init(Scene *scene, const HeightField *ground, const Mesh *relic, 
             add_static(valley_lantern_at[i], LANTERN_BOUND, &run->proxy_lantern, VALLEY_LANTERN_TOP, ground);
         for (int i = 0; i < VALLEY_GATE_POSTS; i++)
             add_static(valley_gate_post_at[i], GATE_BOUND, &run->proxy_post, VALLEY_GATE_POST_TOP, ground);
+#if VALLEY_SHADOW_CHOICE
+        // The relic: a blob on its pedestal's top, or projected onto the
+        // plinth (level ground: exact)
+        run->relic.ground = (ShadowGround){
+            .point = {valley_shrine_at[0] * UNIT, VALLEY_PEDESTAL_TOP * UNIT, -valley_shrine_at[1] * UNIT},
+            .normal = {0.0f, 1.0f, 0.0f}};
+        run->relic.proj_y = VALLEY_PLINTH_TOP * UNIT;
+        run->relic.proj_lift = SHADOW_LIFT;
+#else
         run->pedestal = (ShadowGround){
             .point = {valley_shrine_at[0] * UNIT, VALLEY_PEDESTAL_TOP * UNIT, -valley_shrine_at[1] * UNIT},
             .normal = {0.0f, 1.0f, 0.0f}};
+#endif
         shadow_fits();
         debugf("VALLEY_SHADOW_PROXY,lantern_tris=%d,lantern_verts=%d,lantern_block=%d,post_tris=%d,post_verts=%d,"
                "post_block=%d,fitting=%d/%d\n",
@@ -395,6 +478,20 @@ void valley_fx_set_shadows(LightConfig *L, int mode, float darkness) {
     L->shadow.offset = SHADOW_OFFSET_DEFAULT;
     L->shadow.depth_bias = SHADOW_DEPTH_BIAS_DEFAULT;
 }
+
+#if VALLEY_SHADOW_CHOICE
+void valley_fx_set_shadow_style(int style) {
+    if (style >= 0 && style < VALLEY_SHADOW_STYLES) shadow_style = (uint8_t)style;
+}
+
+int valley_fx_shadow_style(void) {
+    return shadow_style;
+}
+
+const char *valley_fx_shadow_style_name(int style) {
+    return style >= 0 && style < VALLEY_SHADOW_STYLES ? style_names[style] : "?";
+}
+#endif
 
 void valley_fx_set_panorama(bool on) {
     on = on && VALLEY_FX_ON(VALLEY_FX_PANORAMA);
@@ -442,8 +539,13 @@ static __attribute__((noinline)) RelicShadow relic_shadow(const Scene *scene, co
     const SceneObject *o = &scene->objects[relic_index];
     if (!o->visible || !valley_within(o->position, cam->position, RELIC_SHADOW_RANGE)) return RELIC_NONE;
     mat4_from_srt(&run->relic_world, &o->scale, o->rotation.x, o->rotation.y, o->rotation.z, &o->position);
+#if VALLEY_SHADOW_CHOICE
+    run->relic.caster = (ShadowCaster){.mesh = relic_mesh, .model = &run->relic_world, .position = o->position,
+                                       .bound_radius = RELIC_BOUND};
+#else
     run->relic = (ShadowCaster){.mesh = relic_mesh, .model = &run->relic_world, .position = o->position,
                                 .bound_radius = RELIC_BOUND};
+#endif
     return L->shadow.mode == SHADOW_PROJECTED ? RELIC_PROJECTED : RELIC_BLOB;
 }
 
@@ -493,9 +595,101 @@ static __attribute__((noinline)) bool shadows_setup(const Scene *scene) {
     run->next_static = 0;
     run->projected = choose_projected();
     run->relic_shadow = relic_shadow(scene, run->cam, L);
+#if VALLEY_SHADOW_CHOICE
+    // The style (valley_fx.h): which blob, and the soft styles' two sweeps
+    // (their blobs need a mode of their own, which projections cannot draw in)
+    run->sweep = 0;
+    run->blob = shadow_draw_blob_ground;
+    run->blob_cfg = &shadow_cfg;
+    run->pieces_left = 0;
+    run->depth_bias = L->shadow.depth_bias;
+    if (shadow_style >= VALLEY_SHADOW_SOFT) {
+        run->sweep = 1;
+        run->blob = shadow_draw_blob_soft;
+    }
+#endif
     return true;
 }
 
+#if VALLEY_SHADOW_CHOICE
+// The stacked styles' next piece of the lantern in run->piece: the roof, the
+// lamp, then the shaft. Stacked (4): each SHADOW_PIECE_STEP lower than the one
+// before. By depth (5): all on the lantern's plane, each SHADOW_PIECE_DEPTH
+// nearer in depth than the next (the light copy's depth bias, put back by
+// next_static() before any other shadow). With Z written and the blender's
+// strict depth test, a later piece is behind an earlier one wherever both
+// fall, so the overlaps of their shadows darken once (if the step beats the
+// depth noise: docs/LIGHTING.md, "Overlaps")
+static const StaticShadow *next_piece(void) {
+    const int k = --run->pieces_left;
+    run->piece.caster.mesh = &run->proxy_piece[k];
+    if (shadow_style == VALLEY_SHADOW_DEPTH)
+        run->shadow_light.shadow.depth_bias = run->depth_bias - (float)k * SHADOW_PIECE_DEPTH;
+    else
+        run->piece.proj_lift = SHADOW_PROJ_LIFT + (float)k * SHADOW_PIECE_STEP;
+    return &run->piece;
+}
+
+// After shadow_begin(): a blended style's pass (one mode batch and a colour)
+static __attribute__((noinline)) void shadows_style(void) {
+    if (shadow_style != VALLEY_SHADOW_HARD) shadow_pass_blend(&run->shadow_light, &shadow_blend[shadow_style]);
+}
+
+// Whether the frame's sweep draws a shadow of this kind (a projection or not)
+static bool sweep_takes(bool projected) {
+    return run->sweep == 0 || (run->sweep == 1) == projected;
+}
+
+// The next shadow drawn this frame, or NULL: the casters standing still, then
+// the relic. run->project_this says how: projected (chosen by
+// choose_projected(): in range, its ground fitting; not culled by its foot, as
+// a shadow that reaches into view from a foot outside it would pop, and
+// shadow_draw_projected() culls the shadow by its own bounds), else a round
+// blob, near enough and in view; the relic as relic_shadow() chose. The soft
+// styles sweep twice: the projections in the blended pass, then the blobs in
+// the soft one (shadow_pass_soft() between the two)
+static __attribute__((noinline)) const StaticShadow *next_static(void) {
+    run->shadow_light.shadow.depth_bias = run->depth_bias;     // after a piece of the depth style
+    if (run->pieces_left > 0) return next_piece();
+    for (;;) {
+        while (run->next_static < run->static_count) {
+            const StaticShadow *s = &run->statics[run->next_static++];
+            run->project_this = s->project;
+            if (!sweep_takes(s->project)) continue;
+            if (s->project || (valley_within(s->caster.position, run->cam->position, SHADOW_RANGE) &&
+                               camera_sphere_visible(run->cam, &s->caster.position, s->caster.bound_radius))) {
+                run->proj_world.m[3][0] = s->caster.position.x;    // the proxy to its foot (column 3: the translation)
+                run->proj_world.m[3][1] = s->caster.position.y;
+                run->proj_world.m[3][2] = s->caster.position.z;
+                fx_stats.shadows++;
+                if (shadow_style >= VALLEY_SHADOW_STACK && s->project && s->caster.mesh == &run->proxy_lantern) {
+                    run->piece = *s;
+                    run->pieces_left = LANTERN_PIECES;
+                    return next_piece();
+                }
+                return s;
+            }
+        }
+        if (run->next_static == run->static_count) {            // the relic, last
+            run->next_static++;
+            run->project_this = run->relic_shadow == RELIC_PROJECTED;
+            if (run->relic_shadow != RELIC_NONE && sweep_takes(run->project_this)) {
+                fx_stats.shadows++;
+                return &run->relic;
+            }
+        }
+        if (run->sweep == 1) {                  // the soft styles: their blobs now
+            shadow_pass_soft(&run->shadow_light, &shadow_blend[shadow_style]);
+            run->sweep = 2;
+            run->next_static = 0;
+            continue;
+        }
+        break;
+    }
+    fx_stats.projected = run->projected;
+    return NULL;
+}
+#else
 // The next caster standing still whose shadow is drawn this frame, or NULL;
 // run->project_this says how: projected (chosen by choose_projected(): in
 // range, its ground fitting; not culled by its foot, as a shadow that reaches
@@ -518,6 +712,7 @@ static __attribute__((noinline)) const StaticShadow *next_static(void) {
     fx_stats.projected = run->projected;
     return NULL;
 }
+#endif
 
 // The profiler's shadows slot and the VALLEY rows' shadow_us
 static __attribute__((noinline)) void shadows_done(void) {
@@ -526,6 +721,28 @@ static __attribute__((noinline)) void shadows_done(void) {
     average(&fx_stats.shadow_us, ticks);
 }
 
+#if VALLEY_SHADOW_CHOICE
+void valley_fx_shadows(const Scene *scene) {
+    if (!shadows_setup(scene)) return;
+    shadow_begin(run->cam, &run->shadow_light);
+    shadows_style();
+    // What stands near: the scenery has no proxies of its own (a Tiny3D
+    // model's triangles live in blocks the CPU cannot read), so the lanterns
+    // and the gate's posts project the valley's proxies where the ground
+    // allows, and lay a round blob in the ground's plane elsewhere. Then the
+    // relic: projected onto the plinth, or a blob on its pedestal's top. Its
+    // projection passes through the pedestal, as the first showcase's relic
+    // does: what the pedestal hides of it, its depth hides
+    for (const StaticShadow *s; (s = next_static()) != NULL;) {
+        if (run->project_this)
+            shadow_draw_projected_at(run->cam, &run->shadow_light, &s->caster, s->proj_y, s->proj_lift);
+        else
+            run->blob(run->cam, &run->shadow_light, &s->caster, &s->ground, run->blob_cfg);
+    }
+    shadow_end();
+    shadows_done();
+}
+#else
 void valley_fx_shadows(const Scene *scene) {
     if (!shadows_setup(scene)) return;
     shadow_begin(run->cam, &run->shadow_light);
@@ -551,6 +768,7 @@ void valley_fx_shadows(const Scene *scene) {
     shadow_end();
     shadows_done();
 }
+#endif
 
 void valley_fx_flames_begin(void) {
     fx_stats.flames = 0;
@@ -610,6 +828,9 @@ void valley_fx_cleanup(void) {
     if (VALLEY_FX_ON(VALLEY_FX_SHADOWS) && run) {
         mesh_cleanup(&run->proxy_lantern);      // read by the CPU only, as the rest of the block
         mesh_cleanup(&run->proxy_post);
+#if VALLEY_SHADOW_CHOICE
+        for (int i = 0; i < LANTERN_PIECES; i++) mesh_cleanup(&run->proxy_piece[i]);
+#endif
     }
     fx_ground = NULL;
     for (int i = 0; i < VALLEY_FLY_EMITTERS; i++) fly_emitter[i] = -1;

@@ -14,10 +14,13 @@
 enum { ACT_MENU = ACTION_GAME_FIRST };
 
 // The Start menu's options: each id is a row of the table in main.c
-enum { OPT_FRAME_RATE, OPT_VIEW, OPT_SHADOWS, OPT_COUNT };
+enum { OPT_FRAME_RATE, OPT_VIEW, OPT_SHADOWS, OPT_SHADOW_STYLE, OPT_COUNT };
 extern const EngineOptionIds example_engine_options;
 // OPT_VIEW's choices: where the camera looks (example_world.c)
 enum { VIEW_OVERVIEW, VIEW_SHADOWS, VIEW_GATE, VIEW_COUNT };
+// OPT_SHADOW_STYLE's choices: the shadow pass hard (shadow_begin()'s grey),
+// blended, blended once per pixel, the same with soft blobs (example_world.c)
+enum { SHADOW_STYLE_HARD, SHADOW_STYLE_BLEND, SHADOW_STYLE_ONCE, SHADOW_STYLE_SOFT, SHADOW_STYLE_COUNT };
 
 Scene *example_scene_get(void);
 
@@ -55,6 +58,8 @@ void example_world_ground(void);                // after the floor: the ramp
 void example_world_shadows(Scene *scene);       // after the ramp: the shadow pass
 void example_world_free(Scene *scene);
 void example_view(Scene *scene, int view);      // VIEW_*: the camera
+void example_shadow_style(int style);           // SHADOW_STYLE_*: the shadow pass's, from the next frame
+const ShadowBlend *example_shadow_blend(int style);   // a style's blend (NULL: hard)
 // What example_check.c reads
 typedef struct {
     const HeightField *ramp;

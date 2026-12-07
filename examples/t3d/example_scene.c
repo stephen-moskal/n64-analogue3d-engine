@@ -66,11 +66,13 @@ static bool cube_build(void) {
     return true;
 }
 
-// The Start menu's view and shadow mode. Taken when they change, and once at
-// the end of on_init: a scene reset draws its first frame before an update
+// The Start menu's view, shadow mode and shadow style. Taken when they
+// change, and once at the end of on_init: a scene reset draws its first
+// frame before an update
 static void apply_options(Scene *scene, bool all) {
     if (settings_take(OPT_VIEW) || all) example_view(scene, settings_int(OPT_VIEW));
     if (settings_take(OPT_SHADOWS) || all) scene->lighting.shadow.mode = (uint8_t)settings_int(OPT_SHADOWS);
+    if (settings_take(OPT_SHADOW_STYLE) || all) example_shadow_style(settings_int(OPT_SHADOW_STYLE));
 }
 
 static void example_init(Scene *scene) {

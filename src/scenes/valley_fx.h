@@ -49,6 +49,39 @@
 #endif
 #define VALLEY_FX_ON(bit) ((VALLEY_FX & (bit)) != 0)
 
+/*
+ * The shadows' style (Phase 4 SH1, docs/SHOWCASE2.md "Blended shadows"): how
+ * the shadow pass draws (render/shadow_ground.h, "Blended shadows").
+ *   0 hard: shadow_begin()'s opaque grey, as before SH1 (the default)
+ *   1 blended: the ground darkened by the shadow's strength (Shadow Dark)
+ *   2 blended once: the same, each pixel darkened once in a caster's plane
+ *     (the pass writes Z)
+ *   3 soft: 2, its round blobs soft (dark inside, clear at the rim)
+ *   4 stacked: 3, a lantern projected piece by piece (roof, lamp, shaft), each
+ *     piece's plane a little below the one drawn before it, so that with Z
+ *     written a piece darkens only where no piece above it has (2 alone
+ *     cannot: the depths of two triangles in one plane differ by more than
+ *     the Z-buffer keeps; docs/LIGHTING.md, "Overlaps")
+ *   5 by depth: 4 with every piece on the same plane, each drawn a little
+ *     nearer in depth than the piece drawn after it (the light's depth bias)
+ *     instead of higher: no parallax between the pieces
+ * Only a build given make VALLEY_SHADOW=<n> has them (any build of the demo,
+ * 0 included; the options stamp records it): it starts in style n, D-Right
+ * steps through the styles at run time and the HUD's title names it (no Start
+ * menu row: the Lighting and Environ tabs are full), VALLEY=1's light check
+ * shows each style at the gate with the sun at Sunset, and a VALLEY_SHADOW_META
+ * row says which. A build without it, debug or release, compiles the hard
+ * style alone, the valley as before SH1, and links none of the blend code.
+ */
+enum { VALLEY_SHADOW_HARD, VALLEY_SHADOW_BLEND, VALLEY_SHADOW_ONCE, VALLEY_SHADOW_SOFT, VALLEY_SHADOW_STACK,
+       VALLEY_SHADOW_DEPTH, VALLEY_SHADOW_STYLES };
+#ifdef VALLEY_SHADOW
+#define VALLEY_SHADOW_CHOICE 1
+#else
+#define VALLEY_SHADOW_CHOICE 0
+#define VALLEY_SHADOW VALLEY_SHADOW_HARD
+#endif
+
 #define VALLEY_UNIT 64.0f           // engine units per Blender unit (MODEL_SCALE)
 
 #if ENGINE_T3D
@@ -87,6 +120,15 @@ void valley_fx_set_sun(const float toward[3]);
 // when VALLEY_FX has no VALLEY_FX_SHADOWS), `darkness` (Shadow Dark), the
 // valley's blob size and depth mode
 void valley_fx_set_shadows(LightConfig *L, int mode, float darkness);
+
+#if VALLEY_SHADOW_CHOICE
+// The shadows' style (VALLEY_SHADOW_*, above; builds given VALLEY_SHADOW):
+// taken from the next frame's pass; the name of a style for the HUD and the
+// log rows
+void        valley_fx_set_shadow_style(int style);
+int         valley_fx_shadow_style(void);
+const char *valley_fx_shadow_style_name(int style);
+#endif
 
 // on_update: the flames' players, the fireflies near the camera, the particles
 void valley_fx_update(Scene *scene, float dt);

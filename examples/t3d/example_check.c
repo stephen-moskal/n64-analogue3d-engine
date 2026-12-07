@@ -37,7 +37,11 @@
 //     each a frame for COST_FRAMES frames, the caster's own arithmetic apart,
 //     ok=1 when each drew its triangles); the shadow on the slope where it
 //     must be (T3D_SHADOW_GROUND,...,ok=1: on the ramp's surface under the
-//     caster, in its plane, and drawn); projected shadows (a picture); the gate's view (a
+//     caster, in its plane, and drawn); projected shadows (a picture); the
+//     blended styles (SH1, the Shadow Style option): blended, once per pixel
+//     and soft, each with blobs and with projections (a picture and a
+//     T3D_PROFILE row each; their costs per call are T3D_SHADOW_COST rows
+//     too, beside the hard ones, with what a switch of the pass costs); the gate's view (a
 //     picture) with the ball between its posts (T3D_GATE,...,ok=1: the hidden
 //     parts not drawn, their colliders, the ball turned at the posts and never
 //     past them, a query at a post that must meet it and one in the opening
@@ -49,8 +53,9 @@
 //     shadows' view (its findings are libdragon's lines in the log): 100 as
 //     the scene is (blobs on the floor and the slope, the lantern's projected
 //     proxy), 100 with the fog, 100 with the point light and projected
-//     shadows (T3D_VALIDATOR rows say which began); 300 frames without it,
-//     and T3D_EXAMPLE,END.
+//     shadows, then 300 more in the blended styles: blended blobs, projections
+//     once per pixel, soft blobs (T3D_VALIDATOR rows say which began); 300
+//     frames without it, and T3D_EXAMPLE,END.
 
 #include "example.h"
 #include "debug/engine_debug.h"
@@ -72,6 +77,7 @@
 #include "render/floor.h"
 #include "render/material_fx.h"
 #include "ui/settings.h"
+#include <stdio.h>
 #include <string.h>
 
 #define ROW_PERIOD_S 10.0f          // between two T3D_EXAMPLE rows
@@ -161,9 +167,16 @@ _Static_assert(SHORT_SIDE * SHORT_SIDE >= SHORT_COUNT, "the shortfall grid holds
 #define QUERIES       100
 #define MOVER_SHIFT   30.0f         // how far the mover check moves its object (world x)
 #define GROUND_EPS    0.05f         // world units: a corner on the ramp's surface (float rounding)
+// The blended styles (SH1): each style other than hard in the shadows' view,
+// blobs then projections, STYLE_FRAMES each (a picture two thirds in, a
+// T3D_PROFILE row at the end; 7 s, so that an ares run's pictures, taken by
+// the clock, fall inside the stop meant)
+#define STYLE_FRAMES  420
+#define STYLE_STOPS   (2 * (SHADOW_STYLE_COUNT - 1))
 enum { STEP_WAIT, STEP_LOADS, STEP_FREED, STEP_MISSING, STEP_SCROLL, STEP_FOG, STEP_POINT, STEP_CALIB,
        STEP_TABLE, STEP_SHORT, STEP_TABLE_FREE, STEP_SHADOW_BLOB, STEP_SHADOW_COST, STEP_SHADOW_PROJECTED,
-       STEP_GATE, STEP_MOVER, STEP_SOAK, STEP_SOAK2, STEP_VALIDATOR, STEP_SETTLE, STEP_DONE };
+       STEP_STYLES, STEP_GATE, STEP_MOVER, STEP_SOAK, STEP_SOAK2, STEP_VALIDATOR, STEP_VALIDATOR_STYLES,
+       STEP_SETTLE, STEP_DONE };
 static int step, step_frames, loads, heap0, loaded_ok;
 static Model probe;                 // the checks' model: the lantern, or empty after the missing file
 static color_t bg_saved;
@@ -380,13 +393,24 @@ static void point_on(void) {
 // in the collision world (shadow_draw_grounded()), the proxy projected onto
 // the plane at the ramp's height (shadow_draw_projected_at()); and a round
 // blob in the ramp's plane (ShadowGroundConfig.sides = 8: an octagon, 6
-// triangles against the square's 2)
+// triangles against the square's 2). Then the blended pass (SH1): the square,
+// the octagon and the projection onto the ramp's level blended, the
+// projection once per pixel, the octagon soft as a cone (8 triangles) and
+// with a core of half its radius (22); each kind's mode is set before its
+// casters, outside the time. And what switching the pass costs: one
+// shadow_pass_blend() and one shadow_pass_hard() a call
 enum { COST_CASTER, COST_BLOB_FLOOR, COST_BLOB_GROUND, COST_GROUNDED, COST_PROJ_FLOOR, COST_PROJ_PLANE,
-       COST_BLOB_ROUND, COST_KINDS };
+       COST_BLOB_ROUND, COST_BLEND_BLOB, COST_BLEND_ROUND, COST_BLEND_PROJ, COST_ONCE_PROJ, COST_SOFT_CONE,
+       COST_SOFT_CORE, COST_SWITCH, COST_KINDS };
 static const char *const cost_name[COST_KINDS] = {
     "caster_only", "blob_floor", "blob_ground", "grounded_blob", "projected_floor", "projected_plane", "blob_round",
+    "blend_blob", "blend_round", "blend_projected", "once_projected", "soft_cone", "soft_core", "pass_switch",
 };
 static ShadowGroundConfig round_ground;     // the example's ground, its blobs octagons
+static const ShadowBlend cost_blend = SHADOW_BLEND();
+static const ShadowBlend cost_once = SHADOW_BLEND(.once = true);
+static const ShadowBlend cost_cone = SHADOW_BLEND(.soft_core = 0.0f);
+static const ShadowBlend cost_core = SHADOW_BLEND(.soft_core = 0.5f);
 static bool     measuring;
 static uint64_t cost_ticks[COST_KINDS];
 static uint32_t cost_calls[COST_KINDS], cost_tris[COST_KINDS];
@@ -409,6 +433,24 @@ static void cost_places(bool on_ramp) {
     }
 }
 
+// A kind's pass mode, set before its casters (not timed): the hard kinds in
+// shadow_begin()'s, the blended ones blended or soft, their octagons' config
+static void cost_mode(int kind, const Camera *cam, const LightConfig *light) {
+    const ExampleWorld *w = example_world();
+    round_ground = *w->ground;
+    round_ground.sides = 8;
+    switch (kind) {
+    case COST_BLEND_BLOB:
+    case COST_BLEND_ROUND:
+    case COST_BLEND_PROJ: shadow_pass_blend(light, &cost_blend); break;
+    case COST_ONCE_PROJ:  shadow_pass_blend(light, &cost_once); break;
+    case COST_SOFT_CONE:  shadow_pass_soft(light, &cost_cone); break;     // the core is the soft pass's
+    case COST_SOFT_CORE:  shadow_pass_soft(light, &cost_core); break;
+    case COST_SWITCH:     shadow_pass_hard(cam, light); break;
+    default: break;
+    }
+}
+
 void example_check_shadows(void) {
     if (!measuring) return;
     const Camera *cam = scene_view_camera();
@@ -418,8 +460,9 @@ void example_check_shadows(void) {
     shadow_begin(cam, light);
     for (int kind = 0; kind < COST_KINDS; kind++) {
         const bool on_ramp = kind == COST_BLOB_GROUND || kind == COST_GROUNDED || kind == COST_PROJ_PLANE ||
-                             kind == COST_BLOB_ROUND;
+                             kind >= COST_BLOB_ROUND;
         cost_places(on_ramp);
+        cost_mode(kind, cam, light);
 #if ENGINE_STATS
         const uint32_t tris0 = g_stats_cur.tris_shadow;
 #endif
@@ -443,6 +486,16 @@ void example_check_shadows(void) {
                 round_ground.sides = 8;
                 shadow_draw_blob_ground(cam, light, &c, g, &round_ground);
                 break;
+            case COST_BLEND_BLOB:  shadow_draw_blob_ground(cam, light, &c, g, w->ground); break;
+            case COST_BLEND_ROUND: shadow_draw_blob_ground(cam, light, &c, g, &round_ground); break;
+            case COST_BLEND_PROJ:
+            case COST_ONCE_PROJ:   shadow_draw_projected_at(cam, light, &c, g->point.y, w->ground->lift); break;
+            case COST_SOFT_CONE:
+            case COST_SOFT_CORE:   shadow_draw_blob_soft(cam, light, &c, g, &round_ground); break;
+            case COST_SWITCH:
+                shadow_pass_blend(light, &cost_blend);
+                shadow_pass_hard(cam, light);
+                break;
             default: break;
             }
         }
@@ -452,17 +505,22 @@ void example_check_shadows(void) {
         cost_tris[kind] += g_stats_cur.tris_shadow - tris0;
 #endif
     }
+    shadow_pass_hard(cam, light);       // the pass as the kinds found it
     shadow_end();
 }
 
 // What a kind must have drawn: 2 triangles a call for a blob (all the
-// measured casters are on screen), 6 for a round one, some for a projection,
-// none for the caster alone
+// measured casters are on screen), 6 for a round one, 8 for a soft cone and
+// 22 for a soft blob with a core, some for a projection, none for the caster
+// alone and the pass's switch
 static bool cost_drew(int k) {
     if (cost_calls[k] == 0) return false;
-    if (k == COST_CASTER) return cost_tris[k] == 0;
-    if (k == COST_PROJ_FLOOR || k == COST_PROJ_PLANE) return cost_tris[k] > 0;
-    if (k == COST_BLOB_ROUND) return cost_tris[k] == 6 * cost_calls[k];
+    if (k == COST_CASTER || k == COST_SWITCH) return cost_tris[k] == 0;
+    if (k == COST_PROJ_FLOOR || k == COST_PROJ_PLANE || k == COST_BLEND_PROJ || k == COST_ONCE_PROJ)
+        return cost_tris[k] > 0;
+    if (k == COST_BLOB_ROUND || k == COST_BLEND_ROUND) return cost_tris[k] == 6 * cost_calls[k];
+    if (k == COST_SOFT_CONE) return cost_tris[k] == (uint32_t)shadow_soft_triangles(8, 0.0f) * cost_calls[k];
+    if (k == COST_SOFT_CORE) return cost_tris[k] == (uint32_t)shadow_soft_triangles(8, 0.5f) * cost_calls[k];
     return cost_tris[k] == 2 * cost_calls[k];
 }
 
@@ -712,6 +770,21 @@ static void view(int v, int shadow_choice) {
     settings_set_choice(OPT_SHADOWS, shadow_choice);    // 0 Blob, 1 Projected, 2 Off (main.c)
 }
 
+// The blended styles' stops (STEP_STYLES): stop k shows style 1 + k / 2,
+// blobs for even k, projections for odd
+static int style_stop;
+static int style_of_stop(void) { return SHADOW_STYLE_BLEND + style_stop / 2; }
+static const char *style_name(void) {
+    static const char *const names[SHADOW_STYLE_COUNT] = {"hard", "blended", "once", "soft"};
+    return names[style_of_stop()];
+}
+static void style_view(void) {
+    settings_set_choice(OPT_SHADOW_STYLE, style_of_stop());
+    view(VIEW_SHADOWS, style_stop & 1);
+    prof_reset();
+    debugf("T3D_STYLE,%s,%s,t=%.1f\n", style_name(), style_stop & 1 ? "projected" : "blob", (double)elapsed);
+}
+
 static void tour_frame(void) {
     step_frames++;
     switch (step) {
@@ -868,6 +941,24 @@ static void tour_frame(void) {
         if (step_frames == VIEW_FRAMES / 2) remote_screenshot("t3d_shadow_projected");
         if (step_frames < VIEW_FRAMES) return;
         prof_row("shadows", "projected");
+        style_stop = 0;
+        style_view();
+        break;
+    case STEP_STYLES:                   // each blended style with blobs, then with projections
+        prof_add();
+        if (step_frames == 2 * STYLE_FRAMES / 3) {
+            char name[40];
+            snprintf(name, sizeof(name), "t3d_style_%s_%s", style_name(), style_stop & 1 ? "projected" : "blob");
+            remote_screenshot(name);
+        }
+        if (step_frames < STYLE_FRAMES) return;
+        prof_row(style_name(), style_stop & 1 ? "projected" : "blob");
+        if (++style_stop < STYLE_STOPS) {
+            style_view();
+            step_frames = 0;
+            return;
+        }
+        settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_HARD);
         view(VIEW_GATE, 0);
         debugf("T3D_SHADOW,view=gate,mode=blob,t=%.1f\n", (double)elapsed);
         break;
@@ -910,6 +1001,23 @@ static void tour_frame(void) {
         }
         if (step_frames < STEP_FRAMES) return;
         bridges_off();
+        settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_BLEND);
+        view(VIEW_SHADOWS, 0);
+        debugf("T3D_VALIDATOR,blended_blob\n");
+        break;
+    case STEP_VALIDATOR_STYLES:         // the blended styles: blobs, projections once per pixel, soft blobs
+        if (step_frames == STEP_FRAMES / 3) {
+            settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_ONCE);
+            view(VIEW_SHADOWS, 1);
+            debugf("T3D_VALIDATOR,once_projected\n");
+        }
+        if (step_frames == 2 * STEP_FRAMES / 3) {
+            settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_SOFT);
+            view(VIEW_SHADOWS, 0);
+            debugf("T3D_VALIDATOR,soft_blob\n");
+        }
+        if (step_frames < STEP_FRAMES) return;
+        settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_HARD);
         view(VIEW_OVERVIEW, 0);
         debug_menu_set_item(DBG_ITEM_RDP_CHECK, 0);
         row("validator");

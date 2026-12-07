@@ -57,6 +57,28 @@ static float          ball_speed;
 static ShadowGroundConfig ground;       // the shadows' ground: the scene's collision world
 static ExampleWorld   world;
 
+// The Start menu's Shadow Style (main.c): the pass hard, as shadow_begin()
+// draws it, or blended by one of these (render/shadow_ground.h, "Blended
+// shadows"): the ground darkened by Shadow Dark's strength; once per pixel
+// (the pass writes Z, so the lantern proxy's overlapping pieces darken once);
+// the same with the blobs soft (in Blob mode)
+static const ShadowBlend style_blend[SHADOW_STYLE_COUNT] = {
+    [SHADOW_STYLE_BLEND] = SHADOW_BLEND(),
+    [SHADOW_STYLE_ONCE]  = SHADOW_BLEND(.once = true),
+    [SHADOW_STYLE_SOFT]  = SHADOW_BLEND(.once = true, .soft = true),
+};
+
+const ShadowBlend *example_shadow_blend(int style) {
+    return style > SHADOW_STYLE_HARD && style < SHADOW_STYLE_COUNT ? &style_blend[style] : NULL;
+}
+
+// The casters of shadow_ground_casters() take the style's blend from the
+// ground's config, and the pass stays blended for the lantern's own
+// projection after them
+void example_shadow_style(int style) {
+    ground.blend = example_shadow_blend(style);
+}
+
 static const mat4_t IDENTITY = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
 // One height a sample: the plateau, then the slope down to the floor

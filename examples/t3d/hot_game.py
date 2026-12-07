@@ -21,13 +21,18 @@ VARIANTS = {}
 # the ramp (mesh_draw() through example_world_ground) and the shadows. The
 # shadows' deepest chains end in the cold callers of shadow.c's pinned
 # functions: the scene's casters on the ground (shadow_draw_projected_at()
-# hands shadow_draw_projected() a plane at another height), the lantern's
-# projected proxy, and the tour's cost measurement
+# hands shadow_draw_projected() a plane at another height; both scene-level
+# forms run one loop, shadow_ground_casters_loop), the same through the
+# blended form (the Shadow Style option: ShadowBlend.casters, a call through a
+# pointer the disassembly cannot follow), the lantern's projected proxy, and
+# the tour's cost measurement
 CHAINS = {
     "mesh":   [["example_draw", "example_world_ground"]],
     "floor":  [["example_draw"]],
-    "shadow": [["example_draw", "example_world_shadows", "shadow_ground_casters", "shadow_draw_grounded",
-                "shadow_draw_projected_at"],
+    "shadow": [["example_draw", "example_world_shadows", "shadow_ground_casters", "shadow_ground_casters_loop",
+                "shadow_draw_grounded", "shadow_draw_projected_at"],
+               ["example_draw", "example_world_shadows", "shadow_ground_casters", "shadow_ground_casters_blend",
+                "shadow_ground_casters_loop", "shadow_draw_grounded", "shadow_draw_projected_at"],
                ["example_draw", "example_world_shadows", "example_models_shadow"],
                ["example_draw", "example_check_shadows", "shadow_draw_projected_at"],
                ["example_draw", "example_check_shadows", "shadow_draw_grounded", "shadow_draw_projected_at"]],
