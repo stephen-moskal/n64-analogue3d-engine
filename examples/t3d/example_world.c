@@ -61,11 +61,17 @@ static ExampleWorld   world;
 // draws it, or blended by one of these (render/shadow_ground.h, "Blended
 // shadows"): the ground darkened by Shadow Dark's strength; once per pixel
 // (the pass writes Z, so the lantern proxy's overlapping pieces darken once);
-// the same with the blobs soft (in Blob mode)
+// the same with the blobs soft (in Blob mode); and soft with every caster
+// faded in by its distance to the camera (SH2, "Fade by distance": full up to
+// FADE_START, none past FADE_END; the shadows' view has its casters about
+// 380 units away, in the band)
+#define FADE_START 250.0f
+#define FADE_END   500.0f
 static const ShadowBlend style_blend[SHADOW_STYLE_COUNT] = {
     [SHADOW_STYLE_BLEND] = SHADOW_BLEND(),
     [SHADOW_STYLE_ONCE]  = SHADOW_BLEND(.once = true),
     [SHADOW_STYLE_SOFT]  = SHADOW_BLEND(.once = true, .soft = true),
+    [SHADOW_STYLE_FADED] = SHADOW_BLEND_FADED(FADE_START, FADE_END, .once = true, .soft = true),
 };
 
 const ShadowBlend *example_shadow_blend(int style) {

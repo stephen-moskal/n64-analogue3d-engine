@@ -159,6 +159,33 @@ _Static_assert(sizeof(style_names) / sizeof(style_names[0]) == VALLEY_SHADOW_STY
 // the piece drawn after it: about 52 of the RDP's 18-bit depth steps
 #define SHADOW_PIECE_DEPTH   2.0e-4f
 #define LANTERN_PIECES       3              // the shaft, the lamp, the roof (build_proxies())
+// SH2's fixes (valley_fx.h): with the fade on, a blended style's casters
+// reach SHADOW_RANGE_FADED and fade in from SHADOW_FADE_FROM of their range
+// (the relic over its own); with it off, or in the hard style, the range is
+// SHADOW_RANGE and a caster in it casts at full strength. 32 units was tried
+// and does not pay: in the stacked style it cost the mouth view 2.3 ms more
+// shadow pass in ares (4 casters to 8), the overlook 1.6 ms (0 to 3) and 0.4
+// ms of its span, the valley's tightest, for the lanterns between 24 and 32
+// units, drawn at under 70 % of their strength (docs/SHOWCASE2.md, "Shadows
+// near and far")
+#define SHADOW_RANGE_FADED   (24.0f * UNIT)
+#define SHADOW_FADE_FROM     0.65f
+static uint8_t shadow_fix = VALLEY_FIX_BOTH;
+static const char *const fix_names[] = {"off", "clip", "fade", "both"};
+_Static_assert(sizeof(fix_names) / sizeof(fix_names[0]) == VALLEY_FIXES, "a name for every fix state of valley_fx.h");
+// The casters' range this frame (FxRun.range: SHADOW_RANGE_FADED with the
+// fade on, SHADOW_RANGE without; both 24 units); the other builds' is the constant
+#define CAST_RANGE           (run->range)
+#else
+#define CAST_RANGE           SHADOW_RANGE
+#endif
+// SH2's telemetry of its fixes (ValleyFxStats.clipped, .cut, .clip_us,
+// .fade_us): debug builds, whose rows print it (the release option build's
+// code stays under its next 16 KB step of static RAM)
+#ifdef NDEBUG
+#define FIX_STATS 0
+#else
+#define FIX_STATS 1
 #endif
 
 typedef struct {
@@ -166,6 +193,10 @@ typedef struct {
     ShadowGround ground;                        // found once at init: nothing moves
 #if VALLEY_SHADOW_CHOICE
     float        proj_y, proj_lift;             // the plane it projects onto and the lift over it
+    vec3_t       sphere_c;                      // its proxy's bounding sphere in the world (found once)
+    float        sphere_r;
+    float        d2;                            // its squared distance from the eye this frame
+    bool         clip;                          // SH2's clip this frame, for a projection (clip_decide())
 #endif
     float        height;                        // the proxy's top above its foot
     bool         level;                         // the ground under it is level enough to project onto
@@ -209,6 +240,23 @@ typedef struct {
     StaticShadow piece;                         // ... the lantern being drawn, its mesh the piece's
     int          pieces_left;                   // ... and the pieces still to draw (roof first)
     float        depth_bias;                    // the frame's ShadowConfig.depth_bias (the depth style moves it)
+    float        range;                         // the casters' range this frame (CAST_RANGE)
+    bool         clip, fade;                    // SH2's fixes this frame (the fade: blended styles only)
+    bool         clip_this;                     // the shadow next_static() gave: through the clipped path (its .clip)
+    bool         faded;                         // a strength below full in force (valley_fade())
+    bool         band;                          // with the fade on, next_static()'s second round: the casters
+    float        band_from2;                    //   farther than this (squared: the band's start), after the others
+    uint32_t     clipped0, cut0;                // shadow_clip_stats()->clipped and ->cut at the frame's start
+    ShadowClipTest clip_test;                   // the clip's test, prepared once a frame (clip_decide() asks it)
+    mat4_t       clip_vp;                       // ... for this view-projection, this sun and this style (its
+                                                //   slack); the test also reads each caster's plane and
+                                                //   ShadowConfig.offset, constants here: a game copying this
+                                                //   keys everything the test reads
+    float        clip_sun[3];
+    int          clip_style;
+    uint32_t     clip_known;                    // ... and the casters it has decided (bit i: statics[i])
+    bool         clip_ready;                    // clip_test and clip_known are valid
+    uint32_t     fade_ticks;                    // the frame's time in the fade's colour changes (valley_fade())
 #endif
     Camera       fly_view;                      // the frame's camera, its near plane at FLY_NEAR
     LightConfig  shadow_light;                  // the frame's light, the sun raised to SHADOW_MIN_ELEVATION
@@ -359,6 +407,12 @@ static void add_static(const float at[3], float bound, const Mesh *proxy, float 
 #if VALLEY_SHADOW_CHOICE
     s->proj_y = s->ground.point.y;              // the level plane at its foot, lifted as high as the
     s->proj_lift = SHADOW_PROJ_LIFT;            //   ground along its shadow may rise
+    // The proxy stands at its foot unturned and unscaled (proj_world): its
+    // world sphere is its own moved there
+    s->sphere_c = (vec3_t){p.x + proxy->bound_center.x, p.y + proxy->bound_center.y, p.z + proxy->bound_center.z};
+    s->sphere_r = proxy->bound_radius;
+    s->d2 = 0.0f;
+    s->clip = false;
 #endif
     s->height = height * UNIT;
     const vec3_t n = s->ground.normal;
@@ -454,6 +508,7 @@ void valley_fx_init(Scene *scene, const HeightField *ground, const Mesh *relic, 
             .normal = {0.0f, 1.0f, 0.0f}};
         run->relic.proj_y = VALLEY_PLINTH_TOP * UNIT;
         run->relic.proj_lift = SHADOW_LIFT;
+        run->relic.clip = false;
 #else
         run->pedestal = (ShadowGround){
             .point = {valley_shrine_at[0] * UNIT, VALLEY_PEDESTAL_TOP * UNIT, -valley_shrine_at[1] * UNIT},
@@ -490,6 +545,18 @@ int valley_fx_shadow_style(void) {
 
 const char *valley_fx_shadow_style_name(int style) {
     return style >= 0 && style < VALLEY_SHADOW_STYLES ? style_names[style] : "?";
+}
+
+void valley_fx_set_shadow_fix(int fix) {
+    if (fix >= 0 && fix < VALLEY_FIXES) shadow_fix = (uint8_t)fix;
+}
+
+int valley_fx_shadow_fix(void) {
+    return shadow_fix;
+}
+
+const char *valley_fx_shadow_fix_name(int fix) {
+    return fix >= 0 && fix < VALLEY_FIXES ? fix_names[fix] : "?";
 }
 #endif
 
@@ -542,6 +609,13 @@ static __attribute__((noinline)) RelicShadow relic_shadow(const Scene *scene, co
 #if VALLEY_SHADOW_CHOICE
     run->relic.caster = (ShadowCaster){.mesh = relic_mesh, .model = &run->relic_world, .position = o->position,
                                        .bound_radius = RELIC_BOUND};
+    // Its world sphere (it turns: the mesh's sphere under its matrix) and its
+    // distance, for the clip's test and the fade
+    mesh_world_sphere(&relic_mesh->bound_center, relic_mesh->bound_radius, &run->relic_world, &run->relic.sphere_c,
+                      &run->relic.sphere_r);
+    const float dx = o->position.x - cam->position.x, dy = o->position.y - cam->position.y;
+    const float dz = o->position.z - cam->position.z;
+    run->relic.d2 = dx * dx + dy * dy + dz * dz;
 #else
     run->relic = (ShadowCaster){.mesh = relic_mesh, .model = &run->relic_world, .position = o->position,
                                 .bound_radius = RELIC_BOUND};
@@ -564,7 +638,10 @@ static __attribute__((noinline)) int choose_projected(void) {
         const float dx = s->caster.position.x - eye.x, dy = s->caster.position.y - eye.y;
         const float dz = s->caster.position.z - eye.z;
         const float d2 = dx * dx + dy * dy + dz * dz;
-        key[i] = on && s->fits && d2 <= SHADOW_RANGE * SHADOW_RANGE ? d2 * (s->project ? SHADOW_KEEP : 1.0f) : -1.0f;
+#if VALLEY_SHADOW_CHOICE
+        s->d2 = d2;                             // the fade's and the blobs' range read it
+#endif
+        key[i] = on && s->fits && d2 <= CAST_RANGE * CAST_RANGE ? d2 * (s->project ? SHADOW_KEEP : 1.0f) : -1.0f;
         s->project = false;
     }
     int n = 0;
@@ -578,6 +655,10 @@ static __attribute__((noinline)) int choose_projected(void) {
     }
     return n;
 }
+
+#if VALLEY_SHADOW_CHOICE
+static void clip_decide(void);
+#endif
 
 // The frame's shadows set up in the heap block: false when none are drawn
 // (the effect off, Lighting > Shadows = Off, no heap block). Every shadow
@@ -593,9 +674,25 @@ static __attribute__((noinline)) bool shadows_setup(const Scene *scene) {
     run->shadow_light = *L;
     for (int k = 0; k < 3; k++) run->shadow_light.direction[k] = run->shadow_sun[k];
     run->next_static = 0;
+#if VALLEY_SHADOW_CHOICE
+    // SH2's fixes this frame (valley_fx.h): the range first, which the
+    // choice of the projected casters reads
+    run->clip = (shadow_fix & VALLEY_FIX_CLIP) != 0;
+    run->fade = (shadow_fix & VALLEY_FIX_FADE) != 0 && shadow_style != VALLEY_SHADOW_HARD;
+    run->range = run->fade ? SHADOW_RANGE_FADED : SHADOW_RANGE;
+#if FIX_STATS
+    run->clipped0 = shadow_clip_stats()->clipped;
+    run->cut0 = shadow_clip_stats()->cut;
+#endif
+    run->faded = false;
+    run->band = false;
+    run->band_from2 = (SHADOW_FADE_FROM * run->range) * (SHADOW_FADE_FROM * run->range);
+    fx_stats.faded = 0;
+#endif
     run->projected = choose_projected();
     run->relic_shadow = relic_shadow(scene, run->cam, L);
 #if VALLEY_SHADOW_CHOICE
+    clip_decide();
     // The style (valley_fx.h): which blob, and the soft styles' two sweeps
     // (their blobs need a mode of their own, which projections cannot draw in)
     run->sweep = 0;
@@ -633,11 +730,92 @@ static const StaticShadow *next_piece(void) {
 // After shadow_begin(): a blended style's pass (one mode batch and a colour)
 static __attribute__((noinline)) void shadows_style(void) {
     if (shadow_style != VALLEY_SHADOW_HARD) shadow_pass_blend(&run->shadow_light, &shadow_blend[shadow_style]);
+    run->faded = false;                         // a pass starts at its full strength
 }
 
 // Whether the frame's sweep draws a shadow of this kind (a projection or not)
 static bool sweep_takes(bool projected) {
     return run->sweep == 0 || (run->sweep == 1) == projected;
+}
+
+// SH2's clip for a caster (a lantern drawn in pieces too: its pieces'
+// shadows lie in its whole proxy's, their planes within slack of the middle
+// one): the frame's prepared test on the caster's world sphere
+static bool valley_clip(const StaticShadow *s, bool pieces) {
+    const float slack = pieces && shadow_style == VALLEY_SHADOW_STACK ? SHADOW_PIECE_STEP * (LANTERN_PIECES - 1) * 0.5f
+                                                                       : 0.0f;
+    return shadow_clip_test_needs(&run->clip_test, &s->sphere_c, s->sphere_r, s->proj_y,
+                                  run->shadow_light.shadow.offset + s->proj_lift + slack, slack);
+}
+
+_Static_assert(VALLEY_LANTERNS + VALLEY_GATE_POSTS <= 32, "FxRun.clip_known holds a bit per caster standing still");
+
+// SH2's clip decided for every projected caster at once, after the casters
+// and the relic are chosen and before the pass starts (next_static() reads
+// .clip of a projected caster with the clip on): the test's preparation and
+// its questions run here, once, not between the projections. Nothing at all
+// with the clip off or no projection in the frame. The casters standing still
+// keep their answers while the camera, the sun and the style do (a camera at
+// rest asks only the relic, which turns); a moving camera prepares and asks
+// every frame. Its time is ValleyFxStats.clip_us (the VALLEY_FIX rows; debug
+// builds: FIX_STATS)
+static __attribute__((noinline)) void clip_decide(void) {
+    const bool relic = run->relic_shadow == RELIC_PROJECTED;
+    if (!run->clip || (run->projected == 0 && !relic)) {
+        run->clip_ready = run->clip_ready && run->clip;
+        fx_stats.clip_us = 0.0f;
+        return;
+    }
+#if FIX_STATS
+    const uint32_t t0 = TICKS_READ();
+#endif
+    const float *sun = run->shadow_light.direction;
+    if (!run->clip_ready || run->clip_style != shadow_style || memcmp(&run->clip_vp, &run->cam->vp, sizeof(mat4_t)) ||
+        memcmp(run->clip_sun, sun, sizeof(run->clip_sun))) {
+        shadow_clip_test_prepare(&run->clip_test, run->cam, &run->shadow_light);
+        memcpy(&run->clip_vp, &run->cam->vp, sizeof(mat4_t));
+        memcpy(run->clip_sun, sun, sizeof(run->clip_sun));
+        run->clip_style = shadow_style;
+        run->clip_known = 0;
+        run->clip_ready = true;
+    }
+    // The casters standing still, then the relic (one question in the code)
+    const bool stack = shadow_style >= VALLEY_SHADOW_STACK;
+    for (int i = 0; i <= run->static_count; i++) {
+        const bool is_relic = i == run->static_count;
+        StaticShadow *s = is_relic ? &run->relic : &run->statics[i];
+        if (is_relic ? !relic : (!s->project || (run->clip_known & (1u << i)))) continue;
+        s->clip = valley_clip(s, !is_relic && stack && s->caster.mesh == &run->proxy_lantern);
+        if (!is_relic) run->clip_known |= 1u << i;
+    }
+#if FIX_STATS
+    average(&fx_stats.clip_us, (uint32_t)TICKS_DISTANCE(t0, TICKS_READ()));
+#endif
+}
+
+// SH2's fade: a caster d2 (squared) from the eye, whose range is `range`, at
+// the strength its distance gives (one colour command when it changes:
+// shadow_pass_fade()); false when nothing of it is left (past the band). The
+// blended styles with the fade on only; the hard style and the fade off:
+// true. A caster inside the band's start with the full strength in force
+// (every caster near the eye) costs a compare
+static bool valley_fade(float d2, float range) {
+    if (!run->fade) return true;
+    const float start = SHADOW_FADE_FROM * range;
+    const bool near = d2 <= start * start;
+    if (near && !run->faded) return true;
+#if FIX_STATS
+    const uint32_t t0 = TICKS_READ();
+#endif
+    const float f = near ? 1.0f : shadow_fade_factor(d2, start, range);
+    const bool draw = shadow_pass_fade(&run->shadow_light, &shadow_blend[shadow_style], f);
+#if FIX_STATS
+    run->fade_ticks += (uint32_t)TICKS_DISTANCE(t0, TICKS_READ());
+#endif
+    if (!draw) return false;
+    run->faded = f < 1.0f;
+    fx_stats.faded += run->faded;
+    return true;
 }
 
 // The next shadow drawn this frame, or NULL: the casters standing still, then
@@ -647,7 +825,11 @@ static bool sweep_takes(bool projected) {
 // shadow_draw_projected() culls the shadow by its own bounds), else a round
 // blob, near enough and in view; the relic as relic_shadow() chose. The soft
 // styles sweep twice: the projections in the blended pass, then the blobs in
-// the soft one (shadow_pass_soft() between the two)
+// the soft one (shadow_pass_soft() between the two). With SH2's fade, each
+// sweep takes the casters inside the band's start first and those in the band
+// after them, so that the changes of strength come in a row with no change
+// back between them (each is a call into cold code, shadow_pass_fade(), whose
+// I-cache lines the projections then fetch again)
 static __attribute__((noinline)) const StaticShadow *next_static(void) {
     run->shadow_light.shadow.depth_bias = run->depth_bias;     // after a piece of the depth style
     if (run->pieces_left > 0) return next_piece();
@@ -656,12 +838,15 @@ static __attribute__((noinline)) const StaticShadow *next_static(void) {
             const StaticShadow *s = &run->statics[run->next_static++];
             run->project_this = s->project;
             if (!sweep_takes(s->project)) continue;
-            if (s->project || (valley_within(s->caster.position, run->cam->position, SHADOW_RANGE) &&
-                               camera_sphere_visible(run->cam, &s->caster.position, s->caster.bound_radius))) {
+            if (run->fade && (s->d2 > run->band_from2) != run->band) continue;
+            if ((s->project || (s->d2 <= CAST_RANGE * CAST_RANGE &&
+                                camera_sphere_visible(run->cam, &s->caster.position, s->caster.bound_radius))) &&
+                valley_fade(s->d2, run->range)) {
                 run->proj_world.m[3][0] = s->caster.position.x;    // the proxy to its foot (column 3: the translation)
                 run->proj_world.m[3][1] = s->caster.position.y;
                 run->proj_world.m[3][2] = s->caster.position.z;
                 fx_stats.shadows++;
+                run->clip_this = run->clip && s->project && s->clip;
                 if (shadow_style >= VALLEY_SHADOW_STACK && s->project && s->caster.mesh == &run->proxy_lantern) {
                     run->piece = *s;
                     run->pieces_left = LANTERN_PIECES;
@@ -670,18 +855,27 @@ static __attribute__((noinline)) const StaticShadow *next_static(void) {
                 return s;
             }
         }
+        if (run->fade && !run->band) {          // the casters in the fade's band after the near ones: their
+            run->band = true;                   //   changes of strength in a row, no change back between them
+            run->next_static = 0;
+            continue;
+        }
         if (run->next_static == run->static_count) {            // the relic, last
             run->next_static++;
             run->project_this = run->relic_shadow == RELIC_PROJECTED;
-            if (run->relic_shadow != RELIC_NONE && sweep_takes(run->project_this)) {
+            if (run->relic_shadow != RELIC_NONE && sweep_takes(run->project_this) &&
+                valley_fade(run->relic.d2, RELIC_SHADOW_RANGE)) {
                 fx_stats.shadows++;
+                run->clip_this = run->clip && run->project_this && run->relic.clip;
                 return &run->relic;
             }
         }
         if (run->sweep == 1) {                  // the soft styles: their blobs now
             shadow_pass_soft(&run->shadow_light, &shadow_blend[shadow_style]);
+            run->faded = false;                 // a pass starts at its full strength
             run->sweep = 2;
             run->next_static = 0;
+            run->band = false;
             continue;
         }
         break;
@@ -719,6 +913,10 @@ static __attribute__((noinline)) void shadows_done(void) {
     const uint32_t ticks = (uint32_t)TICKS_DISTANCE(run->shadows_t0, TICKS_READ());
     if (g_prof_on) profiler_record(PROF_SHADOWS, ticks);
     average(&fx_stats.shadow_us, ticks);
+#if VALLEY_SHADOW_CHOICE && FIX_STATS
+    average(&fx_stats.fade_us, run->fade_ticks);
+    run->fade_ticks = 0;
+#endif
 }
 
 #if VALLEY_SHADOW_CHOICE
@@ -733,13 +931,22 @@ void valley_fx_shadows(const Scene *scene) {
     // relic: projected onto the plinth, or a blob on its pedestal's top. Its
     // projection passes through the pedestal, as the first showcase's relic
     // does: what the pedestal hides of it, its depth hides
+    // With SH2's clip, a projection whose shadow reaches beside or under the
+    // camera (decided once per caster by clip_decide()) through the clipped
+    // path, every other one through the pinned call as before
     for (const StaticShadow *s; (s = next_static()) != NULL;) {
-        if (run->project_this)
-            shadow_draw_projected_at(run->cam, &run->shadow_light, &s->caster, s->proj_y, s->proj_lift);
-        else
+        if (!run->project_this)
             run->blob(run->cam, &run->shadow_light, &s->caster, &s->ground, run->blob_cfg);
+        else if (run->clip_this)
+            shadow_draw_projected_at_clip(run->cam, &run->shadow_light, &s->caster, s->proj_y, s->proj_lift);
+        else
+            shadow_draw_projected_at(run->cam, &run->shadow_light, &s->caster, s->proj_y, s->proj_lift);
     }
     shadow_end();
+#if FIX_STATS
+    fx_stats.clipped = (int)(shadow_clip_stats()->clipped - run->clipped0);
+    fx_stats.cut = (int)(shadow_clip_stats()->cut - run->cut0);
+#endif
     shadows_done();
 }
 #else

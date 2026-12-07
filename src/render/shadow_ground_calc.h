@@ -5,7 +5,8 @@
 // T5b; shadow_ground.h, docs/LIGHTING.md "Shadows on other ground"): the
 // blob's size and its fade with height, as shadow_draw_blob() has them, and
 // its corners in the plane of a ground point and normal; since SH1 the
-// strength of a blended shadow and the shape of a soft blob. No rendering
+// strength of a blended shadow and the shape of a soft blob, since SH2 its
+// fade by distance (the clipper is shadow_clip_calc.h's). No rendering
 // calls: header-only (static inline), host-tested in
 // tests/host/test_shadow_ground.c.
 
@@ -216,6 +217,56 @@ static inline float shadow_soft_core(float core) {
 // (sides - 2) and the ring from it to the rim (two a side)
 static inline int shadow_soft_triangles(int sides, float core) {
     return shadow_soft_core(core) > 0.0f ? sides - 2 + 2 * sides : sides;
+}
+
+// --- The fade by distance (Phase 4 SH2; shadow_ground.h, "Fade by distance") ---
+
+// The largest band end a fade takes (world units): a band past it reads as
+// off, so that its square cannot overflow (debug builds trap on a float
+// overflow: libdragon enables the FPU's traps)
+#ifndef SHADOW_FADE_MAX_DISTANCE
+#define SHADOW_FADE_MAX_DISTANCE 1.0e6f
+#endif
+_Static_assert(SHADOW_FADE_MAX_DISTANCE > 0.0f && SHADOW_FADE_MAX_DISTANCE <= 1.0e18f,
+               "SHADOW_FADE_MAX_DISTANCE: above 0, at most 1e18 (its square must stay a finite float)");
+
+// Whether a band fades at all: its end is above 0 and at most
+// SHADOW_FADE_MAX_DISTANCE (0, the default, is off; so is the toolchain's
+// 0xFE pattern, a negative float). Tested by its bits before any arithmetic:
+// a positive float orders as its bits, NaN and infinity above every finite one
+static inline bool shadow_fade_on(float start, float end) {
+    (void)start;
+    const float most = SHADOW_FADE_MAX_DISTANCE;
+    uint32_t e, m;
+    memcpy(&e, &end, sizeof(e));
+    memcpy(&m, &most, sizeof(m));
+    return e != 0u && !(e & 0x80000000u) && e <= m;
+}
+
+// A caster's strength factor for its squared distance from the eye: 1 up to
+// `start`, 0 from `end`, a straight line in the distance between (one sqrtf,
+// for a caster inside the band only). A band that is off: 1. A start below 0
+// or not finite reads as 0, one past the end as the end (a hard cut there).
+// A distance that is not finite: 0, no shadow
+static inline float shadow_fade_factor(float dist2, float start, float end) {
+    if (!shadow_fade_on(start, end)) return 1.0f;
+    if (!shadow_ground_finite(dist2)) return 0.0f;
+    uint32_t sb, eb;
+    memcpy(&sb, &start, sizeof(sb));
+    memcpy(&eb, &end, sizeof(eb));
+    const float s = !shadow_ground_finite(start) || (sb & 0x80000000u) ? 0.0f : sb > eb ? end : start;
+    if (dist2 >= end * end) return 0.0f;
+    if (dist2 <= s * s) return 1.0f;
+    return (end - sqrtf(dist2)) / (end - s);    // dist2 strictly between: end > s
+}
+
+// A pass's strength (an alpha, 0..255) times a fade factor, rounded; a
+// factor outside 0..1 is clamped, one that is not finite reads as 1 (the
+// caster as without a fade)
+static inline uint8_t shadow_fade_alpha(uint8_t alpha, float factor) {
+    float f = shadow_ground_finite(factor) ? factor : 1.0f;
+    f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    return (uint8_t)((float)alpha * f + 0.5f);
 }
 
 #endif

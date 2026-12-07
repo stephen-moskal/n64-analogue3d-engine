@@ -274,7 +274,71 @@ static void test_soft_blob(void) {
     CHECK(c.x == keep.x && c.y == keep.y && c.z == keep.z);
 }
 
+// The fade by distance (SH2): the band, the factor along it, the alpha it
+// gives, and what it makes of bad input
+static void test_fade(void) {
+    // Off: an end of 0 (the default), below 0, not finite (the 0xFE pattern
+    // reads as a large negative float)
+    uint32_t pattern = 0xFEFEFEFEu;
+    float fe;
+    memcpy(&fe, &pattern, sizeof(fe));
+    CHECK(!shadow_fade_on(0.0f, 0.0f));
+    CHECK(!shadow_fade_on(10.0f, -5.0f));
+    CHECK(!shadow_fade_on(fe, fe));
+    CHECK(!shadow_fade_on(0.0f, nan_f()));
+    CHECK(shadow_fade_on(0.0f, 1.0f));
+    CHECK(shadow_fade_factor(1e8f, 0.0f, 0.0f) == 1.0f);           // off: every caster at full strength
+    CHECK(shadow_fade_factor(1e8f, fe, fe) == 1.0f);
+    // A band past SHADOW_FADE_MAX_DISTANCE: off (its square would overflow), tested
+    // before any arithmetic; one at it: on
+    CHECK(!shadow_fade_on(0.0f, 3.0e19f));
+    CHECK(!shadow_fade_on(0.0f, SHADOW_FADE_MAX_DISTANCE * 2.0f));
+    CHECK(shadow_fade_on(0.0f, SHADOW_FADE_MAX_DISTANCE));
+    CHECK(shadow_fade_factor(1e30f, 0.0f, 3.0e19f) == 1.0f);
+    CHECK(shadow_fade_factor(1e30f, 0.0f, SHADOW_FADE_MAX_DISTANCE) == 0.0f);
+    CHECK(shadow_fade_factor(100.0f, 3.0e19f, 500.0f) == 1.0f);       // a start past the end: the end
+    // The band 100..200: 1 up to its start, 0 from its end, a straight line
+    // in the distance between
+    CHECK(shadow_fade_factor(0.0f, 100.0f, 200.0f) == 1.0f);
+    CHECK(shadow_fade_factor(100.0f * 100.0f, 100.0f, 200.0f) == 1.0f);
+    CHECK_NEAR(shadow_fade_factor(150.0f * 150.0f, 100.0f, 200.0f), 0.5, 1e-5);
+    CHECK_NEAR(shadow_fade_factor(175.0f * 175.0f, 100.0f, 200.0f), 0.25, 1e-5);
+    CHECK(shadow_fade_factor(200.0f * 200.0f, 100.0f, 200.0f) == 0.0f);
+    CHECK(shadow_fade_factor(1e9f, 100.0f, 200.0f) == 0.0f);
+    // A start of 0 (or below, or not finite): the fade over the whole band
+    CHECK_NEAR(shadow_fade_factor(50.0f * 50.0f, 0.0f, 200.0f), 0.75, 1e-5);
+    CHECK_NEAR(shadow_fade_factor(50.0f * 50.0f, -30.0f, 200.0f), 0.75, 1e-5);
+    CHECK_NEAR(shadow_fade_factor(50.0f * 50.0f, nan_f(), 200.0f), 0.75, 1e-5);
+    // A start past the end: a hard cut at the end
+    CHECK(shadow_fade_factor(199.0f * 199.0f, 300.0f, 200.0f) == 1.0f);
+    CHECK(shadow_fade_factor(200.0f * 200.0f, 300.0f, 200.0f) == 0.0f);
+    // A distance that is not finite: no shadow
+    CHECK(shadow_fade_factor(nan_f(), 100.0f, 200.0f) == 0.0f);
+    // Monotonic along the band
+    float last = 1.0f;
+    int rising = 0;
+    for (int d = 0; d <= 250; d++) {
+        const float f = shadow_fade_factor((float)(d * d), 100.0f, 200.0f);
+        rising += f > last;
+        CHECK(f >= 0.0f && f <= 1.0f);
+        last = f;
+    }
+    CHECK(rising == 0);
+    // The alpha: the pass's strength times the factor, rounded; clamped; a
+    // factor that is not finite leaves the strength as it is
+    CHECK(shadow_fade_alpha(156, 1.0f) == 156);
+    CHECK(shadow_fade_alpha(156, 0.5f) == 78);
+    CHECK(shadow_fade_alpha(155, 0.5f) == 78);                      // 77.5 rounded up
+    CHECK(shadow_fade_alpha(156, 0.0f) == 0);
+    CHECK(shadow_fade_alpha(156, 0.002f) == 0);                     // 0.31: nothing left to draw
+    CHECK(shadow_fade_alpha(255, 1.0f) == 255);
+    CHECK(shadow_fade_alpha(255, 7.0f) == 255);
+    CHECK(shadow_fade_alpha(200, -1.0f) == 0);
+    CHECK(shadow_fade_alpha(200, nan_f()) == 200);
+}
+
 void run_shadow_ground_tests(void) {
+    RUN_TEST(test_fade);
     RUN_TEST(test_blob_size);
     RUN_TEST(test_height_scale);
     RUN_TEST(test_flat_ground);

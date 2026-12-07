@@ -17,12 +17,19 @@
 
 #include "shadow_ground_proj.inc"
 
-static const ShadowBlend blend_defaults = {SHADOW_BLEND_DEFAULT_FIELDS};
+// The defaults without the pass pointer (SH2's .pass, read only by the
+// clipped scene-level calls through a blend of the game's): naming a function
+// of this file here would change the compiler's order of its functions
+static const ShadowBlend blend_defaults = {SHADOW_BLEND_DEFAULT_FIELDS, .pass = NULL};
 static const ShadowGroundConfig soft_ground_defaults = {SHADOW_GROUND_CONFIG_DEFAULT_FIELDS};
 
 // The soft blobs' core: the soft pass's (shadow_pass_soft()), read by every
 // soft blob drawn in that pass
 static float soft_core_now = SHADOW_BLEND_SOFT_CORE_DEFAULT;
+
+// The pass's full strength in force (shadow_ground_int.h, SH2): set at every
+// blended or soft pass's start, whoever starts it, cleared by a fade
+bool shadow_pass_full;
 
 // A soft blob's colour combiner: the pass's colour (the tint), its alpha the
 // triangle's shade alpha (the blob's fall-off, per vertex) times the colour's
@@ -103,6 +110,7 @@ static void pass_mode(const LightConfig *light, const ShadowBlend *b, bool soft)
     rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
     rdpq_mode_zbuf(true, once);
     rdpq_mode_end();
+    shadow_pass_full = true;            // a fade starts from the colour below
     rdpq_set_prim_color(RGBA32(k->tint[0], k->tint[1], k->tint[2],
                                shadow_blend_alpha(light->shadow.darkness, k->strength_lo, k->strength_hi)));
 }
@@ -213,6 +221,10 @@ static __attribute__((noinline)) int grounded_soft(const Camera *cam, const Ligh
     soft_blob(cam, light, caster, &g, c, light->shadow.offset);
     return SHADOW_CAST_BLOB | SHADOW_CAST_ON_FLOOR;
 }
+
+// The soft blob of the blended loop for the faded one (shadow_ground_int.h):
+// grounded_soft() stays static, so that its callers' code is what it was
+const ShadowGroundedFn shadow_ground_soft_drawer = grounded_soft;
 
 void shadow_ground_casters_blend(const Scene *scene, const Camera *cam, const LightConfig *light,
                                  const ShadowGroundConfig *cfg) {

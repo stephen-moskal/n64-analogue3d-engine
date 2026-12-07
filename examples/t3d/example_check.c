@@ -41,7 +41,12 @@
 //     blended styles (SH1, the Shadow Style option): blended, once per pixel
 //     and soft, each with blobs and with projections (a picture and a
 //     T3D_PROFILE row each; their costs per call are T3D_SHADOW_COST rows
-//     too, beside the hard ones, with what a switch of the pass costs); the gate's view (a
+//     too, beside the hard ones, with what a switch of the pass costs); since
+//     SH2 the faded style the same way, the cost rows of the clipped
+//     projection and of faded shadows after the others, and the clip stop: a
+//     lantern two and a half times the size whose shadow runs under a low
+//     camera, drawn by the pinned call and then by the auto call (a picture
+//     and a T3D_CLIP row each, ok=1; the auto_crossing cost row); the gate's view (a
 //     picture) with the ball between its posts (T3D_GATE,...,ok=1: the hidden
 //     parts not drawn, their colliders, the ball turned at the posts and never
 //     past them, a query at a post that must meet it and one in the opening
@@ -54,7 +59,8 @@
 //     the scene is (blobs on the floor and the slope, the lantern's projected
 //     proxy), 100 with the fog, 100 with the point light and projected
 //     shadows, then 300 more in the blended styles: blended blobs, projections
-//     once per pixel, soft blobs (T3D_VALIDATOR rows say which began); 300
+//     once per pixel, soft blobs, then 200 in the clip stop (the pinned call,
+//     then the clipped one) (T3D_VALIDATOR rows say which began); 300
 //     frames without it, and T3D_EXAMPLE,END.
 
 #include "example.h"
@@ -175,8 +181,9 @@ _Static_assert(SHORT_SIDE * SHORT_SIDE >= SHORT_COUNT, "the shortfall grid holds
 #define STYLE_STOPS   (2 * (SHADOW_STYLE_COUNT - 1))
 enum { STEP_WAIT, STEP_LOADS, STEP_FREED, STEP_MISSING, STEP_SCROLL, STEP_FOG, STEP_POINT, STEP_CALIB,
        STEP_TABLE, STEP_SHORT, STEP_TABLE_FREE, STEP_SHADOW_BLOB, STEP_SHADOW_COST, STEP_SHADOW_PROJECTED,
-       STEP_STYLES, STEP_GATE, STEP_MOVER, STEP_SOAK, STEP_SOAK2, STEP_VALIDATOR, STEP_VALIDATOR_STYLES,
-       STEP_SETTLE, STEP_DONE };
+       STEP_STYLES, STEP_CLIP, STEP_GATE, STEP_MOVER, STEP_SOAK, STEP_SOAK2, STEP_VALIDATOR, STEP_VALIDATOR_STYLES,
+       STEP_VALIDATOR_CLIP, STEP_SETTLE, STEP_DONE };
+static void clip_stop_draw(void);
 static int step, step_frames, loads, heap0, loaded_ok;
 static Model probe;                 // the checks' model: the lantern, or empty after the missing file
 static color_t bg_saved;
@@ -223,6 +230,7 @@ void example_check_draw(void) {
     }
     if (step == STEP_SCROLL) scroll_draw();
     if (step == STEP_CALIB && calib_quad) calib_draw();
+    if (step == STEP_CLIP || step == STEP_VALIDATOR_CLIP) clip_stop_draw();
     if (step == STEP_TABLE && table.table.slot) {
         // In the scene's pass, before the floor: the translucent parts too
         // (a check of the calls; a game draws those after the floor)
@@ -398,20 +406,35 @@ static void point_on(void) {
 // projection once per pixel, the octagon soft as a cone (8 triangles) and
 // with a core of half its radius (22); each kind's mode is set before its
 // casters, outside the time. And what switching the pass costs: one
-// shadow_pass_blend() and one shadow_pass_hard() a call
+// shadow_pass_blend() and one shadow_pass_hard() a call. Then SH2's calls,
+// after the others so that their rows keep their order: the projection onto
+// the ramp's level through shadow_draw_projected_at_auto() (every caster in
+// front of the camera: the pinned call plus the test, the same triangles) and
+// through the clipped path itself (shadow_draw_projected_at_clip(): what it
+// costs where nothing needs cutting, the same triangles), and in the blended
+// pass a square blob and the projection each faded by its distance
+// (shadow_fade_factor() over COST_FADE_START..END, then shadow_pass_fade():
+// a colour command whenever the strength changes, each caster here). The
+// clipped path on a shadow that crosses the eye's plane is the clip stop's
+// (STEP_CLIP, T3D_CLIP rows and the auto_crossing row)
 enum { COST_CASTER, COST_BLOB_FLOOR, COST_BLOB_GROUND, COST_GROUNDED, COST_PROJ_FLOOR, COST_PROJ_PLANE,
        COST_BLOB_ROUND, COST_BLEND_BLOB, COST_BLEND_ROUND, COST_BLEND_PROJ, COST_ONCE_PROJ, COST_SOFT_CONE,
-       COST_SOFT_CORE, COST_SWITCH, COST_KINDS };
+       COST_SOFT_CORE, COST_SWITCH, COST_AUTO_PROJ, COST_CLIP_PROJ, COST_FADE_BLOB, COST_FADE_PROJ, COST_KINDS };
 static const char *const cost_name[COST_KINDS] = {
     "caster_only", "blob_floor", "blob_ground", "grounded_blob", "projected_floor", "projected_plane", "blob_round",
     "blend_blob", "blend_round", "blend_projected", "once_projected", "soft_cone", "soft_core", "pass_switch",
+    "auto_projected", "clip_projected", "fade_blob", "fade_projected",
 };
+#define COST_FADE_START 300.0f      // the faded kinds' band: the ramp's row lies 380 to 470 units away
+#define COST_FADE_END   600.0f
 static ShadowGroundConfig round_ground;     // the example's ground, its blobs octagons
 static const ShadowBlend cost_blend = SHADOW_BLEND();
 static const ShadowBlend cost_once = SHADOW_BLEND(.once = true);
 static const ShadowBlend cost_cone = SHADOW_BLEND(.soft_core = 0.0f);
 static const ShadowBlend cost_core = SHADOW_BLEND(.soft_core = 0.5f);
 static bool     measuring;
+static uint32_t cost_clipped[COST_KINDS];   // shadow_clip_stats()->clipped over each kind's calls
+static uint32_t cost_faded[COST_KINDS];     // the faded kinds' calls drawn below full strength
 static uint64_t cost_ticks[COST_KINDS];
 static uint32_t cost_calls[COST_KINDS], cost_tris[COST_KINDS];
 static uint32_t cost_refused;       // model_shadow_caster() refusals (none for the lantern)
@@ -447,11 +470,40 @@ static void cost_mode(int kind, const Camera *cam, const LightConfig *light) {
     case COST_SOFT_CONE:  shadow_pass_soft(light, &cost_cone); break;     // the core is the soft pass's
     case COST_SOFT_CORE:  shadow_pass_soft(light, &cost_core); break;
     case COST_SWITCH:     shadow_pass_hard(cam, light); break;
+    case COST_FADE_BLOB:  shadow_pass_blend(light, &cost_blend); break;   // after the hard SH2 kinds
     default: break;
     }
 }
 
+// A faded kind's caster at its strength for its distance to the camera: the
+// factor, then the pass's colour (one command when the strength changes).
+// False: nothing left to draw. Out of line: the cost loop's frame lies over
+// the projection's stack (hot_game.py)
+static __attribute__((noinline)) bool cost_fade(const Camera *cam, const LightConfig *light, const ShadowCaster *c,
+                                               int kind) {
+    const float dx = c->position.x - cam->position.x, dy = c->position.y - cam->position.y;
+    const float dz = c->position.z - cam->position.z;
+    const float f = shadow_fade_factor(dx * dx + dy * dy + dz * dz, COST_FADE_START, COST_FADE_END);
+    cost_faded[kind] += f < 1.0f;
+    return shadow_pass_fade(light, &cost_blend, f);
+}
+
+// shadow_clip_stats()->clipped when a kind's calls began (static: no frame)
+static uint32_t cost_clip0;
+
+// shadow_pass_fade() with no blend (SH2): the defaults' strength faded, as
+// shadow_pass_blend() takes NULL; a half strength draws, a factor of 0 does
+// not (counted over the cost step: each frame once, in a blended pass)
+static uint32_t fade_null_half, fade_null_zero, fade_null_frames;
+
+static int clip_half = -1;          // the clip stop's half (below): -1 not in the stop
+static void clip_stop_shadow(void);
+
 void example_check_shadows(void) {
+    if (clip_half >= 0) {               // the clip stop's lantern (STEP_CLIP), by a jump
+        clip_stop_shadow();
+        return;
+    }
     if (!measuring) return;
     const Camera *cam = scene_view_camera();
     const LightConfig *light = scene_view_light();
@@ -466,6 +518,7 @@ void example_check_shadows(void) {
 #if ENGINE_STATS
         const uint32_t tris0 = g_stats_cur.tris_shadow;
 #endif
+        cost_clip0 = shadow_clip_stats()->clipped;
         const uint32_t t0 = TICKS_READ();
         for (int i = 0; i < COST_N; i++) {
             const ShadowGround *g = &cost_ground[i];
@@ -496,15 +549,29 @@ void example_check_shadows(void) {
                 shadow_pass_blend(light, &cost_blend);
                 shadow_pass_hard(cam, light);
                 break;
+            case COST_AUTO_PROJ:   shadow_draw_projected_at_auto(cam, light, &c, g->point.y, w->ground->lift); break;
+            case COST_CLIP_PROJ:   shadow_draw_projected_at_clip(cam, light, &c, g->point.y, w->ground->lift); break;
+            case COST_FADE_BLOB:
+                if (cost_fade(cam, light, &c, kind)) shadow_draw_blob_ground(cam, light, &c, g, w->ground);
+                break;
+            case COST_FADE_PROJ:
+                if (cost_fade(cam, light, &c, kind))
+                    shadow_draw_projected_at(cam, light, &c, g->point.y, w->ground->lift);
+                break;
             default: break;
             }
         }
         cost_ticks[kind] += TICKS_DISTANCE(t0, TICKS_READ());
+        cost_clipped[kind] += shadow_clip_stats()->clipped - cost_clip0;
         cost_calls[kind] += COST_N;
 #if ENGINE_STATS
         cost_tris[kind] += g_stats_cur.tris_shadow - tris0;
 #endif
     }
+    shadow_pass_blend(light, NULL);     // the defaults' pass, then the fade without a blend
+    fade_null_half += shadow_pass_fade(light, NULL, 0.5f);
+    fade_null_zero += shadow_pass_fade(light, NULL, 0.0f);
+    fade_null_frames++;
     shadow_pass_hard(cam, light);       // the pass as the kinds found it
     shadow_end();
 }
@@ -518,6 +585,15 @@ static bool cost_drew(int k) {
     if (k == COST_CASTER || k == COST_SWITCH) return cost_tris[k] == 0;
     if (k == COST_PROJ_FLOOR || k == COST_PROJ_PLANE || k == COST_BLEND_PROJ || k == COST_ONCE_PROJ)
         return cost_tris[k] > 0;
+    // SH2: every caster in front of the camera, so the auto call takes the
+    // pinned path every time and the clipped path is sent every call, and
+    // both draw what the pinned projection onto the same plane drew (the
+    // clipped path's faces and cuts agree with it where nothing is cut); the
+    // faded kinds draw what their unfaded twins do, every caster in the band
+    if (k == COST_AUTO_PROJ) return cost_clipped[k] == 0 && cost_tris[k] == cost_tris[COST_PROJ_PLANE];
+    if (k == COST_CLIP_PROJ) return cost_clipped[k] == cost_calls[k] && cost_tris[k] == cost_tris[COST_PROJ_PLANE];
+    if (k == COST_FADE_PROJ) return cost_faded[k] == cost_calls[k] && cost_tris[k] == cost_tris[COST_PROJ_PLANE];
+    if (k == COST_FADE_BLOB) return cost_faded[k] == cost_calls[k] && cost_tris[k] == 2 * cost_calls[k];
     if (k == COST_BLOB_ROUND || k == COST_BLEND_ROUND) return cost_tris[k] == 6 * cost_calls[k];
     if (k == COST_SOFT_CONE) return cost_tris[k] == (uint32_t)shadow_soft_triangles(8, 0.0f) * cost_calls[k];
     if (k == COST_SOFT_CORE) return cost_tris[k] == (uint32_t)shadow_soft_triangles(8, 0.5f) * cost_calls[k];
@@ -537,6 +613,107 @@ static void cost_rows(void) {
     debugf("T3D_SHADOW_COST,proxy,tris=%d,verts=%d,model_tris=%lu,refused=%lu,grounded_off_field=%lu\n",
            proxy->draw ? proxy->index_count / 3 : 0, proxy->draw ? proxy->vertex_count : 0,
            (unsigned long)example_lantern()->triangles, (unsigned long)cost_refused, (unsigned long)grounded_off);
+    debugf("T3D_FADE_NULL,frames=%lu,half_drawn=%lu,zero_drawn=%lu,ok=%d\n", (unsigned long)fade_null_frames,
+           (unsigned long)fade_null_half, (unsigned long)fade_null_zero,
+           fade_null_frames > 0 && fade_null_half == fade_null_frames && fade_null_zero == 0);
+}
+
+// --- The clip stop (SH2: long shadows beside the camera) ---
+//
+// A lantern CLIP_SCALE times the measured ones' (about 290 units tall) whose
+// shadow, about 410 units long under the default sun, runs from its foot
+// ahead of a low camera to its tip behind it: under the camera. The first half
+// of the stop draws it with the pinned shadow_draw_projected(), which drops
+// every triangle with a corner behind the eye's plane (most of this shadow),
+// the second half with shadow_draw_projected_auto(), which sends it to the
+// clipped path (the triangles cut, the shadow whole to the screen's edge); a
+// picture and a T3D_CLIP row each, and the second half's call as the
+// auto_crossing cost row. In the second half the scene's own casters are drawn
+// a second time through shadow_ground_casters_clip() (the scene-level form:
+// the same hard grey over the same pixels where nothing needs cutting)
+#define CLIP_FRAMES 360             // each half (6 s: an ares run's pictures, taken by the clock, fall inside)
+#define CLIP_SCALE  2.5f
+static const vec3_t CLIP_FOOT = {300.0f, FLOOR_Y, 300.0f};
+static const vec3_t CLIP_EYE  = {150.0f, FLOOR_Y + 60.0f, 150.0f};     // on the shadow's line, half-way along it
+static const vec3_t CLIP_LOOK = {300.0f, FLOOR_Y, 300.0f};             // the foot: the shadow from it to the screen's bottom
+// clip_half (above): 0 the pinned call, 1 the auto call
+static mat4_t   clip_world;
+static uint64_t clip_ticks[2];
+static uint32_t clip_calls[2], clip_tris[2], clip_sent[2], clip_cut[2], clip_scene[2];
+
+// In the scene's draw, after its shadow pass: the big lantern's shadow, timed.
+// Reached by a jump from example_check_shadows(), whose frame is gone by then
+static __attribute__((noinline)) void clip_stop_shadow(void) {
+    const Camera *cam = scene_view_camera();
+    const LightConfig *light = scene_view_light();
+    const vec3_t scale = {CLIP_SCALE, CLIP_SCALE, CLIP_SCALE};
+    mat4_from_srt(&clip_world, &scale, 0.0f, 0.0f, 0.0f, &CLIP_FOOT);
+    ShadowCaster c;
+    if (!model_shadow_caster(&c, example_lantern(), MODEL_SHADOW_WHOLE, example_lantern_proxy(), &clip_world)) return;
+    const int h = clip_half;
+    shadow_begin(cam, light);
+    const ShadowClipStats before = *shadow_clip_stats();
+#if ENGINE_STATS
+    const uint32_t tris0 = g_stats_cur.tris_shadow;
+#endif
+    const uint32_t t0 = TICKS_READ();
+    if (h) shadow_draw_projected_auto(cam, light, &c);
+    else   shadow_draw_projected(cam, light, &c);
+    clip_ticks[h] += TICKS_DISTANCE(t0, TICKS_READ());
+    clip_calls[h]++;
+#if ENGINE_STATS
+    clip_tris[h] += g_stats_cur.tris_shadow - tris0;
+#endif
+    clip_sent[h] += shadow_clip_stats()->clipped - before.clipped;
+    clip_cut[h] += shadow_clip_stats()->cut - before.cut;
+    if (h) {                            // the scene's casters through the scene-level clipped form
+        const ShadowClipStats mid = *shadow_clip_stats();
+        shadow_ground_casters_clip(example_scene_get(), cam, light, example_world()->ground);
+        clip_scene[h] += (shadow_clip_stats()->pinned - mid.pinned) + (shadow_clip_stats()->clipped - mid.clipped);
+    }
+    shadow_end();
+}
+
+// The big lantern itself, in the Tiny3D pass
+static void clip_stop_draw(void) {
+    T3DMat4FP *m = model_frame_matrix();
+    if (!m) return;
+    model_matrix_srt(m, &(vec3_t){CLIP_SCALE, CLIP_SCALE, CLIP_SCALE}, &(vec3_t){0.0f, 0.0f, 0.0f}, &CLIP_FOOT);
+    model_draw(example_lantern(), m);
+}
+
+static void clip_stop_begin(void) {
+    Scene *scene = example_scene_get();
+    settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_HARD);
+    settings_set_choice(OPT_SHADOWS, 1);                // projected: the scene-level form projects too
+    camera_set_fixed(&scene->camera, CLIP_EYE, CLIP_LOOK);
+    clip_half = 0;
+    debugf("T3D_CLIP,begin,foot=%.0f/%.0f,eye=%.0f/%.0f/%.0f,scale=%.1f,t=%.1f\n", (double)CLIP_FOOT.x,
+           (double)CLIP_FOOT.z, (double)CLIP_EYE.x, (double)CLIP_EYE.y, (double)CLIP_EYE.z, (double)CLIP_SCALE,
+           (double)elapsed);
+}
+
+// One half's row: what the call cost and drew, how often it went to the
+// clipped path and how many triangles it cut. ok: the pinned half went
+// nowhere near the clipped path, the auto half went there every call, cut
+// triangles and drew more than the pinned call did (the shadow whole)
+static void clip_rows(void) {
+    for (int h = 0; h < 2; h++) {
+        const double n = clip_calls[h] ? (double)clip_calls[h] : 1.0;
+        const bool ok = h == 0 ? clip_sent[0] == 0
+                               : clip_calls[1] > 0 && clip_sent[1] == clip_calls[1] && clip_cut[1] > 0 &&
+                                 clip_tris[1] > clip_tris[0] * clip_calls[1] / (clip_calls[0] ? clip_calls[0] : 1);
+        debugf("T3D_CLIP,%s,calls=%lu,us_per_call=%.1f,tris_per_call=%.1f,clipped=%lu,cut_per_call=%.1f,"
+               "scene_casters=%lu,ok=%d\n", h ? "auto" : "pinned", (unsigned long)clip_calls[h],
+               (double)TICKS_TO_US(clip_ticks[h]) / n, (double)clip_tris[h] / n, (unsigned long)clip_sent[h],
+               (double)clip_cut[h] / n, (unsigned long)clip_scene[h], ok);
+        (void)ok; (void)n;
+    }
+    const double n = clip_calls[1] ? (double)clip_calls[1] : 1.0;
+    debugf("T3D_SHADOW_COST,auto_crossing,calls=%lu,us_per_call=%.1f,net_us=%.1f,tris_per_call=%.1f,ok=%d\n",
+           (unsigned long)clip_calls[1], (double)TICKS_TO_US(clip_ticks[1]) / n, (double)TICKS_TO_US(clip_ticks[1]) / n,
+           (double)clip_tris[1] / n, clip_calls[1] > 0 && clip_sent[1] == clip_calls[1] && clip_tris[1] > 0);
+    (void)n;
 }
 
 // The shadow on the slope where it must be: the lantern on the ramp finds the
@@ -775,7 +952,7 @@ static void view(int v, int shadow_choice) {
 static int style_stop;
 static int style_of_stop(void) { return SHADOW_STYLE_BLEND + style_stop / 2; }
 static const char *style_name(void) {
-    static const char *const names[SHADOW_STYLE_COUNT] = {"hard", "blended", "once", "soft"};
+    static const char *const names[SHADOW_STYLE_COUNT] = {"hard", "blended", "once", "soft", "faded"};
     return names[style_of_stop()];
 }
 static void style_view(void) {
@@ -958,6 +1135,18 @@ static void tour_frame(void) {
             step_frames = 0;
             return;
         }
+        clip_stop_begin();              // SH2: a long shadow under the camera
+        break;
+    case STEP_CLIP:                     // the pinned call, then the auto call: a picture of each
+        if (step_frames == 2 * CLIP_FRAMES / 3) remote_screenshot("t3d_clip_pinned");
+        if (step_frames == CLIP_FRAMES) {
+            clip_half = 1;
+            debugf("T3D_CLIP,auto,t=%.1f\n", (double)elapsed);
+        }
+        if (step_frames == CLIP_FRAMES + 2 * CLIP_FRAMES / 3) remote_screenshot("t3d_clip_auto");
+        if (step_frames < 2 * CLIP_FRAMES) return;
+        clip_rows();
+        clip_half = -1;
         settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_HARD);
         view(VIEW_GATE, 0);
         debugf("T3D_SHADOW,view=gate,mode=blob,t=%.1f\n", (double)elapsed);
@@ -1017,6 +1206,13 @@ static void tour_frame(void) {
             debugf("T3D_VALIDATOR,soft_blob\n");
         }
         if (step_frames < STEP_FRAMES) return;
+        clip_stop_begin();              // then SH2's clip stop: the pinned call, then the clipped one
+        debugf("T3D_VALIDATOR,clip\n");
+        break;
+    case STEP_VALIDATOR_CLIP:
+        if (step_frames == STEP_FRAMES / 3) clip_half = 1;
+        if (step_frames < 2 * STEP_FRAMES / 3) return;
+        clip_half = -1;
         settings_set_choice(OPT_SHADOW_STYLE, SHADOW_STYLE_HARD);
         view(VIEW_OVERVIEW, 0);
         debug_menu_set_item(DBG_ITEM_RDP_CHECK, 0);

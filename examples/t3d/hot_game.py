@@ -25,7 +25,12 @@ VARIANTS = {}
 # forms run one loop, shadow_ground_casters_loop), the same through the
 # blended form (the Shadow Style option: ShadowBlend.casters, a call through a
 # pointer the disassembly cannot follow), the lantern's projected proxy, and
-# the tour's cost measurement
+# the tour's cost measurement. Since SH2: the faded style's loop
+# (SHADOW_BLEND_FADED()'s .casters, shadow_ground_casters_fade(), which reaches
+# casters_faded() by a jump; its per-caster fade jumps to the drawer), and the
+# tour's clip stop (clip_stop_shadow(), reached from example_check_shadows()
+# by a jump; the _auto calls jump to the pinned path's functions, so a chain
+# through them is the chain through those), with the scene-level clipped form
 CHAINS = {
     "mesh":   [["example_draw", "example_world_ground"]],
     "floor":  [["example_draw"]],
@@ -33,7 +38,12 @@ CHAINS = {
                 "shadow_draw_grounded", "shadow_draw_projected_at"],
                ["example_draw", "example_world_shadows", "shadow_ground_casters", "shadow_ground_casters_blend",
                 "shadow_ground_casters_loop", "shadow_draw_grounded", "shadow_draw_projected_at"],
+               ["example_draw", "example_world_shadows", "shadow_ground_casters", "casters_faded",
+                "shadow_ground_casters_loop", "shadow_draw_grounded", "shadow_draw_projected_at"],
                ["example_draw", "example_world_shadows", "example_models_shadow"],
                ["example_draw", "example_check_shadows", "shadow_draw_projected_at"],
-               ["example_draw", "example_check_shadows", "shadow_draw_grounded", "shadow_draw_projected_at"]],
+               ["example_draw", "example_check_shadows", "shadow_draw_grounded", "shadow_draw_projected_at"],
+               ["example_draw", "clip_stop_shadow"],
+               ["example_draw", "clip_stop_shadow", "shadow_ground_casters_clip", "shadow_ground_casters_loop",
+                "shadow_draw_grounded_clip", "shadow_draw_projected_at"]],
 }

@@ -61,6 +61,7 @@
 #include <stdint.h>
 #include "shadow.h"
 #include "shadow_ground_calc.h"
+#include "shadow_clip_calc.h"
 #include "../collision/collision.h"
 
 struct Scene;
@@ -117,10 +118,15 @@ struct ShadowGroundConfig;
 typedef void (*ShadowBlendCastersFn)(const struct Scene *scene, const Camera *cam, const LightConfig *light,
                                      const struct ShadowGroundConfig *cfg);
 
+struct ShadowBlend;
+// A blend's pass and fade calls, reached through the blend (below)
+typedef void (*ShadowPassFn)(const LightConfig *light, const struct ShadowBlend *b);
+typedef bool (*ShadowFadeFn)(const LightConfig *light, const struct ShadowBlend *b, float factor);
+
 // What a blended pass draws: shadow_pass_blend() and shadow_pass_soft() read
 // it once (nothing keeps the pointer); ShadowGroundConfig.blend keeps one for
 // the scene-level calls
-typedef struct {
+typedef struct ShadowBlend {
     float   strength_lo;    // the strength at darkness 0 (0..1)
     float   strength_hi;    // ... at darkness 1
     uint8_t tint[3];        // what the ground is drawn toward (RGB): black darkens it alone
@@ -137,16 +143,36 @@ typedef struct {
     ShadowBlendCastersFn casters;   // filled by SHADOW_BLEND(), not by hand: the scene-level calls'
                             //   blended loop. Through the blend, so that a game that never builds
                             //   one links none of shadow_ground_blend.c (its size: below)
+    float   fade_start;     // the fade by distance (SH2, "Fade by distance" below), set by
+    float   fade_end;       //   SHADOW_BLEND_FADED(): the scene-level calls' casters at full strength
+                            //   up to fade_start world units from the camera, fading to none at
+                            //   fade_end (a straight line in the distance), none past it. In a blend
+                            //   built with SHADOW_BLEND() the scene-level calls ignore them
+    ShadowPassFn pass;      // filled by the macros: shadow_pass_blend(), for the clipped scene-level
+                            //   calls (shadow_ground_casters_clip()), which link no blend code of
+                            //   their own
+    ShadowFadeFn fade;      // filled by SHADOW_BLEND_FADED(): shadow_pass_fade(), for the same; NULL
+                            //   with SHADOW_BLEND()
 } ShadowBlend;
 
 #define SHADOW_BLEND_DEFAULT_FIELDS \
     .strength_lo = SHADOW_BLEND_STRENGTH_LO_DEFAULT, .strength_hi = SHADOW_BLEND_STRENGTH_HI_DEFAULT, \
     .tint = {0, 0, 0}, .once = false, .soft = false, .soft_core = SHADOW_BLEND_SOFT_CORE_DEFAULT, \
-    .casters = shadow_ground_casters_blend
+    .casters = shadow_ground_casters_blend, .fade_start = 0.0f, .fade_end = 0.0f, .pass = shadow_pass_blend, \
+    .fade = NULL
 // The defaults, then the fields named (a later one wins):
 //   static const ShadowBlend blend = SHADOW_BLEND(.once = true);
 // Build it with the macro (or copy one so built): .casters is filled there
 #define SHADOW_BLEND(...) ((ShadowBlend){SHADOW_BLEND_DEFAULT_FIELDS, __VA_ARGS__})
+// A blend whose scene-level casters fade in by distance (SH2): full strength
+// up to `start` world units from the camera, none from `end`; the fields named
+// after them as in SHADOW_BLEND():
+//   static const ShadowBlend blend = SHADOW_BLEND_FADED(900.0f, 1500.0f, .once = true);
+// It names the faded loop (shadow_ground_casters_fade(), shadow_ground_fade.c):
+// a game that blends without it links none of the fade code
+#define SHADOW_BLEND_FADED(start, end, ...) \
+    ((ShadowBlend){SHADOW_BLEND_DEFAULT_FIELDS, .casters = shadow_ground_casters_fade, .fade = shadow_pass_fade, \
+                   .fade_start = (start), .fade_end = (end), __VA_ARGS__})
 
 // shadow_ground_casters() with cfg->blend set comes here (through
 // ShadowBlend.casters; a game calls shadow_ground_casters()): the pass
@@ -157,6 +183,17 @@ typedef struct {
 // the pass untouched
 void shadow_ground_casters_blend(const struct Scene *scene, const Camera *cam, const LightConfig *light,
                                  const struct ShadowGroundConfig *cfg);
+// What SHADOW_BLEND_FADED() puts in .casters (SH2): with the blend's band off,
+// shadow_ground_casters_blend() as it is (a jump to it); with it on, the same
+// casters, each one's strength faded by its distance to the camera
+// (shadow_pass_fade()), a caster past fade_end not drawn (skipped after the
+// loop has built its caster, before its ground or shadow). The pass is left
+// blended (flat) at its full strength (shadow_ground_fade.c)
+void shadow_ground_casters_fade(const struct Scene *scene, const Camera *cam, const LightConfig *light,
+                                const struct ShadowGroundConfig *cfg);
+// (declared here for the macros; documented below)
+void shadow_pass_blend(const LightConfig *light, const struct ShadowBlend *b);
+bool shadow_pass_fade(const LightConfig *light, const struct ShadowBlend *b, float factor);
 
 typedef struct ShadowGroundConfig {
     ShadowGroundFn find;    // the ground under a caster; NULL: the floor plane only (shadow.h's)
@@ -315,5 +352,122 @@ void shadow_pass_hard(const Camera *cam, const LightConfig *light);
 // (shadow_soft_triangles()): an octagon 8 or 22
 void shadow_draw_blob_soft(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
                            const ShadowGround *ground, const ShadowGroundConfig *cfg);
+
+// --- Fade by distance (Phase 4 SH2; docs/LIGHTING.md "Fade by distance") ---
+//
+// A shadow that appears at full strength where a caster comes into range
+// pops. A blended pass can fade it in: its strength is the alpha of the
+// pass's colour, so a caster's shadow is drawn lighter by one
+// SET_PRIM_COLOR before it. A hard pass cannot: its grey replaces the
+// ground, whatever its alpha (the remedies are a longer range or blending).
+// The factor for a caster's distance: shadow_fade_factor() (shadow_ground_calc.h,
+// pure); the band for the scene-level calls: a blend built with
+// SHADOW_BLEND_FADED(start, end, ...) (two numbers). Code: shadow_ground_fade.c,
+// linked by a game that builds a faded blend or calls shadow_pass_fade(); a
+// game that blends without fading links none of it.
+
+// In a blended or soft pass (after shadow_pass_blend() or _soft()): the
+// strength b gives for light->shadow.darkness times `factor` (0..1, clamped)
+// for the shadows drawn from now on. One SET_PRIM_COLOR, issued only when the
+// rounded alpha differs from the one in force (every blended or soft pass
+// starts at its full strength, whoever started it). A factor of 1 with the
+// full strength in force costs a compare. False when nothing is left to draw
+// (the alpha rounds to 0): skip the caster. b NULL: SHADOW_BLEND()'s defaults,
+// as shadow_pass_blend() takes them. Pass the blend the pass was set with. Not
+// in a hard pass: a blend's colour would replace the grey (its tint at the
+// faded alpha, opaque: a hard pass's blender is off)
+bool shadow_pass_fade(const LightConfig *light, const ShadowBlend *b, float factor);
+
+// --- Long shadows beside the camera (Phase 4 SH2; docs/LIGHTING.md
+// "Clipped projection") ---
+//
+// shadow_draw_projected() (pinned) drops a triangle with a corner behind the
+// eye's plane or outside the guard band; a long shadow whose triangles reach
+// under or beside the camera loses them one by one. These draw the same
+// shadow with such triangles clipped (shadow_clip_calc.h): the same matrix,
+// the same depth with the scene's depth bias, the same faces (a face turned
+// from the sun casts nothing; decided per triangle from its own corners
+// before it is clipped), TRIFMT_ZBUF triangles in whatever mode the pass is
+// in (hard, blended, .once). Cold code (shadow_ground_clip.c), linked only by
+// a game that calls one of these.
+
+// shadow_draw_projected_at()'s shadow (onto the plane y = plane_y, lifted
+// ShadowConfig.offset + lift), every triangle clipped where needed: 1.3 to 1.4
+// times the pinned projection's work where nothing needs cutting. For a caster
+// drawn in several calls (a proxy in pieces), decide once with the prepared
+// test (shadow_clip_test_prepare() and _needs(), below) and call this or
+// shadow_draw_projected_at() for each piece
+void shadow_draw_projected_at_clip(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
+                                   float plane_y, float lift);
+
+// The call to use: the pinned projection when the shadow of the caster's
+// bounding sphere (a flat ellipse on the plane) lies wholly in front of the
+// eye's plane and inside the guard band (shadow_clip_test_*(),
+// shadow_clip_calc.h: exact for that ellipse, so conservative for the
+// shadow), else the clipped one. A shadow away from the camera costs the
+// pinned call plus the test (five planes, five square roots); one that reaches
+// beside or under the camera the clipped call. The first: on the floor plane
+// (ShadowConfig.floor_y, as shadow_draw_projected()); the second: onto the
+// plane y = plane_y lifted `lift` (as shadow_draw_projected_at()). The sphere
+// is mesh_world_sphere()'s, which does not hold a mesh under a model matrix
+// with shear (a non-uniform scale after a rotation): the pinned cull has the
+// same limit
+void shadow_draw_projected_auto(const Camera *cam, const LightConfig *light, const ShadowCaster *caster);
+void shadow_draw_projected_at_auto(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
+                                   float plane_y, float lift);
+
+// shadow_draw_grounded() with its projections through the _auto calls (blobs
+// as it draws them): the same ground, the same return value
+int shadow_draw_grounded_clip(const Camera *cam, const LightConfig *light, const ShadowCaster *caster,
+                              const ShadowGroundConfig *cfg);
+
+// The scene-level calls with every projection through
+// shadow_draw_grounded_clip(): shadow_ground_casters() and
+// shadow_ground_draw_scene() otherwise (cfg->blend blends them, the band of a
+// SHADOW_BLEND_FADED() blend fades them, the pass is left as those leave it;
+// the blend's code is reached through the blend's own pointers, so a game
+// whose shadows are all hard links no blend or fade code through these). In SHADOW_BLOB mode there
+// is nothing to clip: they are the plain calls. A separate pair rather than
+// a field of ShadowGroundConfig: the config has no room for a pointer (its
+// size is fixed by the builds that do not ask for this), and a flag would
+// link the clipper into every game that draws scene-level shadows
+void shadow_ground_casters_clip(const struct Scene *scene, const Camera *cam, const LightConfig *light,
+                                const ShadowGroundConfig *cfg);
+void shadow_ground_draw_scene_clip(const struct Scene *scene, const ShadowGroundConfig *cfg);
+
+// The _auto calls' test, prepared once for a camera and a sun and asked per
+// caster (a few multiplications, no root): the five planes of
+// shadow_clip_calc.h for the camera's view-projection, each with what a
+// shadow's ellipse of unit radius reaches along it for this sun.
+// shadow_clip_test_needs() takes the caster's world bounding sphere (a mesh's
+// bound_center and bound_radius under its matrix), the plane as
+// shadow_draw_projected_at() takes it (plane_y, and offset + lift: the drawn
+// plane's height over it) and a slack: how far the drawn plane may move up or
+// down between the calls the answer is for (0 for one call; its sign means
+// nothing). True: the clipped path; true as well, before any arithmetic, for
+// a value that is not finite or past SHADOW_CLIP_INPUT_MAX in size or a
+// radius below 0 (shadow_clip_test_sphere_checked()). ShadowClipTest is a few
+// dozen floats: keep it with the frame's other state (the valley: its heap
+// block). A game that keeps answers over frames, as the valley does, keys them
+// on everything the test reads: the view-projection, the sun, the plane's
+// height and ShadowConfig.offset with the lift, and the slack
+void shadow_clip_test_prepare(ShadowClipTest *t, const Camera *cam, const LightConfig *light);
+bool shadow_clip_test_needs(const ShadowClipTest *t, const vec3_t *center, float radius, float plane_y,
+                            float plane_lift, float slack);
+
+// What the calls above did since boot (every build; read the difference
+// over a window): the _auto calls sent to the pinned projection, the calls
+// that entered the clipped path (an _auto call sent there, and each
+// shadow_draw_projected_at_clip(), those that then draw nothing included: no
+// draw header, a low sun, a shadow out of view), the triangles the clipped
+// path had to cut and the triangles it drew (a cut triangle's fan counts each
+// of its own)
+typedef struct {
+    uint32_t pinned;
+    uint32_t clipped;
+    uint32_t cut;
+    uint32_t triangles;
+} ShadowClipStats;
+const ShadowClipStats *shadow_clip_stats(void);
 
 #endif

@@ -208,6 +208,7 @@ enum {
     VACT_MENU,
 #if VALLEY_SHADOW_CHOICE
     VACT_SHADOW_STYLE,                  // the shadows' style (valley_fx.h): no Start menu row has room
+    VACT_SHADOW_FIX,                    // SH2's fixes (valley_fx.h): D-Left, the picture moved to Z + D-Left
 #endif
     VACT_END
 };
@@ -223,7 +224,11 @@ static const ActionBinding valley_bindings[] = {
     BIND(VACT_RUN,     BTN_Z),
     BIND(VACT_MODE,    BTN_A),
     BIND(VACT_VIEWS,   BTN_B),
+#if VALLEY_SHADOW_CHOICE
+    BIND(VACT_SHADOW_FIX, BTN_D_LEFT),              // the picture: Z + D-Left (valley_update)
+#else
     BIND(VACT_PICTURE, BTN_D_LEFT),                 // debug ROMs on a SummerCart64: a picture to the PC
+#endif
     BIND(VACT_MENU,    BTN_START),                  // the Start menu (game_menu.h)
 #if VALLEY_SHADOW_CHOICE
     BIND(VACT_SHADOW_STYLE, BTN_D_RIGHT),
@@ -242,6 +247,7 @@ static const char *const valley_action_names[VALLEY_ACTION_COUNT] = {
     [VACT_MENU - ACTION_GAME_FIRST]    = "Menu",
 #if VALLEY_SHADOW_CHOICE
     [VACT_SHADOW_STYLE - ACTION_GAME_FIRST] = "Shadow Style",
+    [VACT_SHADOW_FIX - ACTION_GAME_FIRST]   = "Shadow Fix",
 #endif
 };
 static ActionContext valley_ctx;
@@ -699,9 +705,16 @@ static __attribute__((noinline)) void hud_update(void) {
                  opt_lit ? "sun " : "baked light", opt_lit ? settings_choice_name(SETTING_SUN_DIR) : "");
 #endif
         hud_panel_set(&hud_top, hl_title, st->hud_title, line);
+#if VALLEY_SHADOW_CHOICE
+        // SH2's fix state (D-Left) after the counts
+        if (mode == MODE_WALK || mode == MODE_FLY)
+            snprintf(line, sizeof(line), "%s %d/%d parts %d tris fix:%s", mode == MODE_WALK ? "Walk" : "Fly",
+                     drawn_parts, valley.parts, drawn_triangles, valley_fx_shadow_fix_name(valley_fx_shadow_fix()));
+#else
         if (mode == MODE_WALK || mode == MODE_FLY)
             snprintf(line, sizeof(line), "%s  %d/%d parts  %d tris", mode == MODE_WALK ? "Walk" : "Fly",
                      drawn_parts, valley.parts, drawn_triangles);
+#endif
         else if (light_step >= 0)
             snprintf(line, sizeof(line), "Light check: %s  %d tris", light_state_name(), drawn_triangles);
         else
@@ -722,9 +735,16 @@ static __attribute__((noinline)) void hud_update(void) {
         snprintf(line, sizeof(line), "FPS %.0f  CPU %.1f  RSP %.1f  RDP %.1f ms", (double)hud_fps,
                  (double)profiler_cpu_ms(), (double)span.avg_us / 1000.0, (double)profiler_rdp_get()->busy_ms);
         hud_panel_set(&hud_bot, hl_perf, st->hud_accent, line);
+#if VALLEY_SHADOW_CHOICE
+        // The shadows' two switches (valley_fx.h) in place of the look and menu keys
+        hud_panel_set(&hud_bot, hl_keys, st->hud_text,
+                      mode == MODE_WALK  ? "A:fly B:views Z:run D-R/D-L:style/fix" :
+                      mode == MODE_FLY   ? "A:walk B:views L/R:fly D-R/L:style/fix" :
+#else
         hud_panel_set(&hud_bot, hl_keys, st->hud_text,
                       mode == MODE_WALK  ? "A:fly B:views Z:run C:look Start:menu" :
                       mode == MODE_FLY   ? "A:walk B:views L/R:down/up Start:menu" :
+#endif
                       mode == MODE_ROUND ? "Stick or B: walk   Start: menu" :
                       light_step >= 0    ? "measuring the light" : "measuring the views");
     }
@@ -838,8 +858,9 @@ static void valley_init(Scene *scene) {
 #if VALLEY_SHADOW_CHOICE
     // A build with the shadows' style (make VALLEY_SHADOW=<n>, valley_fx.h):
     // the style it boots in and the style now (a Reset Scene keeps it)
-    debugf("VALLEY_SHADOW_META,build=%d,style=%s\n", VALLEY_SHADOW,
-           valley_fx_shadow_style_name(valley_fx_shadow_style()));
+    debugf("VALLEY_SHADOW_META,build=%d,style=%s,clip=%d,fade=%d\n", VALLEY_SHADOW,
+           valley_fx_shadow_style_name(valley_fx_shadow_style()), (valley_fx_shadow_fix() & VALLEY_FIX_CLIP) != 0,
+           (valley_fx_shadow_fix() & VALLEY_FIX_FADE) != 0);
 #endif
     elapsed = 0.0f;
     free_log = 0.0f;
@@ -887,6 +908,19 @@ static void view_row(const char *tag, int index, const char *name) {
     (void)tag; (void)index; (void)name; (void)ft; (void)fs; (void)pf;   // debugf is compiled out in release
 }
 
+#if VALLEY_SHADOW_CHOICE && ENGINE_DEBUG
+// SH2's fixes in a view of the tour, after its VALLEY row (valley_update()):
+// which casters were clipped, cut and faded (the last frame's counts) and
+// what deciding and fading cost (the averages; debug builds)
+static void fix_row(int index) {
+    const ValleyFxStats *fs = valley_fx_stats();
+    debugf("VALLEY_FIX,%d,%s,shadow_fix=%s,shadows=%d,projected=%d,clipped=%d,cut=%d,faded=%d,clip_us=%.0f,"
+           "fade_us=%.0f\n", index, views[index].name, valley_fx_shadow_fix_name(valley_fx_shadow_fix()),
+           fs->shadows, fs->projected, fs->clipped, fs->cut, fs->faded, (double)fs->clip_us, (double)fs->fade_us);
+    (void)index; (void)fs;              // debugf is compiled out in release
+}
+#endif
+
 // make VALLEY=1 after the walk: Environ > Valley Light and Lighting > Sun Dir
 // changed as a player would (through the settings), each state at the gate's
 // view, settled VIEW_SETTLE frames and measured VIEW_MEASURE as a view is: a
@@ -902,20 +936,54 @@ static void view_row(const char *tag, int index, const char *name) {
 // and in a debug build two of them again with the RDP validator on (its
 // findings are libdragon's lines in the log; their rows' timing is the
 // validator's, and on the console it tears the picture, D18: no picture is
-// judged there). The last state puts back what the check started from; then
-// one Reset Scene (the menu dumped again at its init)
-static const struct { const char *name; int lit; int sun_dir; int style; bool validate; } light_states[] = {
-    {"baked", 0, -1, -1, false}, {"sun", 1, -1, -1, false}, {"sun_top", 1, 2, -1, false},
-    {"sun_sunset", 1, 3, -1, false},
-    {"sunset_hard", 1, 3, VALLEY_SHADOW_HARD, false}, {"sunset_blended", 1, 3, VALLEY_SHADOW_BLEND, false},
-    {"sunset_once", 1, 3, VALLEY_SHADOW_ONCE, false}, {"sunset_soft", 1, 3, VALLEY_SHADOW_SOFT, false},
-    {"sunset_stack", 1, 3, VALLEY_SHADOW_STACK, false}, {"sunset_depth", 1, 3, VALLEY_SHADOW_DEPTH, false},
+// judged there). Then SH2's fixes (valley_fx.h), each off and on where it
+// shows: beside the right gate post at Sunset, looking along its shadow,
+// which starts behind the camera, hard (clip off: the triangles that reach
+// behind the eye missing, most of the shadow; on: whole), then in the stacked
+// and depth styles (and in debug builds with the RDP validator on), and down
+// the lantern row at Sunset in the stacked style (fade off: the second pair,
+// 19 units away, at full strength; on: at about 60 % of it; the third, 25
+// units away, past the range in both). The states before them run with the
+// fixes as the build starts them (both). The last state puts back what the
+// check started from; then one Reset Scene (the menu dumped again at its init)
+enum { LIGHT_AT_GATE, LIGHT_AT_POST, LIGHT_AT_ROW };
+static const struct {
+    const char *name; int lit; int sun_dir; int style; bool validate; int fix; int at;
+} light_states[] = {
+    {"baked", 0, -1, -1, false, -1, LIGHT_AT_GATE}, {"sun", 1, -1, -1, false, -1, LIGHT_AT_GATE},
+    {"sun_top", 1, 2, -1, false, -1, LIGHT_AT_GATE}, {"sun_sunset", 1, 3, -1, false, -1, LIGHT_AT_GATE},
+    {"sunset_hard", 1, 3, VALLEY_SHADOW_HARD, false, -1, LIGHT_AT_GATE},
+    {"sunset_blended", 1, 3, VALLEY_SHADOW_BLEND, false, -1, LIGHT_AT_GATE},
+    {"sunset_once", 1, 3, VALLEY_SHADOW_ONCE, false, -1, LIGHT_AT_GATE},
+    {"sunset_soft", 1, 3, VALLEY_SHADOW_SOFT, false, -1, LIGHT_AT_GATE},
+    {"sunset_stack", 1, 3, VALLEY_SHADOW_STACK, false, -1, LIGHT_AT_GATE},
+    {"sunset_depth", 1, 3, VALLEY_SHADOW_DEPTH, false, -1, LIGHT_AT_GATE},
 #if ENGINE_DEBUG
-    {"validator_blended", 1, 3, VALLEY_SHADOW_BLEND, true}, {"validator_depth", 1, 3, VALLEY_SHADOW_DEPTH, true},
+    {"validator_blended", 1, 3, VALLEY_SHADOW_BLEND, true, -1, LIGHT_AT_GATE},
+    {"validator_depth", 1, 3, VALLEY_SHADOW_DEPTH, true, -1, LIGHT_AT_GATE},
 #endif
-    {"restored", -1, -1, -1, false},    // -1: the value the check started from
+    {"post_clip_off", 1, 3, VALLEY_SHADOW_HARD, false, VALLEY_FIX_FADE, LIGHT_AT_POST},
+    {"post_clip_on", 1, 3, VALLEY_SHADOW_HARD, false, VALLEY_FIX_BOTH, LIGHT_AT_POST},
+    {"post_stack", 1, 3, VALLEY_SHADOW_STACK, false, VALLEY_FIX_BOTH, LIGHT_AT_POST},
+    {"post_depth", 1, 3, VALLEY_SHADOW_DEPTH, false, VALLEY_FIX_BOTH, LIGHT_AT_POST},
+#if ENGINE_DEBUG
+    {"validator_post", 1, 3, VALLEY_SHADOW_STACK, true, VALLEY_FIX_BOTH, LIGHT_AT_POST},
+#endif
+    {"row_fade_off", 1, 3, VALLEY_SHADOW_STACK, false, VALLEY_FIX_CLIP, LIGHT_AT_ROW},
+    {"row_fade_on", 1, 3, VALLEY_SHADOW_STACK, false, VALLEY_FIX_BOTH, LIGHT_AT_ROW},
+    {"restored", -1, -1, -1, false, -1, LIGHT_AT_GATE},   // -1: the value the check started from
 };
-static int light_style_was;
+// Where SH2's states stand (Blender units, as views[]): just past the gate
+// beside the right post, looking along its Sunset shadow to its tip (the
+// shadow runs from the post's foot behind the camera to 8 units ahead);
+// and on the path's left at the mouth, down the left row of lanterns,
+// its first pair 13 units away, the second 19 (inside the fade's band, 15.6
+// to 24 units), the third 25 (past the range)
+static const View light_at[] = {
+    [LIGHT_AT_POST] = {"post", {1.8f, 9.2f, 1.7f}, {-5.6f, 12.3f, 0.0f}},
+    [LIGHT_AT_ROW]  = {"row", {-1.6f, -1.0f, 1.7f}, {-2.9f, 30.0f, 1.0f}},
+};
+static int light_style_was, light_fix_was;
 #else
 // direction with the row enabled. The last state puts back what the check
 // started from; then one Reset Scene (the menu dumped again at its init)
@@ -948,7 +1016,10 @@ static void light_check(Scene *scene) {
     const bool lit = light_states[light_step].lit < 0 ? light_lit_was : light_states[light_step].lit != 0;
     if (light_frames++ == 0) {          // the state, as a player would set it, at the gate's view
 #if VALLEY_SHADOW_CHOICE
-        if (light_step == 0) light_style_was = valley_fx_shadow_style();   // what "restored" puts back
+        if (light_step == 0) {          // what "restored" puts back
+            light_style_was = valley_fx_shadow_style();
+            light_fix_was = valley_fx_shadow_fix();
+        }
 #endif
         settings_set_bool(SETTING_VALLEY_LIGHT, lit);
         settings_set_choice(SETTING_SUN_DIR, light_states[light_step].sun_dir >= 0 ? light_states[light_step].sun_dir
@@ -956,9 +1027,15 @@ static void light_check(Scene *scene) {
 #if VALLEY_SHADOW_CHOICE
         valley_fx_set_shadow_style(light_states[light_step].style >= 0 ? light_states[light_step].style
                                                                       : light_style_was);
+        valley_fx_set_shadow_fix(light_states[light_step].fix >= 0 ? light_states[light_step].fix : light_fix_was);
         if (light_states[light_step].validate) debug_menu_set_item(DBG_ITEM_RDP_CHECK, 1);   // from the next frame
-#endif
         show_view(scene, 1);
+        const int at = light_states[light_step].at;
+        if (at != LIGHT_AT_GATE)        // SH2's states: their own place (the gate view's bookkeeping kept)
+            camera_set_fixed(&scene->camera, to_engine(light_at[at].pos), to_engine(light_at[at].at));
+#else
+        show_view(scene, 1);
+#endif
         return;
     }
     if (!measuring) {
@@ -989,13 +1066,14 @@ static void light_check(Scene *scene) {
 #if VALLEY_SHADOW_CHOICE
     debugf("VALLEY_LIGHT,%s,valley_light=%s,sun_dir=%s:%s,pass_light=%d,pass_dir=%.3f/%.3f/%.3f,amb=%d/%d/%d,"
            "sun=%d/%d/%d,shadow_sun=%.3f/%.3f/%.3f,fitting=%d,shadows=%d,projected=%d,shadow_style=%s,"
-           "shadow_us=%.0f,ok=%d\n",
+           "shadow_us=%.0f,shadow_fix=%s,clipped=%d,cut=%d,faded=%d,clip_us=%.0f,fade_us=%.0f,ok=%d\n",
            light_states[light_step].name, lit ? "Sun" : "Baked", settings_choice_name(SETTING_SUN_DIR),
            row_on ? "on" : "grey", got != NULL, got ? (double)got->direction[0] : 0.0,
            got ? (double)got->direction[1] : 0.0, got ? (double)got->direction[2] : 0.0, amb[0], amb[1], amb[2],
            sun[0], sun[1], sun[2], (double)fs->sun[0], (double)fs->sun[1], (double)fs->sun[2], fs->fitting,
            fs->shadows, fs->projected, valley_fx_shadow_style_name(valley_fx_shadow_style()),
-           (double)fs->shadow_us, ok);
+           (double)fs->shadow_us, valley_fx_shadow_fix_name(valley_fx_shadow_fix()), fs->clipped, fs->cut,
+           fs->faded, (double)fs->clip_us, (double)fs->fade_us, ok);
     view_row("VALLEY_LIGHT_VIEW", light_step, light_states[light_step].name);
     (void)want; (void)amb; (void)sun; (void)fs;    // debugf is compiled out in release
     if (light_states[light_step].validate) debug_menu_set_item(DBG_ITEM_RDP_CHECK, 0);
@@ -1087,7 +1165,16 @@ static void valley_update(Scene *scene, float dt) {
     valley_fx_update(scene, dt);        // the flames' flicker, the fireflies
 
     if (mode == MODE_TOUR) {
+#if VALLEY_SHADOW_CHOICE && ENGINE_DEBUG
+        const int view_was = view;
+        const bool walking = walk_part >= 0;
         tour_update(scene);
+        // A view's VALLEY row was written if the tour moved on to the next
+        // view or began the walk: SH2's row for it beside
+        if (light_step < 0 && (view != view_was || (!walking && walk_part >= 0))) fix_row(view_was);
+#else
+        tour_update(scene);
+#endif
         return;
     }
     if (menu_open) return;              // the menu has the controller
@@ -1097,6 +1184,17 @@ static void valley_update(Scene *scene, float dt) {
         valley_fx_set_shadow_style((valley_fx_shadow_style() + 1) % VALLEY_SHADOW_STYLES);
         debugf("VALLEY_SHADOW_STYLE,%s\n", valley_fx_shadow_style_name(valley_fx_shadow_style()));
         hud_changed = true;
+    }
+    if (action_pressed(0, VACT_SHADOW_FIX)) {           // SH2's next fix state (Z held: the picture)
+        if (action_held(0, VACT_RUN)) {
+            remote_screenshot("valley");
+        } else {
+            const int fix = (valley_fx_shadow_fix() + 1) % VALLEY_FIXES;
+            valley_fx_set_shadow_fix(fix);
+            debugf("VALLEY_SHADOW_FIX,clip=%d,fade=%d\n", (fix & VALLEY_FIX_CLIP) != 0, (fix & VALLEY_FIX_FADE) != 0);
+            (void)fix;                  // debugf is compiled out in release
+            hud_changed = true;
+        }
     }
 #endif
     if (mode == MODE_ROUND) {           // each view for a few seconds, until the controller is touched

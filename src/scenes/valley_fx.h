@@ -75,6 +75,18 @@
  */
 enum { VALLEY_SHADOW_HARD, VALLEY_SHADOW_BLEND, VALLEY_SHADOW_ONCE, VALLEY_SHADOW_SOFT, VALLEY_SHADOW_STACK,
        VALLEY_SHADOW_DEPTH, VALLEY_SHADOW_STYLES };
+/*
+ * The two fixes of SH2 (docs/SHOWCASE2.md "Shadows near and far"), in the
+ * same builds, each switched at run time (D-Left steps off, clip, fade, both;
+ * a build starts with both):
+ *   clip: a projection that reaches beside or under the camera is clipped
+ *     instead of losing its triangles (render/shadow_ground.h, the prepared
+ *     test once per caster, shadow_draw_projected_at_clip()), in every style
+ *   fade: in the blended styles (1 to 5) every caster fades in over the last
+ *     35 % of its range (shadow_pass_fade()), the range the same 24 units; the
+ *     hard style cannot fade (its grey replaces the ground)
+ */
+enum { VALLEY_FIX_OFF, VALLEY_FIX_CLIP, VALLEY_FIX_FADE, VALLEY_FIX_BOTH, VALLEY_FIXES };
 #ifdef VALLEY_SHADOW
 #define VALLEY_SHADOW_CHOICE 1
 #else
@@ -99,6 +111,14 @@ typedef struct {
     int   fireflies;                // particles alive
     float flame_us, shadow_us;      // CPU, moving averages over about 32 frames
     float sun[3];                   // the projection's sun: the scene's, raised to 30 degrees at least
+#if VALLEY_SHADOW_CHOICE
+    int   clipped;                  // projections that went through the clipped path (SH2's clip)
+    int   cut;                      // ... and the triangles it cut
+    int   faded;                    // shadows drawn below their full strength (SH2's fade)
+    float clip_us;                  // CPU of the clip's decision (clip_decide(): the test prepared, one question per
+                                    //   projected caster), averaged; 0 with nothing to decide
+    float fade_us;                  // CPU of the fade's changes of strength in the frame (valley_fade()), averaged
+#endif
 } ValleyFxStats;
 
 // on_init, after the relic and the height field: loads the sheets, makes the
@@ -128,6 +148,11 @@ void valley_fx_set_shadows(LightConfig *L, int mode, float darkness);
 void        valley_fx_set_shadow_style(int style);
 int         valley_fx_shadow_style(void);
 const char *valley_fx_shadow_style_name(int style);
+// SH2's fixes (VALLEY_FIX_*, above): taken from the next frame's pass; the
+// name of a state ("off", "clip", "fade", "both")
+void        valley_fx_set_shadow_fix(int fix);
+int         valley_fx_shadow_fix(void);
+const char *valley_fx_shadow_fix_name(int fix);
 #endif
 
 // on_update: the flames' players, the fireflies near the camera, the particles

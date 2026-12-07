@@ -9,7 +9,7 @@ Recipes for the changes contributors make most often. Each one lists the files t
 - New code that does per-frame work gets a profiler slot or a stats counter (recipes below).
 - Before committing, run `libdragon exec bash tools/ci_build.sh` (both ROMs, failing on any compiler warning; host tests; budgets; the hot-text and hot-data layout checks). Python tools run in the container: `libdragon exec python3 tools/<tool>.py`. In a git worktree, use the main checkout's `tools/wt.sh` instead ([WORKFLOW.md](WORKFLOW.md#parallel-work-in-worktrees)).
 
-**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D on or off](#switch-tiny3d-on-or-off) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [shadow of a model](#give-a-model-a-shadow) · [blended shadows](#blend-a-scenes-shadows) · [collider from a model](#give-a-model-a-collider) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [terrain](#add-terrain-to-a-scene) · [something that walks on it](#make-something-walk-on-it) · [contributing a change](#contributing-a-change)
+**Recipes:** [a new game](#start-a-new-game) · [scene](#add-a-scene) · [mesh](#add-a-mesh) · [Blender mesh](#add-a-blender-mesh) · [many objects](#draw-many-objects) · [Tiny3D in a scene](#draw-with-tiny3d-in-a-scene) · [Tiny3D on or off](#switch-tiny3d-on-or-off) · [Tiny3D model from Blender](#add-a-tiny3d-model-from-blender) · [shadow of a model](#give-a-model-a-shadow) · [blended shadows](#blend-a-scenes-shadows) · [shadows faded in by distance](#fade-shadows-in-by-distance) · [a long shadow whole beside the camera](#keep-a-long-shadow-whole-beside-the-camera) · [collider from a model](#give-a-model-a-collider) · [material class on a model](#add-a-material-class-to-a-model) · [large environment on Tiny3D](#build-a-large-environment-on-tiny3d) · [bake light into a model](#bake-light-into-a-model) · [light a moving object from probes](#light-a-moving-object-from-probes) · [many copies of a Tiny3D model](#draw-many-copies-of-a-tiny3d-model) · [translucent object](#add-a-translucent-object) · [decal](#add-a-decal) · [texture](#add-a-texture) · [scrolling water](#add-scrolling-water) · [detail texture](#add-a-detail-texture) · [mipmaps on a ground texture](#add-mipmaps-to-a-ground-texture) · [greyscale texture](#use-a-greyscale-texture) · [animated palette](#animate-a-palette) · [flipbook material](#add-a-flipbook-material) · [animated sprite sheet](#add-an-animated-sprite-sheet) · [animated sprite](#add-an-animated-sprite) · [particle effect](#add-a-particle-effect) · [Start menu item](#add-a-start-menu-item) · [your game's own options and Debug items](#give-your-game-its-own-options-and-debug-items) · [controls](#add-controls) · [Debug tab item](#add-a-debug-tab-item) · [profiler slot](#add-a-profiler-slot) · [stats counter](#add-a-stats-counter) · [benchmark kind](#add-a-benchmark-kind) · [host unit test](#add-a-host-unit-test) · [per-triangle render code](#add-per-triangle-render-code) · [sound](#add-a-sound) · [an offscreen surface](#draw-into-an-offscreen-surface-during-a-frame) · [dialog](#add-dialog) · [font](#add-a-font) · [atmosphere preset](#add-an-atmosphere-preset) · [floor](#change-the-floor) · [terrain](#add-terrain-to-a-scene) · [something that walks on it](#make-something-walk-on-it) · [contributing a change](#contributing-a-change)
 
 ---
 
@@ -486,6 +486,7 @@ Gotchas:
         [SHADOW_STYLE_BLEND] = SHADOW_BLEND(),
         [SHADOW_STYLE_ONCE]  = SHADOW_BLEND(.once = true),
         [SHADOW_STYLE_SOFT]  = SHADOW_BLEND(.once = true, .soft = true),
+        [SHADOW_STYLE_FADED] = SHADOW_BLEND_FADED(FADE_START, FADE_END, .once = true, .soft = true),
     };
     ```
 
@@ -509,6 +510,42 @@ Gotchas:
 - **Crossing shadows of two casters still darken twice**, and so do the overlapping pieces of one proxy where `.once` fails (low views): [Overlaps](LIGHTING.md#overlaps) has the remedies and what they cost.
 - **Shadows are not fogged**: a blended shadow deep in fog darkens the fog's colour; keep shadows within the fog's near distance.
 - **Only `shadow_draw_blob_soft()` draws in `shadow_pass_soft()`'s mode**: the other draw functions' triangles carry no shade, which the RDP validator reports.
+
+---
+
+## Fade shadows in by distance
+
+**Files:** the scene that draws its shadows; no engine file, no asset. Background: [LIGHTING.md](LIGHTING.md#fade-by-distance) (the factor, `shadow_pass_fade()`, the band, the costs); the whole of it: the Tiny3D example's Faded style (`examples/t3d/example_world.c`) and the valley's fade (`src/scenes/valley_fx.c`, `valley_fade()`; [SHOWCASE2.md](SHOWCASE2.md#shadows-near-and-far-sh2-2026-12-07)).
+
+1. **Blend the shadows first** ([the recipe above](#blend-a-scenes-shadows)): a hard shadow cannot fade (its grey replaces the ground whatever its alpha). If the scene must stay hard, lengthen its range instead, or accept the pop.
+2. **Choose the band**: `fade_end` is the range (no shadow past it), `fade_start` where the fade begins. The valley fades over the last 35 % of its 24 units (`SHADOW_FADE_FROM` 0.65): a lantern's shadow grows in over about one and a half lantern spacings.
+3. **Scene objects on the ground:** build the blend with `SHADOW_BLEND_FADED(900.0f, 1500.0f, .once = true)` (the band, then the fields as in `SHADOW_BLEND()`) and put it in the ground config's `.blend`; `shadow_ground_casters()` and `shadow_ground_draw_scene()` fade every caster and skip those past the end. A band written into a `SHADOW_BLEND()` blend is ignored: that macro names the plain blended loop, so a game that never fades links none of the fade code.
+4. **Casters of your own:** in the blended (or soft) pass, before each caster's draw, `f = shadow_fade_factor(dist2, start, end)` from its squared distance to the camera, then `if (!shadow_pass_fade(light, &blend, f)) continue;` (LIGHTING.md's `my_faded_shadows()`). Pass the blend the pass was set with (`NULL` means `SHADOW_BLEND()`'s defaults). A caster you know to be inside the band's start can skip both calls once the full strength is back in force: the valley tests its squared distance against `start²` first and pays one compare for the near casters.
+5. **Check it:** walk toward a row of casters: each shadow should grow in, not appear. In a build with the RDP validator on, the faded pass is as clean as the blended one (a colour command is all it adds).
+
+Gotchas:
+
+- **The pass's strength stays faded after the last caster** in a pass of your own: `shadow_pass_fade(light, &blend, 1.0f)` (or `shadow_pass_blend()`) before drawing anything else in it. The scene-level calls put the full strength back.
+- **Sort or group casters by distance if you can**: a colour command is issued only when the strength changes.
+- **A game that switches casters between a blob and a projection by distance** (the valley projects its eight nearest) still shows that switch as a change of shape; the fade does not hide it.
+
+---
+
+## Keep a long shadow whole beside the camera
+
+**Files:** the scene that draws its projected shadows; no engine file. Background: [LIGHTING.md](LIGHTING.md#long-shadows-beside-the-camera) (why the pinned projection drops triangles, the rule, the costs); the whole of it: the Tiny3D example's clip stop (`examples/t3d/example_check.c`, `clip_stop_shadow()`) and the valley's clip (`src/scenes/valley_fx.c`, `valley_fx_shadows()`).
+
+1. **Your own casters:** replace `shadow_draw_projected(cam, light, &c)` by `shadow_draw_projected_auto(cam, light, &c)`, and `shadow_draw_projected_at(..., plane_y, lift)` by `shadow_draw_projected_at_auto(...)`. Nothing else changes: same arguments, same pass, same modes. A shadow wholly in front of the camera still goes through the pinned call (plus a test of its bounding sphere's shadow).
+2. **A caster drawn in several calls** (a proxy in pieces, each at its own lift or depth bias): decide once per caster, not per piece. `shadow_clip_test_prepare(&t, cam, light)` once a frame (keep the `ShadowClipTest` with the frame's state), then per caster `clip = shadow_clip_test_needs(&t, &centre, radius, plane_y, plane_lift, slack)` with the whole proxy's world sphere, the pieces' middle plane and `slack` half their spread, and every piece through `shadow_draw_projected_at_clip()` when `clip`, the pinned `shadow_draw_projected_at()` when not (the valley's `valley_clip()`).
+3. **Scene objects on the ground:** call `shadow_ground_draw_scene_clip(scene, &ground)` instead of `shadow_ground_draw_scene()`, or `shadow_ground_casters_clip()` instead of `shadow_ground_casters()` in a pass of your own. The config's blend and band work as before, through the blend's own pointers: these calls link no blend or fade code of their own.
+4. **Check it:** stand beside a tall caster with the sun low, looking along its shadow: the shadow must reach the bottom of the screen, whole. `shadow_clip_stats()` says how many calls took the clipped path and how many triangles were cut; the valley's light check (`make VALLEY=1 VALLEY_SHADOW=0`) pictures `post_clip_off` against `post_clip_on`.
+
+Gotchas:
+
+- **The `_auto` calls end in a jump to the pinned call**, so the stack under the projection is the caller's: a game with a `hot_game.py` chain through `shadow_draw_projected_at` keeps it as it is. The clipped path's own calls are not in the layout model (cold code, a few casters a frame).
+- **Blobs are not clipped**: a blob with a corner behind the eye is still dropped whole (small, at the camera's side).
+- **The clipped path costs about 1.4 times the pinned call per caster** where nothing needs cutting (the Tiny3D example, ares and the console): let the test choose, rather than `shadow_draw_projected_at_clip()` for every caster.
+- **In a release build near a static-RAM step**: the clipper's 1.3 KB of cache and batch can take the next 8 KB of an anchored `.bss` (D47; `SHADOW_CLIP_CACHE` and `SHADOW_CLIP_BATCH` shrink it, [CONFIG.md](CONFIG.md)), and its 6.4 KB of code the next 16 KB of a Tiny3D build's code pad (the valley's release option build has 160 bytes left; [LIGHTING.md](LIGHTING.md#long-shadows-beside-the-camera), "Code and static RAM").
 
 ---
 

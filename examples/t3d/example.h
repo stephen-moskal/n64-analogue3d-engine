@@ -19,8 +19,11 @@ extern const EngineOptionIds example_engine_options;
 // OPT_VIEW's choices: where the camera looks (example_world.c)
 enum { VIEW_OVERVIEW, VIEW_SHADOWS, VIEW_GATE, VIEW_COUNT };
 // OPT_SHADOW_STYLE's choices: the shadow pass hard (shadow_begin()'s grey),
-// blended, blended once per pixel, the same with soft blobs (example_world.c)
-enum { SHADOW_STYLE_HARD, SHADOW_STYLE_BLEND, SHADOW_STYLE_ONCE, SHADOW_STYLE_SOFT, SHADOW_STYLE_COUNT };
+// blended, blended once per pixel, the same with soft blobs, and since SH2
+// soft with every caster faded in by its distance to the camera
+// (example_world.c)
+enum { SHADOW_STYLE_HARD, SHADOW_STYLE_BLEND, SHADOW_STYLE_ONCE, SHADOW_STYLE_SOFT, SHADOW_STYLE_FADED,
+       SHADOW_STYLE_COUNT };
 
 Scene *example_scene_get(void);
 

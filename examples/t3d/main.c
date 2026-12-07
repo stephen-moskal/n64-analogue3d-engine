@@ -20,8 +20,9 @@ static const char *const view_names[] = {"Overview", "Shadows", "Gate"};
 static const int         view_values[] = {VIEW_OVERVIEW, VIEW_SHADOWS, VIEW_GATE};
 static const char *const shadow_names[] = {"Blob", "Projected", "Off"};
 static const int         shadow_values[] = {SHADOW_BLOB, SHADOW_PROJECTED, SHADOW_OFF};
-static const char *const style_names[] = {"Hard", "Blended", "Once", "Soft"};
-static const int         style_values[] = {SHADOW_STYLE_HARD, SHADOW_STYLE_BLEND, SHADOW_STYLE_ONCE, SHADOW_STYLE_SOFT};
+static const char *const style_names[] = {"Hard", "Blended", "Once", "Soft", "Faded"};
+static const int         style_values[] = {SHADOW_STYLE_HARD, SHADOW_STYLE_BLEND, SHADOW_STYLE_ONCE, SHADOW_STYLE_SOFT,
+                                           SHADOW_STYLE_FADED};
 
 enum { TAB_OPTIONS };
 static const char *const tabs[] = {"Options"};
