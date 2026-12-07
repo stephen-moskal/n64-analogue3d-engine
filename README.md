@@ -61,6 +61,12 @@ The **Legacy** scene (Start → Debug → Scene = Legacy) is the original demo, 
 | ![The Legacy scene at night: torch flames on the pillars light the pillars and the floor tiles around them](docs/images/atmosphere-night-point-lights.png) | ![A dialog text box over the scene with a speaker name plate and typewriter text](docs/images/dialog-box.png) |
 | **Point lights** with torch particles and a floor lit tile by tile | **Dialog**: conversations written in JSON, typewriter reveal, pages, choices, events |
 
+Shadows can be **blended**: a shadow pass that darkens the ground it falls on instead of replacing it, with soft-rimmed blobs, an opt-in per scene ([LIGHTING.md](docs/LIGHTING.md), "Blended shadows"). The valley shows it with `make VALLEY_SHADOW=5` (D-Right steps through six styles):
+
+![A stone lantern's shadow on the valley's path, on the console, three times: a blue-black slab, then see-through with its overlapping pieces darker, then one even see-through shadow](docs/images/sh1-lantern-shadows-a3d.png)
+
+*Hard (the default), blended, and blended with the lantern's pieces projected one by one.*
+
 ### Materials: smooth shading, glass, decals, moving and mipmapped textures
 
 | | |

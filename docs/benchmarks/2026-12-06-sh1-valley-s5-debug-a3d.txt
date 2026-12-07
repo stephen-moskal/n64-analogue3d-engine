@@ -1,0 +1,1958 @@
+[Debug]: Started
+REMOTE,sc64,reset_type=1,mode=irq
+DISPLAY_HDR,event,filter,gamma,frames,vi_ctrl,vi_ctrl_hw,vi_x_scale,expected_ctrl,ctrl_ok
+DISPLAY,boot,bilinear,off,0,0x03202,0x03302,0x200,0x00200,1
+Sound bank: id 11: rom:/audio/bench/demo_opus.wav64 not in the ROM, silent
+Sound bank: 12 ids, 8 effects open, 2 tracks, 1 missing
+Audio initialized: 22050 Hz, 12 channels (8 SFX voices); fastest music 22050 Hz, SFX 22050 Hz
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_pine,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_bark,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_paper,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_grass,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_roof,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_wood,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_dirt,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_stone,words=55,frozen=0
+MODEL_BLOCK,rom:/models/valley_art.t3dm,valley_ridge,words=33,frozen=0
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1159152,heap_scene=370016,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+VALLEY_HDR,view,name,fps,late,cpu_ms,cpu_max_ms,span_ms,span_max_ms,rdp_ms,parts,triangles,flames,shadows,fireflies,uploads,sky_us,shadow_us,flame_us,particle_us
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=0,release_us=70,init_us=166074,tex_freed=0,tex_queued=0,tex_done=0,tex_early=0
+SMozN64 Dev Engine [debug build, Dec  7 2026 03:39:10]
+BOOT_HDR,sec,frames,frame_ms,wait_ms,update_ms,draw_ms,audio_ms,rdp_ms
+BOOT,0,54,18.99,13.43,0.30,4.36,0.11,7.93
+BOOT,1,51,19.61,13.74,0.33,4.60,0.12,14.14
+BOOT,2,52,19.24,13.25,0.35,4.70,0.12,15.29
+BOOT,3,52,19.55,13.57,0.36,4.74,0.11,15.53
+BOOT,4,52,19.57,13.65,0.34,4.65,0.12,15.57
+BOOT,5,53,19.48,13.57,0.34,4.65,0.12,15.57
+BOOT,6,52,19.23,13.20,0.36,4.74,0.11,15.57
+BOOT,7,56,18.12,13.14,0.29,3.85,0.09,14.19
+BOOT,8,61,16.67,12.44,0.24,3.19,0.07,9.81
+BOOT,9,60,16.67,12.44,0.24,3.20,0.07,8.83
+BOOT,10,60,16.67,12.42,0.25,3.21,0.07,8.69
+BOOT,11,61,16.66,12.46,0.24,3.17,0.07,8.67
+BOOT,12,60,16.67,12.50,0.23,3.14,0.07,8.66
+BOOT,13,60,16.67,12.43,0.24,3.20,0.07,8.66
+BOOT,14,61,16.66,12.47,0.24,3.16,0.07,8.66
+BOOT,15,60,16.67,12.46,0.24,3.17,0.07,8.66
+BOOT,16,61,16.67,12.46,0.24,3.18,0.07,8.66
+BOOT,17,60,16.67,12.45,0.24,3.18,0.07,8.66
+BOOT,18,61,16.67,12.44,0.25,3.19,0.07,8.66
+VALLEY,0,mouth,60.0,0,3.90,6.84,10.51,10.68,8.66,51,3582,0,4,15,4,277,785,20,560
+SHOT,mouth,320,240
+Wrote 320x240 pixels to [screenshot-261206225227.096420800.png]
+BOOT,19,57,17.57,11.85,1.40,3.52,0.07,8.66
+VALLEY,1,gate,60.0,0,5.29,8.16,10.67,10.70,8.73,50,4128,4,8,13,5,277,1687,571,564
+SHOT,gate,320,240
+Wrote 320x240 pixels to [screenshot-261206225232.146480100.png]
+VALLEY,2,lanterns,60.0,0,3.21,6.10,7.02,7.07,6.49,28,2761,2,8,24,2,276,854,414,381
+SHOT,lanterns,320,240
+Wrote 320x240 pixels to [screenshot-261206225237.196647800.png]
+VALLEY,3,stairs,60.0,0,4.61,7.49,9.57,9.60,7.83,42,4112,0,12,30,4,281,1494,24,639
+SHOT,stairs,320,240
+Wrote 320x240 pixels to [screenshot-261206225242.246481800.png]
+VALLEY,4,terrace_back,60.0,0,4.16,7.26,8.04,8.19,6.56,29,2994,4,8,13,2,258,1416,606,493
+SHOT,terrace_back,320,240
+Wrote 320x240 pixels to [screenshot-261206225247.296400300.png]
+VALLEY,5,pines,60.0,0,2.32,5.20,6.72,6.77,5.74,16,1800,0,8,28,1,294,422,24,352
+SHOT,pines,320,240
+Wrote 320x240 pixels to [screenshot-261206225252.346640800.png]
+VALLEY,6,shrine_ahead,60.0,0,4.56,7.55,8.98,9.03,8.34,21,2306,4,10,13,5,289,1339,580,245
+SHOT,shrine_ahead,320,240
+Wrote 320x240 pixels to [screenshot-261206225257.396987700.png]
+VALLEY,7,relic,60.0,0,3.25,6.23,10.99,11.90,10.70,17,2370,0,7,14,4,281,681,25,256
+SHOT,relic,320,240
+Wrote 320x240 pixels to [screenshot-261206225302.445468900.png]
+VALLEY,8,overlook,60.0,0,2.76,5.84,12.29,12.48,11.11,49,3812,0,0,0,3,245,102,20,55
+SHOT,overlook,320,240
+Wrote 320x240 pixels to [screenshot-261206225307.496570500.png]
+VALLEY,9,ridges,60.0,0,1.80,4.71,6.70,6.75,6.40,11,1426,0,3,0,0,285,220,23,52
+SHOT,ridges,320,240
+Wrote 320x240 pixels to [screenshot-261206225312.547117300.png]
+VALLEY,10,hillside,60.0,0,2.28,5.21,5.69,5.92,5.22,14,1461,0,8,19,1,296,419,23,309
+SHOT,hillside,320,240
+Wrote 320x240 pixels to [screenshot-261206225317.597270400.png]
+VALLEY,11,eaves,60.0,0,4.59,7.59,10.38,10.54,9.45,20,2327,3,9,14,5,313,1455,488,247
+SHOT,eaves,320,240
+Wrote 320x240 pixels to [screenshot-261206225322.644657400.png]
+VALLEY,12,fireflies,60.0,0,5.04,7.91,10.17,10.19,8.51,47,4087,4,8,16,5,271,1423,576,548
+SHOT,fireflies,320,240
+Wrote 320x240 pixels to [screenshot-261206225327.697624700.png]
+VALLEY_WALK_HDR,step,x,y,eye_z
+VALLEY_WALK,25,0.000,-4.125,1.700
+VALLEY_WALK,50,0.000,-2.250,1.700
+VALLEY_WALK,75,0.000,-0.375,1.700
+VALLEY_WALK,100,0.000,1.500,1.700
+VALLEY_WALK,125,0.000,3.375,1.700
+VALLEY_WALK,150,0.000,5.250,1.700
+VALLEY_WALK,175,0.000,7.125,1.700
+VALLEY_WALK,200,0.000,9.000,1.700
+VALLEY_WALK,225,0.021,10.874,1.700
+VALLEY_WALK,250,0.623,12.633,1.700
+VALLEY_WALK,275,2.975,16.469,1.700
+VALLEY_WALK,300,5.357,20.282,1.684
+VALLEY_WALK,325,7.709,24.118,1.654
+VALLEY_WALK,350,10.062,27.955,1.676
+VALLEY_WALK,375,12.414,31.791,1.711
+VALLEY_WALK,400,14.766,33.019,1.755
+VALLEY_WALK,425,14.766,33.019,1.756
+VALLEY_WALK,450,14.766,33.019,1.756
+VALLEY_WALK,475,12.074,32.805,1.709
+VALLEY_WALK,500,7.588,32.449,1.732
+VALLEY_WALK,525,3.102,32.093,1.719
+VALLEY_WALK,550,2.944,31.737,1.772
+VALLEY_WALK,575,2.944,31.381,1.797
+VALLEY_WALK,600,2.944,31.025,1.787
+VALLEY_WALK,625,2.944,30.669,1.777
+VALLEY_WALK,650,2.944,30.313,1.767
+VALLEY_WALK,675,2.944,29.957,1.757
+VALLEY_WALK,700,2.944,29.601,1.747
+VALLEY_WALK,725,2.944,29.245,1.737
+VALLEY_WALK,750,2.944,28.889,1.727
+VALLEY_WALK,775,2.944,28.746,1.721
+VALLEY_WALK,800,2.944,28.746,1.721
+VALLEY_WALK,825,2.944,32.346,1.802
+VALLEY_WALK,850,2.944,32.886,1.837
+VALLEY_WALK,875,2.944,32.886,1.837
+VALLEY_WALK,900,2.944,32.886,1.837
+VALLEY_WALK,925,2.944,32.886,1.837
+VALLEY_WALK,950,2.944,32.886,1.837
+VALLEY_WALK,975,2.944,32.886,1.837
+VALLEY_WALK,1000,2.944,32.886,1.837
+VALLEY_WALK,1025,2.944,32.886,1.837
+VALLEY_WALK,1050,2.944,32.886,1.837
+VALLEY_WALK,1075,2.944,32.886,1.837
+VALLEY_WALK,1100,2.944,32.886,1.837
+VALLEY_WALK,1125,2.944,32.886,1.837
+VALLEY_WALK,1150,2.944,32.886,1.837
+VALLEY_WALK,1175,2.944,32.886,1.837
+VALLEY_WALK,1200,2.944,32.886,1.837
+VALLEY_WALK,1225,6.544,32.886,1.741
+VALLEY_WALK,1250,10.164,32.961,1.730
+VALLEY_WALK,1275,10.767,32.961,1.721
+VALLEY_WALK,1300,12.073,33.020,1.776
+VALLEY_WALK,1325,13.561,33.020,1.762
+VALLEY_WALK,1350,15.049,33.020,1.761
+VALLEY_WALK,1375,16.537,33.020,1.752
+VALLEY_WALK,1400,18.025,33.020,1.762
+VALLEY_WALK,1425,19.513,33.020,1.777
+VALLEY_WALK,1450,21.001,33.020,1.789
+VALLEY_WALK,1475,22.489,33.020,1.808
+VALLEY_WALK,1500,23.977,33.020,1.808
+VALLEY_WALK,1525,25.465,33.020,2.629
+VALLEY_WALK,1550,26.952,33.020,3.617
+VALLEY_WALK,1575,28.440,33.020,4.601
+VALLEY_WALK,1600,30.054,33.020,5.667
+VALLEY_WALK,1625,30.054,33.020,5.840
+VALLEY_WALK,1650,30.054,33.020,5.841
+VALLEY_WALK,1675,30.054,33.020,5.841
+VALLEY_WALK,1700,30.232,33.020,5.922
+VALLEY_WALK,1725,30.462,33.020,6.202
+VALLEY_WALK,1750,30.054,33.020,5.872
+VALLEY_WALK,1775,30.054,33.020,5.841
+VALLEY_WALK,1800,27.925,33.020,4.661
+VALLEY_WALK,1825,25.676,33.020,3.157
+VALLEY_WALK,1850,23.570,33.020,1.878
+VALLEY_WALK,1875,21.243,33.020,1.802
+VALLEY_WALK,1900,19.157,33.020,1.778
+VALLEY_WALK,1925,17.450,33.020,1.762
+VALLEY_WALK,1950,15.783,33.020,1.749
+VALLEY_WALK,1975,14.163,33.020,1.761
+VALLEY_WALK,2000,14.123,33.020,1.762
+VALLEY_WALK,2025,13.605,33.020,1.762
+VALLEY_WALK,2050,13.036,33.020,1.762
+VALLEY_WALK,2075,13.453,33.020,1.762
+VALLEY_WALK,2100,14.108,33.020,1.762
+VALLEY_WALK,2125,12.035,33.239,2.421
+VALLEY_WALK,2150,9.996,32.796,1.768
+VALLEY_WALK,2175,7.391,32.982,1.731
+VALLEY_WALK,2200,6.613,32.982,1.738
+VALLEY_WALK,2225,6.022,32.982,1.740
+VALLEY_WALK,2250,2.965,32.982,1.747
+VALLEY_WALK,2275,2.965,32.982,1.786
+VALLEY_WALK,2300,2.965,32.982,1.788
+VALLEY_WALK,2325,2.965,32.982,1.788
+VALLEY_WALK,2350,2.965,32.982,1.788
+VALLEY_WALK,2375,2.965,32.982,1.788
+VALLEY_WALK,2400,2.965,33.008,1.810
+VALLEY_WALK,2425,2.965,33.008,1.811
+VALLEY_WALK,2450,2.965,33.008,1.811
+VALLEY_WALK,2475,2.965,33.008,1.811
+VALLEY_WALK,2500,2.965,33.008,1.811
+VALLEY_WALK,2525,2.965,33.008,1.811
+VALLEY_WALK,2550,2.965,33.008,1.811
+VALLEY_WALK,2575,2.965,32.943,1.803
+VALLEY_WALK,2600,2.965,32.943,1.787
+VALLEY_WALK,2625,2.965,32.943,1.787
+VALLEY_WALK,2650,2.965,32.943,1.787
+VALLEY_WALK,2675,4.391,32.943,1.721
+VALLEY_WALK,2700,6.804,32.943,1.736
+VALLEY_WALK,2725,7.519,32.943,1.732
+VALLEY_WALK,2750,9.172,33.029,1.814
+VALLEY_WALK,2775,13.052,32.053,1.709
+VALLEY_WALK,2800,16.978,29.878,1.685
+VALLEY_WALK,2825,19.643,27.466,1.706
+VALLEY_WALK,2850,21.049,25.732,1.729
+VALLEY_WALK,2875,21.830,23.836,1.741
+VALLEY_WALK,2900,21.278,22.080,1.733
+VALLEY_WALK,2925,21.916,20.290,1.731
+VALLEY_WALK,2950,24.971,16.826,2.041
+VALLEY_WALK,2975,28.078,11.305,4.153
+VALLEY_WALK,3000,29.831,5.743,5.361
+VALLEY_WALK,3025,32.499,2.145,7.653
+VALLEY_WALK,3050,33.857,-2.124,9.031
+VALLEY_WALK,3075,35.637,-4.311,10.379
+VALLEY_WALK,3100,37.887,-5.712,12.287
+VALLEY_WALK,3125,40.142,-6.494,13.404
+VALLEY_WALK,3150,42.233,-6.383,14.253
+VALLEY_WALK,3175,44.268,-5.894,15.084
+VALLEY_WALK,3200,43.438,-12.186,14.936
+VALLEY_WALK,3225,41.037,-15.000,14.482
+VALLEY_WALK,3250,40.859,-15.000,14.121
+VALLEY_WALK,3275,42.777,-15.000,14.885
+VALLEY_WALK,3300,44.224,-15.000,15.551
+VALLEY_WALK,3325,44.889,-15.000,15.790
+VALLEY_WALK,3350,46.563,-15.000,16.413
+VALLEY_WALK,3375,47.000,-12.612,16.288
+VALLEY_WALK,3400,47.000,-9.087,16.293
+VALLEY_WALK,3425,47.000,-6.681,16.314
+VALLEY_WALK,3450,47.000,-6.028,16.322
+VALLEY_WALK,3475,47.000,-4.650,16.342
+VALLEY_WALK,3500,46.817,-2.023,16.292
+VALLEY_WALK,3525,47.000,0.466,16.400
+VALLEY_WALK,3550,47.000,1.873,16.403
+VALLEY_WALK,3575,47.000,3.887,16.388
+VALLEY_WALK,3600,47.000,6.648,16.388
+VALLEY_WALK,3625,47.000,7.697,16.388
+VALLEY_WALK,3650,47.000,8.058,16.388
+VALLEY_WALK,3675,47.000,7.811,16.388
+VALLEY_WALK,3700,47.000,7.672,16.388
+VALLEY_WALK,3725,47.000,8.446,16.388
+VALLEY_WALK,3750,46.999,10.509,16.355
+VALLEY_WALK,3775,46.628,12.562,16.179
+VALLEY_WALK,3800,46.206,14.609,15.947
+VALLEY_WALK,3825,46.316,16.697,15.936
+VALLEY_WALK,3850,47.000,16.725,16.204
+VALLEY_WALK,3875,47.000,15.910,16.216
+VALLEY_WALK,3900,47.000,15.770,16.216
+VALLEY_WALK,3925,47.000,16.563,16.216
+VALLEY_WALK,3950,47.000,18.278,16.231
+VALLEY_WALK,3975,46.898,22.293,16.214
+VALLEY_WALK,4000,47.000,26.515,16.281
+VALLEY_WALK,4025,47.000,28.420,16.255
+VALLEY_WALK,4050,47.000,25.832,16.278
+VALLEY_WALK,4075,47.000,20.894,16.273
+VALLEY_WALK,4100,47.000,19.805,16.248
+VALLEY_WALK,4125,47.000,18.093,16.237
+VALLEY_WALK,4150,46.865,16.226,16.176
+VALLEY_WALK,4175,46.615,14.368,16.097
+VALLEY_WALK,END,4195,46.367,12.889,16.033
+SHOT,walk_end,320,240
+Wrote 320x240 pixels to [screenshot-261206225339.413372800.png]
+VALLEY,END,13
+VALLEY_LIGHT,baked,valley_light=Baked,sun_dir=Front:grey,pass_light=0,pass_dir=0.000/0.000/0.000,amb=255/255/255,sun=0/0/0,shadow_sun=-0.763/0.545/0.349,fitting=16,shadows=8,projected=8,shadow_style=Depth,shadow_us=1687,ok=1
+VALLEY_LIGHT_VIEW,0,baked,60.0,0,5.30,8.20,10.67,10.72,8.73,50,4128,4,8,13,5,277,1687,571,568
+SHOT,baked,320,240
+Wrote 320x240 pixels to [screenshot-261206225344.449327900.png]
+VALLEY_LIGHT,sun,valley_light=Sun,sun_dir=Front:on,pass_light=1,pass_dir=0.577/0.577/0.577,amb=117/105/140,sun=166/133/166,shadow_sun=0.577/0.577/0.577,fitting=15,shadows=8,projected=7,shadow_style=Depth,shadow_us=1876,ok=1
+VALLEY_LIGHT_VIEW,1,sun,60.0,0,5.52,8.45,10.90,10.97,8.72,50,4128,4,8,12,5,277,1876,578,534
+SHOT,sun,320,240
+Wrote 320x240 pixels to [screenshot-261206225349.481414000.png]
+VALLEY_LIGHT,sun_top,valley_light=Sun,sun_dir=Top:on,pass_light=1,pass_dir=0.000/1.000/0.000,amb=117/105/140,sun=166/133/166,shadow_sun=0.000/1.000/0.000,fitting=18,shadows=8,projected=8,shadow_style=Depth,shadow_us=1358,ok=1
+VALLEY_LIGHT_VIEW,2,sun_top,60.0,0,4.98,7.93,10.60,10.78,8.40,50,4128,4,8,14,5,277,1358,576,533
+SHOT,sun_top,320,240
+Wrote 320x240 pixels to [screenshot-261206225354.516314000.png]
+VALLEY_LIGHT,sun_sunset,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Depth,shadow_us=1847,ok=1
+VALLEY_LIGHT_VIEW,3,sun_sunset,60.0,0,5.48,8.33,10.86,11.08,8.70,50,4128,4,8,12,5,277,1847,579,491
+SHOT,sun_sunset,320,240
+Wrote 320x240 pixels to [screenshot-261206225359.550187100.png]
+VALLEY_LIGHT,sunset_hard,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Hard,shadow_us=1231,ok=1
+VALLEY_LIGHT_VIEW,4,sunset_hard,60.0,0,4.87,7.79,10.79,10.94,8.53,50,4128,4,8,13,5,277,1231,575,532
+SHOT,sunset_hard,320,240
+Wrote 320x240 pixels to [screenshot-261206225404.600170200.png]
+VALLEY_LIGHT,sunset_blended,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Blend,shadow_us=1252,ok=1
+VALLEY_LIGHT_VIEW,5,sunset_blended,60.0,0,4.88,7.79,10.80,10.83,8.71,50,4128,4,8,14,5,277,1252,575,541
+SHOT,sunset_blended,320,240
+Wrote 320x240 pixels to [screenshot-261206225409.633358400.png]
+VALLEY_LIGHT,sunset_once,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Once,shadow_us=1253,ok=1
+VALLEY_LIGHT_VIEW,6,sunset_once,60.0,0,4.89,7.89,10.81,11.02,8.73,50,4128,4,8,16,5,277,1253,575,549
+SHOT,sunset_once,320,240
+Wrote 320x240 pixels to [screenshot-261206225414.667686000.png]
+VALLEY_LIGHT,sunset_soft,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Soft,shadow_us=1430,ok=1
+VALLEY_LIGHT_VIEW,7,sunset_soft,60.0,0,5.07,8.02,10.86,10.87,8.71,50,4128,4,8,14,5,277,1430,579,524
+SHOT,sunset_soft,320,240
+Wrote 320x240 pixels to [screenshot-261206225419.716951100.png]
+VALLEY_LIGHT,sunset_stack,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Stack,shadow_us=1836,ok=1
+VALLEY_LIGHT_VIEW,8,sunset_stack,60.0,0,5.48,8.43,10.87,10.98,8.71,50,4128,4,8,14,5,277,1836,578,552
+SHOT,sunset_stack,320,240
+Wrote 320x240 pixels to [screenshot-261206225424.748674900.png]
+VALLEY_LIGHT,sunset_depth,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Depth,shadow_us=1847,ok=1
+VALLEY_LIGHT_VIEW,9,sunset_depth,60.0,0,5.47,8.33,10.87,11.10,8.71,50,4128,4,8,14,5,277,1847,577,518
+SHOT,sunset_depth,320,240
+Wrote 320x240 pixels to [screenshot-261206225429.783813700.png]
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa0193db0] ef08acf008c04a30    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa0193db0
+[..........] ................    TRI_TEX_SHADE_Z  num_cmds=80
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01942e8] ef000cf008c04a30    SET_OTHER_MODES  1cyc blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01942e8
+[..........] ................    TRI_SHADE_Z      num_cmds=2
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa0194a48] ef000cf000404a70    SET_OTHER_MODES  1cyc blend=[in*in.a + mem*(1-in.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] read blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa0194a48
+[..........] ................    TRI_Z            num_cmds=2
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01957e8] ef000cf000404a50    SET_OTHER_MODES  1cyc blend=[in*in.a + mem*(1-in.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp trans] read blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01957e8
+[..........] ................    TRI_SHADE_Z      num_cmds=2
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01962a8] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01962a8
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01964d0] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01964d0
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01966f8] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01966f8
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa0196920] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa0196920
+[..........] ................    TRI_TEX_SHADE_Z  num_cmds=8
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa0196b38] ef002cf000404a50    SET_OTHER_MODES  1cyc tex=[bilinear] blend=[in*in.a + mem*(1-in.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp trans] read blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa0196b38
+[..........] ................    TRI_TEX_Z        num_cmds=2
+[0xa0197878] e44fc01c00000008    TEX_RECT         tile=0 xy=(0.00,2.00)-(319.00,7.00)
+[0xa0197880] 0000000010000400                     st=(0.00,0.00) dst=(4.00000,1.00000)
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01979b0] e44fc35400000340    TEX_RECT         tile=0 xy=(0.00,208.00)-(319.00,213.00)
+[0xa01979b8] 0000000010000400                     st=(0.00,0.00) dst=(4.00000,1.00000)
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 132
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 132
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 120
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 126
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 126
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 100
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 120
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 64
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 130
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 112
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 100
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 124
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 134
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 136
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 136
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 66
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VALLEY_LIGHT,validator_blended,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Blend,shadow_us=5476,ok=1
+VALLEY_LIGHT_VIEW,10,validator_blended,35.3,167,17.82,29.38,26.28,30.80,8.77,50,4128,4,8,15,5,507,5476,1063,2138
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+[debug] RDP validator stopped
+
+**************************************************
+RDPQ debug engine started (slowdowns are expected)
+**************************************************
+
+[debug] RDP validator started
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  textured primitive drawn but the color combiner does not use the TEX0/TEX1/TEX0_ALPHA/TEX1_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[0x0] 0000000000000000    NOP
+[RDPQ_VALIDATION] WARN:  shaded primitive drawn but neither the color combiner nor the blender use the SHADE/SHADE_ALPHA slots
+[RDPQ_VALIDATION]        SET_COMBINE_MODE last sent at 0x0
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a3dd0] ef08acf008c04a30    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a3dd0
+[..........] ................    TRI_TEX_SHADE_Z  num_cmds=80
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a4308] ef000cf008c04a30    SET_OTHER_MODES  1cyc blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a4308
+[..........] ................    TRI_SHADE_Z      num_cmds=2
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a4a68] ef000cf000404a50    SET_OTHER_MODES  1cyc blend=[in*in.a + mem*(1-in.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp trans] read blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a4a68
+[..........] ................    TRI_Z            num_cmds=2
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a5a28] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a5a28
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a5c50] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a5c50
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a5e78] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a5e78
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a60a0] ef08acf008c04a31    SET_OTHER_MODES  1cyc tex=[persp bilinear] tlut blend=[in*shade.a + fog*(1-shade.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp upd trans] blend alpha_compare cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a60a0
+[..........] ................    TRI_TEX_SHADE_Z  num_cmds=8
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a62b8] ef002cf000404a50    SET_OTHER_MODES  1cyc tex=[bilinear] blend=[in*in.a + mem*(1-in.a), cyc1*in.a + cyc1*(1-in.a)] z=[cmp trans] read blend cvg=[zap]
+[RDPQ_VALIDATION] ERROR: Z buffer image not configured but Z buffer mode was requested in SOM
+[RDPQ_VALIDATION]        SET_OTHER_MODES last sent at 0xa01a62b8
+[..........] ................    TRI_TEX_Z        num_cmds=2
+[0xa01a70e0] e44fc01c00000008    TEX_RECT         tile=0 xy=(0.00,2.00)-(319.00,7.00)
+[0xa01a70e8] 0000000010000400                     st=(0.00,0.00) dst=(4.00000,1.00000)
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+[0xa01a7218] e44fc35400000340    TEX_RECT         tile=0 xy=(0.00,208.00)-(319.00,213.00)
+[0xa01a7220] 0000000010000400                     st=(0.00,0.00) dst=(4.00000,1.00000)
+[RDPQ_VALIDATION] ERROR: undefined behavior: drawing command before a SET_COLOR_IMAGE was sent
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 140
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 74
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 88
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 58
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 68
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 56
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 126
+VI WARNING: __vblank_interrupt outside of vblank period: 116
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 60
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 130
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 68
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 100
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 82
+VI WARNING: __vblank_interrupt outside of vblank period: 110
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 46
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 114
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 124
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 62
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 132
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 76
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 122
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 78
+VI WARNING: __vblank_interrupt outside of vblank period: 88
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 94
+VI WARNING: __vblank_interrupt outside of vblank period: 92
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 54
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 98
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 118
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 36
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 70
+VI WARNING: __vblank_interrupt outside of vblank period: 138
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 68
+VI WARNING: __vblank_interrupt outside of vblank period: 72
+VI WARNING: __vblank_interrupt outside of vblank period: 104
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 52
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 40
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 84
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 20
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 88
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 24
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 34
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 48
+VI WARNING: __vblank_interrupt outside of vblank period: 30
+VI WARNING: __vblank_interrupt outside of vblank period: 12
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 80
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 42
+VI WARNING: __vblank_interrupt outside of vblank period: 50
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 134
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VI WARNING: __vblank_interrupt outside of vblank period: 102
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+VI WARNING: __vblank_interrupt outside of vblank period: 14
+VI WARNING: __vblank_interrupt outside of vblank period: 106
+VI WARNING: __vblank_interrupt outside of vblank period: 90
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 28
+VI WARNING: __vblank_interrupt outside of vblank period: 38
+VI WARNING: __vblank_interrupt outside of vblank period: 44
+VI WARNING: __vblank_interrupt outside of vblank period: 16
+VI WARNING: __vblank_interrupt outside of vblank period: 108
+VI WARNING: __vblank_interrupt outside of vblank period: 18
+VI WARNING: __vblank_interrupt outside of vblank period: 22
+VI WARNING: __vblank_interrupt outside of vblank period: 86
+VI WARNING: __vblank_interrupt outside of vblank period: 96
+VI WARNING: __vblank_interrupt outside of vblank period: 26
+VALLEY_LIGHT,validator_depth,valley_light=Sun,sun_dir=Sunset:on,pass_light=1,pass_dir=0.866/0.200/0.458,amb=117/105/140,sun=166/133/166,shadow_sun=0.766/0.500/0.405,fitting=15,shadows=8,projected=7,shadow_style=Depth,shadow_us=7223,ok=1
+VALLEY_LIGHT_VIEW,11,validator_depth,34.5,177,20.16,30.78,26.54,29.62,8.76,50,4128,4,8,14,5,840,7223,2968,1057
+VI WARNING: __vblank_interrupt outside of vblank period: 32
+[debug] RDP validator stopped
+VALLEY_LIGHT,restored,valley_light=Baked,sun_dir=Front:grey,pass_light=0,pass_dir=0.000/0.000/0.000,amb=255/255/255,sun=0/0/0,shadow_sun=-0.763/0.545/0.349,fitting=16,shadows=8,projected=8,shadow_style=Depth,shadow_us=1686,ok=1
+VALLEY_LIGHT_VIEW,12,restored,60.0,0,5.37,8.31,10.70,10.89,8.72,50,4128,4,8,12,5,276,1686,572,521
+SHOT,restored,320,240
+Wrote 320x240 pixels to [screenshot-261206225452.700550800.png]
+VALLEY_LIGHT,END,ok=1
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,reset,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,reset,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1159872,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,reset,Valley,cleanup_us=1959,release_us=0,init_us=154461,tex_freed=8,tex_queued=8,tex_done=8,tex_early=0
+VALLEY_SWITCH,0,Valley,heap=1224624
+[debug] scene switch requested: Legacy
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+DEMO_LOD,boulder,0,ok,tris=60,heap=3384
+DEMO_LOD,boulder,1,ok,tris=30,heap=0
+DEMO_LOD,boulder,2,ok,tris=14,heap=3672
+DEMO_LOD,sphere,1,ok,tris=36,heap=0
+DEMO_LOD,sphere,2,ok,tris=16,heap=0
+Texture slot 8: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 8: rom:/gem_spin.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/gem_spin.anim: slot 8, 128x64, a frame at a time
+Texture slot 9: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 9: rom:/sparkle.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/sparkle.anim: slot 9, 128x64, a frame at a time
+Loaded texture slot 10: rom:/fx_water.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_water,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/fx_ripple.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ripple,ok,32,32,32,32,11
+Texture slot 12: FMT_CI4 with 4 mip levels, 736 bytes of TMEM
+Loaded texture slot 12: rom:/fx_ground.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ground,ok,32,32,32,32,12
+Scene loaded: Legacy (17 objects)
+SCENE,switch,Legacy,cleanup_us=2024,release_us=1085,init_us=87883,tex_freed=16,tex_queued=8,tex_done=16,tex_early=0
+VALLEY_SWITCH,1,Legacy,heap=976512
+[debug] scene switch requested: Valley
+Scene unloaded: Legacy
+MESH_HEAP,blocks=13,bytes=17168,heap=27664,unpooled=40896,pages=8,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192048,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=2099,release_us=827,init_us=146502,tex_freed=29,tex_queued=8,tex_done=29,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.34,8.64,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.57,8.71,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=16
+VALLEY_SWITCH,2,Valley,heap=1256800
+[debug] scene switch requested: Showcase
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_bottom,ok,32,32,32,32,13
+SHOW_LOAD,relic_cube,0,ok,tris=44,heap=3608,tex_heap=4464,block=2288,colours=0x0520-0x0e10,past_max=0
+SHOW_LOAD,pedestal,0,ok,tris=66,heap=4344,tex_heap=0,block=3024,colours=0x0520-0x10f0,past_max=0
+SHOW_LOAD,pedestal,1,ok,tris=32,heap=3880,tex_heap=0,block=1568,colours=0x0520-0x0b40,past_max=0
+SHOW_LOAD,column,0,ok,tris=36,heap=3944,tex_heap=0,block=2624,colours=0x0520-0x0f60,past_max=0
+SHOW_LOAD,column,1,ok,tris=32,heap=2888,tex_heap=0,block=2464,colours=0x0520-0x0ec0,past_max=0
+SHOW_LOAD,column,2,ok,tris=13,heap=3784,tex_heap=0,block=736,colours=0x0520-0x0800,past_max=0
+SHOW_LOAD,arch,0,ok,tris=56,heap=5384,tex_heap=0,block=4064,colours=0x0520-0x1500,past_max=992
+SHOW_LOAD,torch,0,ok,tris=26,heap=0,tex_heap=0,block=1216,colours=0x0800-0x0cc0,past_max=0
+SHOW_LOAD,torch,1,ok,tris=16,heap=3272,tex_heap=0,block=832,colours=0x0520-0x0860,past_max=0
+SHOW_LOAD,barrel,0,ok,tris=60,heap=2152,tex_heap=0,block=2128,colours=0x0520-0x0d70,past_max=0
+SHOW_LOAD,barrel,1,ok,tris=32,heap=3448,tex_heap=0,block=1376,colours=0x0520-0x0a80,past_max=0
+SHOW_LOAD,barrel,2,ok,tris=16,heap=0,tex_heap=0,block=960,colours=0x0a80-0x0e40,past_max=0
+Loaded texture slot 14: rom:/crate.sprite (32x32 FMT_RGBA16)
+SHOW_TEX,crate,ok,32,32,32,32,14
+SHOW_LOAD,crate,0,ok,tris=12,heap=3656,tex_heap=2248,block=1200,colours=0x0520-0x09d0,past_max=0
+SHOW_LOAD,boulder,0,ok,tris=60,heap=2520,tex_heap=0,block=1504,colours=0x0520-0x0b00,past_max=0
+SHOW_LOAD,boulder,1,ok,tris=30,heap=0,tex_heap=0,block=848,colours=0x0b00-0x0e50,past_max=0
+SHOW_LOAD,boulder,2,ok,tris=14,heap=3672,tex_heap=0,block=496,colours=0x0520-0x0710,past_max=0
+SHOW_LOAD,pine,0,ok,tris=26,heap=0,tex_heap=0,block=1264,colours=0x0710-0x0c00,past_max=0
+SHOW_LOAD,pine,1,ok,tris=14,heap=0,tex_heap=0,block=784,colours=0x0c00-0x0f10,past_max=0
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+Loaded texture slot 0: rom:/flame16.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/flame16.anim: slot 0, 64x32, whole in TMEM
+SHOW_HEAP,init,enter=823024,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+Scene loaded: Showcase (0 objects)
+SCENE,switch,Showcase,cleanup_us=1987,release_us=1074,init_us=164272,tex_freed=37,tex_queued=8,tex_done=37,tex_early=0
+VALLEY_SWITCH,3,Showcase,heap=1147944
+[debug] scene switch requested: Valley
+SHOW_HEAP,cleanup,before=1147944,after=986552,enter=823024
+Scene unloaded: Showcase
+MESH_HEAP,blocks=18,bytes=29376,heap=46432,unpooled=58864,pages=13,big=3,past_hi=2032,past_max=992,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192048,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=5090,release_us=137,init_us=146829,tex_freed=45,tex_queued=8,tex_done=45,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.37,8.65,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.55,8.71,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=12
+VALLEY_SWITCH,4,Valley,heap=1256800
+[debug] scene switch requested: Viewer
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+VIEWER_LIST,29,0,rom:/meshes
+VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading
+VIEWER_MODEL_LIST,2,0,rom:/models
+VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,file_bytes,min_x,max_x,min_y,max_y,min_z,max_z
+VIEWER,0,builtin:pillar,builtin,50,32,10,0,-1,-1,0,10,0,1,0,2336,0x0520,0x0e40,0,0,0,-0.0000,0.0000,-0.0000,1.4142,0,F
+Scene loaded: Viewer (0 objects)
+SCENE,switch,Viewer,cleanup_us=2434,release_us=1070,init_us=28662,tex_freed=53,tex_queued=8,tex_done=53,tex_early=0
+VALLEY_SWITCH,5,Viewer,heap=998112
+[debug] scene switch requested: Valley
+VIEWER_DRAW,0,builtin:pillar,279,244,material
+Scene unloaded: Viewer
+MESH_HEAP,blocks=5,bytes=8688,heap=13936,unpooled=16448,pages=4,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192080,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3084,release_us=348,init_us=146659,tex_freed=59,tex_queued=8,tex_done=59,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.30,8.85,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=12
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.54,8.70,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_SWITCH,6,Valley,heap=1256832
+[debug] scene switch requested: Legacy
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+DEMO_LOD,boulder,0,ok,tris=60,heap=3384
+DEMO_LOD,boulder,1,ok,tris=30,heap=0
+DEMO_LOD,boulder,2,ok,tris=14,heap=3672
+DEMO_LOD,sphere,1,ok,tris=36,heap=0
+DEMO_LOD,sphere,2,ok,tris=16,heap=0
+Texture slot 8: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 8: rom:/gem_spin.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/gem_spin.anim: slot 8, 128x64, a frame at a time
+Texture slot 9: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 9: rom:/sparkle.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/sparkle.anim: slot 9, 128x64, a frame at a time
+Loaded texture slot 10: rom:/fx_water.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_water,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/fx_ripple.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ripple,ok,32,32,32,32,11
+Texture slot 12: FMT_CI4 with 4 mip levels, 736 bytes of TMEM
+Loaded texture slot 12: rom:/fx_ground.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ground,ok,32,32,32,32,12
+Scene loaded: Legacy (17 objects)
+SCENE,switch,Legacy,cleanup_us=2002,release_us=1066,init_us=87644,tex_freed=67,tex_queued=8,tex_done=67,tex_early=0
+VALLEY_SWITCH,7,Legacy,heap=943768
+[debug] scene switch requested: Valley
+Scene unloaded: Legacy
+MESH_HEAP,blocks=13,bytes=17168,heap=27664,unpooled=40896,pages=8,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192080,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=2078,release_us=844,init_us=146813,tex_freed=80,tex_queued=8,tex_done=80,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.33,8.62,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.56,8.70,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=15
+VALLEY_SWITCH,8,Valley,heap=1256832
+[debug] scene switch requested: Showcase
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_bottom,ok,32,32,32,32,13
+SHOW_LOAD,relic_cube,0,ok,tris=44,heap=3608,tex_heap=4464,block=2288,colours=0x0520-0x0e10,past_max=0
+SHOW_LOAD,pedestal,0,ok,tris=66,heap=4344,tex_heap=0,block=3024,colours=0x0520-0x10f0,past_max=0
+SHOW_LOAD,pedestal,1,ok,tris=32,heap=3880,tex_heap=0,block=1568,colours=0x0520-0x0b40,past_max=0
+SHOW_LOAD,column,0,ok,tris=36,heap=3944,tex_heap=0,block=2624,colours=0x0520-0x0f60,past_max=0
+SHOW_LOAD,column,1,ok,tris=32,heap=2888,tex_heap=0,block=2464,colours=0x0520-0x0ec0,past_max=0
+SHOW_LOAD,column,2,ok,tris=13,heap=3784,tex_heap=0,block=736,colours=0x0520-0x0800,past_max=0
+SHOW_LOAD,arch,0,ok,tris=56,heap=5384,tex_heap=0,block=4064,colours=0x0520-0x1500,past_max=992
+SHOW_LOAD,torch,0,ok,tris=26,heap=0,tex_heap=0,block=1216,colours=0x0800-0x0cc0,past_max=0
+SHOW_LOAD,torch,1,ok,tris=16,heap=3272,tex_heap=0,block=832,colours=0x0520-0x0860,past_max=0
+SHOW_LOAD,barrel,0,ok,tris=60,heap=2152,tex_heap=0,block=2128,colours=0x0520-0x0d70,past_max=0
+SHOW_LOAD,barrel,1,ok,tris=32,heap=3448,tex_heap=0,block=1376,colours=0x0520-0x0a80,past_max=0
+SHOW_LOAD,barrel,2,ok,tris=16,heap=0,tex_heap=0,block=960,colours=0x0a80-0x0e40,past_max=0
+Loaded texture slot 14: rom:/crate.sprite (32x32 FMT_RGBA16)
+SHOW_TEX,crate,ok,32,32,32,32,14
+SHOW_LOAD,crate,0,ok,tris=12,heap=3656,tex_heap=2248,block=1200,colours=0x0520-0x09d0,past_max=0
+SHOW_LOAD,boulder,0,ok,tris=60,heap=2520,tex_heap=0,block=1504,colours=0x0520-0x0b00,past_max=0
+SHOW_LOAD,boulder,1,ok,tris=30,heap=0,tex_heap=0,block=848,colours=0x0b00-0x0e50,past_max=0
+SHOW_LOAD,boulder,2,ok,tris=14,heap=3672,tex_heap=0,block=496,colours=0x0520-0x0710,past_max=0
+SHOW_LOAD,pine,0,ok,tris=26,heap=0,tex_heap=0,block=1264,colours=0x0710-0x0c00,past_max=0
+SHOW_LOAD,pine,1,ok,tris=14,heap=0,tex_heap=0,block=784,colours=0x0c00-0x0f10,past_max=0
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+Loaded texture slot 0: rom:/flame16.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/flame16.anim: slot 0, 64x32, whole in TMEM
+SHOW_HEAP,init,enter=823056,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+Scene loaded: Showcase (0 objects)
+SCENE,switch,Showcase,cleanup_us=2026,release_us=1068,init_us=164354,tex_freed=88,tex_queued=8,tex_done=88,tex_early=0
+VALLEY_SWITCH,9,Showcase,heap=1147976
+[debug] scene switch requested: Valley
+SHOW_HEAP,cleanup,before=1147976,after=986584,enter=823056
+Scene unloaded: Showcase
+MESH_HEAP,blocks=18,bytes=29376,heap=46432,unpooled=58864,pages=13,big=3,past_hi=2032,past_max=992,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192080,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=5063,release_us=130,init_us=146506,tex_freed=96,tex_queued=8,tex_done=96,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.37,8.65,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=13
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.56,8.71,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=11
+VALLEY_SWITCH,10,Valley,heap=1256832
+[debug] scene switch requested: Viewer
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+VIEWER_LIST,29,0,rom:/meshes
+VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading
+VIEWER_MODEL_LIST,2,0,rom:/models
+VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,file_bytes,min_x,max_x,min_y,max_y,min_z,max_z
+VIEWER,0,builtin:pillar,builtin,50,32,10,0,-1,-1,0,10,0,1,0,2336,0x0520,0x0e40,0,0,0,-0.0000,0.0000,-0.0000,1.4142,0,F
+Scene loaded: Viewer (0 objects)
+SCENE,switch,Viewer,cleanup_us=2001,release_us=1067,init_us=28669,tex_freed=104,tex_queued=8,tex_done=104,tex_early=0
+VALLEY_SWITCH,11,Viewer,heap=998112
+[debug] scene switch requested: Valley
+VIEWER_DRAW,0,builtin:pillar,278,245,material
+Scene unloaded: Viewer
+MESH_HEAP,blocks=5,bytes=8688,heap=13936,unpooled=16448,pages=4,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192080,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3140,release_us=351,init_us=146440,tex_freed=110,tex_queued=8,tex_done=110,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.30,8.86,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.56,8.71,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_SWITCH,12,Valley,heap=1256832
+[debug] scene switch requested: Legacy
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+Loaded texture slot 6: rom:/marker.sprite (32x32 FMT_CI4)
+Loaded texture slot 7: rom:/tree.sprite (32x32 FMT_CI4)
+DEMO_LOD,boulder,0,ok,tris=60,heap=3384
+DEMO_LOD,boulder,1,ok,tris=30,heap=0
+DEMO_LOD,boulder,2,ok,tris=14,heap=3672
+DEMO_LOD,sphere,1,ok,tris=36,heap=0
+DEMO_LOD,sphere,2,ok,tris=16,heap=0
+Texture slot 8: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 8: rom:/gem_spin.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/gem_spin.anim: slot 8, 128x64, a frame at a time
+Texture slot 9: a 128x64 FMT_CI4 sheet larger than TMEM, bound a part at a time
+Loaded texture slot 9: rom:/sparkle.sprite (128x64 FMT_CI4)
+anim_texture_load: rom:/anim/sparkle.anim: slot 9, 128x64, a frame at a time
+Loaded texture slot 10: rom:/fx_water.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_water,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/fx_ripple.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ripple,ok,32,32,32,32,11
+Texture slot 12: FMT_CI4 with 4 mip levels, 736 bytes of TMEM
+Loaded texture slot 12: rom:/fx_ground.sprite (32x32 FMT_CI4)
+DEMO_FX_TEX,fx_ground,ok,32,32,32,32,12
+Scene loaded: Legacy (17 objects)
+SCENE,switch,Legacy,cleanup_us=1999,release_us=1070,init_us=87874,tex_freed=118,tex_queued=8,tex_done=118,tex_early=0
+VALLEY_SWITCH,13,Legacy,heap=943768
+[debug] scene switch requested: Valley
+Scene unloaded: Legacy
+MESH_HEAP,blocks=13,bytes=17168,heap=27664,unpooled=40896,pages=8,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192080,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=2099,release_us=843,init_us=146592,tex_freed=131,tex_queued=8,tex_done=131,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.29,8.60,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=12
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.56,8.70,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=12
+VALLEY_SWITCH,14,Valley,heap=1256832
+[debug] scene switch requested: Showcase
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+SHOW_TEX,face_bottom,ok,32,32,32,32,13
+SHOW_LOAD,relic_cube,0,ok,tris=44,heap=3608,tex_heap=4464,block=2288,colours=0x0520-0x0e10,past_max=0
+SHOW_LOAD,pedestal,0,ok,tris=66,heap=4344,tex_heap=0,block=3024,colours=0x0520-0x10f0,past_max=0
+SHOW_LOAD,pedestal,1,ok,tris=32,heap=3880,tex_heap=0,block=1568,colours=0x0520-0x0b40,past_max=0
+SHOW_LOAD,column,0,ok,tris=36,heap=3944,tex_heap=0,block=2624,colours=0x0520-0x0f60,past_max=0
+SHOW_LOAD,column,1,ok,tris=32,heap=2888,tex_heap=0,block=2464,colours=0x0520-0x0ec0,past_max=0
+SHOW_LOAD,column,2,ok,tris=13,heap=3784,tex_heap=0,block=736,colours=0x0520-0x0800,past_max=0
+SHOW_LOAD,arch,0,ok,tris=56,heap=5384,tex_heap=0,block=4064,colours=0x0520-0x1500,past_max=992
+SHOW_LOAD,torch,0,ok,tris=26,heap=0,tex_heap=0,block=1216,colours=0x0800-0x0cc0,past_max=0
+SHOW_LOAD,torch,1,ok,tris=16,heap=3272,tex_heap=0,block=832,colours=0x0520-0x0860,past_max=0
+SHOW_LOAD,barrel,0,ok,tris=60,heap=2152,tex_heap=0,block=2128,colours=0x0520-0x0d70,past_max=0
+SHOW_LOAD,barrel,1,ok,tris=32,heap=3448,tex_heap=0,block=1376,colours=0x0520-0x0a80,past_max=0
+SHOW_LOAD,barrel,2,ok,tris=16,heap=0,tex_heap=0,block=960,colours=0x0a80-0x0e40,past_max=0
+Loaded texture slot 14: rom:/crate.sprite (32x32 FMT_RGBA16)
+SHOW_TEX,crate,ok,32,32,32,32,14
+SHOW_LOAD,crate,0,ok,tris=12,heap=3656,tex_heap=2248,block=1200,colours=0x0520-0x09d0,past_max=0
+SHOW_LOAD,boulder,0,ok,tris=60,heap=2520,tex_heap=0,block=1504,colours=0x0520-0x0b00,past_max=0
+SHOW_LOAD,boulder,1,ok,tris=30,heap=0,tex_heap=0,block=848,colours=0x0b00-0x0e50,past_max=0
+SHOW_LOAD,boulder,2,ok,tris=14,heap=3672,tex_heap=0,block=496,colours=0x0520-0x0710,past_max=0
+SHOW_LOAD,pine,0,ok,tris=26,heap=0,tex_heap=0,block=1264,colours=0x0710-0x0c00,past_max=0
+SHOW_LOAD,pine,1,ok,tris=14,heap=0,tex_heap=0,block=784,colours=0x0c00-0x0f10,past_max=0
+skybox: rom:/sky_panorama.sprite 1280x64 FMT_CI4, 41344 bytes of heap
+Loaded texture slot 0: rom:/flame16.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/flame16.anim: slot 0, 64x32, whole in TMEM
+SHOW_HEAP,init,enter=823056,meshes=46552,sprites=6712,panorama=41344,flames=1400,total=126832
+Scene loaded: Showcase (0 objects)
+SCENE,switch,Showcase,cleanup_us=2051,release_us=1076,init_us=164239,tex_freed=139,tex_queued=8,tex_done=139,tex_early=0
+VALLEY_SWITCH,15,Showcase,heap=1147976
+[debug] scene switch requested: Valley
+SHOW_HEAP,cleanup,before=1147976,after=986584,enter=823056
+Scene unloaded: Showcase
+MESH_HEAP,blocks=18,bytes=29376,heap=46432,unpooled=58864,pages=13,big=3,past_hi=2032,past_max=992,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192080,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3745,release_us=131,init_us=146712,tex_freed=147,tex_queued=8,tex_done=147,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.35,8.63,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.58,8.71,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=15
+VALLEY_SWITCH,16,Valley,heap=1256832
+[debug] scene switch requested: Viewer
+Scene unloaded: Valley
+MESH_HEAP,blocks=7,bytes=5120,heap=12656,unpooled=20752,pages=4,big=0,past_hi=0,past_max=0,live_pages=0,live=0
+Loaded texture slot 0: rom:/face_front.sprite (32x32 FMT_CI4)
+Loaded texture slot 1: rom:/face_back.sprite (32x32 FMT_CI4)
+Loaded texture slot 2: rom:/face_top.sprite (32x32 FMT_CI4)
+Loaded texture slot 3: rom:/face_bottom.sprite (32x32 FMT_CI4)
+Loaded texture slot 4: rom:/face_right.sprite (32x32 FMT_CI4)
+Loaded texture slot 5: rom:/face_left.sprite (32x32 FMT_CI4)
+VIEWER_LIST,29,0,rom:/meshes
+VIEWER_HDR,index,name,status,verts,tris,groups,load_us,heap,file_bytes,tex_heap,planar,curved,materials,textured,block_bytes,colour_lo,colour_hi,past_max,tex_missing,tex_size,bound_x,bound_y,bound_z,bound_r,smooth,shading
+VIEWER_MODEL_LIST,2,0,rom:/models
+VIEWER_MODEL_HDR,index,name,status,parts,translucent,materials,tris,verts,textures,load_us,heap,file_bytes,min_x,max_x,min_y,max_y,min_z,max_z
+VIEWER,0,builtin:pillar,builtin,50,32,10,0,-1,-1,0,10,0,1,0,2336,0x0520,0x0e40,0,0,0,-0.0000,0.0000,-0.0000,1.4142,0,F
+Scene loaded: Viewer (0 objects)
+SCENE,switch,Viewer,cleanup_us=2038,release_us=1077,init_us=28704,tex_freed=155,tex_queued=8,tex_done=155,tex_early=0
+VALLEY_SWITCH,17,Viewer,heap=998112
+[debug] scene switch requested: Valley
+VIEWER_DRAW,0,builtin:pillar,278,245,material
+Scene unloaded: Viewer
+MESH_HEAP,blocks=5,bytes=8688,heap=13936,unpooled=16448,pages=4,big=1,past_hi=464,past_max=0,live_pages=0,live=0
+VALLEY_ROWS,offered=21,shown=20,sun_dir=grey,ok=1
+VALLEY_MENU,init,Lighting,Sun Dir=grey:Front,Sun Color=grey:Warm,Brightness=grey:100%,Ambient=grey:20%,Shadows=on:Projected,Shadow Dark=on:Medium,Shading=grey:Smooth,Pt Lights=grey:Off,Pt Color=grey:Warm,Pt Intensity=grey:1.2,Pt Radius=grey:300,Light Anim=grey:Off
+VALLEY_MENU,init,Environ,Preset=on:Custom,Fog=on:On,Fog Near=grey:200,Fog Far=grey:1200,Fog Color=grey:Grey,Sky=grey:Off,Panorama=on:On,Grade=grey:Off,Water FX=grey:On,Valley Light=on:Baked,Anti-Alias=on:Off,Dither=on:On
+SCENERY,parts=71,opaque=71,translucent=0,objects=10,ruled=10,unpaired=0,skipped=0,suspect=0,bytes=3216
+Loaded texture slot 8: rom:/face_front.sprite (32x32 FMT_CI4)
+MESH_TEX,face_front,ok,32,32,32,32,8
+Loaded texture slot 9: rom:/face_back.sprite (32x32 FMT_CI4)
+MESH_TEX,face_back,ok,32,32,32,32,9
+Loaded texture slot 10: rom:/face_right.sprite (32x32 FMT_CI4)
+MESH_TEX,face_right,ok,32,32,32,32,10
+Loaded texture slot 11: rom:/face_left.sprite (32x32 FMT_CI4)
+MESH_TEX,face_left,ok,32,32,32,32,11
+Loaded texture slot 12: rom:/face_top.sprite (32x32 FMT_CI4)
+MESH_TEX,face_top,ok,32,32,32,32,12
+Loaded texture slot 13: rom:/face_bottom.sprite (32x32 FMT_CI4)
+MESH_TEX,face_bottom,ok,32,32,32,32,13
+Loaded texture slot 0: rom:/valley_flame.sprite (64x32 FMT_CI4)
+anim_texture_load: rom:/anim/valley_flame.anim: slot 0, 64x32, whole in TMEM
+Loaded texture slot 1: rom:/valley_fly.sprite (64x32 FMT_I4)
+anim_texture_load: rom:/anim/valley_fly.anim: slot 1, 64x32, whole in TMEM
+VALLEY_SHADOW_PROXY,lantern_tris=26,lantern_verts=21,lantern_block=940,post_tris=12,post_verts=8,post_block=440,fitting=16/18
+skybox: rom:/valley_sky.sprite 1280x64 FMT_CI4, 41328 bytes of heap
+VALLEY_META,parts=71,materials=9,triangles=7326,file=203937,cull=1,lod=1,aa=0,dither=1,lit=0,hold_release=0,terrain=ok,terrain_bytes=22128,posts=81,boxes=4,heap=1192080,heap_scene=369024,fx=0x3f,fx_names=fog,pano,flames,flies,shadows,roof,fog=1,pano=1,shadows=2,heap_fx=21440,heap_pano=41328
+VALLEY_SHADOW_META,build=5,style=Depth
+Scene loaded: Valley (1 objects)
+SCENE,switch,Valley,cleanup_us=3036,release_us=348,init_us=146365,tex_freed=161,tex_queued=8,tex_done=161,tex_early=0
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.31,8.88,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=14
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.54,8.70,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=10
+VALLEY_SWITCH,18,Valley,heap=1256832
+VALLEY_SWITCH,END,18,rows=ok
+VALLEY_FREE,walk,0.0,-6.0,1.7,10.57,8.70,51,3582,ground=0.00,slope=0.00,flames=0,shadows=4,flies=11

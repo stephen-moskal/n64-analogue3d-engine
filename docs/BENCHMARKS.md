@@ -2476,3 +2476,64 @@ The Showcase's tour: 8.09–11.13 ms in the start build, 8.10–11.11 in the `T3
 **What the phase costs in memory** (release builds, CI): the demo 976 KB of ROM and 988 KB of static RAM of 1,024 (704 and 868 KB with `T3D=0`; 640 and 852 KB at the phase's start), with 2,232 bytes of code room before the next 16 KB step; the minimal game 400 and 596 KB.
 
 Records: `docs/benchmarks/2026-12-06-p4-exit-{start,plain,default}-<kind>-bootbench-debug-a3d.csv` (15 kinds and the three boot-only kinds each), `...-exit-{start,plain,default}-showcase-debug-a3d.txt`, `...-exit-default-t3d-...csv`, `...-exit-{plain,default}-{formats,terrain}-...csv`, `...-exit-{plain,default}-{sprites,material}-rerun-...csv` (the second measurement of the billboard finding), `...-exit-{valley,tour,t3dex-tour,lighting-tour,materials-tour,terrain-tour}-debug-a3d.txt`, `...-exit-4mb-{valley,tour}-ares.txt`. **The Phase 5 start reference is the `default` set** (the build that ships), with the `plain` set beside it for like-for-like comparisons.
+
+## SH1: blended shadows (2026-12-06, debug builds, Analogue 3D, 3Dos 1.7.0 Unleashed+)
+
+Built after the Phase 4 exit and before Phase 5, on the owner's question whether a shadow can darken the ground instead of replacing it ([LIGHTING.md](LIGHTING.md), "Blended shadows"; the valley's styles in [SHOWCASE2.md](SHOWCASE2.md#blended-shadows-sh1-2026-12-06)). Three sittings, unattended chains: the first of the branch as handed in (each style's ROM against the exit's valley ROM), the second after the first review's round (the build without the option against the exit's; the styles by height and by depth), the third after the second review's round (the blend code's file renamed). Every valley ROM ended `VALLEY_SWITCH,END,18,rows=ok` and every example tour `T3D_EXAMPLE,END`.
+
+**A build without `VALLEY_SHADOW` is the exit's build.** Section by section the ELFs are identical (debug, `T3D=0`, release, `VALLEY=1`; one `SOURCE_DATE_EPOCH`), and on the console the option-less valley ROM measures as the exit's ROM in the same chain: CPU within 0.01 ms in all 13 views, the RSP span within 0.02 ms, RDP time within 0.03 ms, the shadow pass within 1 µs.
+
+**The gate at Sun Dir = Sunset, every style in one ROM** (the light check of the `VALLEY_SHADOW=5` build, sitting 2; 8 shadows, 7 projected; 60 FPS and no late frame in every state):
+
+| Style | CPU ms | Shadow pass µs | RSP span ms | RDP ms |
+|---|---|---|---|---|
+| 0 Hard | 4.89 | 1,226 | 10.78 | 8.53 |
+| 1 Blend | 4.89 | 1,248 | 10.79 | 8.71 |
+| 2 Once (Z written) | 4.91 | 1,246 | 10.79 | 8.73 |
+| 3 Soft blobs | 5.10 | 1,427 | 10.87 | 8.71 |
+| 4 Stack (a lantern's pieces by plane height; with 2 and 3) | 5.53 | 1,833 | 10.88 | 8.72 |
+| 5 Depth (the pieces by depth bias; with 2 and 3) | 5.51 | 1,845 | 10.87 | 8.70 |
+
+Blending costs the CPU one mode batch a pass (about 20 µs) and the RDP 0.18 ms at this view: the blended pixels read the framebuffer. That is five times the estimate from the ares picture's pixel count (0.035 ms). Writing Z costs nothing measurable. Projecting the lanterns piece by piece costs this view 0.4 ms of CPU over style 3: three projection calls a lantern instead of one.
+
+**The thirteen views, a ROM that boots in each style** (sitting 2; CPU ms, every view 60.0 FPS with no late frame; styles 4 and 5 draw their blobs soft):
+
+| View | Shadows | No option | 1 Blend | 4 Stack | 5 Depth | Span, no option → 5 |
+|---|---|---|---|---|---|---|
+| mouth | 4 | 3.70 | 3.78 | 3.92 | 3.92 | 10.48 → 10.49 |
+| gate | 8 | 4.88 | 4.89 | 5.31 | 5.31 | 10.65 → 10.66 |
+| lanterns | 8 | 2.97 | 2.96 | 3.22 | 3.24 | 7.02 → 7.02 |
+| stairs | 12 | 3.86 | 3.86 | 4.69 | 4.69 | 9.38 → 9.58 |
+| terrace_back | 8 | 3.75 | 3.73 | 4.17 | 4.20 | 8.04 → 8.07 |
+| pines | 8 | 2.10 | 2.13 | 2.36 | 2.37 | 6.71 → 6.73 |
+| shrine_ahead | 10 | 3.90 | 3.96 | 4.60 | 4.60 | 8.85 → 8.98 |
+| relic | 7 | 3.06 | 3.11 | 3.29 | 3.29 | 10.96 → 10.98 |
+| overlook | 0 | 2.64 | 2.75 | 2.75 | 2.73 | 12.26 → 12.28 |
+| ridges | 3 | 1.72 | 1.77 | 1.83 | 1.83 | 6.69 → 6.70 |
+| hillside | 8 | 2.06 | 2.08 | 2.30 | 2.29 | 5.68 → 5.67 |
+| eaves | 9 | 4.11 | 4.17 | 4.65 | 4.64 | 10.26 → 10.37 |
+| fireflies | 8 | 4.81 | 4.81 | 5.08 | 5.07 | 10.22 → 10.19 |
+
+The overlook draws no shadow and moves 0.1 ms with the option: an option build links the style code and its cold code lies elsewhere, so a difference of that size between two of these ROMs is placement; the light check above compares the styles inside one ROM. RDP time with Blend: +0.17 ms at the gate and the fireflies view, +0.04 to +0.07 at the mouth, the lanterns and the terrace, nothing elsewhere. The stairs and the shrine pay most for styles 3 to 5 (+0.7 to +0.8 ms): their shadows are mostly blobs, and a soft blob with a core is 22 shade triangles against 6 flat ones. The worst view stays the overlook, 12.28 of 13.3 ms of span.
+
+**What the pictures show** (`docs/images/sh1-lantern-shadows-a3d.png`: hard, blend, depth). Hard is a blue-black slab. Blend shows the path through the shadow, and the lantern's three pieces darken twice where they overlap. Once does not help in the valley: at its low views the depths two triangles of one plane compute for a pixel differ by more than the strict test's margin (it does help in the example's higher view). Stack and Depth give one even shadow; Stack shifts the upper pieces by 1 to 2 pixels near the eye, Depth keeps the outline and leaves single pixels darkened twice. Where two casters' shadows cross, every blended style darkens twice.
+
+**Per call, the Tiny3D example's tour** (`T3D_SHADOW_COST` rows, net µs; sitting 3, the final tree against the exit's example in the same chain):
+
+| Kind | Exit's example | Final tree, hard | Final tree, blended |
+|---|---|---|---|
+| square blob on given ground | 46.0 | 43.4 | 40.2 |
+| blob with its ground found | 62.6 | 62.1 | – |
+| octagon blob | 94.9 | 93.0 | 86.0 |
+| projected proxy (21.8 triangles drawn) | 256.7 | 261.3 | 264.0; once 254.7 |
+| soft octagon, a cone (8 shade triangles) | – | – | 136.9 |
+| soft octagon with a core (22) | – | – | 251.6 |
+| a switch to blended and back | – | 15.1 | |
+
+Blended costs what hard does. **The file's name mattered:** as `shadow_blend.c` the blend code linked before `shadow_ground.o` and moved the T5b functions 6 KB, `shadow_draw_projected_at()` onto the pinned projection's own I-cache lines, and the same hard rows read 53.4, 79.0, 101.1 and 265.6 µs (sittings 1 and 2, and again in sitting 3's chain: +3 to +26 % against the exit's example, with byte-equal code). Renamed `shadow_ground_blend.c` it links after them and they keep their addresses. The caster's own row stays 16.4 µs against the exit's 13.2: the example's cost loop itself grew and moved onto the lines of `sinf()` and `cosf()`, which every row calls.
+
+**Memory.** A build without the option: unchanged (the release demo 988 KB of static RAM, the valley's heap as at the exit). With it: the valley holds 5,536 bytes more (the styles' three piece meshes; 1,256,832 against 1,251,296 at the switch soak's stops), and a release demo takes the next 16 KB step of static RAM, 1,004 of 1,024 KB. The Tiny3D example, which links the blend code, went from 684 to 700 KB.
+
+**Not decided:** the valley's default style. It stays Hard; a blended default would put the blend code into the demo's default build (the 16 KB step, and a sitting of every benchmark kind for the cold code it moves), which belongs with Phase 5's layout stage.
+
+Records: `docs/benchmarks/2026-12-06-sh1-valley-{anchor,nooption,s1,s4,s5}-debug-a3d.txt` (the exit's ROM, the final tree without the option, and the styles; `s2` and `s3` are the first sitting's, `-round0-`), `...-sh1-t3dex-tour-{anchor,oldname,}-debug-a3d.txt`.

@@ -445,7 +445,7 @@ The owner, after touring the valley at a low sun: "the shadow casts a HARD black
 
 **What `make VALLEY=1 VALLEY_SHADOW=<n>` adds.** The light check (after the walk, at the gate's view) shows, after its four light states, the gate with Valley Light = Sun and Sun Dir = Sunset in each style, `sunset_hard`, `_blended`, `_once`, `_soft`, `_stack`, `_depth` (a `VALLEY_LIGHT` row each with `shadow_style=` and `shadow_us=`, a `VALLEY_LIGHT_VIEW` row, a picture on the console), then in a debug build `validator_blended` and `validator_depth` with the RDP validator on (their rows' timing is the validator's; no picture: it tears the screen on the console, D18), then puts back what it started from. The thirteen `VALLEY` rows are measured in the ROM's own style. A plain `make VALLEY=1` runs the light check of before SH1: its four states and `restored`.
 
-**Findings** [ares, SH1; the console's figures are the orchestrator's sitting]:
+**Findings** [ares, SH1; the console's figures follow the list]:
 
 - The gate at Sunset: the posts' long shadows and seven lanterns' cover about 6 % of the screen. Blended, the path and the grass show through them; with the hard grey they are black bands.
 - CPU of the shadow pass at the gate at Sunset (8 shadows, 7 projected), in one run of the final tree (`VALLEY_SHADOW=4`): hard 2,455 µs, blend 2,487, once 2,487, soft 2,806, stack 3,763, depth 3,775 [ares]. Blending costs one mode batch a frame (23 to 40 µs per view against the hard ROM in every one of the thirteen views); the soft blob its triangles; the stacked lanterns ten more projection calls. The hard ROM draws what the tree before SH1 draws: the same parts, triangles, shadows and walk in all thirteen views.
@@ -454,6 +454,17 @@ The owner, after touring the valley at a low sun: "the shadow casts a HARD black
 - RDP: about 0.035 ms more for the blend on that 6 % (a blended screen costs 2.44 ms against 1.86 opaque, [MATERIALS.md](MATERIALS.md#8-costs)), a little more with Z written; nothing in ares to measure.
 - The RDP validator, blended and by depth at the gate at Sunset: findings only in the first frame after it starts (commands it met before that frame's `SET_COLOR_IMAGE`, modes it had not seen yet: the start-up the Tiny3D example's tour shows too), none in the 239 frames after [ares, the final tree].
 - Every style's ROM (`VALLEY_SHADOW=0` to `4`, the first round) runs its views, its walk, its light check (`VALLEY_LIGHT,END,ok=1`) and its switch soak (`VALLEY_SWITCH,END,18,rows=ok`), and so do the final tree's `VALLEY_SHADOW=4` ROM (with style 5 in its light check) and its ROM without the option, whose rows equal the base's run in everything but timing [ares].
+
+**On the console** (three sittings, 2026-12-06; [BENCHMARKS.md](BENCHMARKS.md), "SH1: blended shadows") [console, SH1]:
+
+- A ROM without `VALLEY_SHADOW` measures as the Phase 4 exit's ROM in all thirteen views (CPU within 0.01 ms, span within 0.02, the shadow pass within 1 µs).
+- Every style runs every view at 60 FPS with no late frame. At the gate at Sunset, in one ROM: CPU 4.89 ms hard, 4.89 blend, 4.91 once, 5.10 soft, 5.53 stack, 5.51 depth; RDP 8.53 ms hard, 8.70 to 8.73 blended. The stairs and the shrine pay most for the soft blobs (+0.7 to +0.8 ms of CPU); the worst view, the overlook, stays at 12.28 of 13.3 ms of span.
+- The pictures agree with ares: Blend and Once show a lantern's pieces darkened twice where they overlap; Stack and Depth give one even shadow, Depth with the true outline and a single pixel darkened twice here and there near the eye. Where two casters' shadows cross, every blended style darkens twice.
+- The valley's default stays Hard until the owner chooses (the candidates: Depth, or Blend alone at no CPU cost). A blended default links the blend code into the demo's default build: the 16 KB step of static RAM (1,004 of 1,024 KB) and a sitting of every benchmark kind, so it belongs with the layout stage.
+
+![A stone lantern's shadow on the path, on the console, three times: a blue-black slab, then see-through with its overlapping pieces darker, then one even see-through shadow](images/sh1-lantern-shadows-a3d.png)
+
+*Hard, Blend and Depth at the lanterns view [console, SH1].*
 
 ## Which path draws what
 
